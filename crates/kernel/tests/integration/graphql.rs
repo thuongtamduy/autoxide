@@ -677,7 +677,7 @@ async fn chan_cac_duong_tu_choi_dich_vu_kiem_doc_lap_neu() {
         let nul = graphql(
             &app,
             "ann",
-            "query($kind: String!) { kernel_list_record_notes(kind: $kind, id: \"x\") { nodes { id } } }",
+            "query($kind: String!) { kernel_get_record_activity(kind: $kind, id: \"x\") { nodes { id } } }",
             json!({"kind": "a\u{0}b"}),
         )
         .await;
@@ -808,7 +808,7 @@ async fn loi_rieng_cua_graphql_dich_theo_code() {
     .unwrap();
 }
 
-/// PT2-L2: một query ẩn danh ~63 KiB lặp directive không được trả về hàng MB lỗi kiểm hợp lệ. Quá nhiều directive /
+/// Một query ẩn danh ~63 KiB lặp directive không được trả về hàng MB lỗi kiểm hợp lệ. Quá nhiều directive /
 /// đối số: từ chối trước khi kiểm (một lỗi); ít hơn trần mà vẫn nhiều lỗi: tối đa 50 lỗi cộng một lỗi tóm tắt.
 #[tokio::test]
 async fn khong_khuech_dai_loi_kiem_hop_le() {

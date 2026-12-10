@@ -117,37 +117,11 @@ Mỗi loại có endpoint danh sách (`path`) và luồng thay đổi (`changes`
 
 Mỗi lệnh chạy đúng như endpoint REST của nó — cùng permission, cùng cách kiểm, cùng câu trả lời — và có kết quả riêng `{id, status, etag, location, body}`; một lệnh hỏng không chặn lệnh khác. Gửi lại cả lô (vì mất câu trả lời) không làm lại việc đã làm, nhờ `idempotency_key` đã giữ. Kết quả `412` nghĩa là có người đã sửa bản ghi: `body.current` là bản trên máy chủ. App tự gộp hoặc hỏi người dùng, rồi xếp lệnh ghi mới với phiên bản mới — máy chủ không bao giờ tự gộp.
 
-## 7. Event thời gian thực và tín hiệu tức thời
+## 7. Event thời gian thực
 
-Màn hình cần tự làm mới khi có thay đổi thì đăng ký nhận event. Máy chủ phải đặt `AUTOXIDE_EVENTS_STREAM=true` (máy chủ này không đặt, nên cả hai endpoint trả `404 kernel.stream_disabled`).
+Màn hình cần tự làm mới khi có thay đổi thì đăng ký nhận event bằng Server-Sent Events: `GET /api/v1/kernel/events/stream` — một chiều, HTTP thường. Máy chủ phải đặt `AUTOXIDE_EVENTS_STREAM=true` (không thì endpoint trả `404 kernel.stream_disabled`). Xem [Nhận event thời gian thực](realtime-events.vi.md).
 
-- **Server-Sent Events** — `GET /api/v1/kernel/events/stream`: một chiều, HTTP thường, cách đơn giản nhất. Xem [Nhận event thời gian thực](realtime-events.vi.md).
-- **WebSocket** — `GET /api/v1/kernel/events/ws`: cùng event, cùng quyền, cùng cách nối lại, thêm tín hiệu tức thời app gửi lên ("đang gõ", "online") trong một chủ đề do module mở, như một bản ghi nhiều người cùng sửa. Dùng cho chat hay màn hình vị trí tức thời.
-
-<!-- example: websocket -->
-```bash
-curl -sS "$API/api/v1/kernel/events/ws?names=notes.*" -H "Authorization: Bearer $TOKEN"
-# expect: 404
-```
-
-Mở socket với header `Authorization` (client WebSocket gốc — `URLSessionWebSocketTask`, OkHttp, `web_socket_channel` — đặt được), `names` trong query và, khi nối lại, `last_event_id`. Mỗi thông điệp là một khung chữ JSON:
-
-```text
-→ {"type":"subscribe","names":"notes.note_created"}
-← {"type":"subscribed","names":["notes.note_created"]}
-← {"type":"event","event":{"id":"0193f1c2-…","name":"notes.note_created","occurred_at":"2026-11-18T09:30:00Z","subject":"notes.note:0193…","actor_kind":"user","payload":{…}}}
-→ {"type":"ack","id":"0193f1c2-…"}
-→ {"type":"join","topic":"notes.note:0193f1d0-…"}
-← {"type":"joined","topic":"notes.note:0193f1d0-…","online":["0193e0aa-…"]}
-→ {"type":"typing","topic":"notes.note:0193f1d0-…"}
-← {"type":"signal","topic":"notes.note:0193f1d0-…","user_id":"0193e0aa-…","signal":"typing"}
-```
-
-- Socket chỉ nhận lệnh điều khiển: `subscribe`, `unsubscribe`, `ack`, `join`, `leave`, `typing`, `ping`. **Ghi dữ liệu qua REST** (hoặc lô đồng bộ); thứ khác trả `{"type":"error","code":"kernel.ws_unknown_command"}`.
-- Giao ít nhất một lần: bỏ qua id event đã xử lý. Thông điệp `reset` nghĩa là phần bị lỡ không còn giữ — tải lại qua REST.
-- Mã đóng: `4401` — thông tin đăng nhập không còn hiệu lực (access token hết hạn): làm mới token rồi nối lại; `4403` — người dùng không còn được nhận event nào đã đăng ký; `1012` — máy chủ khởi động lại: nối lại với `last_event_id`. Nối lại với thời gian chờ tăng dần (1 giây, 2 giây, 4 giây… tới một phút).
-- Tín hiệu tức thời không được lưu. Chủ đề `<loại>:<id>` chỉ có khi một module mở nó (nếu không trả `kernel.ws_unknown_topic`), và chỉ vào được khi đọc được bản ghi đó.
-- Trên điện thoại, đóng socket khi app chạy nền và dựa vào thông báo đẩy (mục 4); mở lại với `last_event_id` khi app quay lại.
+Trên điện thoại, đóng stream khi app chạy nền và dựa vào thông báo đẩy (mục 4); mở lại với `last_event_id` khi app quay lại.
 
 ## Danh sách kiểm
 
@@ -156,4 +130,4 @@ Mở socket với header `Authorization` (client WebSocket gốc — `URLSession
 - Đăng ký push token mỗi lần mở app, xoá khi đăng xuất.
 - File lớn tải thẳng lên nơi lưu.
 - Mất mạng: luồng thay đổi với con trỏ đã giữ, lệnh ghi xếp hàng kèm `if_match`, app tự xử lý `412`.
-- WebSocket hay SSE chỉ khi app đang mở; nối lại với `last_event_id`.
+- SSE chỉ khi app đang mở; nối lại với `last_event_id`.

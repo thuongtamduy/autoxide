@@ -140,7 +140,7 @@ pub(super) fn routes(state: Arc<GraphqlState>) -> OpenApiRouter {
 pub(crate) struct GraphqlRequest {
     /// The query or mutation document.
     #[schema(
-        example = "{ kernel_list_record_notes(kind: \"content.entry\", id: \"0190f5c2-7b1a-7cde-8f00-123456789abc\", first: 10) { nodes { body } pageInfo { endCursor } } }"
+        example = "{ organizations_list_units(first: 10) { nodes { id name } pageInfo { endCursor } } }"
     )]
     query: String,
     /// Which operation of `query` to run, when it holds several.
@@ -355,7 +355,7 @@ async fn graphql(
             .variables(async_graphql::Variables::from_json(serde_json::Value::Object(variables)));
     }
     // Chỉ giữ operation sẽ chạy và fragment nó với tới: nhiều rule kiểm hợp lệ chạy trên cả document, theo từng
-    // operation × mọi fragment, và thư viện giữ mọi lỗi trong bộ nhớ (PT2-L2).
+    // operation × mọi fragment, và thư viện giữ mọi lỗi trong bộ nhớ.
     // Lỗi cú pháp: giữ lỗi của lần parse này và trả nó, không chạy `execute` (thư viện không nhớ lỗi, sẽ parse lại).
     let mut syntax_error = None;
     let pruned = match request.parsed_query() {
@@ -418,7 +418,7 @@ async fn graphql(
         }
         // Mỗi phần viết sai (field, spread, directive, đối số, biến) là một lỗi kiểm hợp lệ, và rule gộp field so mọi
         // field cùng tên trả về với field đầu (mỗi đối số khác một lỗi — bình phương theo số field trùng tên, nhân số
-        // set gom lại cùng fragment): chặn trước khi kiểm (PT2-L2). Trần gấp đôi số field cho phép: một query hợp lệ
+        // set gom lại cùng fragment): chặn trước khi kiểm. Trần gấp đôi số field cho phép: một query hợp lệ
         // viết thêm đối số, directive bên cạnh mỗi field.
         // Trần cố định ở trên: số lỗi kiểm hợp lệ không được lớn theo cấu hình độ phức tạp (tới 100000).
         let max_parts = state.config.max_complexity.saturating_mul(2).min(MAX_PARTS);
@@ -630,7 +630,7 @@ const MAX_RESPONSE_BYTES: usize = 40 * 1024 * 1024;
 // Trần trên của số phần viết ra / bước kiểm hợp lệ, dù `AUTOXIDE_GRAPHQL_MAX_COMPLEXITY` lớn tới đâu.
 const MAX_PARTS: usize = 10_000;
 
-// Tên dài nhất trong query (operation, biến, kiểu, field…): câu lỗi lặp lại tên, nên tên dài nhân số lỗi (PT2-L2).
+// Tên dài nhất trong query (operation, biến, kiểu, field…): câu lỗi lặp lại tên, nên tên dài nhân số lỗi.
 const MAX_NAME_BYTES: usize = 256;
 // Trần số token trước khi parse: parser tốn CPU và bộ nhớ theo token, thân 1 MiB toàn `[]` tốn hàng trăm ms. 65 536 token
 // (đo bản release: ~40 ms toàn `[]`, ~70 ms toàn tên) rộng hơn mọi query viết tay; thân mặc định 64 KiB hầu như không

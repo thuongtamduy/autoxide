@@ -96,7 +96,7 @@ what runs on your server. Each module answers under `/api/v1/<module>`.
 
 | Area | Modules |
 | --- | --- |
-| Accounts and access | `auth` (sign-in, roles, API keys, two-step sign-in, passkeys), `organizations` (organization units, stores, settings), `audit`, `idempotency` |
+| Accounts and access | `auth` (sign-in, roles, API keys, two-step sign-in, passkeys), `organizations` (organization units, settings), `audit`, `idempotency` |
 | Platform | `files`, `mail`, `notifications` (security and transactional messages), `webhooks`, `address` (Vietnamese administrative units) |
 | Compliance | `privacy` (processing purposes and consent records, data subject requests with legal deadlines, breach register) |
 

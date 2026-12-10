@@ -1,8 +1,6 @@
 //! Starts every module in registration order and collects what they registered (split out of `mod.rs` by
 //! responsibility, code moved only).
 
-use std::sync::Arc;
-
 use super::{ModuleError, Modules};
 use crate::database::Database;
 use crate::module::{Apis, StartContext};
@@ -23,7 +21,6 @@ impl Modules {
         let database = registry.control();
         let work = self.catalog.work_sources();
         let finders = self.catalog.finder_sources();
-        let suggestions = self.catalog.suggest_sources();
         let probes = self.catalog.connection_probes();
         let shareables = self.catalog.shareables();
         let mut apis = Apis::default();
@@ -69,7 +66,6 @@ impl Modules {
                 resources: &self.resources,
                 work: &work,
                 finders: &finders,
-                suggestions: &suggestions,
                 probes: &probes,
                 shareables: &shareables,
                 resource_events: &self.resource_events,
@@ -110,7 +106,6 @@ impl Modules {
         partners.fill(apis.get::<dyn crate::tenancy::sandbox::SandboxRecipients>());
         self.orgs.fill(apis.get::<dyn crate::tenancy::OrgNodes>());
         self.catalog.history().fill(apis.get::<dyn crate::resource::RecordHistory>());
-        self.catalog.signal_topics().fill(apis.contributions::<dyn crate::event::SignalTopics>());
         self.entitlements.fill(apis.get::<dyn crate::entitlement::Entitlements>());
         self.entitlements.catalog().fill(apis.required(), counters);
         // Nơi lưu chung và bộ mở nơi lưu riêng của placement (module `files` công bố).
@@ -159,22 +154,9 @@ impl Modules {
         // sổ rỗng.
         self.fill_sandbox()?;
         let seeds = self.per_module::<dyn crate::tenancy::TenantSeed>()?;
-        // Phần cấp khách chạy mọi thứ dưới dạng `TenantSeed`: đóng góp `dyn SampleData` được bọc.
-        let samples = self
-            .per_module::<dyn crate::tenancy::SampleData>()?
-            .into_iter()
-            .map(|(name, sample)| {
-                (
-                    name,
-                    Arc::new(crate::tenancy::SampleSeed(sample))
-                        as Arc<dyn crate::tenancy::TenantSeed>,
-                )
-            })
-            .collect();
         // Tên module bật / tắt: tạo khách lúc module tắt thì ghi dấu để gieo bù khi bật lại.
         self.seeds.fill(
             seeds,
-            samples,
             self.modules.iter().map(|module| module.name()).collect(),
             self.dormant.iter().map(|module| module.name()).collect(),
         );

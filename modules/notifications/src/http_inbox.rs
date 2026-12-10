@@ -1,6 +1,5 @@
 //! Route REST của hộp thư trong ứng dụng (dưới `/api/v1/notifications/me/inbox`): danh sách có bộ lọc, số chưa
-//! đọc, đánh dấu đã đọc / xong / lưu. Bộ lọc đã lưu là saved view của kernel (`/api/v1/me/views`). Mọi route chỉ
-//! cần đăng nhập và chỉ chạm tin của người gọi.
+//! đọc, đánh dấu đã đọc / xong / lưu. Mọi route chỉ cần đăng nhập và chỉ chạm tin của người gọi.
 
 use std::sync::Arc;
 
@@ -103,8 +102,7 @@ impl InboxQuery {
 
 /// List your in-app notifications.
 ///
-/// Any signed-in user; newest first. Without `state`, notifications you marked done are left out. Save a
-/// filter with `POST /api/v1/me/views` (resource `notifications.list_my_notifications`).
+/// Any signed-in user; newest first. Without `state`, notifications you marked done are left out.
 #[endpoint(
     get,
     path = "/me/inbox",

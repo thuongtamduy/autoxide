@@ -159,7 +159,7 @@ async fn run(
     };
     // Khách người gọi đang làm việc (kể cả nhân sự nền tảng vào khách khác bằng header).
     let tenant = databases.tenant(principal.tenant_id()).await?;
-    // Khách tạm khoá / chỉ đọc: lệnh ghi bị từ chối vì một trạng thái sẽ qua (A-3.11) —
+    // Khách tạm khoá / chỉ đọc: lệnh ghi bị từ chối vì một trạng thái sẽ qua —
     // không lưu câu trả lời đó, để gửi lại cùng key sau khi khách mở lại thì lệnh được làm thật.
     // Người gọi chỉ đọc ("xem như", lần cấp hỗ trợ `read`): lệnh ghi luôn bị từ chối ở extractor; không đọc,
     // không lưu gì vào phạm vi key của người bị xem.

@@ -4,8 +4,8 @@
 //! (`crates/kernel/src/http/openapi.rs`, `API_KEY_REFUSED`). Tài liệu nói "key không gọi được" mà service vẫn nhận
 //! key thì agent cầm key làm được việc chỉ người đã nhập mật khẩu được làm (đổi mật khẩu, duyệt KYC, tạo key mới…).
 //!
-//! Request dùng dữ liệu mẫu theo schema (cùng bộ dò với PT-14) và ID ngẫu nhiên: service phải từ chối key TRƯỚC khi
-//! tìm bản ghi, nên 404 là phát hiện (câu trả lời cho key không được phụ thuộc bản ghi nào tồn tại). Bài
+//! Request dùng dữ liệu mẫu theo schema (cùng bộ dò với `e2e::x_permissions::kiem_quyen_truoc_du_lieu_va_ban_ghi`)
+//! và ID ngẫu nhiên: service phải từ chối key TRƯỚC khi tìm bản ghi, nên 404 là phát hiện (câu trả lời cho key không được phụ thuộc bản ghi nào tồn tại). Bài
 //! `e2e::agents::thao_tac_ghi_api_key_thi_nhan_api_key` kiểm chiều ngược (operation khai `apiKey` nhận key).
 
 use autoxide_auth::api::{Accounts, NewAccount};
@@ -102,7 +102,7 @@ async fn thao_tac_chi_bearer_tu_choi_api_key() {
         let mut findings = Vec::new();
         for (method, path, operation) in &operations {
             let mut probe = probe(&document, method, path, operation);
-            // `limit=0` (cố ý sai, cho bài thứ tự PT-14): ở đây gửi dữ liệu hợp lệ.
+            // `limit=0` (cố ý sai, cho bài kiểm quyền trước dữ liệu): ở đây gửi dữ liệu hợp lệ.
             probe.uri =
                 probe.uri.replace("?limit=0&", "?").replace("?limit=0", "").replace("&limit=0", "");
             let (mut status, mut body) = send(&app, &probe, Some(&key)).await;

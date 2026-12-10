@@ -34,14 +34,11 @@ impl Migration for CreateKernel {
         crate::migration::helper_tables(plan, NAME, HELPERS);
         // Bảng đếm rate limit theo API key dùng chung mọi máy chủ.
         crate::throttle::create_table(plan, NAME);
-        // Chỉ mục "chứa" của tìm kiếm mặc định: FTS5 trigram (SQLite), `pg_trgm` (Postgres).
-        crate::search::database::create_text_index(plan);
     }
 
     fn down(&self, plan: &mut Plan) {
         // Kiểm trước, bỏ bảng sau, cùng transaction của migration: còn khoá của khách thì không bảng nào bị bỏ.
         plan.data(crate::security::keys::schema::RefuseKeyLoss);
-        crate::search::database::drop_text_index(plan);
         crate::throttle::drop_table(plan, NAME);
         crate::migration::drop_helper_tables(plan, NAME, HELPERS);
         tenant::drop(plan);

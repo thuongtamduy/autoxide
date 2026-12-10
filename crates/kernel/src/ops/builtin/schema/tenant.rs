@@ -126,70 +126,6 @@ pub(super) fn create(plan: &mut Plan) {
         Index::new("kernel_job_runs_status_idx")
             .on("kernel_job_runs", ["tenant_id", "status", "id"]),
     );
-    // `kernel_saved_views`: View đã lưu của danh sách.
-    plan.create_table(
-        Table::new("kernel_saved_views")
-            .column(schema::pk_uuid("id"))
-            .column(schema::uuid("tenant_id"))
-            .column(schema::string_len("resource", 200))
-            .column(schema::string_len("name", 400))
-            .column(schema::string_len("scope", 16))
-            .column(schema::uuid_null("org_id"))
-            .column(schema::uuid("owner_id"))
-            .column(schema::text("params"))
-            .column(schema::text("columns"))
-            .column(schema::string_len_null("group_by", 64))
-            .column(schema::string_len_null("density", 16))
-            .column(schema::timestamp_with_time_zone("created_at"))
-            .column(schema::timestamp_with_time_zone("updated_at")),
-    );
-    plan.create_index(
-        Index::new("kernel_saved_views_owner_idx")
-            .on("kernel_saved_views", ["tenant_id", "owner_id", "id"]),
-    );
-    plan.create_index(
-        Index::new("kernel_saved_views_page_idx").on("kernel_saved_views", ["tenant_id", "id"]),
-    );
-    plan.create_index(
-        Index::new("kernel_saved_views_resource_page_idx")
-            .on("kernel_saved_views", ["tenant_id", "resource", "id"]),
-    );
-    // `kernel_work_states`: Hoãn / giao việc của hộp việc.
-    plan.create_table(
-        Table::new("kernel_work_states")
-            .column(schema::pk_uuid("id"))
-            .column(schema::uuid("tenant_id"))
-            .column(schema::string_len("key", 300))
-            .column(schema::uuid("user_id"))
-            .column(schema::timestamp_with_time_zone_null("snoozed_until"))
-            .column(schema::uuid_null("assignee_id"))
-            .column(schema::timestamp_with_time_zone("updated_at")),
-    );
-    plan.create_index(
-        Index::unique("kernel_work_states_key")
-            .on("kernel_work_states", ["tenant_id", "key", "user_id"]),
-    );
-    // Dọn dòng hoãn hết hạn của một khách.
-    plan.create_index(
-        Index::new("kernel_work_states_snooze_idx")
-            .on("kernel_work_states", ["tenant_id", "snoozed_until"]),
-    );
-    // `kernel_record_notes`: Ghi chú trên mọi bản ghi.
-    plan.create_table(
-        Table::new("kernel_record_notes")
-            .column(schema::pk_uuid("id"))
-            .column(schema::uuid("tenant_id"))
-            .column(schema::string_len("kind", 128))
-            .column(schema::string_len("record_id", 200))
-            .column(schema::uuid("author_id"))
-            .column(schema::text("body"))
-            .column(schema::text("mentions"))
-            .column(schema::timestamp_with_time_zone("created_at")),
-    );
-    plan.create_index(
-        Index::new("kernel_record_notes_record_idx")
-            .on("kernel_record_notes", ["tenant_id", "kind", "record_id", "id"]),
-    );
     // `kernel_approval_requests`: Yêu cầu duyệt lệnh của agent hay do module tạo.
     plan.create_table(
         Table::new("kernel_approval_requests")
@@ -223,22 +159,6 @@ pub(super) fn create(plan: &mut Plan) {
         Index::new("kernel_approval_requests_status_page_idx")
             .on("kernel_approval_requests", ["tenant_id", "status", "id"]),
     );
-    // `kernel_dual_control_thresholds`: Ngưỡng của lệnh hai người theo khách, có ngày hiệu lực.
-    plan.create_table(
-        Table::new("kernel_dual_control_thresholds")
-            .column(schema::pk_uuid("id"))
-            .column(schema::uuid("tenant_id"))
-            .column(schema::string_len("command", 128))
-            .column(schema::string_len("currency", 3))
-            .column(schema::big_integer("amount_minor"))
-            .column(schema::timestamp_with_time_zone("effective_from"))
-            .column(schema::uuid_null("created_by"))
-            .column(schema::timestamp_with_time_zone("created_at")),
-    );
-    plan.create_index(Index::new("kernel_dual_control_thresholds_lookup_idx").on(
-        "kernel_dual_control_thresholds",
-        ["tenant_id", "command", "currency", "effective_from"],
-    ));
     // `kernel_connection_status`: Lần dùng / lỗi cuối của kết nối ra ngoài.
     plan.create_table(
         Table::new("kernel_connection_status")
@@ -252,26 +172,6 @@ pub(super) fn create(plan: &mut Plan) {
     plan.create_index(
         Index::unique("kernel_connection_status_connection")
             .on("kernel_connection_status", ["tenant_id", "connection"]),
-    );
-    // `kernel_pins`: Ghim của người dùng.
-    plan.create_table(
-        Table::new("kernel_pins")
-            .column(schema::pk_uuid("id"))
-            .column(schema::uuid("tenant_id"))
-            .column(schema::uuid("user_id"))
-            .column(schema::string_len("kind", 16))
-            .column(schema::string_len("target", 200))
-            .column(schema::string_len_null("label", 800))
-            .column(schema::integer("position"))
-            .column(schema::timestamp_with_time_zone("created_at")),
-    );
-    plan.create_index(
-        Index::new("kernel_pins_page_idx")
-            .on("kernel_pins", ["tenant_id", "user_id", "position", "id"]),
-    );
-    plan.create_index(
-        Index::unique("kernel_pins_user_target")
-            .on("kernel_pins", ["tenant_id", "user_id", "target"]),
     );
     // `kernel_request_log`: Nhật ký request theo khách.
     plan.create_table(
@@ -306,40 +206,6 @@ pub(super) fn create(plan: &mut Plan) {
     );
     plan.create_index(
         Index::new("kernel_request_log_tenant_idx").on("kernel_request_log", ["tenant_id", "id"]),
-    );
-    // `kernel_search_docs`: Chỉ mục tìm kiếm mặc định; chỉ mục "chứa" của `fold_key` tạo riêng (`search::database::create_text_index`).
-    plan.create_table(
-        Table::new("kernel_search_docs")
-            .column(schema::uuid("tenant_id"))
-            .column(schema::string_len("kind", 64))
-            .column(schema::uuid("id"))
-            .column(schema::uuid("org_id"))
-            .column(schema::string_len("locale", 16))
-            .column(schema::text("primary_exact"))
-            .column(schema::text("primary_fold"))
-            .column(schema::text("exact_key"))
-            .column(schema::text("fold_key"))
-            .column(schema::text("fields"))
-            .column(schema::timestamp_with_time_zone("updated_at"))
-            .primary_key(["tenant_id", "kind", "id"]),
-    );
-    plan.create_index(
-        Index::new("kernel_search_docs_org_idx")
-            .on("kernel_search_docs", ["tenant_id", "kind", "org_id"]),
-    );
-    // `kernel_search_filters`: Giá trị lọc của tài liệu trong chỉ mục tìm kiếm.
-    plan.create_table(
-        Table::new("kernel_search_filters")
-            .column(schema::uuid("tenant_id"))
-            .column(schema::string_len("kind", 64))
-            .column(schema::uuid("doc_id"))
-            .column(schema::string_len("name", 64))
-            .column(schema::string_len("value", 200))
-            .primary_key(["tenant_id", "kind", "doc_id", "name"]),
-    );
-    plan.create_index(
-        Index::new("kernel_search_filters_value_idx")
-            .on("kernel_search_filters", ["tenant_id", "kind", "name", "value"]),
     );
     // `kernel_sandbox_messages`: Hộp thư giả của khách thử nghiệm.
     plan.create_table(
@@ -443,16 +309,9 @@ pub(super) fn drop(plan: &mut Plan) {
         "kernel_shares",
         "kernel_sandbox_links",
         "kernel_sandbox_messages",
-        "kernel_search_filters",
-        "kernel_search_docs",
         "kernel_request_log",
-        "kernel_pins",
         "kernel_connection_status",
-        "kernel_dual_control_thresholds",
         "kernel_approval_requests",
-        "kernel_record_notes",
-        "kernel_work_states",
-        "kernel_saved_views",
         "kernel_job_runs",
         "kernel_event_deliveries",
         "kernel_org_closure",

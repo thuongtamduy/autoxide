@@ -450,7 +450,7 @@ async fn sua_dong_thoi_cung_phien_ban_chi_mot_nguoi_thang() {
     .unwrap();
 }
 
-/// `GET /api/v1/me/permissions` (đề bài giao diện A5): permission của chính người gọi, mô tả theo
+/// `GET /api/v1/me/permissions`: permission của chính người gọi, mô tả theo
 /// `Accept-Language`, kèm mức rủi ro — không cần quyền đọc sổ permission.
 #[tokio::test]
 async fn permission_cua_toi_kem_mo_ta_va_rui_ro() {

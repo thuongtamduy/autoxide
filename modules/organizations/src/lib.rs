@@ -12,14 +12,10 @@ mod events;
 mod groups;
 mod http;
 mod http_groups;
-mod http_profile;
 mod migration;
 mod permissions;
-mod profile;
 mod service;
 mod settings;
-mod storefront;
-mod suggest;
 mod tools;
 mod tools_groups;
 mod unit_resource;
@@ -73,7 +69,7 @@ impl Module for OrganizationsModule {
             Relocation::new()
                 .copy_on_split(&["organizations_unit_type"])
                 .table("organizations_unit", TablePolicy::OrgTree { id: "id", parent: "parent_id" })
-                .by_org(&["organizations_setting", "organizations_profile"])
+                .by_org(&["organizations_setting"])
                 // Nhóm nút: nhóm chép sang khách mới khi tách (nhập khi gộp), thành viên đi theo
                 // nút của nó.
                 .copy_on_split(&["organizations_group"])
@@ -84,7 +80,6 @@ impl Module for OrganizationsModule {
             RecordInfo::of::<entity::Unit>(),
             RecordInfo::of::<entity::UnitType>(),
             RecordInfo::of::<entity::Setting>(),
-            RecordInfo::of::<entity::ProfileRow>(),
             RecordInfo::of::<entity::Group>(),
             RecordInfo::of::<entity::GroupMember>(),
         ])
@@ -104,10 +99,8 @@ impl Module for OrganizationsModule {
         let config = self
             .config
             .ok_or_else(|| Error::internal("module `organizations` started before `configure`"))?;
-        let units = context.require::<dyn autoxide_address::api::AdministrativeUnits>().ok();
         // `kernel::<…>()`: một cách lấy mọi handle của kernel; kiểu đích cho trình biên dịch biết lấy handle nào.
-        let mut service =
-            OrgService::new(context.kernel()?, config, context.kernel()?).with_units(units);
+        let mut service = OrgService::new(context.kernel()?, config, context.kernel()?);
         service.entitlements = context.kernel()?;
         // Kho giá trị theo nút cắm vào hệ cài đặt của kernel: đọc có cache, lưu có kiểm chéo.
         let settings = context.require::<autoxide_kernel::unstable::tenancy::SettingSystem>()?;
@@ -115,12 +108,7 @@ impl Module for OrganizationsModule {
         service.settings = Some(settings.as_ref().clone());
         context.usage_counter(&service::UNITS_LIMIT, Arc::new(service::UnitCounter))?;
         let service = Arc::new(service);
-        context.resource_type(profile::STORE, Arc::new(profile::StoreResolver))?;
         context.resource_type(unit_resource::UNIT, Arc::new(unit_resource::UnitResolver))?;
-        // Gợi ý tìm của website: cửa hàng công khai.
-        context.contribute::<dyn autoxide_kernel::unstable::suggest::SuggestSource>(Arc::new(
-            suggest::Stores(service.clone()),
-        ))?;
         // Khách mới bắt đầu với nút gốc.
         context.contribute::<dyn TenantSeed>(service.clone())?;
         context.routes(http::routes(service.clone()))?;

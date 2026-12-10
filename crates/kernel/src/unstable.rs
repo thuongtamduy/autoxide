@@ -25,16 +25,13 @@ pub use crate::security::{antispam, entitlement, idempotency, ip_hash, net, thro
 pub use crate::values::{email, phone, public_url, template};
 // Tính năng chưa chín.
 pub use crate::data::sync;
-pub use crate::ops::{connections, find, suggest, work};
+pub use crate::ops::{connections, find, work};
 
-/// Approval requests a module raises itself: activating an eligible role, a command that needs two people.
+/// Approval requests a module raises itself, e.g. activating an eligible role.
 /// The module records one with [`approvals::raise`] in its write transaction and acts on the event
 /// `kernel.approval_decided` ([`approvals::ApprovalDecided`]) of its own `kind`.
 pub mod approvals {
-    pub use crate::ops::approvals::{
-        ApprovalDecided, NamedApprovals, NewApproval, SecondPerson, SecondPersonCheck, decider,
-        raise, second_person, waiting, withdraw,
-    };
+    pub use crate::ops::approvals::{ApprovalDecided, NewApproval, decider, raise, withdraw};
 }
 
 /// The experimental part of the database layer: hand-written SQL ([`db::SqlQueries::sql`]) for the few queries the
@@ -59,7 +56,6 @@ pub mod migration {
 pub mod event {
     pub use crate::event::catalog::EventCatalog;
     pub use crate::event::dispatcher::{Dispatcher, MAX_ATTEMPTS};
-    pub use crate::event::signals::SignalTopics;
     pub use crate::event::stream::StreamHub;
 }
 
@@ -134,15 +130,13 @@ pub mod http {
     pub use crate::http::webhook::Webhook;
 }
 
-/// The experimental part of access control: the permission catalog and dual control, the authenticator a sign-in
+/// The experimental part of access control: the permission catalog, the authenticator a sign-in
 /// module publishes, OAuth access, step-up, sharing records. Checking permissions
 /// ([`crate::access::Principal`], [`crate::access::Permission`]) stays in [`crate::access`].
 pub mod access {
     pub use crate::ops::shares::{KeyShares, Shares};
     pub use crate::security::access::authenticator::Authenticator;
-    pub use crate::security::access::catalog::{
-        DualControl, PermissionCatalog, PermissionConflict,
-    };
+    pub use crate::security::access::catalog::{PermissionCatalog, PermissionConflict};
     pub use crate::security::access::oauth::{
         AuthorizationServer, Credential, OAuthAccess, canonical_resource, scope_allows,
     };
@@ -159,15 +153,15 @@ pub mod mcp {
 }
 
 /// The experimental part of multi-tenancy: tenant administration, statuses and placements, the database registry,
-/// moving / splitting / merging tenants, sandboxes, distribution to child tenants, custom domains, sites, link
-/// tokens, organization-tree settings, and checking a return address against the tenant's domains. The stable part
-/// stays in [`crate::tenancy`].
+/// moving / splitting / merging tenants, sandboxes, custom domains, sites, link tokens and organization-tree
+/// settings. The stable part stays in [`crate::tenancy`].
 pub mod tenancy {
     pub use crate::data::tenancy::admin::view::{
         NewTenant, Placement, Tenant, TenantChanges, TenantFilter,
     };
     pub use crate::data::tenancy::admin::{TenantAdmin, require_platform};
     pub use crate::data::tenancy::config::TenancyConfig;
+    pub use crate::data::tenancy::country::parse_country;
     pub use crate::data::tenancy::directory::{DatabaseSweep, TenantDirectory};
     pub use crate::data::tenancy::domains::{
         CHALLENGE_PREFIX, CHALLENGE_VALUE_PREFIX, DOMAINS_MANAGE, DnsTxtLookup, DomainRecord,
@@ -194,11 +188,6 @@ pub mod tenancy {
         TenantRelocation, TenantRelocations,
     };
     pub use crate::data::tenancy::request::{SignedInTenant, TenantHint};
-    pub use crate::data::tenancy::residency::{Residency, parse_country};
-    pub use crate::data::tenancy::return_url::{
-        ReturnUrlProblem, check_return_url, invalid_return_origins,
-    };
-    pub use crate::data::tenancy::sample::SampleData;
     pub use crate::data::tenancy::sandbox::{
         NewSandbox, SANDBOXES_LIMIT, SANDBOXES_MANAGE, SANDBOXES_READ, Sandbox, TenantKind,
         TenantSandboxes,
@@ -208,7 +197,7 @@ pub mod tenancy {
         OrgSettingStore, SettingRule, SettingSystem, SettingsView, StoredOrgSetting,
     };
     pub use crate::data::tenancy::settings::{
-        BUSINESS_MODEL, CONNECTION_GROUP, StaleReport, StaleSetting, StaleTenantSettings,
+        CONNECTION_GROUP, StaleReport, StaleSetting, StaleTenantSettings,
     };
     pub use crate::data::tenancy::site::{SITE_PARAM, Site, SiteQuery, site_not_found};
     pub use crate::data::tenancy::status::{
@@ -224,11 +213,6 @@ pub mod tenancy {
     /// Copying a tenant's configuration into a sandbox.
     pub mod sandbox {
         pub use crate::data::tenancy::sandbox::*;
-    }
-
-    /// Distributing shared records from a parent tenant to its child tenants.
-    pub mod distribution {
-        pub use crate::data::tenancy::distribution::*;
     }
 }
 

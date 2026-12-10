@@ -34,9 +34,6 @@ api-approval POST /api/v1/kernel/approvals/{id}/approve # chính bước duyệt
 
 # Dữ liệu nhỏ của chính người gọi, tạo lại được.
 api-approval DELETE /api/v1/me/flags/{key} # cờ giao diện của mình
-api-approval DELETE /api/v1/me/pins/{id} # ghim của mình
-api-approval DELETE /api/v1/me/views/{id} # bộ lọc đã lưu của mình
-api-approval DELETE /api/v1/me/work/{key}/snooze # bỏ hoãn việc của mình
 api-approval DELETE /api/v1/notifications/me/device-tokens/{id} # thiết bị nhận push của mình
 api-approval DELETE /api/v1/notifications/me/push-subscriptions/{id} # đăng ký push của mình
 

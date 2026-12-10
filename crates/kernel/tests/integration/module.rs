@@ -383,10 +383,7 @@ async fn module_nhan_database_va_khai_route() {
                     "/domains/allowed".to_owned(),
                     "/domains/{id}".to_owned(),
                     "/domains/{id}/verify".to_owned(),
-                    "/dual-control".to_owned(),
-                    "/dual-control/thresholds".to_owned(),
                     "/events/stream".to_owned(),
-                    "/events/ws".to_owned(),
                     "/find".to_owned(),
                     "/jobs".to_owned(),
                     "/jobs/{id}".to_owned(),
@@ -404,8 +401,6 @@ async fn module_nhan_database_va_khai_route() {
                     "/plans/{plan}".to_owned(),
                     "/records/types".to_owned(),
                     "/records/{kind}/{id}/activity".to_owned(),
-                    "/records/{kind}/{id}/notes".to_owned(),
-                    "/records/{kind}/{id}/notes/{note_id}".to_owned(),
                     "/relocations".to_owned(),
                     "/relocations/{id}".to_owned(),
                     "/sandbox/messages".to_owned(),
@@ -429,7 +424,6 @@ async fn module_nhan_database_va_khai_route() {
                     "/tenants/{id}/sandboxes".to_owned(),
                     "/tenants/{id}/settings".to_owned(),
                     "/tenants/{id}/settings/{name}".to_owned(),
-                    "/whats-new".to_owned(),
                     "/work".to_owned(),
                     "/work/counts".to_owned()
                 ],
@@ -441,14 +435,7 @@ async fn module_nhan_database_va_khai_route() {
                     "/can".to_owned(),
                     "/flags".to_owned(),
                     "/flags/{key}".to_owned(),
-                    "/permissions".to_owned(),
-                    "/pins".to_owned(),
-                    "/pins/order".to_owned(),
-                    "/pins/{id}".to_owned(),
-                    "/views".to_owned(),
-                    "/views/{id}".to_owned(),
-                    "/work/{key}/assign".to_owned(),
-                    "/work/{key}/snooze".to_owned()
+                    "/permissions".to_owned()
                 ]
             ]
         );
@@ -517,7 +504,6 @@ async fn module_thay_danh_muc_permission_cua_moi_module() {
                 "kernel.tenants.read",
                 "kernel.tenants.relocate",
                 "kernel.usage.read",
-                "kernel.views.share",
                 "notes.write"
             ]
         );

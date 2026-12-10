@@ -19,7 +19,7 @@
 //! - Hai chiều: *request* (bản mới phải nhận mọi thứ bản cũ nhận) và *response* (bản mới chỉ trả thứ
 //!   bản cũ đã hứa).
 //! - Nullable hai cách viết (`type: [X, "null"]`, `oneOf: [X, {type: null}]`) là một; `allOf` gộp.
-//! - Lỗi (4xx, 5xx, `default`): `application/json` và `application/problem+json` là một (B4).
+//! - Lỗi (4xx, 5xx, `default`): `application/json` và `application/problem+json` là một.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt;
@@ -154,7 +154,7 @@ fn hint(rule: &str, detail: &str) -> String {
             "Values the old version accepted are now refused. Keep accepting them, or add a new tool."
         }
         "operation.sign_in_required" | "operation.end_users_removed" => {
-            "Callers that used it without signing in (or as a buyer) now fail. Keep it open to them, or add a new \
+            "Callers that used it without signing in (or as an end user) now fail. Keep it open to them, or add a new \
              endpoint."
         }
         "operation.approval_added" => {

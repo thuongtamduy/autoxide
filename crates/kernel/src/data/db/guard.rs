@@ -538,7 +538,7 @@ mod tests {
         assert_eq!(postgres(cast, &[uuid(TENANT)]), None);
     }
 
-    // Bốn câu kiểm độc lập dò ra (PR #624): mỗi lần dùng bảng phải có vế lọc riêng, kể cả khi cùng một bảng.
+    // Bốn câu kiểm độc lập dò ra: mỗi lần dùng bảng phải có vế lọc riêng, kể cả khi cùng một bảng.
     #[test]
     fn moi_lan_dung_bang_phai_loc_rieng() {
         let t = || uuid(TENANT);
@@ -573,7 +573,7 @@ mod tests {
         assert_eq!(sqlite(nothing, &[uuid(OTHER), t()]), None);
     }
 
-    // Bộ câu dò của kiểm độc lập lần 2 (PR #624): 10 câu phải bị chặn, 1 câu (EXISTS sang bảng khác) cũng bị chặn; mỗi
+    // Bộ câu dò của kiểm độc lập lần 2: 10 câu phải bị chặn, 1 câu (EXISTS sang bảng khác) cũng bị chặn; mỗi
     // câu thử với cả cách viết tham số của SQLite (`?`) và Postgres (`$n`).
     #[test]
     fn bo_cau_do_kiem_doc_lap() {
@@ -637,7 +637,7 @@ mod tests {
         }
     }
 
-    // Kiểm độc lập lần 3 (PR #624): gán `tenant_id` trong SET không phải lọc; tên viết hoa; vị trí giá trị của INSERT.
+    // Kiểm độc lập lần 3: gán `tenant_id` trong SET không phải lọc; tên viết hoa; vị trí giá trị của INSERT.
     #[test]
     fn gan_trong_set_va_vi_tri_insert_khong_lua_duoc() {
         let t = || uuid(TENANT);

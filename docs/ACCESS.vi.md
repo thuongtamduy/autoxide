@@ -67,7 +67,7 @@ hiện họ chưa có ở đó (403 `organizations.move_widens_access`).
 OAuth). Không thoả thì phần cấp của membership đó bị bỏ, người gọi thấy `permission_denied` với `reason: missing`.
 Có điều kiện IP mà không biết IP người gọi thì coi là không thoả. Luật tự động chạy thay người dùng xét `hours` theo
 lúc chạy (không xét `allowed_ips`: việc chạy ngầm không có địa chỉ máy khách); việc xét VỀ một người chứ không phải do
-họ làm (giao việc, nhắc tên, người mời hay chủ token SCIM còn giữ role) coi điều kiện là thoả. Nhân sự nền tảng vào
+họ làm (người mời hay chủ token SCIM còn giữ role) coi điều kiện là thoả. Nhân sự nền tảng vào
 khách bằng lần cấp hỗ trợ phải thoả điều kiện của membership của chính họ ở khách nền tảng. Người có membership có
 điều kiện không tự cấp role hay tự đổi điều kiện của mình (403 `auth.own_conditions`).
 
@@ -101,10 +101,7 @@ chủ). Chủ mất permission thì key mất ngay ở request kế.
   `POST /api/v1/kernel/approvals/{id}/approve`; agent gửi lại đúng y request kèm `Autoxide-Approval: <id>`. Một lần
   duyệt = một lần chạy, hiệu lực 24 giờ, chỉ cho đúng credential đã xin (sai → 409 `kernel.approval_invalid`). Lần chạy
   đã duyệt không với xa hơn lúc agent xin: chủ key được nới phạm vi trong lúc chờ thì permission của lệnh vẫn giữ phạm vi
-  đã được duyệt. Lệnh còn cần người thứ hai thì trả 202 lần nữa kèm yêu cầu thứ hai: khi nó được duyệt, gửi lại request
-  nêu cả hai, cách nhau dấu phẩy (`Autoxide-Approval: <yêu cầu của agent>, <yêu cầu người thứ hai>`, đọc tối đa 4 ID);
-  bản duyệt agent không bị dùng mất trong lúc lệnh chờ, gửi lại khi người thứ hai chưa quyết thì nhận 202 với đúng yêu
-  cầu đó. Tool MCP đánh dấu như vậy trả 403 `approval_required`: gọi bằng REST.
+  đã được duyệt. Tool MCP đánh dấu như vậy trả 403 `approval_required`: gọi bằng REST.
 
 ### AI agent và MCP
 
@@ -123,7 +120,7 @@ token mà `reauth` trả.
 Rủi ro `sensitive_data` **không** tự đòi: phần lớn permission đó là để *xem* dữ liệu cá nhân — người làm cả ngày, và
 client OAuth (không bao giờ có lần xác thực gần) vẫn phải đọc được. Việc trao quyền vào cho người khác thì service đòi
 rõ, REST và MCP như nhau: duyệt API key (`auth.api_keys.approve`), quyết yêu cầu duyệt do module tạo (vào hỗ trợ, kích
-hoạt role, lệnh hai người), đổi chế độ hỗ trợ, mở phiên "xem như", đổi cài đặt nhạy cảm của khách (`auth.step_up`,
+hoạt role), đổi chế độ hỗ trợ, mở phiên "xem như", đổi cài đặt nhạy cảm của khách (`auth.step_up`,
 `auth.step_up_permissions`, `auth.api_keys.require_approval`, kết nối nhà cung cấp). Luật tự động không bao giờ làm các
 việc đòi rõ này (403 `step_up_not_automatable`). Duyệt mọi lệnh của agent cũng đòi step-up (bản thân agent không bao
 giờ bị hỏi). Đặt mật khẩu đầu cho người khác (`PUT /users/{id}/password`), tắt đăng nhập hai bước của họ
@@ -133,14 +130,14 @@ link mail / tên miền (`auth.link.*`, `auth.passkey_rp_id` — nơi link đặ
 `auth.step_up_permissions`.
 
 **Trao quyền rủi ro cao cũng đòi step-up** (lỗi nêu `auth.roles.grant`). Role rủi ro cao là `admin` hay role có
-permission `destructive`, `money`, `sensitive_data` hoặc khách đánh dấu, hay permission duyệt của một lệnh hai người
+permission `destructive`, `money`, `sensitive_data` hoặc khách đánh dấu
 (rộng hơn khi tự dùng: tài khoản đồng phạm luôn qua được step-up bằng phiên mới của nó, nên chặn lúc trao). Hỏi khi một người: trao role đó (`PUT /users/{id}/roles`,
 `PUT /users/{id}/memberships` — cả khi chỉ "đủ điều kiện", hay đổi điều kiện / đổi "đủ điều kiện"), mời kèm role đó,
 thêm hay nới permission như vậy vào role hoặc bỏ cấm nó (`PUT /roles/{id}`, kể cả role chưa ai giữ: luật SCIM, OIDC có
 thể trỏ tới nó), bỏ `requires_mfa` của role đó, xoá hay gỡ role cấm permission như vậy, hay đặt luật kích hoạt của nó.
 Ánh xạ nhóm và token SCIM, nhà cung cấp OIDC, uỷ quyền, cấp quyền hỗ trợ của nền tảng, guardrail cần permission
 `destructive` nên luôn hỏi; đồng bộ SCIM và đăng nhập OIDC sau đó chạy theo luật đã lưu (không có người để hỏi). Luật nhóm SCIM cấp role mãi, nên người đặt luật phải cấp được role bằng quyền lâu dài của mình, không bằng role đủ điều kiện đang kích hoạt (403 `auth.role_beyond_you`). Chia
-sẻ bản ghi với quan hệ mang permission như vậy cũng hỏi. Cài đặt theo nút nới kiểm soát hai người
+sẻ bản ghi với quan hệ mang permission như vậy cũng hỏi. Cài đặt theo nút nới một kiểm soát
 (cài đặt module khai là như vậy) đòi step-up khi đổi, dời nút khi có cài đặt như vậy cũng hỏi (dời đổi giá trị kế
 thừa).
 
@@ -188,21 +185,17 @@ Gán role cho người dùng ở dạng **đủ điều kiện** (`eligible_role
   `admin` ở nút gốc; mỗi lần đăng nhập ghi event `auth.emergency_sign_in`. Code chỉ ghi event; báo mọi admin cần một bên
   nghe event (xem "Chưa làm").
 
-### Lệnh hai người và cặp quyền xung đột
+### Cặp quyền xung đột và hộp duyệt
 
-Module có thể khai lệnh cần người thứ hai. Khách có `kernel.settings.manage` đặt ngưỡng số tiền từ đó lệnh cần hai
-người, theo lệnh và tiền tệ: `PUT /api/v1/kernel/dual-control/thresholds` `{command, currency, amount_minor,
-effective_from?}` (step-up); `GET /api/v1/kernel/dual-control` liệt kê. Nâng ngưỡng chỉ có hiệu lực sau ≥ 24 giờ (422
-`too_soon`); chưa đặt ngưỡng = không cần người thứ hai; `amount_minor = 0` = mọi số tiền. Người tạo lệnh không tự duyệt
-(403 `kernel.approval_self`). Cặp permission module đánh dấu xung đột không bị chặn: lưu role giữ cả hai thì response
+Cặp permission module đánh dấu xung đột không bị chặn: lưu role giữ cả hai thì response
 có cảnh báo `conflicts` (chỉ tính permission role cấp, không tính permission role cấm; `reason` theo `Accept-Language`).
 
 **Hộp duyệt** (`/api/v1/kernel/approvals`, `GET`, `GET /{id}`, `POST /{id}/approve|reject`): chỉ người đăng nhập quyết
 định (không phải key hay agent); người duyệt giữ mọi permission của lệnh mà agent giữ, ít nhất rộng bằng người xin (không
 thì 403 `kernel.approval_out_of_scope`) — một grant phủ từng grant của agent, hay nhiều grant `unit` / `subtree` cùng phủ
 mọi nút của nhánh; `subtree` ở gốc khách phủ cả khách; grant `own` là bản ghi của chủ agent ở mọi đơn vị, nên chỉ `own`
-của cùng người ở cùng nút, hay phạm vi phủ cả cây, mới phủ được nó. Yêu cầu do module tạo (kích hoạt role, hai người,
-vào hỗ trợ) cần người của chính khách, vào trực tiếp, có step-up; kích hoạt role và yêu cầu vào hỗ trợ kiểm người
+của cùng người ở cùng nút, hay phạm vi phủ cả cây, mới phủ được nó. Yêu cầu do module tạo (kích hoạt role,
+vào hỗ trợ) cần người của chính khách, vào trực tiếp, có step-up, và không phải người xin (403 `kernel.approval_self`); kích hoạt role và yêu cầu vào hỗ trợ kiểm người
 duyệt theo quyền họ có lúc quyết (đã áp rào khách và điều kiện membership của request đó).
 
 ## 3. Nhân sự nền tảng vào dữ liệu của khách
@@ -270,8 +263,7 @@ pub(crate) const NOTES_WRITE: Permission =
 ```
 
 1. **Manifest**: `Manifest::new(…).permissions(all())` (`modules/notes/src/lib.rs`). Tuỳ chọn
-   `.conflicts([PermissionConflict::new(&A, &B, "lý do")])` và
-   `.dual_control([DualControl::new("module.command", "mô tả", &APPROVER).above_threshold()])`.
+   `.conflicts([PermissionConflict::new(&A, &B, "lý do")])`.
 2. **Endpoint**: `#[endpoint(get, path = "/", permission = "notes.read", …)]`. `permission = ["a.x", "b.y"]` = một
    trong số đó là đủ; `signed_in` = người đăng nhập nào cũng được; `public` = không cần đăng nhập; `approval = "agent"`
    = agent nhận 202. Thiếu khai báo là lỗi biên dịch. Handler nhận `principal: Principal`; doc của handler nêu permission.
@@ -296,9 +288,6 @@ event audit), không che ở handler; bọc `Tagged` đã che trong `version::Ma
 `Principal::grants()` không trả grant nào cho permission bị rào của API key "chỉ bản ghi đã chọn", nên module lọc danh sách
 bằng grant thay vì `scope_on` tự đóng (rào nút của key thì module vẫn tự áp).
 
-**Lệnh hai người**: trong service gọi `unstable::approvals::second_person(…)` với `SecondPersonCheck`; trả `NotNeeded`,
-`Pending(id)` hay `Approved`. Chưa module sản phẩm nào dùng.
-
 ## 5. Mã lỗi
 
 `code` ổn định (đều có trong [`error-codes.md`](error-codes.md) kèm câu tiếng Anh và tiếng Việt; đó là nơi tra mã).
@@ -318,7 +307,7 @@ bằng grant thay vì `scope_on` tự đóng (rào nút của key thì module v�
 | `auth.api_key_cannot_create_keys` / `…cannot_approve_keys` | 403 | key đòi quản lý key |
 | `auth.role_beyond_you`, `auth.target_has_more_permissions`, `auth.own_conditions`, `organizations.move_widens_access` | 403 | cấp hay tác động vượt quá điều mình giữ |
 | `auth.role_not_eligible`, `auth.role_activation_exists`, `auth.own_eligible_role` | 403 / 409 | luật kích hoạt role |
-| `kernel.approval_self` / `…_invalid` / `…_forbidden` / `…_decided` | 403 / 409 | luật duyệt (cả lệnh hai người) |
+| `kernel.approval_self` / `…_invalid` / `…_forbidden` / `…_decided` | 403 / 409 | luật duyệt |
 | `kernel.share_escalation`, `…_self_temporary`, `…_kind_unknown`, `…_object_not_found`, `…_not_found`, `…_busy` | 403 / 404 / 409 | chia sẻ |
 | `auth.support_access_disabled`, `auth.support_request_required`, `auth.support_request_closed`, `auth.support_duration_exceeded`, `auth.support_owner_only`, `auth.support_platform_only`, `auth.support_grant_legal_request` | 403 / 409 / 422 | vào hỗ trợ |
 | `auth.view_as_*` | 401 / 403 | xem như (chính mình, chủ khách, đồng ý, legal request, không cho phép, phiên kết thúc) |

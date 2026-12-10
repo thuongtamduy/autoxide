@@ -402,7 +402,7 @@ impl TextIndex for Trigram {
 
     // Cột khoá từ ngắn (vài từ): thống kê của cột cho Postgres ước đúng `LIKE '% từ%'` (đo 50k dòng: từ phổ biến đi
     // khoá chính ngược và dừng sớm, từ hiếm đi GIN, mọi câu ≤ 2 ms). Dạng `(cột || '')` làm mất thống kê: Postgres ước
-    // vài dòng, quét cả bảng rồi sắp (8–15 ms). Toàn văn dài của `kernel_search_docs` thì khác (ước sai, xem `narrow`).
+    // vài dòng, quét cả bảng rồi sắp (8–15 ms). Cột toàn văn dài thì khác (ước sai, xem `narrow`).
     fn planner_handles_word_keys(&self) -> bool {
         true
     }

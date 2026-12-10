@@ -27,18 +27,6 @@ pub(crate) const JOB_FINISHED: NotificationKind = NotificationKind::new(
     ),
 );
 
-/// Ai đó nhắc bạn trong ghi chú nội bộ trên một bản ghi.
-pub(crate) const MENTIONED: NotificationKind = NotificationKind::new(
-    Category::Transactional,
-    &[Channel::InApp],
-    NotificationTemplate::new(
-        "notifications.mentioned",
-        "You were mentioned in a note",
-        "You were mentioned in an internal note on {kind} {id}.",
-        "Mentioned in a note",
-    ),
-);
-
 /// Thông báo bảo mật của nền tảng (không tắt được).
 pub(crate) const PLATFORM_SECURITY_NOTICE: NotificationKind = NotificationKind::new(
     Category::Security,

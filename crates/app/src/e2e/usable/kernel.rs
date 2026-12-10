@@ -1,6 +1,6 @@
-//! Phần của kernel dùng được qua API như quản trị viên thật (cả SQLite và Postgres): module, ghi chú trên bản
+//! Phần của kernel dùng được qua API như quản trị viên thật (cả SQLite và Postgres): module, hoạt động của bản
 //! ghi, lệnh của agent chờ duyệt bị từ chối, khách mới, xuất dữ liệu, migration của placement, nhật ký request,
-//! sandbox. Loại bản ghi cho ghi chú và sandbox là của module thử [`trial`](super::trial).
+//! sandbox. Loại bản ghi cho hoạt động và sandbox là của module thử [`trial`](super::trial).
 
 use std::sync::Arc;
 
@@ -13,9 +13,9 @@ use super::kit::{ADMIN_PASSWORD, call_tool, drain, expect, id, owner_of, real_ap
 use super::trial;
 
 #[tokio::test]
-async fn module_ghi_chu_va_duyet_lenh_agent() {
+async fn module_hoat_dong_va_duyet_lenh_agent() {
     TestDatabase::run(async |test| {
-        // Ghi chú trên bản ghi cần một loại bản ghi khai với kernel: module thử `trial`.
+        // Hoạt động của bản ghi cần một loại bản ghi khai với kernel: module thử `trial`.
         let store = Arc::new(trial::Store::default());
         let module = trial::module(store.clone());
         let real = real_app_with(test, &[], |builder| builder.multi_tenant().module(module)).await;
@@ -27,10 +27,9 @@ async fn module_ghi_chu_va_duyet_lenh_agent() {
         call_tool(app, admin, "kernel.get_module", json!({"name": "notifications"})).await;
 
         let item = store.add(app.default_tenant().id(), "Hello");
-        let notes = format!("/api/v1/kernel/records/{}/{item}/notes", trial::ITEM);
-        expect(app, "POST", &notes, admin, Some(json!({"body": "Check the title"})), 201).await;
-        let listed = expect(app, "GET", &notes, admin, None, 200).await;
-        assert_eq!(listed["data"][0]["body"], "Check the title", "{listed}");
+        let activity = format!("/api/v1/kernel/records/{}/{item}/activity", trial::ITEM);
+        let listed = expect(app, "GET", &activity, admin, None, 200).await;
+        assert!(listed["data"].is_array(), "{listed}");
 
         // Agent (API key loại `agent`) xoá một tài khoản: chưa làm gì, thành yêu cầu duyệt; người duyệt từ chối.
         let account = NewAccount::new("gone@example.com".to_owned(), "Gone".to_owned());

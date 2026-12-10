@@ -41,7 +41,7 @@ pub(crate) fn routes(hub: StreamHub) -> OpenApiRouter {
 pub(crate) struct StreamQuery {
     /// Event names, comma-separated: `module.event`, or `module.*` for every streamable event of
     /// the module you may see. The module catalog lists each event's `stream_permission`.
-    #[param(example = "content.entry_published,comments.*")]
+    #[param(example = "notes.note_created,organizations.*")]
     names: String,
     /// Resume after this event id, for clients that cannot set the `Last-Event-ID` header.
     last_event_id: Option<String>,

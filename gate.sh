@@ -182,7 +182,7 @@ renice -n 10 -p $$ >/dev/null 2>&1 || true
 
 POSTGRES_IMAGE="${GATE_POSTGRES_IMAGE:-postgres:16-alpine}"
 S3_IMAGE="${GATE_S3_IMAGE:-motoserver/moto:5.2.5}"
-# Image gitleaks ghim theo digest ở một chỗ, CI đọc cùng dòng này (I-5).
+# Image gitleaks ghim theo digest ở một chỗ, CI đọc cùng dòng này: máy và CI không lệch phiên bản.
 GITLEAKS_IMAGE="${GATE_GITLEAKS_IMAGE:-$(sed -n 's/^FROM //p' .github/gitleaks/Dockerfile)}"
 CONTAINER=""
 S3_CONTAINER=""
@@ -310,7 +310,7 @@ if runs lint; then
   cargo xtask sdk --check
 
   # `sdk --check` chỉ so SDK với docs/openapi.json: kiểu SDK sinh ra mà hỏng (hay ví dụ TypeScript trong docs/guides
-  # gọi sai SDK) vẫn lọt tới CI (#517). Có Node thì kiểm kiểu như job `sdk` của CI: tách ví dụ của docs/guides rồi
+  # gọi sai SDK) vẫn lọt tới CI. Có Node thì kiểm kiểu như job `sdk` của CI: tách ví dụ của docs/guides rồi
   # `tsc --noEmit`. Gate nhanh chỉ chạy khi SDK, hợp đồng hay hướng dẫn đổi so với origin/main;
   # không có Node thì bỏ và nói rõ (CI vẫn chạy). Bản TypeScript thấp nhất cam kết hỗ trợ chỉ kiểm trên CI (cần tải
   # gói). Xoá ví dụ tách lần trước (ví dụ của khối đã xoá khỏi hướng dẫn không được nằm lại); cài lại node_modules khi

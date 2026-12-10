@@ -42,7 +42,7 @@ pub(crate) const CURRENCY: OrgSetting = OrgSetting::new(
 /// Ngôn ngữ của nút (thư gửi khách, giao diện mặc định).
 pub(crate) const LANGUAGE: OrgSetting = OrgSetting::new(
     "organizations.language",
-    "Language of the unit (`en` or `vi`): mails to its customers and its default interface \
+    "Language of the unit (`en` or `vi`): mails to its users and its default interface \
      language.",
 )
 .with_default("\"en\"")
@@ -60,10 +60,7 @@ pub(crate) const LANGUAGES: OrgSetting = OrgSetting::new(
 .checked(languages);
 
 pub(crate) fn all() -> Vec<OrgSetting> {
-    let mut all = vec![TIMEZONE, CURRENCY, LANGUAGE, LANGUAGES];
-    // Thương hiệu của website: kế thừa theo cây như mọi cài đặt.
-    all.extend(crate::storefront::settings());
-    all
+    vec![TIMEZONE, CURRENCY, LANGUAGE, LANGUAGES]
 }
 
 fn languages(value: &Value) -> Result<Value, String> {
@@ -95,7 +92,7 @@ fn time_zone(value: &Value) -> Result<Value, String> {
 
 fn currency(value: &Value) -> Result<Value, String> {
     let raw = text(value)?;
-    autoxide_kernel::money::Currency::parse(raw)
+    autoxide_kernel::currency::Currency::parse(raw)
         .map(|currency| Value::from(currency.code()))
         .map_err(|_| "must be an ISO 4217 currency code, e.g. `VND` or `USD`".to_owned())
 }

@@ -318,25 +318,6 @@
       "path": "placement check"
     },
     {
-      "arguments": [
-        {
-          "index": 2,
-          "multiple": false,
-          "name": "<country>",
-          "required": true,
-          "takes_value": true
-        },
-        {
-          "index": 1,
-          "multiple": false,
-          "name": "<name>",
-          "required": true,
-          "takes_value": true
-        }
-      ],
-      "path": "placement country"
-    },
-    {
       "arguments": [],
       "path": "placement list"
     },

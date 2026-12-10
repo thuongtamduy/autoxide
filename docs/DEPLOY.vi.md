@@ -599,7 +599,7 @@ báo về sau dạng báo cáo giao thư (DSN) và webhook báo dội của nhà
 
 ## CDN phía trước Autoxide
 
-Đọc công khai (`/api/v1/address/…`, `/api/v1/organizations/public/…`, và của module bạn dùng cache công khai
+Đọc công khai (`/api/v1/address/…`, và của module bạn dùng cache công khai
 của kernel) trả
 `Cache-Control: public, max-age=0, s-maxage=60, stale-while-revalidate=300`, một `ETag` và
 `Vary: Accept-Language, Accept-Encoding, Origin, autoxide-tenant`. CDN (Cloudflare, CloudFront, Fastly…) giữ
@@ -941,11 +941,6 @@ chạy từ placement mới và chỉ còn bản cũ chờ xoá.
 - `GET /api/v1/kernel/tenants/{id}/moves/{move_id}` cho biết `state` của lượt dời và `error` đã làm
   nó dừng. Lượt dời bắt đầu qua API được job của nó thử lại; bắt đầu một lượt khác khi một lượt
   đang chạy thì nhận `tenant_move_running`.
-
-**Nơi lưu dữ liệu.** Ghi nước đặt máy chủ của từng placement bằng `autoxide placement country <tên> VN`
-(`-` khi chưa rõ; `autoxide placement list` cho xem). Kernel giữ, theo từng khách, nước mà dữ liệu của khách
-phải ở; khách có yêu cầu đó không dời được sang placement ở nước khác hay chưa rõ nước: lượt dời trả
-`tenant_residency_violation`. Core không còn endpoint để đặt yêu cầu này (nó thuộc module `compliance` đã gỡ).
 
 ## Tách một nhánh thành khách riêng, và gộp khách
 
@@ -1673,5 +1668,4 @@ backup lấy trước khi nâng.
 - [ ] Đã cấu hình SMTP, để đặt lại mật khẩu và xác minh email chạy được
 - [ ] Backup theo lịch và chép sang máy khác; đã thử khôi phục một lần
 - [ ] `/health/ready` được hệ thống giám sát theo dõi
-- [ ] Đã ghi nước của placement (`autoxide placement country`) khi có khách buộc lưu dữ liệu tại Việt Nam, và
-      đặt `incident.alert_emails` để nhận nhắc hạn 72 giờ của sự cố
+- [ ] Đã đặt `incident.alert_emails` để nhận nhắc hạn 72 giờ của sự cố

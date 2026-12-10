@@ -54,31 +54,6 @@ pub(crate) struct Setting {
     pub updated_at: Timestamp,
 }
 
-/// Hồ sơ công khai của nút; khoá chính (`tenant_id`, `org_id`).
-#[derive(Record, Clone, Debug, PartialEq, Eq)]
-#[record(table = "organizations_profile", scope = tenant)]
-pub(crate) struct ProfileRow {
-    pub tenant_id: TenantKey,
-    pub org_id: Uuid,
-    pub public: bool,
-    pub position: i32,
-    pub display_name: Option<String>,
-    pub address_country: Option<String>,
-    pub address_province_code: Option<String>,
-    pub address_province_name: Option<String>,
-    pub address_commune_code: Option<String>,
-    pub address_commune_name: Option<String>,
-    pub address_line: Option<String>,
-    /// JSON: `[OpeningHours]`.
-    pub opening_hours: String,
-    /// JSON: `[SpecialDay]`.
-    pub special_days: String,
-    pub pickup: bool,
-    pub cover_media_id: Option<Uuid>,
-    pub updated_by: Option<Uuid>,
-    pub updated_at: Timestamp,
-}
-
 /// Nhóm nút ngoài cây; khoá chính (`tenant_id`, `id`).
 #[derive(Record, Clone, Debug, PartialEq, Eq)]
 #[record(table = "organizations_group", scope = tenant)]

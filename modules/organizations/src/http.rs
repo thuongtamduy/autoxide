@@ -40,7 +40,6 @@ pub(crate) fn routes(service: Arc<OrgService>) -> Routes {
         set_unit_setting,
         clear_unit_setting,
     ]
-    .merge(crate::http_profile::routes())
     .merge(crate::http_groups::routes())
     .with_state(service)
 }

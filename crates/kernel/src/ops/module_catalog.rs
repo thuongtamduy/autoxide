@@ -61,16 +61,12 @@ pub(crate) struct ModuleCatalog {
     work: crate::ops::work::WorkSources,
     /// Registry of cross-module search sources.
     finders: crate::ops::find::FinderSources,
-    /// Registry of search-suggestion sources for the website.
-    suggestions: crate::ops::suggest::SuggestSources,
     /// How to test outgoing connections.
     probes: crate::ops::connections::ConnectionProbes,
     /// Record kinds that can be shared.
     shareables: crate::ops::shares::Shareables,
     /// Per-record history, published by the audit-log module; filled after every module has started.
     history: crate::ops::records::HistorySlot,
-    /// WebSocket signal topics that modules contribute, filled after every module has started.
-    signal_topics: crate::event::signals::SignalTopicsSlot,
     /// The gathered navigation registry.
     navigation: Arc<OnceLock<crate::module::navigation::NavigationCatalog>>,
 }
@@ -127,14 +123,6 @@ impl ModuleCatalog {
 
     pub(crate) fn finder_sources(&self) -> crate::ops::find::FinderSources {
         self.finders.clone()
-    }
-
-    pub(crate) fn suggest_sources(&self) -> crate::ops::suggest::SuggestSources {
-        self.suggestions.clone()
-    }
-
-    pub(crate) fn signal_topics(&self) -> crate::event::signals::SignalTopicsSlot {
-        self.signal_topics.clone()
     }
 
     pub(crate) fn history(&self) -> crate::ops::records::HistorySlot {
@@ -253,7 +241,7 @@ pub(crate) struct ModuleInfo {
 /// A feature a plan can turn on or off.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 pub(crate) struct ModuleFeature {
-    #[schema(example = "content.ai_suggestions")]
+    #[schema(example = "notes.export")]
     key: String,
     description: String,
 }

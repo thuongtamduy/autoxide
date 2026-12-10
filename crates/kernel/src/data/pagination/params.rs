@@ -102,7 +102,7 @@ mod tests {
     use super::*;
 
     // Mỗi tham số có `description` ở parameter (Swagger UI / Scalar đọc chỗ này); `order` là enum chuỗi thuần,
-    // có `default` khi kiểu query có mặc định cố định. Dạng `allOf` làm SDK TypeScript hỏng kiểu (CI #517).
+    // có `default` khi kiểu query có mặc định cố định. Dạng `allOf` làm SDK TypeScript hỏng kiểu.
     #[test]
     fn tham_so_trang_co_mo_ta_va_order_la_enum_chuoi_thuan() {
         let check = |params: Vec<Parameter>, default: Option<&str>, description: &str| {

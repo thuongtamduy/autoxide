@@ -394,7 +394,6 @@ impl TenantRelocations {
             created_at: at,
             updated_at: at,
             read_only: false,
-            data_residency: prepared.source.data_residency.clone(),
         })
         .exec()
         .await?;
