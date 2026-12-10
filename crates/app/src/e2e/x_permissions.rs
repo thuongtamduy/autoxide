@@ -1,4 +1,4 @@
-//! PT-13: `x-permissions` của mỗi operation khớp chỗ service kiểm. App dựng KHÔNG có lớp permission của kernel
+//! `x-permissions` của mỗi operation khớp chỗ service kiểm. App dựng KHÔNG có lớp permission của kernel
 //! (`without_permission_gate`) để thấy service tự nhận gì. Với mỗi permission `P` mà một module khai, một tài khoản
 //! chỉ có `P` gọi mọi operation của cùng module mà `P` KHÔNG nằm trong `x-permissions`: service phải từ chối (403
 //! `permission_denied`). Trả gì khác nghĩa là service nhận `P` mà tài
@@ -102,7 +102,7 @@ async fn x_permissions_khop_cho_service_kiem() {
                 let module = module_of(first);
                 let hides = operation.get("x-hides-existence") == Some(&json!(true));
                 let mut probe = probe(&document, method, path, operation);
-                // `limit=0` (cố ý sai, cho bài thứ tự PT-14) làm service không có lớp permission trả 422 trước khi
+                // `limit=0` (cố ý sai, cho bài kiểm quyền trước dữ liệu) làm service không có lớp permission trả 422 trước khi
                 // kiểm quyền: bỏ đi để danh sách cũng được dò.
                 probe.uri = probe.uri.replace("?limit=0&", "?").replace("?limit=0", "").replace("&limit=0", "");
                 // Lượt có kết luận: service từ chối bằng 403 `permission_denied` (đã tới bước kiểm quyền), hay nhận.
@@ -151,7 +151,7 @@ async fn x_permissions_khop_cho_service_kiem() {
     .unwrap();
 }
 
-/// PT-14: người không có permission nào nhận 403 `permission_denied` TRƯỚC mọi bước kiểm khác — kể cả khi request
+/// Người không có permission nào nhận 403 `permission_denied` TRƯỚC mọi bước kiểm khác — kể cả khi request
 /// thiếu `If-Match`, thân sai và ID không có: không học được endpoint cần `ETag`, trường nào sai hay bản ghi nào tồn
 /// tại. (Operation khai `x-hides-existence` thì 404 cũng được.) `HEAD` của operation `GET` cũng vậy; người chưa đăng
 /// nhập nhận 401 trước mọi bước kiểm dữ liệu.

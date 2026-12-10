@@ -2,15 +2,11 @@
 //!
 //! - bản xuất dữ liệu cá nhân (`GET /api/v1/auth/me/export`) có phần của mọi module giữ dữ liệu của người đó; xoá tài
 //!   khoản (`auth`) thì module khác (`notes`, thêm cạnh mọi module của binary) xoá phần của người đó;
-//! - khách buộc lưu dữ liệu tại Việt Nam: dời sang placement ở nước khác bị chặn
-//!   (`tenant_residency_violation`);
 //! - sổ thời hạn lưu của kernel có mục của các module giữ lại.
 
 use autoxide_auth::api::{Accounts, NewAccount};
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::event::Actor;
 use autoxide_kernel::privacy::{DataCategory, Keep};
-use autoxide_kernel::unstable::tenancy::TenantMoves;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
@@ -106,41 +102,6 @@ async fn xoa_tai_khoan_xoa_ghi_chu_va_ban_xuat_co_moi_module() {
         let (status, notes) = call(&app, Method::GET, "/notes", "staff", None).await;
         assert_eq!(status, StatusCode::OK, "{notes}");
         assert_eq!(notes["data"], json!([]), "{notes}");
-        let _ = std::fs::remove_dir_all(&dir);
-    })
-    .await
-    .unwrap();
-}
-
-#[tokio::test]
-async fn khach_luu_tai_viet_nam_khong_doi_sang_placement_nuoc_khac() {
-    TestDatabase::run(async |test| {
-        let dir = std::env::temp_dir().join(format!("autoxide-residency-{}", Uuid::now_v7()));
-        let app = app(test, &dir).await;
-        let acme = app.tenant("acme").await.unwrap();
-        let placements = autoxide_host::tenancy::placements(app.modules(), app.registry()).unwrap();
-        placements.set_country("main", Some("VN")).await.unwrap();
-        placements.set_country("abroad", Some("SG")).await.unwrap();
-        // Không còn REST đặt yêu cầu lưu trữ (module `compliance` đã gỡ): đặt thẳng qua sổ của kernel.
-        let set = app.registry().set_residency(acme.id(), Some("vn")).await.unwrap();
-        assert_eq!(set.required.as_deref(), Some("VN"));
-        assert!(set.compliant());
-        // Yêu cầu nước mà placement hiện tại không ở: từ chối, không ghi gì.
-        let error = app.registry().set_residency(acme.id(), Some("SG")).await.unwrap_err();
-        assert_eq!(error.code(), "tenant_residency_violation");
-        assert_eq!(
-            app.registry().residency(acme.id()).await.unwrap().required.as_deref(),
-            Some("VN")
-        );
-
-        let moves = app.api::<TenantMoves>().unwrap();
-        let error = moves.start(Actor::system(), "acme", "abroad", false, false).await.unwrap_err();
-        assert_eq!(error.code(), "tenant_residency_violation");
-        // Bỏ yêu cầu thì dời được (lượt dời không còn bị chặn vì nơi lưu).
-        app.registry().set_residency(acme.id(), None).await.unwrap();
-        let plan =
-            moves.plan("acme", "abroad", false, autoxide_kernel::i18n::Language::En).await.unwrap();
-        assert!(plan.blocking.iter().all(|blocker| blocker.code != "tenant_residency_violation"));
         let _ = std::fs::remove_dir_all(&dir);
     })
     .await

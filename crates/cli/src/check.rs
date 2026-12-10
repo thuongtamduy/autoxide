@@ -335,13 +335,13 @@ mod tests {
     #[test]
     fn ten_crate_autoxide_khac_ten_module_bi_bao() {
         let manifest =
-            "[package]\nname = \"autoxide-orders\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
+            "[package]\nname = \"autoxide-notebooks\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
         let dir = crate_with(&[("Cargo.toml", manifest), ("src/lib.rs", LIB)]);
-        let found = metadata_name(&dir, "autoxide-orders", "bookmarks").unwrap();
-        let same = metadata_name(&dir, "autoxide-orders", "orders").unwrap();
+        let found = metadata_name(&dir, "autoxide-notebooks", "bookmarks").unwrap();
+        let same = metadata_name(&dir, "autoxide-notebooks", "notebooks").unwrap();
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(found.len(), 1, "{found:?}");
-        assert!(found[0].message.contains("`orders_`"), "{}", found[0].message);
+        assert!(found[0].message.contains("`notebooks_`"), "{}", found[0].message);
         assert!(same.is_empty(), "{same:?}");
     }
 

@@ -27,8 +27,8 @@ use minijinja::value::{Serde, Value as JinjaValue};
 use minijinja::{AutoEscape, Environment, ErrorKind as JinjaErrorKind};
 
 use crate::config::{ConfigReader, Invalid, Setting};
+use crate::currency::Currency;
 use crate::error::{Error, ErrorKind, FieldError};
-use crate::money::Currency;
 
 /// Maximum length of one template, in bytes.
 pub(crate) const MAX_BYTES: Setting = Setting::new(

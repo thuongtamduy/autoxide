@@ -30,7 +30,6 @@ const KERNEL_PERMISSIONS: &[&str] = &[
     "kernel.data.export",
     "kernel.tenants.delete",
     "kernel.jobs.read",
-    "kernel.views.share",
     "kernel.jobs.manage",
     "kernel.devtools.read",
     "kernel.devtools.manage",

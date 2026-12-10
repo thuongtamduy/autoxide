@@ -1,4 +1,4 @@
-//! Nhận lời mời khi gói đã hết chỗ nhân sự (`auth.members`, kiểm thử bảo mật vòng 2): bị từ chối thì KHÔNG ghi gì —
+//! Nhận lời mời khi gói đã hết chỗ nhân sự (`auth.members`): bị từ chối thì KHÔNG ghi gì —
 //! không tạo tài khoản, không lưu mật khẩu (đăng nhập bằng nó không được), không tiêu token (gói thêm chỗ rồi nhận
 //! lại bằng chính token đó được). Chạy trên cả SQLite và Postgres.
 //!

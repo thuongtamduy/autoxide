@@ -97,7 +97,6 @@ mod timeout;
 pub(crate) mod upload;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub(crate) mod webhook;
-pub(crate) mod ws;
 
 use timeout::timed_out;
 pub(crate) use timeout::{CallDeadline, not_started};

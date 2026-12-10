@@ -148,7 +148,6 @@ pub struct StartContext<'a> {
     resources: &'a crate::resource::ResourceDirectory,
     work: &'a crate::ops::work::WorkSources,
     finders: &'a crate::ops::find::FinderSources,
-    suggestions: &'a crate::ops::suggest::SuggestSources,
     probes: &'a crate::ops::connections::ConnectionProbes,
     shareables: &'a crate::ops::shares::Shareables,
     resource_events: &'a [crate::resource::ResourceEvent],
@@ -321,36 +320,6 @@ impl StartContext<'_> {
         self.resources.register(self.module, kind, resolver)
     }
 
-    /// The (shared) registry of suggestion sources: the module serving the suggestion endpoint holds it.
-    /// Sources of modules registered later are still present at query time.
-    pub(crate) fn suggest_sources(&self) -> crate::ops::suggest::SuggestSources {
-        self.suggestions.clone()
-    }
-
-    /// Declares the module's searchable document kind: `kind.kind` is `<module>.<kind>`,
-    /// `source` reads documents from the module's tables. When a record changes, call
-    /// `SearchIndex::enqueue` inside the change's transaction (obtained with
-    /// `context.require::<SearchIndex>()`); a job syncs after commit.
-    #[cfg(feature = "unstable")]
-    pub fn search_documents(
-        &mut self,
-        kind: crate::search::SearchKind,
-        source: Arc<dyn crate::search::SearchSource>,
-    ) -> Result<(), Error> {
-        self.require::<crate::search::SearchIndex>()?.register(self.module, kind, source)
-    }
-
-    /// Adds a search engine named `name` (an external engine module such as Meilisearch); used when
-    /// `AUTOXIDE_SEARCH_BACKEND = name`. Business modules need no changes.
-    #[cfg(feature = "unstable")]
-    pub fn search_backend(
-        &mut self,
-        name: &str,
-        backend: Arc<dyn crate::search::SearchBackend>,
-    ) -> Result<(), Error> {
-        self.require::<crate::search::SearchIndex>()?.add_backend(name, backend)
-    }
-
     /// Lets records of the module's kind `kind` be shared: `target` finds a record's unit and owner.
     /// The module then checks access with `Principal::check_on` / `require_on` / `scope_on` (which also count
     /// the records' shares) and removes a deleted record's shares with `Shares::forget_object`.
@@ -441,9 +410,9 @@ impl StartContext<'_> {
     /// at most once.
     ///
     /// It is also the one way to plug into the kernel's extension points: initial data for a new tenant
-    /// (`dyn TenantSeed`), sample data (`dyn SampleData`), sandbox copy (`dyn SandboxCopy`), personal data
+    /// (`dyn TenantSeed`), sandbox copy (`dyn SandboxCopy`), personal data
     /// (`dyn PersonalData`), data processors (`dyn DataProcessors`), relocation switch hooks (`dyn SwitchHook`),
-    /// work inbox, find, suggestions and connection probes — see the table in the `module::contribute` source,
+    /// work inbox, find and connection probes — see the table in the `module::contribute` source,
     /// and `docs/MODULE_GUIDE.md`.
     ///
     /// Always name the trait: `contribute::<dyn Trait>(…)`. Without it the compiler picks the concrete type

@@ -49,7 +49,7 @@ Token:
 - Client làm thay người dùng, loại người gọi `agent`, không bao giờ vượt quá permission đã duyệt **và** quyền hiện tại của người đó. Người dùng mất một permission thì client cũng mất.
 - `tools/list` chỉ hiện tool mà lần duyệt cho phép. Gọi thứ người dùng có quyền nhưng chưa duyệt cho client thì nhận `403` với `WWW-Authenticate: Bearer error="insufficient_scope", scope="…"`, để client xin thêm.
 
-Chỉ tài khoản nhân sự được duyệt client (khách mua hàng thì không). Lần duyệt thuộc về khách (tenant) mà người dùng đang đăng nhập ở trang consent.
+Chỉ tài khoản nhân sự được duyệt client (tài khoản người dùng cuối thì không). Lần duyệt thuộc về khách (tenant) mà người dùng đang đăng nhập ở trang consent.
 
 ## 3. Trang consent của giao diện
 

@@ -72,8 +72,8 @@ units below it that they do not hold there now (403 `organizations.move_widens_a
 (sessions, API keys of the owner, OAuth). If one fails, the grants of that membership are simply dropped, so
 the caller sees `permission_denied` with `reason: missing`. With an IP condition and an unknown client IP the
 condition fails. An automation rule running as the user checks the `hours` at the time it runs (not
-`allowed_ips`: a run has no client address); checks about a user rather than by them (assigning, mentioning,
-an inviter or a SCIM token owner still holding a role) count the conditions as met. Platform staff entering a
+`allowed_ips`: a run has no client address); checks about a user rather than by them (an
+inviter or a SCIM token owner still holding a role) count the conditions as met. Platform staff entering a
 tenant with a support grant must meet the conditions of their own memberships in the platform tenant. A user
 with conditional memberships cannot give themselves roles or change their own conditions (403
 `auth.own_conditions`).
@@ -109,12 +109,8 @@ and depth as the owner). If the owner loses a permission the key loses it on the
   permissions approves it (`POST /api/v1/kernel/approvals/{id}/approve`); the agent then repeats the identical
   request with `Autoxide-Approval: <id>`. One approval = one run, valid 24 hours, for that credential only
   (409 `kernel.approval_invalid` otherwise). The approved run reaches no further than the agent did when it asked:
-  if its owner was given a wider scope meanwhile, the command's permissions keep the scope that was approved. A
-  command that also needs a second person answers 202 again with that second request: once it is approved, repeat
-  the request naming both, comma-separated (`Autoxide-Approval: <agent request>, <second-person request>`, at most
-  4 ids read); the agent's approval is not used up while the command waits, and resending before the second person
-  decides answers 202 with the same request. MCP tools marked this way answer 403
-  `approval_required`: call REST.
+  if its owner was given a wider scope meanwhile, the command's permissions keep the scope that was approved. MCP
+  tools marked this way answer 403 `approval_required`: call REST.
 
 ### AI agents and MCP
 
@@ -134,8 +130,7 @@ authentication: sign-in or `POST /api/v1/auth/me/reauth` (`method`: `password`, 
 Risk `sensitive_data` alone does **not** ask: most such permissions are for *seeing* personal data, which people
 do all day and OAuth clients (which never have a recent authentication) must still be able to do. Actions that
 hand access to someone else ask explicitly in the service, for REST and MCP alike: approving an API key
-(`auth.api_keys.approve`), deciding a module-raised approval (support access, role activation, two-person
-commands), changing the support access mode, opening a view-as session, changing sensitive tenant settings
+(`auth.api_keys.approve`), deciding a module-raised approval (support access, role activation), changing the support access mode, opening a view-as session, changing sensitive tenant settings
 (`auth.step_up`, `auth.step_up_permissions`, `auth.api_keys.require_approval`, provider connections). An automation
 rule never does these explicitly-asked actions (403 `step_up_not_automatable`). Approving any agent command also
 needs step-up (the agent itself is never asked). Setting another user's first password
@@ -146,9 +141,8 @@ personal data; `webhooks.manage` is `sensitive_data`) and changing `kernel.publi
 their permissions to `auth.step_up_permissions`.
 
 **Giving high-risk access needs step-up too** (the error names `auth.roles.grant`). A role is high-risk when it is
-`admin` or holds a `destructive`, `money`, `sensitive_data` or tenant-marked permission, or the approver permission
-of a two-person command (wider than for using it yourself: an accomplice account always passes step-up with its own
-new session, so the check is at giving). Asked when a person: gives such a role
+`admin` or holds a `destructive`, `money`, `sensitive_data` or tenant-marked permission (wider than for using it
+yourself: an accomplice account always passes step-up with its own new session, so the check is at giving). Asked when a person: gives such a role
 (`PUT /users/{id}/roles`, `PUT /users/{id}/memberships` — also as eligible, or changing its conditions or
 eligibility), invites with it, adds or widens such a permission in a role or lifts a ban on one
 (`PUT /roles/{id}`, even if nobody holds the role yet: SCIM and OIDC rules may point at it), drops `requires_mfa`
@@ -156,7 +150,7 @@ of such a role, deletes or takes away a role that bans such a permission, or set
 mappings and tokens, OIDC providers, delegations, platform support grants and guardrails need a `destructive`
 permission, so they always ask; SCIM syncs and OIDC sign-ins then follow the saved rules (no person to ask). A SCIM group mapping gives its role for good, so whoever sets one must be able to give the role with their lasting permissions, not through an activated eligible role (403 `auth.role_beyond_you`).
 Sharing a record with a relation that carries such a permission asks too. Per-unit settings that loosen a
-two-person control (settings a module declares as such) need step-up to change, and so does moving a unit while
+control (settings a module declares as such) need step-up to change, and so does moving a unit while
 such settings exist (it changes inherited values).
 
 Tenant settings (`PUT /api/v1/kernel/settings/{name}`, `kernel.settings.manage` at the root):
@@ -207,14 +201,9 @@ Give a user a role as **eligible** (`eligible_role_ids` in the membership): it g
   holds `admin` at the root; each sign-in writes `auth.emergency_sign_in`. The code only writes the event;
   telling every admin needs a listener (see "Not built yet").
 
-### Two-person commands and conflicting permissions
+### Conflicting permissions and the approvals inbox
 
-A module can declare a command that needs a second person. A tenant with `kernel.settings.manage` sets the
-amount above which it does, per command and currency: `PUT /api/v1/kernel/dual-control/thresholds`
-`{command, currency, amount_minor, effective_from?}` (step-up); `GET /api/v1/kernel/dual-control` lists them.
-Raising a threshold takes effect only ≥ 24 hours later (422 `too_soon`); no threshold set = no second person
-needed; `amount_minor = 0` = every amount. The requester cannot approve (403 `kernel.approval_self`). Pairs of
-permissions a module marks as conflicting do not block: saving a role that holds both returns a `conflicts`
+Pairs of permissions a module marks as conflicting do not block: saving a role that holds both returns a `conflicts`
 warning in the response (only permissions the role grants count, not ones it denies; the `reason` follows
 `Accept-Language`).
 
@@ -223,8 +212,9 @@ person decides (not a key or agent); the decider holds every one of the command'
 widely as the requester (403 `kernel.approval_out_of_scope` otherwise) — one grant covering each of the agent's grants, or
 several `unit` / `subtree` grants covering every unit of its branch together; `subtree` at the tenant's root covers
 the whole tenant; an `own` grant means the agent owner's records at every unit, so only the same person's `own`
-at that unit, or a reach over the whole tree, covers it. Module-raised requests (role activation, two-person,
-support access) need a person of the same tenant, entered directly, with step-up; a role activation or a support
+at that unit, or a reach over the whole tree, covers it. Module-raised requests (role activation,
+support access) need a person of the same tenant, entered directly, with step-up, and not the requester (403
+`kernel.approval_self`); a role activation or a support
 request is checked against the permissions the approver held when deciding (guardrail and membership conditions of that request
 applied).
 
@@ -296,8 +286,7 @@ pub(crate) const NOTES_WRITE: Permission =
 ```
 
 1. **Manifest**: `Manifest::new(…).permissions(all())` (`modules/notes/src/lib.rs`). Optionally
-   `.conflicts([PermissionConflict::new(&A, &B, "why")])` and
-   `.dual_control([DualControl::new("module.command", "description", &APPROVER).above_threshold()])`.
+   `.conflicts([PermissionConflict::new(&A, &B, "why")])`.
 2. **Endpoint**: `#[endpoint(get, path = "/", permission = "notes.read", …)]`. `permission = ["a.x", "b.y"]` =
    any one of them; `signed_in` = any signed-in user; `public` = no sign-in; `approval = "agent"` = agents get
    202. Missing the declaration is a compile error. The handler takes `principal: Principal`; its doc says
@@ -323,9 +312,6 @@ registered with `StartContext::shareable(kind, target)` in `start`; `ShareTarget
 `Principal::grants()` returns no grant for a fenced permission of an API key "for selected records only", so a module
 listing by grants instead of `scope_on` fails closed (it still applies the key's unit fence itself).
 
-**Two-person command**: in the service call `unstable::approvals::second_person(…)` with a
-`SecondPersonCheck`; it returns `NotNeeded`, `Pending(id)` or `Approved`. No product module uses it yet.
-
 ## 5. Error codes
 
 Stable `code`s (all in [`error-codes.md`](error-codes.md) with English and Vietnamese text; the one place to look
@@ -346,7 +332,7 @@ up a code).
 | `auth.api_key_cannot_create_keys` / `…cannot_approve_keys` | 403 | a key tried to manage keys |
 | `auth.role_beyond_you`, `auth.target_has_more_permissions`, `auth.own_conditions`, `organizations.move_widens_access` | 403 | giving or acting beyond what you hold |
 | `auth.role_not_eligible`, `auth.role_activation_exists`, `auth.own_eligible_role` | 403 / 409 | role activation rules |
-| `kernel.approval_self` / `…_invalid` / `…_forbidden` / `…_decided` | 403 / 409 | approval rules (also the two-person command) |
+| `kernel.approval_self` / `…_invalid` / `…_forbidden` / `…_decided` | 403 / 409 | approval rules |
 | `kernel.share_escalation`, `…_self_temporary`, `…_kind_unknown`, `…_object_not_found`, `…_not_found`, `…_busy` | 403 / 404 / 409 | sharing |
 | `auth.support_access_disabled`, `auth.support_request_required`, `auth.support_request_closed`, `auth.support_duration_exceeded`, `auth.support_owner_only`, `auth.support_platform_only`, `auth.support_grant_legal_request` | 403 / 409 / 422 | support access |
 | `auth.view_as_*` | 401 / 403 | view-as (self, owner, consent, legal request, not allowed, session ended) |

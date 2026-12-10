@@ -555,7 +555,7 @@ async fn subscription_optional_khong_loi_khoi_dong() {
     .unwrap();
 }
 
-/// PT-17: lệnh dừng tới khi còn tồn đọng lớn thì bộ phát dừng sau lượt đang chạy, không giao hết rồi mới dừng (trước
+/// Lệnh dừng tới khi còn tồn đọng lớn thì bộ phát dừng sau lượt đang chạy, không giao hết rồi mới dừng (trước
 /// đây tiến trình sống thêm hàng chục giây sau SIGTERM). Event chưa giao nằm lại cho lần chạy sau.
 #[tokio::test]
 async fn lenh_dung_khong_doi_giao_het_ton_dong() {

@@ -115,7 +115,7 @@ async fn seed(app: &TestApp) -> Seeded {
     .await;
     insert(
         db,
-        "shop_buyers",
+        "shop_contacts",
         &["id", "tenant_id", "email"],
         vec![Uuid::now_v7().into(), t.into(), "an@example.com".into()],
     )
@@ -131,7 +131,7 @@ async fn dump(database: &Database, tenant: TenantId) -> Vec<String> {
         ("shop_lines", &["u:id", "u:item_id", "i:quantity"]),
         ("shop_notes", &["u:id", "u:org_id", "u:item_id"]),
         ("shop_settings", &["key", "value"]),
-        ("shop_buyers", &["u:id", "email"]),
+        ("shop_contacts", &["u:id", "email"]),
         ("kernel_org_units", &["u:id", "u:parent_id", "n:depth"]),
         ("kernel_org_closure", &["u:ancestor_id", "u:descendant_id", "n:depth"]),
     ];
@@ -221,7 +221,7 @@ async fn split_then_merge_roundtrip_restores_original_data() {
         assert_eq!(table(&plan, "shop_items")["action"], json!("move"));
         assert_eq!(table(&plan, "shop_lines")["rows"], json!(2));
         assert_eq!(table(&plan, "shop_settings")["action"], json!("copy"));
-        assert_eq!(table(&plan, "shop_buyers")["action"], json!("stay"));
+        assert_eq!(table(&plan, "shop_contacts")["action"], json!("stay"));
         assert_eq!(table(&plan, "kernel_org_units")["rows"], json!(2));
         assert_eq!(dump(&main, a.id()).await, before);
 
@@ -237,7 +237,7 @@ async fn split_then_merge_roundtrip_restores_original_data() {
         assert_eq!(count(&spare, "shop_items", north.id()).await, 2);
         assert_eq!(count(&spare, "shop_lines", north.id()).await, 2);
         assert_eq!(count(&spare, "shop_settings", north.id()).await, 1);
-        assert_eq!(count(&spare, "shop_buyers", north.id()).await, 0);
+        assert_eq!(count(&spare, "shop_contacts", north.id()).await, 0);
         assert_eq!(count(&main, "shop_items", a.id()).await, 1);
         assert_eq!(count(&main, "shop_settings", a.id()).await, 1);
         // Nút `north` là gốc của khách mới (độ sâu 0, không cha); `north-shop` ở độ sâu 1.
@@ -261,7 +261,7 @@ async fn split_then_merge_roundtrip_restores_original_data() {
         assert_eq!(plan["ready"], json!(true), "{plan}");
         // Bản cài đặt đã chép khi tách: cùng khoá chính ở khách nhận, bỏ qua.
         assert_eq!(table(&plan, "shop_settings")["existing"], json!(1));
-        // Cả hai khách cùng có dòng cho một tên miền (P-4: mỗi khách một dòng): gộp giữ dòng mạnh hơn
+        // Cả hai khách cùng có dòng cho một tên miền (mỗi khách một dòng): gộp giữ dòng mạnh hơn
         // (verified > pending > failed / revoked) thay vì vi phạm unique `(domain, tenant_id)` và lặp lỗi mãi.
         let claims = [
             ("shared.test", north.id(), "verified"),

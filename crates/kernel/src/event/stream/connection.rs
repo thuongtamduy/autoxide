@@ -157,14 +157,14 @@ impl Connection {
 }
 
 /// Rechecks that may fail in a row for a passing reason before the stream closes anyway.
-pub(crate) const MAX_TRANSIENT_FAILURES: u32 = 2;
+pub(super) const MAX_TRANSIENT_FAILURES: u32 = 2;
 
 /// A failure of the periodic recheck that comes from the server, not the caller (server or database trouble): the
 /// stream stays open with what it was allowed, and the next recheck tries again — at most
 /// [`MAX_TRANSIENT_FAILURES`] times in a row. A rate limit (`429`) is NOT passing: the caller can trigger it on
 /// purpose (spending their API key's budget) to keep permissions that were removed, so it closes the stream like
 /// `401` / `403`.
-pub(crate) fn transient(error: &crate::error::Error) -> bool {
+pub(super) fn transient(error: &crate::error::Error) -> bool {
     use crate::error::ErrorKind;
     matches!(error.kind(), ErrorKind::Internal | ErrorKind::Unavailable)
 }

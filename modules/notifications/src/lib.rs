@@ -114,7 +114,6 @@ impl Module for NotificationsModule {
         kinds.declare(registry::PLATFORM_NOTICE)?;
         kinds.declare(registry::PLATFORM_SECURITY_NOTICE)?;
         kinds.declare(registry::JOB_FINISHED)?;
-        kinds.declare(registry::MENTIONED)?;
         kinds.declare(registry::EMERGENCY_SIGN_IN)?;
         kinds.declare(registry::DIGEST)?;
         let throttle = Throttle::new(
@@ -186,8 +185,7 @@ impl Module for NotificationsModule {
         // Kernel có event job xong / ghi chú: báo người yêu cầu, người được nhắc.
         if context.events().contains(kernel_events::JOB_FINISHED) {
             let listener = Arc::new(kernel_events::KernelListener(service.clone()));
-            context.subscribe(Subscription::new(kernel_events::JOB_FINISHED, listener.clone()))?;
-            context.subscribe(Subscription::new(kernel_events::NOTE_ADDED, listener))?;
+            context.subscribe(Subscription::new(kernel_events::JOB_FINISHED, listener))?;
         }
         // Tài khoản khẩn cấp đăng nhập (module `auth`): báo mọi quản trị viên của khách.
         if context.events().contains(kernel_events::EMERGENCY_SIGN_IN) {

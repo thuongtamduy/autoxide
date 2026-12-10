@@ -71,7 +71,7 @@ async fn registry(test: &TestDatabase) -> DatabaseRegistry {
 fn seeds(seed: &Arc<Counting>) -> Seeds {
     let seeds = Seeds::default();
     let named: Arc<dyn TenantSeed> = seed.clone();
-    seeds.fill(vec![("seedy", named)], Vec::new(), vec!["seedy", "plain"], vec!["off"]);
+    seeds.fill(vec![("seedy", named)], vec!["seedy", "plain"], vec!["off"]);
     seeds
 }
 
@@ -90,7 +90,6 @@ async fn add_tenant(registry: &DatabaseRegistry, slug: &str, status: &str) -> Uu
         created_at: at,
         updated_at: at,
         read_only: false,
-        data_residency: None,
     })
     .exec()
     .await
@@ -302,7 +301,7 @@ async fn tien_trinh_khong_co_bo_gieo_de_nguyen_dong_va_quet_lai_khong_xep_chong(
         assert_eq!(queued_jobs(&registry, tenant).await, 1);
 
         let without = Seeds::default();
-        without.fill(Vec::new(), Vec::new(), Vec::new(), vec!["seedy"]);
+        without.fill(Vec::new(), Vec::new(), vec!["seedy"]);
         run_job(&registry, &without, tenant, "seedy").await.unwrap();
         assert_eq!(seed.calls(tenant), 0);
         assert!(left(&registry).await.contains(&("seedy".to_owned(), tenant)));

@@ -120,7 +120,7 @@ async fn giai_thich_tinh_nang_va_han_muc_cua_goi() {
 }
 
 /// Người không có permission hỏi về việc có hạn mức: nhận `missing_permission`, không thấy lượng đang dùng của khách
-/// (như endpoint thật: kiểm permission trước hạn mức); nhiều câu hỏi cùng một hạn mức chỉ đếm một lần (rà core K4 vòng 2).
+/// (như endpoint thật: kiểm permission trước hạn mức); nhiều câu hỏi cùng một hạn mức chỉ đếm một lần.
 #[tokio::test]
 async fn khong_co_quyen_khong_thay_han_muc_dem_mot_lan() {
     TestDatabase::run(async |test| {
@@ -179,8 +179,7 @@ impl Module for Notes {
     }
 }
 
-/// Câu hỏi ghép một permission với hạn mức của module khác không đọc được lượng dùng của hạn mức đó (kiểm độc lập
-/// K4 vòng 2): chỉ hạn mức `<module>.…` của chính permission được xét.
+/// Câu hỏi ghép một permission với hạn mức của module khác không đọc được lượng dùng của hạn mức đó: chỉ hạn mức `<module>.…` của chính permission được xét.
 #[tokio::test]
 async fn han_muc_cua_module_khac_khong_duoc_xet() {
     TestDatabase::run(async |test| {

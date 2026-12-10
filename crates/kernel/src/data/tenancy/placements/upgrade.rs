@@ -1,6 +1,6 @@
 // Phần placement của `autoxide upgrade`: lượt `kind = upgrade` kèm phiên bản và
 // chỗ sao lưu, migrate nhiều placement một lúc. Placement trỏ cùng một database thật chạy tuần tự trong một "làn":
-// data upgrade không chạy hai lần song song trên cùng dữ liệu (kiểm độc lập #687).
+// data upgrade không chạy hai lần song song trên cùng dữ liệu.
 
 use super::{
     LOCK_WAIT, MigrationLock, MigrationReport, PlacementFailure, PlacementMigrations, PlacementRow,

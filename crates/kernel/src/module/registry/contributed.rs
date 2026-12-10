@@ -1,5 +1,5 @@
 //! Collects, after every module has started, the kernel contributions that take one implementation per module
-//! (`context.contribute::<dyn TenantSeed>(…)`, `dyn SampleData`, `dyn SandboxCopy`).
+//! (`context.contribute::<dyn TenantSeed>(…)`, `dyn SandboxCopy`).
 
 use std::sync::Arc;
 

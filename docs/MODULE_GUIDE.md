@@ -78,7 +78,7 @@ The `Module` trait has four functions: `manifest`, `configure`, `start`, `dorman
 | MCP tools | `StartContext::tools` |
 | jobs, tasks, `doctor` checks, MCP prompts / resources | `StartContext::job`, `task`, `check`, `prompt`, `mcp_resource` (one call each) |
 | configuration for the UI | `StartContext::client_config` |
-| initial data, sample data, sandbox copy | `context.contribute::<dyn TenantSeed>` / `SampleData` / `SandboxCopy` |
+| initial data, sandbox copy | `context.contribute::<dyn TenantSeed>` / `SandboxCopy` |
 
 **Kernel extension points: `contribute`**. Every "many modules plug in an implementation" concept of the kernel takes
 the same call, `context.contribute::<dyn Trait>(Arc::new(…))?`; the kernel recognises the trait and registers it in the
@@ -86,17 +86,17 @@ right registry:
 
 | Contribute `dyn …` |
 | --- |
-| `tenancy::TenantSeed`, `unstable::tenancy::SampleData`, `unstable::tenancy::sandbox::SandboxCopy` |
+| `tenancy::TenantSeed`, `unstable::tenancy::sandbox::SandboxCopy` |
 | `unstable::tenancy::SwitchHook` (work to do in the switch step of a split / merge) |
 | `privacy::PersonalData`, `privacy::DataProcessors` |
-| `ops::work::WorkSource`, `ops::find::FinderSource`, `ops::suggest::SuggestSource` |
+| `ops::work::WorkSource`, `ops::find::FinderSource` |
 | `ops::connections::ConnectionProbe` |
 
 Name the trait every time: `contribute(Arc::new(x))` without `::<dyn Trait>` contributes the concrete type, which nobody
 reads, and fails at start. A dormant module does not start, so it contributes nothing.
 
 Registrations that bind a key to an implementation keep their own call: `resource_type`, `badge_source`,
-`usage_counter`, `search_documents`, `search_backend`. Kernel handles come from `context.kernel::<H>()`:
+`usage_counter`. Kernel handles come from `context.kernel::<H>()`:
 `Outbox`, `JobQueue`, `SyncLog`, `ControlPlane`, `DatabaseRegistry`, `EntitlementsHandle`, `PersonalDataExport`… (the
 types that implement `KernelHandle`).
 
@@ -417,7 +417,7 @@ impl SandboxCopy for ShopCopy {
 }
 ```
 
-- Copy **configuration only**. Never users, buyers, orders, ledger, documents, notifications, private
+- Copy **configuration only**. Never users, end users, orders, ledger, documents, notifications, private
   files, secrets or connection details of partners.
 - Write through your own service (`context.principal` has every permission, in the sandbox only), so
   events and checks run as usual. Copies get new ids; `link_copy` remembers the original, and
@@ -553,13 +553,6 @@ An event a client screen should see at once can be pushed over the real-time str
 REST — the payload goes to everyone with that permission in the tenant. Events are not
 streamed unless declared.
 
-**Sending records to child tenants.** A parent tenant (a chain head office) can push a record (a category, a price
-list) to its child tenants, also those on other databases: create its tables with `unstable::tenancy::distribution::create_tables(plan, "<module>")` in your migration (`drop_tables` in `down`), call
-`context.kernel::<Distributor>()?` in `start`, `publish` in the write transaction of the parent's record, and register
-`distributor.job("<module>.distribute", apply)` in `StartContext::job`. Your `DistributionApply` writes the child's copy
-through your own service and must be safe to run again: find the copy by `item.reference()` and update it only when
-`item.version` is newer than the version it keeps.
-
 ### 7. MCP tools
 
 `StartContext::tools` returns `autoxide_kernel::mcp::Tool`s. Each tool takes an input type
@@ -668,20 +661,15 @@ A module that keeps data about users takes part in data export and account delet
 ### Money and balances
 
 A module that keeps amounts of money, balances or transactions uses the tools in the
-kernel; `crates/kernel/tests/integration/money.rs` shows all of them on a sample wallet table, on both
-databases.
+kernel below. Arithmetic on amounts belongs to the module that owns them.
 
-- **Amounts are `autoxide_kernel::money::Money`**: an `i64` count of the currency's minor
-  unit (cents for `USD`, đồng for `VND`) plus an ISO 4217 `Currency`. Never `f32`/`f64` or a
-  database decimal type. `checked_add`, `checked_sub`, `checked_mul` and `checked_neg`
-  return an error instead of overflowing; mixing two currencies is an error
-  (`money.currency_mismatch`). Split an amount with `allocate(&[ratios])` or `split(n)`:
-  the parts always add up to the whole (100 split 3 ways is 34, 33, 33).
-- **Store** a `Money` in two columns, `<name>_minor` (`BIGINT`) and `<name>_currency`
-  (3 characters); read it back with `Money::from_columns`. **In JSON** it is
-  `{"amount": "1999", "currency": "USD"}` — `amount` is a string, because JavaScript
-  rounds numbers above 2^53. Use `Money` directly in request and response types; its
-  OpenAPI schema says this.
+- **Amounts are an `i64` count of the currency's minor unit** (cents for `USD`, đồng for
+  `VND`) plus an ISO 4217 currency code. Never `f32`/`f64` or a database decimal type. Use
+  checked arithmetic (`checked_add`, `checked_sub`…) so an overflow is an error, never a
+  wrong amount. `autoxide_kernel::currency::Currency` (and the list `CURRENCIES`) knows
+  which codes exist and how many decimal places each has, for validating input.
+- **Store** an amount in two columns, `<name>_minor` (`BIGINT`) and `<name>_currency`
+  (3 characters), the same on SQLite and PostgreSQL.
 - **Change a balance with one conditional update**, never "read, check, write":
   `transaction.update::<Wallet>().adjust(Wallet::BALANCE_MINOR, -amount, Bounds::NON_NEGATIVE)
   .filter(Wallet::ID.eq(id)).exec()` returns `0` when the balance is not enough (or the row is gone)
@@ -700,7 +688,7 @@ databases.
   audit log and other modules see every movement. The audit log is a hash chain:
   `autoxide doctor` reports the first entry that was changed or removed.
 - **Never update or delete a transaction.** Correct a mistake with a new, reversing
-  transaction (`amount.checked_neg()`) that points to the one it reverses; balances are
+  transaction (the negated amount) that points to the one it reverses; balances are
   then always explained by the history.
 - **Accounting is append-only.** What a sale, a fee or a payout means in the books (receivable, revenue, VAT,
   what is owed to a seller) is posted as entries that are never changed, each with a stable `reference`; an entry in
@@ -825,8 +813,7 @@ once, next to its code. Every one of these is optional (default: nothing).
 - **Menu**: `Manifest::navigation` — groups and items with permissions, plan features and a
   work counter. Labels are English, translated through the module's `text:` keys.
 - **Work inbox**: `context.contribute::<dyn WorkSource>(…)` — a `WorkSource` computes the work from data (no "done"
-  flag), with a count for the menu. Items have a stable key `<source>:<record id>`, so people
-  snooze and assign them.
+  flag), with a count for the menu. Items have a stable key `<source>:<record id>`.
 - **Search**: `context.contribute::<dyn FinderSource>(…)` (a `FinderSource`; `fields` and `scoped` when
   it understands `field:value` and `scope=`).
 - **Full-text search in a list** (`autoxide_kernel::unstable::search`): the standard search box (`q`) of a
@@ -852,19 +839,8 @@ once, next to its code. Every one of these is optional (default: nothing).
   rows). For a short list filtered in
   memory, `TextQuery::rank(&word_key(text))` applies the same rule. Describe `q` in OpenAPI with those
   rules.
-- **Search index** (large tables): `context.search_documents(kind, source)` declares a
-  searchable kind (`SearchKind`: fields with weights, equality filters, read permission) and a
-  `SearchSource` that loads documents from the module's own tables. In the transaction that changes
-  a record, call `SearchIndex::enqueue(&transaction, &tenant, kind, &ids)` (from
-  `context.require::<SearchIndex>()`); a job syncs the engine after commit, also for deleted
-  records. Search with `SearchIndex::search` — results are limited to the tenant and to the caller's
-  units inside the engine. The engine is the database by default; a module adds another with
-  `context.search_backend(name, …)`, chosen by `AUTOXIDE_SEARCH_BACKEND`, without changes to other
-  modules. `autoxide task kernel.reindex` rebuilds the index.
-- **Activity**: `EventInfo::activity(…)` gives an event a readable sentence; notes and history of
-  any record of the resource directory come from the kernel.
-- **Lists**: every list endpoint (a `GET` with `cursor`) gets `x-autoxide-filters` from its own
-  query parameters — keep them in one `IntoParams` struct.
+- **Activity**: `EventInfo::activity(…)` gives an event a readable sentence; the history of any
+  record of the resource directory comes from the kernel.
 - **Risky commands**: add `("x-approval" = json!("agent"))` to the route's `extensions`; an MCP
   tool doing the same calls `.requires_approval_for_agent()`.
 - **Connections to partners**: settings named `<module>.connection.<kind>.<field>`;
@@ -1001,7 +977,7 @@ Rules the core follows:
       where agents need a guide or a template
 - [ ] Error codes prefixed and translated
 - [ ] Data about users exported (`PersonalData`) and deleted on `USER_DELETED`
-- [ ] Money as `Money`; balances changed with `Update::adjust`, rows locked in id order
+- [ ] Money as integer minor units plus a currency code; balances changed with `Update::adjust`, rows locked in id order
 - [ ] Tenant-level tables have `tenant_id` first in every key and index; every query on `tenant.db()`;
       `seed_tenant` safe to run again; a leak test (`leak_check`)
 - [ ] Data of a unit: `org_id`, `ScopedPermission`, lists with `principal.scope`, writes with

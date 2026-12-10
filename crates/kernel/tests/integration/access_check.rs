@@ -225,7 +225,7 @@ async fn loc_danh_sach_khop_kiem_tung_ban_ghi() {
             for round in 0..ROUNDS {
                 let principal = principal(&world, &mut rng);
                 for with_owner in [true, false] {
-                    // Bản ghi ở nút ngoài cây: kiểm từng bản ghi không bao giờ cho qua (PT-8); danh sách
+                    // Bản ghi ở nút ngoài cây: kiểm từng bản ghi không bao giờ cho qua; danh sách
                     // vẫn có thể hiện chúng (nợ đã biết, chưa sửa) — so hai bên trên bản ghi trong cây.
                     let list = listed(&database, &principal, with_owner)
                         .await

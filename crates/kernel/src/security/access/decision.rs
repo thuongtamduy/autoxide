@@ -143,7 +143,7 @@ impl Reach {
         };
         // `known`: đơn vị đích đã được chứng minh là một nút của khách (nằm trong grant, hay trong nhánh
         // qua bảng closure). Quyền toàn khách, hay `own` theo chủ bản ghi khi đọc, không nói gì về đơn vị — một ID
-        // ngẫu nhiên hay của khách khác vẫn qua (PT-8): khi đó phải tra cây.
+        // ngẫu nhiên hay của khách khác vẫn qua: khi đó phải tra cây.
         let mut known = self.units.contains(&target.org) || self.owns.contains(&target.org);
         let mut allowed = self.everywhere || owned || self.units.contains(&target.org);
         if !allowed {

@@ -70,17 +70,6 @@
     column tenant_id uuid NOT NULL
     column marked_at timestamp with time zone NOT NULL
     UNIQUE index (auto) (module, tenant_id)
-+ table kernel_dual_control_thresholds
-    column id uuid NOT NULL
-    column tenant_id uuid NOT NULL
-    column command character varying(128) NOT NULL
-    column currency character varying(3) NOT NULL
-    column amount_minor bigint NOT NULL
-    column effective_from timestamp with time zone NOT NULL
-    column created_by uuid NULL
-    column created_at timestamp with time zone NOT NULL
-    UNIQUE index (auto) (id)
-    index kernel_dual_control_thresholds_lookup_idx (tenant_id, command, currency, effective_from)
 + table kernel_event_deliveries
     column id uuid NOT NULL
     column tenant_id uuid NOT NULL
@@ -193,18 +182,6 @@
     column updated_at timestamp with time zone NOT NULL
     UNIQUE index (auto) (tenant_id, id)
     index kernel_org_units_parent_idx (tenant_id, parent_id)
-+ table kernel_pins
-    column id uuid NOT NULL
-    column tenant_id uuid NOT NULL
-    column user_id uuid NOT NULL
-    column kind character varying(16) NOT NULL
-    column target character varying(200) NOT NULL
-    column label character varying(800) NULL
-    column position integer NOT NULL
-    column created_at timestamp with time zone NOT NULL
-    UNIQUE index (auto) (id)
-    UNIQUE index kernel_pins_user_target (tenant_id, user_id, target)
-    index kernel_pins_page_idx (tenant_id, user_id, position, id)
 + table kernel_placements
     column id uuid NOT NULL
     column name character varying(63) NOT NULL
@@ -217,7 +194,6 @@
     column schema_checked_at timestamp with time zone NULL
     column created_at timestamp with time zone NOT NULL
     column updated_at timestamp with time zone NOT NULL
-    column country_code character varying(2) NULL
     UNIQUE index (auto) (id)
     UNIQUE index kernel_placements_name_unique (name)
 + table kernel_plans
@@ -233,17 +209,6 @@
     UNIQUE index (auto) (id)
     UNIQUE index kernel_plans_code_unique (code)
     UNIQUE index kernel_plans_default_unique (is_default)
-+ table kernel_record_notes
-    column id uuid NOT NULL
-    column tenant_id uuid NOT NULL
-    column kind character varying(128) NOT NULL
-    column record_id character varying(200) NOT NULL
-    column author_id uuid NOT NULL
-    column body text NOT NULL
-    column mentions text NOT NULL
-    column created_at timestamp with time zone NOT NULL
-    UNIQUE index (auto) (id)
-    index kernel_record_notes_record_idx (tenant_id, kind, record_id, id)
 + table kernel_relocations
     column id uuid NOT NULL
     column kind character varying(16) NOT NULL
@@ -312,47 +277,6 @@
     column created_at timestamp with time zone NOT NULL
     UNIQUE index (auto) (id)
     index kernel_sandbox_messages_tenant (tenant_id, id)
-+ table kernel_saved_views
-    column id uuid NOT NULL
-    column tenant_id uuid NOT NULL
-    column resource character varying(200) NOT NULL
-    column name character varying(400) NOT NULL
-    column scope character varying(16) NOT NULL
-    column org_id uuid NULL
-    column owner_id uuid NOT NULL
-    column params text NOT NULL
-    column columns text NOT NULL
-    column group_by character varying(64) NULL
-    column density character varying(16) NULL
-    column created_at timestamp with time zone NOT NULL
-    column updated_at timestamp with time zone NOT NULL
-    UNIQUE index (auto) (id)
-    index kernel_saved_views_owner_idx (tenant_id, owner_id, id)
-    index kernel_saved_views_page_idx (tenant_id, id)
-    index kernel_saved_views_resource_page_idx (tenant_id, resource, id)
-+ table kernel_search_docs
-    column tenant_id uuid NOT NULL
-    column kind character varying(64) NOT NULL
-    column id uuid NOT NULL
-    column org_id uuid NOT NULL
-    column locale character varying(16) NOT NULL
-    column primary_exact text NOT NULL
-    column primary_fold text NOT NULL
-    column exact_key text NOT NULL
-    column fold_key text NOT NULL
-    column fields text NOT NULL
-    column updated_at timestamp with time zone NOT NULL
-    UNIQUE index (auto) (tenant_id, kind, id)
-    index kernel_search_docs_fold_key_text (fold_key)
-    index kernel_search_docs_org_idx (tenant_id, kind, org_id)
-+ table kernel_search_filters
-    column tenant_id uuid NOT NULL
-    column kind character varying(64) NOT NULL
-    column doc_id uuid NOT NULL
-    column name character varying(64) NOT NULL
-    column value character varying(200) NOT NULL
-    UNIQUE index (auto) (tenant_id, kind, doc_id, name)
-    index kernel_search_filters_value_idx (tenant_id, kind, name, value)
 + table kernel_secrets
     column name character varying(64) NOT NULL
     column value text NOT NULL
@@ -463,7 +387,6 @@
     column created_at timestamp with time zone NOT NULL
     column updated_at timestamp with time zone NOT NULL
     column read_only boolean NOT NULL DEFAULT false
-    column data_residency character varying(2) NULL
     column kind character varying(16) NOT NULL DEFAULT 'production'::character varying
     column sandbox_of uuid NULL
     column sandbox_expires_at timestamp with time zone NULL
@@ -525,14 +448,3 @@
     column updated_at timestamp with time zone NOT NULL
     UNIQUE index (auto) (id)
     UNIQUE index (auto) (tenant_id, user_id, key)
-+ table kernel_work_states
-    column id uuid NOT NULL
-    column tenant_id uuid NOT NULL
-    column key character varying(300) NOT NULL
-    column user_id uuid NOT NULL
-    column snoozed_until timestamp with time zone NULL
-    column assignee_id uuid NULL
-    column updated_at timestamp with time zone NOT NULL
-    UNIQUE index (auto) (id)
-    UNIQUE index (auto) (tenant_id, key, user_id)
-    index kernel_work_states_snooze_idx (tenant_id, snoozed_until)

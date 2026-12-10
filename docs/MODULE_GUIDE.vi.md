@@ -78,24 +78,24 @@ Trait `Module` chỉ có bốn hàm: `manifest`, `configure`, `start`, `dormant`
 | tool MCP | `StartContext::tools` |
 | job, task, check của `doctor`, prompt / resource MCP | `StartContext::job`, `task`, `check`, `prompt`, `mcp_resource` (mỗi thứ một lần gọi) |
 | cấu hình cho giao diện | `StartContext::client_config` |
-| dữ liệu khởi tạo, dữ liệu mẫu, bản sao sandbox | `context.contribute::<dyn TenantSeed>` / `SampleData` / `SandboxCopy` |
+| dữ liệu khởi tạo, bản sao sandbox | `context.contribute::<dyn TenantSeed>` / `SandboxCopy` |
 
 **Điểm mở rộng của kernel: `contribute`**. Mọi khái niệm "nhiều module cắm một cài đặt" của kernel dùng chung một lệnh,
 `context.contribute::<dyn Trait>(Arc::new(…))?`; kernel nhận ra trait và đăng ký vào đúng sổ:
 
 | Đóng góp `dyn …` |
 | --- |
-| `tenancy::TenantSeed`, `unstable::tenancy::SampleData`, `unstable::tenancy::sandbox::SandboxCopy` |
+| `tenancy::TenantSeed`, `unstable::tenancy::sandbox::SandboxCopy` |
 | `unstable::tenancy::SwitchHook` (việc phải làm ở bước chuyển của tách / gộp) |
 | `privacy::PersonalData`, `privacy::DataProcessors` |
-| `ops::work::WorkSource`, `ops::find::FinderSource`, `ops::suggest::SuggestSource` |
+| `ops::work::WorkSource`, `ops::find::FinderSource` |
 | `ops::connections::ConnectionProbe` |
 
 Luôn ghi rõ trait: `contribute(Arc::new(x))` thiếu `::<dyn Trait>` là đóng góp kiểu cụ thể, không ai đọc, và lỗi khi
 khởi động. Module đang nghỉ không khởi động nên không đóng góp gì.
 
 Đăng ký gắn một khoá với cài đặt giữ lệnh riêng: `resource_type`, `badge_source`,
-`usage_counter`, `search_documents`, `search_backend`. Handle của kernel lấy bằng `context.kernel::<H>()`: `Outbox`,
+`usage_counter`. Handle của kernel lấy bằng `context.kernel::<H>()`: `Outbox`,
 `JobQueue`, `SyncLog`, `ControlPlane`, `DatabaseRegistry`, `EntitlementsHandle`, `PersonalDataExport`… (các kiểu cài
 `KernelHandle`).
 
@@ -406,7 +406,7 @@ impl SandboxCopy for ShopCopy {
 }
 ```
 
-- **Chỉ sao cấu hình.** Không bao giờ sao người dùng, người mua, đơn, sổ cái, chứng từ, thông báo, file
+- **Chỉ sao cấu hình.** Không bao giờ sao người dùng, người dùng cuối, đơn, sổ cái, chứng từ, thông báo, file
   riêng tư, secret hay thông tin kết nối đối tác.
 - Ghi qua service của chính module (`context.principal` có mọi permission, chỉ trong sandbox) để event và
   bước kiểm chạy như thường. Bản sao có ID mới; `link_copy` nhớ bản gốc, `copied` tìm bản sao của một
@@ -537,12 +537,6 @@ Event mà màn hình của client cần thấy ngay thì đẩy qua stream thờ
 nêu permission đọc bản ghi qua REST — payload tới mọi người có permission đó trong khách.
 Event không khai thì không được stream.
 
-**Gửi bản ghi xuống khách con.** Khách cha (trụ sở của chuỗi) đẩy được một bản ghi (danh mục, bảng giá) xuống các khách
-con, kể cả khách ở database khác: tạo bảng bằng `unstable::tenancy::distribution::create_tables(plan, "<module>")` trong migration (`drop_tables` ở `down`), gọi `context.kernel::<Distributor>()?` trong
-`start`, `publish` trong transaction ghi bản ghi của khách cha, và khai `distributor.job("<module>.distribute", apply)` ở
-`StartContext::job`. `DistributionApply` của module ghi bản sao ở khách con qua service của chính module và phải chạy lại
-được: tìm bản sao bằng `item.reference()`, chỉ cập nhật khi `item.version` mới hơn phiên bản bản sao đang giữ.
-
 ### 7. Tool MCP
 
 `StartContext::tools` trả các `autoxide_kernel::mcp::Tool`. Mỗi tool nhận một kiểu đầu vào
@@ -648,20 +642,16 @@ Module giữ dữ liệu về người dùng tham gia việc xuất dữ liệu 
 
 ### Tiền và số dư
 
-Module giữ số tiền, số dư hay giao dịch dùng các công cụ của kernel;
-`crates/kernel/tests/integration/money.rs` dùng đủ cả trên một bảng ví mẫu, trên cả hai database.
+Module giữ số tiền, số dư hay giao dịch dùng các công cụ của kernel dưới đây. Phép tính trên số tiền
+thuộc module giữ số tiền đó.
 
-- **Số tiền là `autoxide_kernel::money::Money`**: số `i64` đơn vị nhỏ nhất của loại tiền
-  (cent của `USD`, đồng của `VND`) cùng một `Currency` theo ISO 4217. Không bao giờ
-  `f32`/`f64` hay kiểu thập phân của database. `checked_add`, `checked_sub`, `checked_mul` và
-  `checked_neg` trả lỗi thay vì tràn số; trộn hai loại tiền là lỗi (`money.currency_mismatch`).
-  Chia một số tiền bằng `allocate(&[tỉ lệ])` hay `split(n)`: tổng các phần luôn bằng số ban
-  đầu (100 chia 3 thành 34, 33, 33).
-- **Lưu** một `Money` thành hai cột `<tên>_minor` (`BIGINT`) và `<tên>_currency` (3 ký tự);
-  đọc lại bằng `Money::from_columns`. **Trong JSON** nó là
-  `{"amount": "1999", "currency": "USD"}` — `amount` là chuỗi, vì JavaScript làm tròn số lớn
-  hơn 2^53. Dùng thẳng `Money` trong kiểu request và response; schema OpenAPI của nó nói rõ
-  điều này.
+- **Số tiền là số `i64` đơn vị nhỏ nhất của loại tiền** (cent của `USD`, đồng của `VND`) cùng
+  một mã tiền tệ ISO 4217. Không bao giờ `f32`/`f64` hay kiểu thập phân của database. Tính
+  bằng phép tính có kiểm (`checked_add`, `checked_sub`…) để tràn số là lỗi, không bao giờ ra
+  số sai. `autoxide_kernel::currency::Currency` (và danh sách `CURRENCIES`) biết mã nào có
+  thật và mỗi mã có mấy chữ số thập phân, để kiểm dữ liệu vào.
+- **Lưu** một số tiền thành hai cột `<tên>_minor` (`BIGINT`) và `<tên>_currency` (3 ký tự),
+  giống nhau trên SQLite và PostgreSQL.
 - **Đổi số dư bằng một câu cập nhật có điều kiện**, không bao giờ "đọc, kiểm, ghi":
   `transaction.update::<Wallet>().adjust(Wallet::BALANCE_MINOR, -amount, Bounds::NON_NEGATIVE)
   .filter(Wallet::ID.eq(id)).exec()` trả `0` khi không đủ số dư (hay dòng không còn) và không bao giờ để
@@ -679,7 +669,7 @@ Module giữ số tiền, số dư hay giao dịch dùng các công cụ của k
   khác thấy mọi biến động. Audit log là chuỗi băm: `autoxide doctor` báo dòng đầu tiên bị sửa
   hay bị xoá.
 - **Không bao giờ sửa hay xoá một giao dịch.** Sửa sai bằng một giao dịch đảo mới
-  (`amount.checked_neg()`) trỏ tới giao dịch nó đảo; nhờ vậy số dư luôn giải thích được bằng
+  (số tiền đổi dấu) trỏ tới giao dịch nó đảo; nhờ vậy số dư luôn giải thích được bằng
   lịch sử.
 - **Kế toán chỉ ghi thêm.** Ý nghĩa kế toán của một lần bán, một khoản phí hay một lần chi trả (phải thu, doanh
   thu, GTGT, khoản phải trả người bán) ghi thành bút toán không bao giờ sửa, mỗi bút toán một `reference` ổn định;
@@ -801,8 +791,7 @@ của nó. Mọi mục dưới đây đều tuỳ chọn (mặc định: không 
 - **Menu**: `Manifest::navigation` — nhóm và mục kèm permission, tính năng của gói, bộ đếm việc. Nhãn
   viết tiếng Anh, dịch qua khoá `text:` của module.
 - **Hộp việc**: `context.contribute::<dyn WorkSource>(…)` — một `WorkSource` tính việc từ dữ liệu (không có cờ "đã
-  xong"), kèm số đếm cho menu. Mỗi việc có khoá ổn định `<nguồn>:<id bản ghi>`, nên người dùng hoãn
-  và giao được.
+  xong"), kèm số đếm cho menu. Mỗi việc có khoá ổn định `<nguồn>:<id bản ghi>`.
 - **Tìm kiếm**: `context.contribute::<dyn FinderSource>(…)` (một `FinderSource`; `fields` và `scoped` khi nó hiểu
   `trường:giá trị` và `scope=`).
 - **Tìm toàn văn trong danh sách** (`autoxide_kernel::unstable::search`): ô tìm (`q`) chuẩn của danh sách trong
@@ -824,19 +813,8 @@ của nó. Mọi mục dưới đây đều tuỳ chọn (mặc định: không 
   bao giờ trả dòng của khách khác. Mỗi câu chỉ đi qua chỉ mục khi đáng (Postgres: theo thống kê của cột; SQLite:
   theo mẫu dòng của chính người gọi). Danh sách ngắn lọc trong bộ nhớ thì `TextQuery::rank(&word_key(text))` áp cùng luật. Mô tả `q` trong
   OpenAPI theo đúng các luật đó.
-- **Chỉ mục tìm kiếm** (bảng lớn): `context.search_documents(kind, source)` khai một loại
-  tài liệu tìm được (`SearchKind`: trường kèm trọng số, bộ lọc so bằng, permission để đọc) và một
-  `SearchSource` đọc tài liệu từ bảng của chính module. Trong transaction đổi bản ghi, gọi
-  `SearchIndex::enqueue(&transaction, &tenant, kind, &ids)` (lấy bằng
-  `context.require::<SearchIndex>()`); một job đồng bộ bộ máy sau commit, cả với bản ghi đã xoá. Tìm
-  bằng `SearchIndex::search` — kết quả giới hạn theo khách và theo nút của người gọi ngay trong bộ
-  máy. Bộ máy mặc định là database; module khác thêm bộ máy bằng `context.search_backend(name, …)`,
-  chọn bằng `AUTOXIDE_SEARCH_BACKEND`, không module nào phải sửa. `autoxide task kernel.reindex`
-  dựng lại chỉ mục.
-- **Hoạt động**: `EventInfo::activity(…)` cho event một câu đọc được; ghi chú và lịch sử của mọi bản
-  ghi trong sổ đối tượng do kernel lo.
-- **Danh sách**: mọi endpoint danh sách (`GET` có `cursor`) tự có `x-autoxide-filters` từ chính
-  tham số query của nó — giữ chúng trong một struct `IntoParams`.
+- **Hoạt động**: `EventInfo::activity(…)` cho event một câu đọc được; lịch sử của mọi bản ghi trong
+  sổ đối tượng do kernel lo.
 - **Lệnh rủi ro**: thêm `("x-approval" = json!("agent"))` vào `extensions` của route; tool MCP làm
   cùng việc gọi `.requires_approval_for_agent()`.
 - **Kết nối đối tác**: cấu hình tên `<module>.connection.<loại>.<trường>`;
@@ -970,7 +948,7 @@ Luật core tự giữ:
       agent cần hướng dẫn hay mẫu lời nhắc
 - [ ] Mã lỗi có tiền tố và có bản dịch
 - [ ] Dữ liệu về người dùng được xuất (`PersonalData`) và xoá khi nhận `USER_DELETED`
-- [ ] Tiền dùng `Money`; số dư đổi bằng `Update::adjust`, khoá dòng theo thứ tự id
+- [ ] Tiền là số nguyên đơn vị nhỏ nhất kèm mã tiền tệ; số dư đổi bằng `Update::adjust`, khoá dòng theo thứ tự id
 - [ ] Bảng cấp khách hàng có `tenant_id` đứng đầu mọi khoá và index; mọi truy vấn qua `tenant.db()`;
       `seed_tenant` chạy lại được; có bài rò rỉ (`leak_check`)
 - [ ] Dữ liệu theo nút: `org_id`, `ScopedPermission`, danh sách bằng `principal.scope`, ghi bằng

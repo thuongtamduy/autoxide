@@ -396,7 +396,7 @@ fn duong_dan_ngoai_api_v1_khong_so() {
     assert!(rules(&old, &new).is_empty());
 }
 
-// --- Hợp đồng tool MCP (A6) ---
+// --- Hợp đồng tool MCP ---
 
 fn tool(name: &str, input: Value) -> Value {
     json!({

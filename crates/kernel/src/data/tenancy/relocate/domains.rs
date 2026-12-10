@@ -26,7 +26,7 @@ impl TenantRelocations {
             select = select.filter(DomainRow::ORG_ID.is_in(branch.iter().copied().map(Some)));
         }
         let found = select.all().await?;
-        // Khách nhận có thể đã có dòng cho cùng tên miền (mỗi khách tối đa một dòng một tên miền, P-4): giữ dòng
+        // Khách nhận có thể đã có dòng cho cùng tên miền (mỗi khách tối đa một dòng một tên miền): giữ dòng
         // "mạnh" hơn (verified > pending > failed / revoked), xoá dòng kia — dòng thừa của cùng một khách không mang
         // nghĩa gì, còn để lại thì dòng dời sang vi phạm unique `(domain, tenant_id)` và lượt gộp lặp lỗi mãi.
         let names: Vec<String> = found.iter().map(|row| row.domain.clone()).collect();

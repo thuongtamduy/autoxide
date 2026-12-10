@@ -11,7 +11,7 @@
 //!
 //! Vì sao không dùng `cargo test -p <crate>`: chỉ chọn vài crate thì cargo hợp feature của thư
 //! viện theo riêng các crate đó, khác lúc build cả workspace, nên phải build lại sqlx, sea-orm…
-//! thành bộ file thứ hai (đo được 87 s chỉ cho `content`). Cách gom feature cả workspace
+//! thành bộ file thứ hai (đo được 87 s cho một module lớn). Cách gom feature cả workspace
 //! (`resolver.feature-unification`) còn là tính năng nightly. Vì vậy ở đây build cả workspace —
 //! dùng chung cache với gate đầy đủ, cargo chỉ build lại phần đã sửa — rồi chỉ chạy các file
 //! test của crate bị ảnh hưởng, giống cách `cargo test` chạy chúng: thư mục làm việc là thư mục
@@ -903,7 +903,7 @@ mod tests {
         }
     }
 
-    /// kernel ← testkit (dev) ← notes, content ← autoxide; xtask đứng riêng.
+    /// kernel ← testkit (dev) ← notes, files ← autoxide; xtask đứng riêng.
     fn workspace() -> Workspace {
         use DepKind::{Dev, Normal};
         Workspace {
@@ -916,11 +916,11 @@ mod tests {
                     "modules/notes",
                     &[("autoxide-kernel", Normal), ("autoxide-testkit", Dev)],
                 ),
-                package("autoxide-content", "modules/content", &[("autoxide-kernel", Normal)]),
+                package("autoxide-files", "modules/files", &[("autoxide-kernel", Normal)]),
                 package(
                     "autoxide",
                     "crates/app",
-                    &[("autoxide-notes", Normal), ("autoxide-content", Normal)],
+                    &[("autoxide-notes", Normal), ("autoxide-files", Normal)],
                 ),
                 package("xtask", "xtask", &[("serde", Normal)]),
             ],
@@ -949,8 +949,8 @@ mod tests {
     #[test]
     fn sua_module_chay_module_va_binary() {
         assert_eq!(
-            changed(&["modules/content/src/entries/body.rs"]),
-            crates(&["autoxide", "autoxide-content"])
+            changed(&["modules/files/src/sessions.rs"]),
+            crates(&["autoxide", "autoxide-files"])
         );
     }
 
@@ -960,7 +960,7 @@ mod tests {
             changed(&["crates/kernel/src/lib.rs"]),
             crates(&[
                 "autoxide",
-                "autoxide-content",
+                "autoxide-files",
                 "autoxide-kernel",
                 "autoxide-notes",
                 "autoxide-testkit",
@@ -996,7 +996,7 @@ mod tests {
 
     #[test]
     fn huong_dan_va_vi_du_chay_test_doc_chung() {
-        // Lô #394: sửa bản tiếng Việt của một hướng dẫn mà không chạy `e2e::guides`, main đỏ ngầm.
+        // Từng xảy ra: sửa bản tiếng Việt của một hướng dẫn mà không chạy `e2e::guides`, main đỏ ngầm.
         assert_eq!(changed(&["docs/guides/writing-a-module.vi.md"]), crates(&["autoxide"]));
         assert_eq!(changed(&["docs/guides/files/photo.png"]), crates(&["autoxide"]));
         assert_eq!(changed(&["examples/external-module/AGENTS.md"]), crates(&["xtask"]));

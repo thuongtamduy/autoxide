@@ -1,6 +1,5 @@
 //! Hộp thư trong ứng dụng của chính người dùng: đọc theo bộ lọc (trạng thái, chưa đọc, loại,
-//! nhóm, lý do nhận), đánh dấu đã đọc / xong / lưu. Bộ lọc đã lưu là saved view chung của kernel
-//! (`/api/v1/me/views`, resource `notifications.list_my_notifications`): không có bảng riêng.
+//! nhóm, lý do nhận), đánh dấu đã đọc / xong / lưu.
 //!
 //! Chỉ cần đăng nhập; mọi truy vấn lọc theo người gọi (`user_id`) trên handle của khách (`tenant.db()`, tự lọc
 //! `tenant_id`): không ai thấy hay sửa tin của người khác — tin không phải của mình trả 404 như tin không có.

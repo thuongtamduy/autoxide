@@ -583,7 +583,7 @@ mod tests {
     #[test]
     fn doc_tren_truong_inline_bi_bao_flatten_map_thi_khong() {
         let money = json!({"type": "object", "properties": {"amount": {"type": "string"}}});
-        let realm = json!({"type": "string", "enum": ["staff", "customer"]});
+        let realm = json!({"type": "string", "enum": ["staff", "end_user"]});
         let bare = json!({"description": "Field doc.", "type": "object"});
         let doc = json!({"components": {"schemas": {
             "Realm": {"properties": {"realm": {"allOf": [realm, bare]}}},

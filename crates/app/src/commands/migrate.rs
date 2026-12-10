@@ -340,7 +340,7 @@ mod tests {
         assert!(few.contains("  auth/m0000\n"), "{few}");
     }
 
-    /// `down` lấy khoá migration như `up` (rà core K4: trước đây chỉ `up`), `status` thì không.
+    /// `down` lấy khoá migration như `up` (trước đây chỉ `up`, nên `down` có thể chạy chồng với một lượt `up`), `status` thì không.
     #[test]
     fn down_cung_lay_khoa_migration() {
         let down = Action::Down { module: "notes".to_owned(), steps: 1 };

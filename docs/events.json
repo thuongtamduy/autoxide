@@ -6619,46 +6619,6 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "A threshold of a command that needs a second person was set (`command`, `currency`, `amount_minor`, `effective_from`).",
-      "module": "kernel",
-      "name": "kernel.dual_control_threshold_set",
-      "payload": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "description": "Payload of `kernel.dual_control_threshold_set`.",
-        "properties": {
-          "amount_minor": {
-            "format": "int64",
-            "type": "integer"
-          },
-          "command": {
-            "type": "string",
-            "x-autoxide-untrusted": true
-          },
-          "currency": {
-            "type": "string",
-            "x-autoxide-untrusted": true
-          },
-          "effective_from": {
-            "format": "date-time",
-            "type": "string"
-          }
-        },
-        "required": [
-          "command",
-          "currency",
-          "amount_minor",
-          "effective_from"
-        ],
-        "title": "ThresholdSet",
-        "type": "object"
-      },
-      "scope": null,
-      "stability": "official",
-      "stream_permission": null
-    },
-    {
-      "audience": false,
-      "deprecation": null,
       "description": "A background job someone asked for finished or failed for good.",
       "module": "kernel",
       "name": "kernel.job_finished",
@@ -6852,49 +6812,6 @@
           }
         },
         "title": "PlanChanged",
-        "type": "object"
-      },
-      "scope": null,
-      "stability": "official",
-      "stream_permission": null
-    },
-    {
-      "audience": false,
-      "deprecation": null,
-      "description": "An internal note was written on a record.",
-      "module": "kernel",
-      "name": "kernel.record_note_added",
-      "payload": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "description": "Payload of `kernel.record_note_added`: the record (`kind`, `record_id`), the note and the people it mentions.",
-        "properties": {
-          "kind": {
-            "type": "string",
-            "x-autoxide-untrusted": true
-          },
-          "mentions": {
-            "items": {
-              "format": "uuid",
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "note_id": {
-            "format": "uuid",
-            "type": "string"
-          },
-          "record_id": {
-            "type": "string",
-            "x-autoxide-untrusted": true
-          }
-        },
-        "required": [
-          "kind",
-          "record_id",
-          "note_id",
-          "mentions"
-        ],
-        "title": "RecordNoteAdded",
         "type": "object"
       },
       "scope": null,
@@ -7532,14 +7449,6 @@
                 "type": "string",
                 "x-autoxide-untrusted": true
               },
-              "country_code": {
-                "description": "Country of the servers (ISO 3166-1 alpha-2), for tenants that must keep their data in one\ncountry; `null` when unknown. Set with `autoxide placement country`.",
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "x-autoxide-untrusted": true
-              },
               "created_at": {
                 "format": "date-time",
                 "type": "string"
@@ -8098,14 +8007,6 @@
               "backend": {
                 "description": "`sqlite` or `postgres`.",
                 "type": "string",
-                "x-autoxide-untrusted": true
-              },
-              "country_code": {
-                "description": "Country of the servers (ISO 3166-1 alpha-2), for tenants that must keep their data in one\ncountry; `null` when unknown. Set with `autoxide placement country`.",
-                "type": [
-                  "string",
-                  "null"
-                ],
                 "x-autoxide-untrusted": true
               },
               "created_at": {
@@ -9118,159 +9019,6 @@
         "title": "GroupUpdated"
       },
       "scope": "tenant",
-      "stability": "official",
-      "stream_permission": null
-    },
-    {
-      "audience": false,
-      "deprecation": null,
-      "description": "The public profile of a unit changed (shown on websites: name, address, opening hours, pickup).",
-      "module": "organizations",
-      "name": "organizations.public_profile_updated",
-      "payload": {
-        "$defs": {
-          "Address": {
-            "description": "A postal address in an administrative unit (Vietnam: province and commune, since 2025-07-01).",
-            "properties": {
-              "commune_code": {
-                "description": "Code of the commune, ward or special zone (5 digits for Vietnam).",
-                "example": "00004",
-                "type": "string",
-                "x-autoxide-untrusted": true
-              },
-              "commune_name": {
-                "description": "Name of the commune when the address was written.",
-                "type": "string",
-                "x-autoxide-untrusted": true
-              },
-              "country": {
-                "description": "ISO 3166-1 alpha-2 country code.",
-                "example": "VN",
-                "type": "string",
-                "x-autoxide-untrusted": true
-              },
-              "line": {
-                "description": "House number, street, village…",
-                "example": "12 Trang Tien",
-                "type": "string",
-                "x-autoxide-untrusted": true
-              },
-              "province_code": {
-                "description": "Code of the province (2 digits for Vietnam).",
-                "example": "01",
-                "type": "string",
-                "x-autoxide-untrusted": true
-              },
-              "province_name": {
-                "description": "Name of the province when the address was written.",
-                "type": "string",
-                "x-autoxide-untrusted": true
-              }
-            },
-            "required": [
-              "country",
-              "province_code",
-              "province_name",
-              "commune_code",
-              "commune_name",
-              "line"
-            ],
-            "type": "object"
-          },
-          "Change_PublicProfileSnapshot": {
-            "description": "A record before and after a change: `before` is absent when the record was created, `after` when it was\ndeleted.",
-            "properties": {
-              "after": {
-                "description": "A unit's public profile, as events tell it.",
-                "properties": {
-                  "address": {
-                    "oneOf": [
-                      {
-                        "$ref": "#/$defs/Address"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "display_name": {
-                    "type": [
-                      "string",
-                      "null"
-                    ],
-                    "x-autoxide-untrusted": true
-                  },
-                  "org_id": {
-                    "description": "The unit itself.",
-                    "format": "uuid",
-                    "type": "string"
-                  },
-                  "pickup": {
-                    "description": "Whether buyers can pick orders up there.",
-                    "type": "boolean"
-                  },
-                  "public": {
-                    "description": "Whether websites show it.",
-                    "type": "boolean"
-                  }
-                },
-                "required": [
-                  "org_id",
-                  "public",
-                  "pickup"
-                ],
-                "type": "object"
-              },
-              "before": {
-                "description": "A unit's public profile, as events tell it.",
-                "properties": {
-                  "address": {
-                    "oneOf": [
-                      {
-                        "$ref": "#/$defs/Address"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "display_name": {
-                    "type": [
-                      "string",
-                      "null"
-                    ],
-                    "x-autoxide-untrusted": true
-                  },
-                  "org_id": {
-                    "description": "The unit itself.",
-                    "format": "uuid",
-                    "type": "string"
-                  },
-                  "pickup": {
-                    "description": "Whether buyers can pick orders up there.",
-                    "type": "boolean"
-                  },
-                  "public": {
-                    "description": "Whether websites show it.",
-                    "type": "boolean"
-                  }
-                },
-                "required": [
-                  "org_id",
-                  "public",
-                  "pickup"
-                ],
-                "type": "object"
-              }
-            },
-            "type": "object"
-          }
-        },
-        "$ref": "#/$defs/Change_PublicProfileSnapshot",
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "PublicProfileUpdated"
-      },
-      "scope": "unit",
       "stability": "official",
       "stream_permission": null
     },

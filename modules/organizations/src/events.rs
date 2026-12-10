@@ -1,7 +1,6 @@
 //! Event module `organizations` phát, cùng hình dạng `{"before": …, "after": …}` với mọi module.
 //! Ghi CÙNG transaction với thay đổi.
 
-use autoxide_address::api::Address;
 use autoxide_kernel::event::{Change, Event, EventInfo};
 use autoxide_kernel::http::Schema;
 use serde::Serialize;
@@ -25,8 +24,6 @@ pub(crate) const SETTING_CHANGED: EventInfo = EventInfo::of::<SettingChanged>(
     "A unit set or cleared a setting; units below that do not set it themselves follow.",
 )
 .about_unit();
-pub(crate) const PUBLIC_PROFILE_UPDATED: EventInfo = EventInfo::of::<PublicProfileUpdated>("The public profile of a unit changed (shown on websites: name, address, opening hours, pickup).",
-).about_unit();
 pub(crate) const UNIT_TYPE_CHANGED: EventInfo =
     EventInfo::of::<UnitTypeChanged>("A unit type was created, renamed or deleted.").about_tenant();
 pub(crate) const GROUP_CREATED: EventInfo =
@@ -102,19 +99,6 @@ pub(crate) struct SettingValue {
     pub value: Option<Value>,
 }
 
-/// A unit's public profile, as events tell it.
-#[derive(Debug, Serialize, Schema)]
-pub(crate) struct PublicProfileSnapshot {
-    /// The unit itself.
-    pub org_id: Uuid,
-    /// Whether websites show it.
-    pub public: bool,
-    pub display_name: Option<String>,
-    pub address: Option<Address>,
-    /// Whether buyers can pick orders up there.
-    pub pickup: bool,
-}
-
 /// A unit group for reports, as events tell it.
 #[derive(Debug, Serialize, Schema)]
 pub(crate) struct GroupSnapshot {
@@ -166,7 +150,6 @@ event!(UnitUpdated, UnitSnapshot, "organizations.unit_updated");
 event!(UnitMoved, UnitPlacement, "organizations.unit_moved");
 event!(UnitTypeChanged, UnitTypeSnapshot, "organizations.unit_type_changed");
 event!(SettingChanged, SettingValue, "organizations.setting_changed");
-event!(PublicProfileUpdated, PublicProfileSnapshot, "organizations.public_profile_updated");
 event!(GroupCreated, GroupSnapshot, "organizations.group_created");
 event!(GroupUpdated, GroupSnapshot, "organizations.group_updated");
 event!(GroupDeleted, GroupSnapshot, "organizations.group_deleted");
@@ -187,7 +170,6 @@ pub(crate) fn all() -> Vec<EventInfo> {
         UNIT_STATUS_CHANGED,
         UNIT_TYPE_CHANGED,
         SETTING_CHANGED,
-        PUBLIC_PROFILE_UPDATED,
         GROUP_CREATED,
         GROUP_UPDATED,
         GROUP_DELETED,
@@ -259,22 +241,6 @@ mod tests {
                 "before": {"id": unit, "name": "G", "description": null},
                 "after": {"id": unit, "added": 2, "removed": 0},
             })
-        );
-        let profile = PublicProfileUpdated(Change::new(
-            None,
-            Some(PublicProfileSnapshot {
-                org_id: unit,
-                public: true,
-                display_name: None,
-                address: None,
-                pickup: false,
-            }),
-        ));
-        assert_eq!(
-            serde_json::to_value(&profile).unwrap(),
-            json!({"after": {
-                "org_id": unit, "public": true, "display_name": null, "address": null, "pickup": false,
-            }})
         );
     }
 }

@@ -72,7 +72,7 @@ impl RunKind<'_> {
 // Lượt `Direct` nhận được lượt `row` đang chờ: lượt chờ là migrate placement, lượt mới cũng migrate placement (kể cả
 // phần placement của `upgrade`, luôn phủ mọi placement), cùng phạm vi hay chính nó chạy mọi placement. Lượt rollback
 // không nhận lượt nào. Nhận lượt của API thay vì báo `busy`: `upgrade` gặp `busy` SAU khi đã migrate database chính
-// thì để placement ở bản cũ (kiểm độc lập #687).
+// thì để placement ở bản cũ.
 fn adoptable(row: &RunRow, placement: Option<&str>, kind: RunKind<'_>) -> bool {
     matches!(kind.name, super::kind::PLACEMENTS | super::kind::UPGRADE)
         && row.kind == super::kind::PLACEMENTS

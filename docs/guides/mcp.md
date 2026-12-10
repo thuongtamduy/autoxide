@@ -244,7 +244,7 @@ agent sends exactly the same request again, with the same `Idempotency-Key` and 
 
 Who approves: a person holding one of the command's permissions, in their own signed-in session. A command that needs
 no permission (an action on the caller's own data) is approved by the agent's owner. An agent never approves its
-own requests. Revoking a credential and editing the caller's own small data (pins, saved views) do not wait.
+own requests. Revoking a credential and editing the caller's own small data do not wait.
 
 ## 4. Resources and prompts
 

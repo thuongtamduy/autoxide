@@ -36,7 +36,6 @@ use crate::error::{Error, ErrorKind, FieldError};
 use crate::tenancy::{PlacementId, TenantContext, TenantId};
 
 mod connection;
-pub(crate) use connection::{MAX_TRANSIENT_FAILURES, transient};
 
 use connection::Connection;
 pub(crate) use connection::Recheck;
@@ -76,11 +75,11 @@ pub(crate) const MAX_PER_USER: Setting = Setting::new(
 
 pub(crate) const RECHECK_SECONDS: Setting = Setting::new(
     "AUTOXIDE_EVENTS_RECHECK_SECONDS",
-    "How often (seconds, 1 to 3600) an open event stream (SSE `GET /api/v1/kernel/events/stream` \
-     and WebSocket `GET /api/v1/kernel/events/ws`) checks its credentials and permissions again: a \
+    "How often (seconds, 1 to 3600) an open event stream (SSE `GET /api/v1/kernel/events/stream`) \
+     checks its credentials and permissions again: a \
      revoked or expired token, a locked account, a role or permission taken away or a membership \
      condition that stops holding takes effect within this time. Credentials that no longer hold \
-     close the stream (WebSocket: code 4401; 4403 when no named event may be received any more); \
+     close the stream, and so does a caller who may receive none of the named events any more; \
      narrower permissions stop the events no longer allowed. Each check authenticates the caller \
      once (about one database read per open stream), so 1000 open streams at 10 seconds cost about \
      100 reads per second.",
@@ -388,10 +387,8 @@ impl StreamHub {
         Ok(receiver)
     }
 
-    /// Reserves a connection slot for a whole session (WebSocket): a session changes its filter
-    /// many times, each [`connect`](Self::connect) without a ticket, still counting as one connection. Hub
-    /// closing -> 503.
-    pub(crate) fn session(&self, tenant: &TenantContext, user: Uuid) -> Result<Ticket, Error> {
+    /// Reserves a connection slot for one stream. Hub closing -> 503.
+    fn session(&self, tenant: &TenantContext, user: Uuid) -> Result<Ticket, Error> {
         if self.is_closed() {
             return Err(Error::unavailable(
                 "shutting_down",
@@ -404,18 +401,6 @@ impl StreamHub {
     /// The hub is closed (the process is shutting down).
     pub(crate) fn is_closed(&self) -> bool {
         *self.0.closed.borrow()
-    }
-
-    /// Attaches a frame stream with filter `filter`; `ticket`: the reserved slot (`None` when the session
-    /// holds the slot).
-    pub(crate) fn connect(
-        &self,
-        tenant: &TenantContext,
-        filter: StreamFilter,
-        last_event_id: Option<Uuid>,
-        ticket: Option<Ticket>,
-    ) -> mpsc::Receiver<Frame> {
-        self.attach_stream(tenant, filter, last_event_id, ticket, None)
     }
 
     fn attach_stream(

@@ -185,14 +185,7 @@ kernel_handles! {
     crate::privacy::DataProcessorRegistry => |context| Ok(context.data_processors());
     crate::privacy::RetentionCatalog => |context| Ok(context.retention_catalog());
     crate::resource::ResourceDirectory => |context| Ok(context.resources());
-    crate::ops::suggest::SuggestSources => |context| Ok(context.suggest_sources());
     crate::ops::connections::ConnectionStatus => |context| Ok(context.connection_status());
-    // Bộ phân phối dữ liệu khách cha → khách con của module, xem `crate::tenancy::distribution`.
-    crate::tenancy::distribution::Distributor => |context| Ok(crate::tenancy::distribution::Distributor::new(
-        context.module,
-        context.tenancy.clone(),
-        context.entitlements.clone(),
-    ));
 }
 
 /// A module in the registry: the module itself, its name, and what it registered on [`StartContext`] in `start`.

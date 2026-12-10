@@ -36,13 +36,6 @@ pub(crate) const SETTINGS_WRITE: Permission = Permission::new(
 )
 .scoped();
 
-pub(crate) const PROFILE_MANAGE: Permission = Permission::new(
-    "organizations.profile.manage",
-    "Edit the public profile of the organization units in your scope: whether websites show \
-     them, display name, address, opening hours, pickup, cover image.",
-)
-.scoped();
-
 /// Nhóm nút cho báo cáo. Không `scoped`: chỉ cấp ở độ sâu `tenant`, vì nhóm vắt
 /// qua nhiều nhánh. Nhóm không cấp quyền gì.
 pub(crate) const GROUPS_MANAGE: Permission = Permission::new(
@@ -52,13 +45,5 @@ pub(crate) const GROUPS_MANAGE: Permission = Permission::new(
 );
 
 pub(crate) fn all() -> Vec<Permission> {
-    vec![
-        UNITS_READ,
-        UNITS_WRITE,
-        UNITS_MANAGE,
-        TYPES_MANAGE,
-        SETTINGS_WRITE,
-        PROFILE_MANAGE,
-        GROUPS_MANAGE,
-    ]
+    vec![UNITS_READ, UNITS_WRITE, UNITS_MANAGE, TYPES_MANAGE, SETTINGS_WRITE, GROUPS_MANAGE]
 }
