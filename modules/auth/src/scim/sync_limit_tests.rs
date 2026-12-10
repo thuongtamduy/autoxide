@@ -558,7 +558,8 @@ async fn goi_bo_scim_thi_khong_dat_luat_khong_duyet_duoc() {
         let mapping = mapped["data"]["id"].as_str().unwrap().to_owned();
 
         *setup.plan.no_scim.lock().unwrap() = true;
-        let (status, refused) = map(&setup, &group_id, "admin").await;
+        // Role khác luật đã có: lỗi chỉ có thể vì gói, không vì luật trùng.
+        let (status, refused) = map(&setup, &group_id, "sync").await;
         assert_eq!(
             (status, refused["code"].as_str()),
             (StatusCode::FORBIDDEN, Some("feature_not_enabled"))
