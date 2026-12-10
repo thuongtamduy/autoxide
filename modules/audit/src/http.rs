@@ -344,9 +344,13 @@ pub(crate) struct VerificationResponse {
     /// `intact` (nothing was changed, removed or inserted) or `broken`.
     #[schema(example = "intact")]
     pub(crate) status: String,
-    /// Entries found intact, from the first: all of them when `intact`, those before
+    /// Entries found intact, from the first one kept: all of them when `intact`, those before
     /// `broken_sequence` when `broken`.
     pub(crate) entries: u64,
+    /// Position of the last entry removed by the retention period
+    /// (`AUTOXIDE_AUDIT_RETENTION_MONTHS`): the check starts right after it. `null` when no entry
+    /// was removed.
+    pub(crate) removed_before: Option<i64>,
     /// Position of the first entry that does not match, when `broken`.
     pub(crate) broken_sequence: Option<i64>,
     /// Id of that entry, when it still exists.

@@ -16,6 +16,7 @@ one entry per event. A module you add is audited without changing `audit`.
 | Export a period as a file | `GET /api/v1/audit/export` | — (use `list_entries`) | `audit.read` |
 | Check nothing was tampered with | `GET /api/v1/audit/verification` | `audit.verify_chain` | `audit.verify` |
 | Recent activity as sentences | `GET /api/v1/audit/activity` | — | signed in |
+| Activity of one record | `GET /api/v1/kernel/records/{kind}/{id}/activity` | — | able to read the record |
 
 Filters combine with AND, the same on the list, the export and the tool:
 
@@ -90,12 +91,19 @@ Three ways to check:
 
 ## How long entries are kept
 
-Entries are kept until the tenant is deleted; the chain makes cutting old entries one by one impossible
-without breaking it. This is longer than the minimum Vietnamese law asks of system logs: Decree
+`AUTOXIDE_AUDIT_RETENTION_MONTHS` months (default and minimum 12; a month counts as 31 days). Decree
 333/2026/ND-CP (in force from 19/08/2026, detailing the Cybersecurity Law 116/2025/QH15) requires system
-logs to stay retrievable for at least 12 months (Article 16, clause 6, point c; Article 20, clause 3).
-Personal data inside entries is limited as described above, following the storage-limitation principle of
-the Personal Data Protection Law 91/2025/QH15. A configurable maximum retention is not built yet.
+logs to stay retrievable for at least 12 months (Article 16, clause 6, point c; Article 20, clause 3), so a
+lower value stops the program at startup; set more when another law asks you to keep records longer.
+
+A daily job (`audit.purge`) removes older entries from the **start** of each tenant's chain, in batches,
+never from the middle. Before removing a batch it checks it against the chain (a batch that was tampered
+with is not removed, and the job fails); the chain head then records, under its signature, where the
+removed part ended, so `GET /api/v1/audit/verification`, `autoxide doctor` and the checkpoints keep
+checking the rest. The verification answers `removed_before` when entries were removed. The entry of an
+account deletion stays until the erased entries after it are old enough too. Personal data inside entries
+is limited as described above, following the storage-limitation principle of the Personal Data Protection
+Law 91/2025/QH15.
 
 ## For module authors
 

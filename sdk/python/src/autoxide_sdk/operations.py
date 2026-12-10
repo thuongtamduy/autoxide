@@ -3921,9 +3921,9 @@ class Operations:
     ) -> Page_ActivityItem:
         """`GET /api/v1/kernel/records/{kind}/{id}/activity`: Get the activity of a record.
 
-        Requires being able to read the record. The events recorded about it (when the program keeps an
-        audit log), by when each was recorded (its ID): newest first unless `order=asc`; paged with
-        `limit` / `cursor`; empty when the program keeps no audit log.
+        Requires being able to read the record. The events the audit log recorded about it, by when
+        each was recorded (its ID): newest first unless `order=asc`; paged with `limit` / `cursor`.
+        A program without the `audit` module keeps no activity: 404 `kernel.record_history_unavailable`.
         """
         return cast(
             'Page_ActivityItem',
@@ -4194,26 +4194,6 @@ class Operations:
         return cast(
             'Page_Plan',
             self._call('get', '/api/v1/kernel/plans', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
-        )
-
-    def kernel_list_record_events(
-        self,
-        *,
-        object: str,
-        limit: int | None = None,
-        cursor: str | None = None,
-        order: Literal["asc", "desc"] | None = None,
-        count: bool | None = None,
-    ) -> Page_RecordEvent:
-        """`GET /api/v1/kernel/devtools/events`: List the events of a record.
-
-        Requires `kernel.devtools.read`. The events recorded about the record in the audit log
-        (events themselves are removed once delivered), newest first unless `order=asc`; paged with
-        `limit` / `cursor`; empty when the program keeps no audit log.
-        """
-        return cast(
-            'Page_RecordEvent',
-            self._call('get', '/api/v1/kernel/devtools/events', query={'object': object, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
     def kernel_list_record_types(

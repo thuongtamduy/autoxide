@@ -313,10 +313,13 @@ impl AuditService {
         let snapshot = tenant.db().begin_snapshot().await?;
         let outcome = Self::verify_in(&snapshot, &keys, id, latest.as_ref(), primary_head).await;
         snapshot.finish().await?;
-        let (verdict, checkpoint_sequence) = outcome?;
+        let (verdict, checkpoint_sequence, removed_before) = outcome?;
+        // Vị trí trong chuỗi tính cả phần đã xoá theo thời hạn lưu; số dòng chỉ tính phần còn giữ.
+        let removed = removed_before.unwrap_or(0);
         let mut answer = VerificationResponse {
             status: "intact".to_owned(),
             entries: 0,
+            removed_before,
             broken_sequence: None,
             broken_entry_id: None,
             reason: None,
@@ -324,12 +327,14 @@ impl AuditService {
             checked_at: Timestamp::now(),
         };
         match verdict {
-            crate::chain::Verdict::Intact(count) => answer.entries = count,
+            crate::chain::Verdict::Intact(last) => {
+                answer.entries = last.saturating_sub(u64::try_from(removed).unwrap_or_default());
+            }
             crate::chain::Verdict::Broken { sequence, id, reason } => {
                 tracing::warn!(tenant = %tenant.id(), sequence, reason, "audit chain broken");
                 answer.status = "broken".to_owned();
                 // Số dòng còn nguyên trước chỗ hỏng (hỏng ở checkpoint: dòng checkpoint phủ không còn như lúc ký).
-                answer.entries = u64::try_from(sequence - 1).unwrap_or_default();
+                answer.entries = u64::try_from(sequence - 1 - removed).unwrap_or_default();
                 answer.broken_sequence = Some(sequence);
                 answer.broken_entry_id = id;
                 answer.reason = Some(reason.to_owned());
@@ -338,14 +343,15 @@ impl AuditService {
         Ok(answer)
     }
 
-    /// Phần đọc trong snapshot của [`verify`](Self::verify): kết quả kiểm chuỗi và số thứ tự checkpoint đã so.
+    /// Phần đọc trong snapshot của [`verify`](Self::verify): kết quả kiểm chuỗi, số thứ tự checkpoint đã so và mốc neo
+    /// của đoạn đã xoá theo thời hạn lưu.
     async fn verify_in<H: autoxide_kernel::db::Handle>(
         snapshot: &H,
         keys: &autoxide_kernel::unstable::security::DataKeysOn,
         tenant: autoxide_kernel::db::TenantKey,
         latest: Option<&autoxide_kernel::unstable::security::Checkpoint>,
         primary_head: i64,
-    ) -> Result<(crate::chain::Verdict, Option<i64>), Error>
+    ) -> Result<(crate::chain::Verdict, Option<i64>, Option<i64>), Error>
     where
         autoxide_kernel::db::Tenant: autoxide_kernel::db::AcceptedBy<H::Access>,
     {
@@ -354,38 +360,39 @@ impl AuditService {
             .find::<ChainHead>()
             .filter(ChainHead::TENANT_ID.eq(tenant))
             .filter(ChainHead::NAME.eq(crate::chain::HEAD.to_owned()))
-            .exists()
+            .one()
             .await?;
-        if !head {
+        let removed = head.as_ref().and_then(|head| head.pruned_to);
+        if head.is_none() {
             let broken = crate::chain::Verdict::Broken {
                 sequence: 1,
                 id: None,
                 reason: "the head of the chain is missing",
             };
-            return Ok((broken, None));
+            return Ok((broken, None, removed));
         }
         // Khoá đọc SAU khi mở snapshot: có đủ khoá của mọi dòng snapshot thấy.
         let known = crate::chain::keys_of(keys).await?;
         let verdict = crate::chain::verify(snapshot, tenant, &known).await?;
-        let Some(checkpoint) = latest else { return Ok((verdict, None)) };
+        let Some(checkpoint) = latest else { return Ok((verdict, None, removed)) };
         let seen = match verdict {
             crate::chain::Verdict::Intact(count) => i64::try_from(count).unwrap_or(i64::MAX),
             crate::chain::Verdict::Broken { .. } => {
-                return Ok((verdict, Some(checkpoint.sequence)));
+                return Ok((verdict, Some(checkpoint.sequence), removed));
             }
         };
         if checkpoint.sequence > seen && checkpoint.sequence <= primary_head {
             // Bản sao đọc chưa tới checkpoint mà database chính đã tới: chưa so được lần này.
-            return Ok((verdict, None));
+            return Ok((verdict, None, removed));
         }
         let sign_keys = crate::anchor::sign_keys(keys).await?;
         if let Some(reason) = crate::anchor::check(snapshot, tenant, checkpoint, &sign_keys).await?
         {
             let broken =
                 crate::chain::Verdict::Broken { sequence: checkpoint.sequence, id: None, reason };
-            return Ok((broken, Some(checkpoint.sequence)));
+            return Ok((broken, Some(checkpoint.sequence), removed));
         }
-        Ok((verdict, Some(checkpoint.sequence)))
+        Ok((verdict, Some(checkpoint.sequence), removed))
     }
 
     /// Dòng người gọi được thấy: nút của bản ghi (`org_id`) trong phạm vi `audit.read`, hay ở độ sâu `own` thì người

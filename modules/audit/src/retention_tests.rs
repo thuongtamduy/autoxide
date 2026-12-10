@@ -361,3 +361,41 @@ async fn job_don_khong_xoa_dong_chua_toi_han() {
     .await
     .unwrap();
 }
+
+/// `GET /api/v1/audit/verification` sau khi dọn: `intact`, đếm dòng còn giữ, nêu mốc của phần đã xoá.
+#[tokio::test]
+async fn kiem_chuoi_qua_api_sau_khi_don() {
+    TestDatabase::run(async |test| {
+        let app = autoxide_testkit::TestApp::builder(test)
+            .user("checker", 0, &["audit.verify"])
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let keys = (*app.api::<DataKeys>().unwrap()).clone();
+        let recorder = crate::recorder::Recorder { keys: keys.clone() };
+        let tenant = app.default_tenant();
+        for index in 0..3 {
+            let event = Delivered::new(
+                tenant.clone(),
+                "auth",
+                "auth.user_updated".to_owned(),
+                json!({"after": {"name": format!("n{index}")}}),
+            );
+            recorder.handle(&event).await.unwrap();
+        }
+        let cutoff = now_cutoff().await;
+        let event =
+            Delivered::new(tenant.clone(), "auth", "auth.user_updated".to_owned(), json!({}));
+        recorder.handle(&event).await.unwrap();
+        assert_eq!(prune(&tenant, &keys.for_tenant(&tenant), cutoff, BATCH).await.unwrap(), 3);
+
+        let answer = app.get("/api/v1/audit/verification").token("checker").send().await.unwrap();
+        let body: serde_json::Value = answer.json();
+        assert_eq!(body["data"]["status"], "intact", "{body}");
+        assert_eq!(body["data"]["entries"], 1, "{body}");
+        assert_eq!(body["data"]["removed_before"], 3, "{body}");
+    })
+    .await
+    .unwrap();
+}
