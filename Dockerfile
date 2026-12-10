@@ -61,7 +61,7 @@ RUN cargo auditable build --release --locked -p autoxide \
     && mkdir -p /rootfs/var/lib/autoxide/data /rootfs/var/lib/autoxide/backups
 # Văn bản giấy phép của mọi crate trong binary: nghĩa vụ giữ thông báo bản quyền khi
 # phân phối binary. Đi cùng image, và workflow phát hành lấy từ đây đưa vào tarball và trang Release.
-RUN cargo about generate --manifest-path crates/app/Cargo.toml --locked about.hbs \
+RUN cargo about generate --manifest-path crates/app/Cargo.toml --locked --config .config/about.toml .config/about.hbs \
     -o /usr/local/share/THIRD-PARTY-LICENSES.html
 
 # --- chạy ----------------------------------------------------------------------

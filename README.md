@@ -45,7 +45,7 @@ administrator and the reference data loaded. You need
 
 ```bash
 mkdir autoxide && cd autoxide
-curl -fsSLO https://raw.githubusercontent.com/thuongtamduy/autoxide/main/compose.quickstart.yml
+curl -fsSLO https://raw.githubusercontent.com/thuongtamduy/autoxide/main/deploy/compose.quickstart.yml
 # Two secrets, kept in .env next to it (never commit it)
 printf 'AUTOXIDE_AUTH_TOKEN_SECRET=%s\nAUTOXIDE_SECRET_KEY=%s\n' \
   "$(openssl rand -base64 48 | tr -d '\n')" "$(openssl rand -base64 48 | tr -d '\n')" > .env
@@ -194,7 +194,7 @@ never share foreign keys. These rules are checked automatically by the gate.
 - [`docs/GETTING-STARTED.md`](docs/GETTING-STARTED.md) — the demo, your first requests, CORS
 - [`docs/BUILD-FROM-SOURCE.md`](docs/BUILD-FROM-SOURCE.md) — building from the source, configuration, tests
 - [`docs/FEATURES.md`](docs/FEATURES.md) — what the core contains: accounts, sessions, files, mail, webhooks, the feature list
-- [`STACK.md`](STACK.md) — which libraries are used and why
+- [`docs/STACK.md`](docs/STACK.md) — which libraries are used and why
 - [`docs/DECISIONS.md`](docs/DECISIONS.md) — the decisions in force, by topic (no history; git keeps it)
 - [`CLAUDE.md`](CLAUDE.md) — the rules for contributors, human or AI agent
 - [`CHANGELOG.md`](CHANGELOG.md) — what changed in each release; released Docker images
@@ -236,17 +236,17 @@ While you work, `./gate.sh --quick` checks a change to one module in under a min
 the crates you changed (and of the crates that depend on them) on SQLite only. Before a
 change is merged, run the full `./gate.sh`; a change is accepted only when the full gate is
 green on both SQLite and PostgreSQL. Never commit secrets — only `.env.example`
-belongs in Git, never `.env`. [`CONTRIBUTING.md`](CONTRIBUTING.md) explains how to set up
+belongs in Git, never `.env`. [`.github/CONTRIBUTING.md`](.github/CONTRIBUTING.md) explains how to set up
 your machine, the rules that matter most and how to send a change.
 
-Every commit carries a `Signed-off-by` line ([DCO](DCO), `git commit -s`). Questions: [`SUPPORT.md`](SUPPORT.md). How
-decisions are made and how to propose a change: [`GOVERNANCE.md`](GOVERNANCE.md). Building and listing your own module:
-[`docs/MODULE_ECOSYSTEM.md`](docs/MODULE_ECOSYSTEM.md). Using the name: [`TRADEMARK.md`](TRADEMARK.md).
+Every commit carries a `Signed-off-by` line ([DCO](docs/DCO), `git commit -s`). Questions: [`.github/SUPPORT.md`](.github/SUPPORT.md). How
+decisions are made and how to propose a change: [`.github/GOVERNANCE.md`](.github/GOVERNANCE.md). Building and listing your own module:
+[`docs/MODULE_ECOSYSTEM.md`](docs/MODULE_ECOSYSTEM.md). Using the name: [`docs/TRADEMARK.md`](docs/TRADEMARK.md).
 
 ## Security
 
 Found a vulnerability? Please do not open a public issue: report it privately as
-described in [`SECURITY.md`](SECURITY.md), which also lists the versions that receive
+described in [`.github/SECURITY.md`](.github/SECURITY.md), which also lists the versions that receive
 security fixes. [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md) describes the trust boundaries of the core,
 the controls at each one and what is still open.
 

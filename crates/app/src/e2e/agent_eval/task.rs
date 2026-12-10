@@ -1,4 +1,4 @@
-//! Việc mẫu của bộ eval agent: đọc file `evals/agent/tasks/*.json`, thay chỗ giữ `{{tên/pointer}}`, so
+//! Việc mẫu của bộ eval agent: đọc file `crates/app/evals/agent/tasks/*.json`, thay chỗ giữ `{{tên/pointer}}`, so
 //! khớp kết quả kiểm. Chỉ là dữ liệu và hàm thuần — không gọi máy chủ.
 
 use std::collections::{BTreeMap, HashMap};
@@ -9,7 +9,7 @@ use serde_json::Value;
 
 /// Thư mục chứa việc mẫu (mỗi việc một file).
 pub(crate) fn tasks_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../evals/agent/tasks")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("evals/agent/tasks")
 }
 
 /// Việc agent làm qua bề mặt nào.

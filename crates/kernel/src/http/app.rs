@@ -402,7 +402,7 @@ pub fn build(
         limiter.clone(),
         request_log.clone(),
     ));
-    // SECURITY.md hứa: các cấu hình mở rộng tay này đều có cảnh báo lúc khởi động (rà soát bảo mật
+    // .github/SECURITY.md hứa: các cấu hình mở rộng tay này đều có cảnh báo lúc khởi động (rà soát bảo mật
     // 2026-11 thấy chỉ có cảnh báo cho header IP).
     if limiter.is_none() {
         tracing::warn!(

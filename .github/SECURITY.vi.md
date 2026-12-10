@@ -27,10 +27,10 @@ phải cam kết dịch vụ (SLA)**: không có hỗ trợ trả phí, không c
 | Các bản cũ hơn (và `0.x` khi đã có `1.x`)         | Không                              |
 
 Bản vá ra dưới dạng bản patch (`1.5.2` → `1.5.3`), không đổi gì khác, nên cài ngay được
-([`docs/COMPATIBILITY.vi.md`](docs/COMPATIBILITY.vi.md) ghi bản patch được chứa gì). Hãy cập nhật lên
+([`docs/COMPATIBILITY.vi.md`](../docs/COMPATIBILITY.vi.md) ghi bản patch được chứa gì). Hãy cập nhật lên
 bản mới nhất của dòng bạn dùng trước khi báo, và ghi trong báo cáo bạn đã thử trên phiên bản nào.
 `CHANGELOG.md` liệt kê mọi bản phát hành. Cách một bản sửa tới dòng cũ còn được hỗ trợ (quy trình vá ngược) ghi ở
-[`docs/COMPATIBILITY.vi.md`](docs/COMPATIBILITY.vi.md#hỗ-trợ).
+[`docs/COMPATIBILITY.vi.md`](../docs/COMPATIBILITY.vi.md#hỗ-trợ).
 
 ## Rà soát bảo mật
 
@@ -39,7 +39,7 @@ nội bộ có AI hỗ trợ, không phải kiểm toán của một bên thứ 
 trong code; báo cáo chi tiết không giữ trong repo. Loại vấn đề còn mở được liệt kê trong mô hình mối đe doạ bên dưới.
 
 Mô hình mối đe doạ của core — các ranh giới tin cậy, control ở từng ranh giới, việc còn mở và trọng tâm đề xuất cho
-người kiểm thử bên ngoài — nằm ở [`docs/THREAT_MODEL.vi.md`](docs/THREAT_MODEL.vi.md).
+người kiểm thử bên ngoài — nằm ở [`docs/THREAT_MODEL.vi.md`](../docs/THREAT_MODEL.vi.md).
 
 ## Báo lỗ hổng
 
@@ -103,19 +103,19 @@ Các bước người duy trì làm theo, để người báo biết điều gì
    tiền hay thuế được review độc lập trước khi merge, như mọi thay đổi loại đó. Giữ bản sửa nhỏ, và không nhắc tới vấn đề
    trong commit message trước khi phát hành.
 4. **Phát hành.** Phát hành bản sửa thành bản patch của dòng hiện tại và của mọi dòng cũ còn hỗ trợ
-   ([vá ngược](docs/COMPATIBILITY.vi.md#hỗ-trợ)). Mục changelog nằm ở phần **Security**. Mức nghiêm trọng và cao: ngay lập tức, ngoài
+   ([vá ngược](../docs/COMPATIBILITY.vi.md#hỗ-trợ)). Mục changelog nằm ở phần **Security**. Mức nghiêm trọng và cao: ngay lập tức, ngoài
    lịch thường; trung bình và thấp: ở bản patch kế tiếp, hoặc sớm hơn.
 5. **Công bố.** Cùng lúc phát hành, công bố advisory: phiên bản bị ảnh hưởng và đã sửa, mức nghiêm trọng, mô tả tác động bằng
    lời thường, cách tạm tránh cho người chưa cập nhật được ngay, và ghi công người báo (trừ khi họ từ chối). Xin CVE từ GitHub
    ngay trong advisory đó ("Request CVE ID") cho báo cáo được nhận và ảnh hưởng một bản đã phát hành.
 6. **Rút kinh nghiệm.** Tìm trong code cùng lỗi ở chỗ khác, thêm một luật gate hay một test để nó không quay lại, và sửa runbook
    hay tài liệu nếu nó đã dẫn ai đó đi sai. Với dữ liệu cá nhân bị lộ, nghĩa vụ của bên vận hành ở
-   [`docs/DEPLOY.vi.md`](docs/DEPLOY.vi.md#sự-cố-dữ-liệu-cá-nhân).
+   [`docs/DEPLOY.vi.md`](../docs/DEPLOY.vi.md#sự-cố-dữ-liệu-cá-nhân).
 
 ## Kiểm một bản phát hành
 
 Bản phát hành được ký không cần khoá dài hạn (Sigstore, qua GitHub Actions) và kèm chứng thực nguồn gốc build:
-[`docs/VERIFYING.vi.md`](docs/VERIFYING.vi.md) hướng dẫn kiểm image Docker và file đính kèm trước khi chạy. Kiểm thất
+[`docs/VERIFYING.vi.md`](../docs/VERIFYING.vi.md) hướng dẫn kiểm image Docker và file đính kèm trước khi chạy. Kiểm thất
 bại là một báo cáo bảo mật.
 
 ## Những gì không tính là lỗ hổng

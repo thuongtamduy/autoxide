@@ -88,7 +88,7 @@
 #                        postgres://user:password@host:port/postgres — người dùng
 #                        phải có quyền CREATE DATABASE. CI dùng biến này.
 #   GATE_POSTGRES_IMAGE  image cho container (mặc định là phiên bản Postgres tối
-#                        thiểu được hỗ trợ, xem STACK.md).
+#                        thiểu được hỗ trợ, xem docs/STACK.md).
 #   GATE_S3_ENDPOINT     dùng dịch vụ tương thích S3 có sẵn thay vì dựng container,
 #                        dạng http://host:port — phải có sẵn bucket `autoxide-test` (hoặc
 #                        TEST_S3_BUCKET) và nhận TEST_S3_ACCESS_KEY_ID /

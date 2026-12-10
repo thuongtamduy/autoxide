@@ -286,7 +286,7 @@ jobs:
         # `--partition count:k/n`). Không build nên chia thêm máy rẻ: mỗi máy chỉ tải archive rồi chạy.
         # Danh sách do `cargo xtask test-shards` ở job `build tests` lập (xem `xtask/src/test_shards.rs`): gate đầy đủ
         # chia SQLite 4 phần, Postgres 6 phần (Postgres chậm hơn — mỗi test một database thật — nên nhiều phần hơn); pull request chia theo các test được chọn, tối đa SQLite 4, Postgres 8.
-        # Postgres được hỗ trợ (STACK.md): 16 (thấp nhất), 18, 19. `postgres-newer` tắt thì chỉ chạy bản thấp
+        # Postgres được hỗ trợ (docs/STACK.md): 16 (thấp nhất), 18, 19. `postgres-newer` tắt thì chỉ chạy bản thấp
         # nhất (dễ hỏng nhất) để có kết quả sớm — pull request và phát hành; push lên main, PR lô (`full-ci`) và lần chạy
         # hằng đêm (postgres-nightly.yml) thì chạy cả ba. `databases` = sqlite (chạy tay mặc định): không shard Postgres nào.
         target: ${{ fromJSON(needs.build.outputs.matrix) }}

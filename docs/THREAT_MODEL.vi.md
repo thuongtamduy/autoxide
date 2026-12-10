@@ -5,7 +5,7 @@
 > **Đây là gì:** mô hình của nhóm duy trì về những thứ kẻ tấn công có thể nhắm tới trong một máy chủ Autoxide, những
 > chốt chặn (control) đang có và những gì còn mở. Tài liệu được viết với AI hỗ trợ, dựa trên code, làm đầu vào cho một
 > đợt kiểm thử xâm nhập (penetration test) do người ngoài dự án thực hiện. Đây **không** phải kiểm toán và không khẳng
-> định Autoxide không có lỗ hổng. Muốn báo lỗi, làm theo [`SECURITY.vi.md`](../SECURITY.vi.md).
+> định Autoxide không có lỗ hổng. Muốn báo lỗi, làm theo [`SECURITY.vi.md`](../.github/SECURITY.vi.md).
 
 - **Ngày:** 2026-12-04, nhánh `develop` trước bản phát hành đầu tiên 0.0.1 (bản đầu của tài liệu này 2026-11-26)
 - **Cập nhật:** 04/12/2026 — sáu dòng Trung bình đã có control và thành Thấp: webhook ra theo nhánh, tự động hoá
@@ -113,7 +113,7 @@ nhiều khách trong một tiến trình; đây là chế độ có nhiều ranh
 | Khách vãng lai | không | route công khai của một khách (cửa hàng, nội dung đã đăng, biểu mẫu, bình luận, tìm kiếm công khai) |
 | Người dùng cuối | access token của tài khoản người dùng cuối | bản ghi của chính họ; không bao giờ dữ liệu nhân sự |
 | Nhân sự của khách | access token, có thể kèm TOTP / passkey; permission từ role, có thể giới hạn theo đơn vị tổ chức và điều kiện (dải IP, khung giờ) | điều permission cho phép, trong khách và nhánh của họ |
-| Quản trị viên của khách | như nhân sự, giữ permission tương đương quản trị | mọi thứ trong khách của mình; **không** khách khác (xem [`SECURITY.vi.md`](../SECURITY.vi.md), "Những gì không tính là lỗ hổng") |
+| Quản trị viên của khách | như nhân sự, giữ permission tương đương quản trị | mọi thứ trong khách của mình; **không** khách khác (xem [`SECURITY.vi.md`](../.github/SECURITY.vi.md), "Những gì không tính là lỗ hổng") |
 | Máy / AI agent | API key `axk1_…` (phạm vi ∩ quyền hiện tại của chủ key, rào IP và danh sách bản ghi tuỳ chọn) | phạm vi của key; không bao giờ hơn chủ key |
 | Client MCP (OAuth) | access token OAuth `axo1_…` do máy chủ uỷ quyền có sẵn cấp | permission của grant ∩ quyền hiện tại của người dùng, cho một resource (`/mcp`, `/mcp/<module>`, `/api/v1`) |
 | Client SCIM | token SCIM gắn với quyền hiện tại của người tạo: bị từ chối hẳn khi người tạo không còn quản lý SCIM | cấp tài khoản trong tầm của người tạo |
@@ -466,7 +466,7 @@ Người vận hành được tin, nên ranh giới này nói về **nhầm lẫ
 ## Ngoài phạm vi
 
 - Người vận hành: ai có shell, môi trường, database, kho file hay bản sao lưu. Các cấu hình sai mà
-  [`SECURITY.vi.md`](../SECURITY.vi.md) liệt kê (CORS `*`, `/metrics` công khai, rate limit bằng `0`, header địa chỉ
+  [`SECURITY.vi.md`](../.github/SECURITY.vi.md) liệt kê (CORS `*`, `/metrics` công khai, rate limit bằng `0`, header địa chỉ
   client khi không có proxy, secret để trống).
 - DoS theo lưu lượng; khuếch đại rẻ bằng một request **thì** trong phạm vi.
 - Quản trị viên làm điều quản trị viên được làm trong khách của mình.
@@ -505,7 +505,7 @@ bước.
 
 Các dòng mức **Trung bình** ở trên. Không có mục Cao ở thời điểm viết. Người duy trì theo dõi trạng thái từng
 mục; ở đây chỉ nêu loại — chi tiết của lỗi chưa sửa chỉ chia sẻ riêng, qua kênh trong
-[`SECURITY.vi.md`](../SECURITY.vi.md).
+[`SECURITY.vi.md`](../.github/SECURITY.vi.md).
 
 | # | Rủi ro | Ranh giới | Vì sao không phải Thấp |
 | - | ------ | --------- | ---------------------- |
@@ -541,7 +541,7 @@ của chính bạn; chỉ test bản cài của chính bạn.
 8. **Từng control ghi (cần kiểm chứng)** dưới đây.
 
 **Báo cáo.** Chấm mức độ theo [CVSS v4.0](https://www.first.org/cvss/v4-0/) (Nghiêm trọng, Cao, Trung bình, Thấp) và dùng kênh riêng trong
-[`SECURITY.vi.md`](../SECURITY.vi.md). Nêu ranh giới (B1–B9) và loại STRIDE theo tài liệu này.
+[`SECURITY.vi.md`](../.github/SECURITY.vi.md). Nêu ranh giới (B1–B9) và loại STRIDE theo tài liệu này.
 
 ## Control cần kiểm chứng
 

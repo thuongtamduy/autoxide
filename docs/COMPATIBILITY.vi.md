@@ -496,7 +496,7 @@ Từ phiên bản chính ổn định đầu tiên (`1.x`), mỗi phiên bản m
 
 - Bản minor mới nhất nhận mọi bản sửa; bản minor trước nhận vá bảo mật **3 tháng** sau khi bản minor kế tiếp ra; khi có
   bản major mới, bản minor cuối của major trước nhận vá bảo mật **6 tháng**. Bản cũ hơn không được vá. Bảng ở
-  [`SECURITY.vi.md`](../SECURITY.vi.md#phiên-bản-được-vá).
+  [`SECURITY.vi.md`](../.github/SECURITY.vi.md#phiên-bản-được-vá).
 - **Vá ngược.** Bản sửa làm trên `main` trước. Với dòng cũ còn được hỗ trợ, người duy trì cherry-pick nó vào nhánh
   `release/X.Y` cắt từ tag `vX.Y.Z` mới nhất của dòng đó, phát hành thành bản patch kế tiếp (`X.Y.Z+1`) chỉ chứa bản sửa
   đó, sau khi chạy gate đầy đủ trên cả hai database. Bản patch không bao giờ chứa tính năng mới, cài đặt mới bắt buộc

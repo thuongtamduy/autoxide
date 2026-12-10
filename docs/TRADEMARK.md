@@ -3,7 +3,7 @@
 **English** · [Tiếng Việt](TRADEMARK.vi.md)
 
 The **code** of Autoxide is free: you may use, modify and redistribute it under the MIT or Apache-2.0 license, at your
-option ([`LICENSE-MIT`](LICENSE-MIT), [`LICENSE-APACHE`](LICENSE-APACHE)). Those licenses do not grant rights to the **name
+option ([`LICENSE-MIT`](../LICENSE-MIT), [`LICENSE-APACHE`](../LICENSE-APACHE)). Those licenses do not grant rights to the **name
 and logo** "Autoxide". This page says how the name may be used so that people are never misled about what is official.
 It is a plain-language policy of the project, not legal advice, and the project does not claim a registered trademark.
 
@@ -12,7 +12,7 @@ It is a plain-language policy of the project, not legal advice, and the project 
 - Say that your product, module or service **works with**, **is built on** or **is compatible with** Autoxide, and
   link to the project.
 - Name a module crate **`autoxide-<name>`** or `<name>-for-autoxide` and use the topic `autoxide-module`
-  ([`docs/MODULE_ECOSYSTEM.md`](docs/MODULE_ECOSYSTEM.md)).
+  ([`docs/MODULE_ECOSYSTEM.md`](MODULE_ECOSYSTEM.md)).
 - Write about Autoxide, teach it, review it, and use its name in articles, talks, videos, tutorials and job posts.
 - Make a **fork** and say it is a fork of Autoxide ("a fork of Autoxide", with a link), as long as the fork has
   its own name.
@@ -41,4 +41,4 @@ It is a plain-language policy of the project, not legal advice, and the project 
 ## Questions and requests
 
 If you want to use the name in a way not covered here, or you see a use that misleads people, open an issue (or
-contact the maintainers as in [`SUPPORT.md`](SUPPORT.md)). We would rather say yes to honest uses than have people guess.
+contact the maintainers as in [`SUPPORT.md`](../.github/SUPPORT.md)). We would rather say yes to honest uses than have people guess.

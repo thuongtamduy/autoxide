@@ -336,7 +336,7 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 - `/llms.txt` công khai, sinh lúc dựng router, liệt kê module của bản cài kèm link `/api/v1/openapi/<module>.json` và `/mcp/<module>`; `/llms-full.txt` thêm mọi endpoint và tool (permission, dấu approval).
 - Quy trình nhiều bước mô tả bằng Arazzo ở `docs/arazzo.json`; gate `arazzo` giữ khớp `operationId`.
 - API key loại `agent` (gắn một người, permission tập con, có hạn, có duyệt) là đường cho agent không dùng OAuth.
-- Eval agent: việc mẫu là dữ liệu ở `evals/agent/tasks/`, chỉ tính xong khi request kiểm trạng thái máy chủ đúng; bộ khung chạy trong test của `autoxide` (`e2e::agent_eval`, app mới + database mới mỗi việc), bên lái phát lại `script` của việc trên cả hai database. Core không gọi mô hình nên không có chế độ mô hình thật; agent bên ngoài chạy cùng việc mẫu thì ghi kết quả theo `docs/quality/agent-eval.schema.json`.
+- Eval agent: việc mẫu là dữ liệu ở `crates/app/evals/agent/tasks/`, chỉ tính xong khi request kiểm trạng thái máy chủ đúng; bộ khung chạy trong test của `autoxide` (`e2e::agent_eval`, app mới + database mới mỗi việc), bên lái phát lại `script` của việc trên cả hai database. Core không gọi mô hình nên không có chế độ mô hình thật; agent bên ngoài chạy cùng việc mẫu thì ghi kết quả theo `docs/quality/agent-eval.schema.json`.
 
 ### MCP server
 - Kernel tự cài MCP (không `rmcp`, vì nó kéo `chrono`) ở `/mcp` và `/mcp/<module>`: không giữ phiên, trả một JSON, phục vụ cả bản `2026-07-28` lẫn bản cũ (`initialize`).
