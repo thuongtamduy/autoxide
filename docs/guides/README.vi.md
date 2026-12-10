@@ -22,11 +22,12 @@ Ví dụ `curl` gửi JSON bằng `--json '…'`, cần curl 7.82 trở lên (`c
 - [Truy vấn API bằng GraphQL](graphql.vi.md): một request đọc nhiều thứ, connection, lỗi mang `code` của REST, giới hạn
 - [Nhận event theo thời gian thực](realtime-events.vi.md): Server-Sent Events, `Last-Event-ID`, giới hạn
 - [Gửi event tới hệ thống khác bằng webhook](webhooks.vi.md): chữ ký, event thử, lịch sử gửi, thử lại và tạm dừng, gửi lại, thay secret không gián đoạn
-- [Tải file lớn thẳng lên nơi lưu](direct-uploads.vi.md): link đã ký tới S3, xác nhận, kiểm file
-- [Tải file lớn theo từng phần (nối lại được)](resumable-uploads.vi.md): phiên tải lên trên ổ đĩa hay S3, gửi tiếp sau khi rớt mạng, hoàn tất
+- [Tải file lên](files.vi.md): một cách cho ổ đĩa, S3 và R2 — bắt đầu, gửi nội dung tới địa chỉ được cấp, hoàn tất; file lớn theo từng phần, gửi tiếp sau khi rớt mạng, kiểm loại thật
 - [Mail: thư thử, thư bị dội và danh sách chặn](mail.vi.md): kiểm thư có tới, vì sao một người không nhận được thư, dội và khiếu nại từ nhà cung cấp
 - [Thử thay đổi trong sandbox](sandbox.vi.md): bản thử của khách, đối tác giả lập, hộp thư giả
 - [Gói và hạn mức cho khách](plans.vi.md): gói là dữ liệu, gán gói cho khách, mức riêng của khách, khách thấy gì khi hết hạn mức
+- [Feature flag: mở dần một tính năng mới](feature-flags.vi.md): ghi đè của khách, phần trăm người dùng, mặc định; đọc flag của chính mình
+- [Nhập dữ liệu hàng loạt: file CSV và Excel](bulk-import.vi.md): importer, chạy thử, tiến độ và lỗi từng dòng, huỷ; cho module có importer
 - [Làm app điện thoại hay app máy tính](mobile.vi.md): SDK, token và PKCE, thông báo đẩy, đồng bộ khi mất mạng, event thời gian thực
 - [Viết một bộ nối nhà cung cấp](provider-adapters.vi.md): bộ nối SMS, thông báo đẩy hay mail của riêng bạn: tài khoản theo khách, secret, webhook, test không ra mạng (cho người phát triển)
 

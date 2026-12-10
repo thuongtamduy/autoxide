@@ -3,8 +3,7 @@
 //! - Không cấu hình máy quét (`AUTOXIDE_FILES_SCAN_CLAMD_ADDRESS` trống): file mới mang `unscanned` và dùng được
 //!   ngay, như trước khi có tính năng này.
 //! - Có máy quét: file mới mang `pending_scan`, và job [`SCAN_FILE`] được đẩy trong CÙNG transaction tạo dòng (có
-//!   dòng thì có job). Mọi đường tạo file đi qua đây: tải qua máy chủ, tải thẳng lên S3 (sau khi xác nhận), upload
-//!   session (sau khi ghép xong).
+//!   dòng thì có job). Mọi file tạo ra đều qua đây: lúc hoàn tất một lượt tải lên (`uploads.rs`).
 //! - Job đọc nội dung từ nơi lưu và gửi cho máy quét — ngoài request, không giữ transaction nào. Có kết quả thì một
 //!   transaction ngắn ghi `clean` hay `infected` (kèm event `files.file_infected`), chỉ khi file còn `pending_scan`
 //!   (quét lại hay xoá tài khoản chen giữa thì không ghi đè). Máy quét lỗi / chậm: job trả lỗi, hàng đợi thử lại
@@ -13,7 +12,11 @@
 //!   ([`ensure_downloadable`]). Trạng thái lạ cũng bị chặn (đóng khi nghi ngờ).
 //! - File nhiễm bị cách ly: không xoá ngay; người có `files.manage` xem ở `GET /api/v1/files/quarantine` rồi xoá bằng
 //!   `DELETE /api/v1/files/{id}` như mọi file. Quét lại (`POST /api/v1/files/{id}/scan`) cho file quét hỏng, file tải
-//!   lên trước khi bật máy quét, hay khi mẫu virus mới ra.
+//!   lên trước khi bật máy quét, hay khi mẫu virus mới ra. Quét lại khi lần trước còn đang chờ (kể cả chờ thử lại theo
+//!   backoff) không tạo job thứ hai; mỗi kết quả chỉ ghi cho đúng mã quét của nó (`scan_id`), không đè lần khác.
+//! - Không bao giờ kẹt `pending_scan`: tiến trình chết đúng trước khi job kịp đánh dấu `scan_failed` thì file chờ quá
+//!   [`scan_deadline`](FileService::scan_deadline) (mọi lượt thử cộng backoff, ít nhất một ngày) bị job dọn mỗi giờ
+//!   đánh dấu `scan_failed` với lý do rõ, và quét lại được ngay cả khi còn `pending_scan` quá hạn.
 
 mod clamd;
 pub(crate) mod http;
@@ -21,14 +24,16 @@ pub(crate) mod http;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::db::{Queries as _, TenantTx};
+use autoxide_kernel::db::{AllTenants, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
 use autoxide_kernel::pagination::{Page, PageRequest};
-use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::tenancy::{TenantContext, TenantId};
+use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::doctor::{Finding, Probe};
 use autoxide_kernel::unstable::storage::{ByteStream, Storage as _};
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -115,7 +120,9 @@ impl FileService {
             return Ok(());
         };
         // Một job cho mỗi lần yêu cầu quét.
-        let options = EnqueueOptions::default().unique_while_pending(format!("scan:{scan_id}"));
+        let options = EnqueueOptions::default()
+            .unique_while_pending(format!("scan:{scan_id}"))
+            .max_attempts(SCAN_ATTEMPTS);
         let job = ScanFileJob { file_id: file.id, scan_id };
         self.jobs.enqueue(transaction, tenant, &job, options).await.map(drop)
     }
@@ -208,6 +215,8 @@ impl FileService {
             return Ok(());
         }
         if let Some(threat) = threat {
+            // Cách ly: link chia sẻ của file chết cùng lúc.
+            self.revoke_links_of(&transaction, file.id).await?;
             let event = events::FileInfected {
                 file_id: file.id,
                 file: details(file),
@@ -220,6 +229,8 @@ impl FileService {
             metrics::counter!("files_scans_total", "result" => "infected").increment(1);
             return Ok(());
         }
+        // Sạch: tải được từ giờ, dựng ảnh thu nhỏ (cùng transaction: có kết quả thì có job).
+        self.queue_variants(&transaction, tenant, file).await?;
         transaction.commit().await?;
         tracing::info!(file_id = %file.id, "virus scan clean");
         metrics::counter!("files_scans_total", "result" => "clean").increment(1);
@@ -271,8 +282,13 @@ impl FileService {
             transaction.rollback().await?;
             return Err(file_not_found(id));
         };
-        if locked.scan_status == SCAN_PENDING && locked.scan_id.is_some() {
-            // Đang chờ một lần quét (job của nó còn đó): không cần lần mới.
+        // Đang chờ một lần quét (job của nó còn đó, có thể đang chờ thử lại theo backoff): không tạo lần mới — một
+        // job cho mỗi file, kết quả của nó không bị lần khác đè. Trừ khi lần chờ đã quá hạn: job của nó đã mất
+        // (tiến trình chết đúng trước khi kịp đánh dấu `scan_failed`), lần mới thay nó; job cũ có quay lại cũng chỉ
+        // ghi được kết quả cho mã quét cũ, không trúng dòng nào.
+        if locked.scan_status == SCAN_PENDING
+            && locked.scan_id.is_some_and(|scan_id| !self.scan_overdue(scan_id, Timestamp::now()))
+        {
             transaction.rollback().await?;
             return Ok(locked);
         }
@@ -280,7 +296,7 @@ impl FileService {
             .update::<FileRow>()
             .set(FileRow::SCAN_STATUS, SCAN_PENDING.to_owned())
             .set(FileRow::SCAN_THREAT, None::<String>)
-            .set(FileRow::SCANNED_AT, None::<autoxide_kernel::time::Timestamp>)
+            .set(FileRow::SCANNED_AT, None::<Timestamp>)
             .set(FileRow::SCAN_ID, Some(Uuid::now_v7()))
             .filter(FileRow::ID.eq(id))
             .returning()
@@ -293,6 +309,79 @@ impl FileService {
         transaction.commit().await?;
         tracing::info!(file_id = %id, "virus scan requested again");
         Ok(file)
+    }
+
+    /// Lâu nhất một lần quét chờ được, tính từ lúc xin quét: mọi lượt thử của job (mỗi lượt tới hạn quét cộng một phút
+    /// ghi kết quả) cộng thời gian chờ thử lại, và không dưới một ngày (máy chủ dừng vài giờ không làm file nào hỏng).
+    fn scan_deadline(&self) -> Duration {
+        let per_attempt = self
+            .scanning
+            .as_ref()
+            .map_or(std::time::Duration::from_secs(300), |scanning| scanning.timeout)
+            + std::time::Duration::from_secs(60);
+        let work = Duration::from_std(per_attempt * SCAN_ATTEMPTS.unsigned_abs())
+            + Duration::from_hours(2);
+        work.max(Duration::from_hours(24))
+    }
+
+    /// Lần quét `scan_id` (UUIDv7, mang lúc xin quét) đã chờ quá [`scan_deadline`](Self::scan_deadline) lúc `now`.
+    fn scan_overdue(&self, scan_id: Uuid, now: Timestamp) -> bool {
+        requested_at(scan_id).is_some_and(|requested| requested + self.scan_deadline() < now)
+    }
+
+    /// File chờ quét quá hạn trên database của `sweep` (mọi khách) thành `scan_failed` với lý do rõ: job quét của nó
+    /// đã mất (tiến trình chết đúng trước khi kịp đánh dấu), file không kẹt `pending_scan` mãi — người có
+    /// `files.manage` quét lại. Trả số file đã đánh dấu.
+    pub(crate) async fn sweep_stale_scans(
+        &self,
+        databases: &DatabaseRegistry,
+        sweep: &AllTenants<'_>,
+        now: Timestamp,
+    ) -> Result<u64, Error> {
+        let bound = v7_bound(now - self.scan_deadline());
+        let mut marked = 0;
+        let mut after: Option<Uuid> = None;
+        let read = sweep.read_latest();
+        loop {
+            let mut page = read
+                .find::<FileRow>()
+                .with_deleted()
+                .filter(FileRow::SCAN_STATUS.eq(SCAN_PENDING.to_owned()))
+                .filter(FileRow::SCAN_ID.lt(Some(bound)));
+            if let Some(after) = after {
+                page = page.filter(FileRow::SCAN_ID.gt(Some(after)));
+            }
+            // tenant-scope: job dọn quét file chờ quét quá hạn của mọi khách trên database này.
+            let stale: Vec<(TenantKey, Uuid, Option<Uuid>)> = page
+                .order_asc(FileRow::SCAN_ID)
+                .select((FileRow::TENANT_ID, FileRow::ID, FileRow::SCAN_ID))
+                .limit(STALE_BATCH)
+                .all()
+                .await?;
+            let full = stale.len() as u64 == STALE_BATCH;
+            for (tenant_id, id, scan_id) in stale {
+                let Some(scan_id) = scan_id else { continue };
+                after = Some(scan_id);
+                let Ok(tenant) = databases.tenant(TenantId::from_uuid(tenant_id.as_uuid())).await
+                else {
+                    // Khách không còn trong sổ (hay chưa mở được database của nó): để lần sau.
+                    continue;
+                };
+                // Một file lỗi (database của khách bận) không chặn file khác: lần chạy sau thử lại.
+                match self.mark_scan_failed(&tenant, id, scan_id, STALE_REASON).await {
+                    Ok(()) => {
+                        tracing::warn!(file_id = %id, "virus scan did not finish in time; marked scan_failed");
+                        marked += 1;
+                    }
+                    Err(error) => {
+                        tracing::warn!(file_id = %id, error = %error, "cannot mark a stuck virus scan as failed");
+                    }
+                }
+            }
+            if !full {
+                return Ok(marked);
+            }
+        }
     }
 
     /// Khu cách ly: một trang file nhiễm của mọi người — kể cả file đã vào thùng rác trước khi có kết quả — mới tải
@@ -313,6 +402,27 @@ impl FileService {
             .page(FileRow::ID, page)
             .await
     }
+}
+
+/// Số lượt chạy của một job quét (máy quét lỗi / chậm thì thử lại với backoff), như `AUTOXIDE_FILES_SCAN_TIMEOUT_SECONDS`
+/// nói.
+const SCAN_ATTEMPTS: i32 = 10;
+/// Lý do ghi vào file chờ quét quá hạn.
+const STALE_REASON: &str =
+    "the virus scan did not finish in time (the server may have stopped during it); scan it again";
+/// Số file đọc mỗi lượt khi dọn file chờ quét quá hạn.
+const STALE_BATCH: u64 = 100;
+
+/// Lúc xin lần quét `scan_id`: 48 bit đầu của UUIDv7 là mili giây Unix.
+fn requested_at(scan_id: Uuid) -> Option<Timestamp> {
+    let millis = i64::try_from(scan_id.as_u128() >> 80).ok()?;
+    Timestamp::from_unix_millis(millis)
+}
+
+/// UUIDv7 nhỏ nhất sinh lúc `at`: mọi mã quét xin trước `at` nhỏ hơn nó (so theo byte, như index của hai database).
+fn v7_bound(at: Timestamp) -> Uuid {
+    let millis = u64::try_from(at.as_unix_millis().max(0)).unwrap_or(0);
+    Uuid::from_u128(u128::from(millis & 0xFFFF_FFFF_FFFF) << 80)
 }
 
 /// Ghi event `event` trong `transaction`; người làm là hệ thống (job quét).

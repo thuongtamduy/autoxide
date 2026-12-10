@@ -4,26 +4,32 @@
 //! thì lưu trong thư mục `AUTOXIDE_FILES_DIR`. Module khác dùng `dyn Storage`
 //! (`autoxide_kernel::unstable::storage`) mà không cần biết file nằm ở đâu.
 //!
-//! Người dùng tải file lên, xem, tải xuống và xoá qua `/api/v1/files`; thông
-//! tin file nằm trong bảng `files_file`, có giới hạn kích thước và loại.
+//! Người dùng tải file lên (một đường chung: `POST /api/v1/files/uploads` cấp đích, client tự gửi nội dung, rồi hoàn
+//! tất — `uploads.rs`), xem, tải xuống và xoá qua `/api/v1/files`; thông tin file nằm trong bảng `files_file`, có
+//! giới hạn kích thước và loại (loại thật đọc từ nội dung, `sniff.rs`).
 
 pub mod api;
 mod cleanup;
 mod config;
 mod doctor;
+mod downloads;
 mod entity;
 mod events;
 mod http;
+mod import_source;
 mod migration;
 mod permissions;
 mod processors;
+mod range;
 mod scan;
 mod service;
-mod sessions;
+mod share;
+mod sniff;
 mod store;
 mod tools;
 mod trash;
 mod uploads;
+mod variants;
 
 use std::sync::Arc;
 
@@ -69,12 +75,11 @@ struct FilesModule {
 // Hợp đồng module: khai tĩnh trong `manifest`, đăng ký thứ cần service trong `start`.
 impl Module for FilesModule {
     fn manifest(&self) -> Manifest {
-        // Tải lên nhận tới giới hạn file, thay cho giới hạn chung của request (manifest được đọc lại sau
-        // `configure`, nên giới hạn lấy được từ cấu hình).
-        let max = self.config.as_ref().map_or(0, |config| config.limits.max_bytes);
-        let bytes = usize::try_from(max).unwrap_or(usize::MAX);
-        // Một phần của upload session nhận tới cỡ phần lớn nhất của cấu hình.
-        let part = self.config.as_ref().map_or(0, |config| config.sessions.part_max_bytes);
+        // Một phần gửi về máy chủ nhận tới cỡ phần lớn nhất có thể (manifest được đọc lại sau `configure`, nên lấy
+        // được từ cấu hình), thay cho giới hạn chung của request JSON.
+        let part = self.config.as_ref().map_or(0, |config| {
+            uploads::part_size_for(config.limits.max_bytes, config.uploads.part_bytes)
+        });
         let part = usize::try_from(part).unwrap_or(usize::MAX);
         let day = std::time::Duration::from_secs(24 * 3600);
         let hour = std::time::Duration::from_secs(3600);
@@ -88,33 +93,38 @@ impl Module for FilesModule {
         .migrations(migration::all)
         .records([
             RecordInfo::of::<entity::FileRow>(),
-            RecordInfo::of::<entity::SessionRow>(),
+            RecordInfo::of::<entity::UploadRow>(),
             RecordInfo::of::<entity::PartRow>(),
+            RecordInfo::of::<entity::ShareLinkRow>(),
+            RecordInfo::of::<entity::VariantRow>(),
         ])
         // Tách / gộp khách: file không gắn nút, ở lại khách nguồn
         // khi tách; file của thứ đi theo (media…) được kernel chép theo khoá `tenants/<khách>/<module>/<id>/…`.
-        .relocation(Relocation::new().stay(&["files_file"]).ephemeral(&[
-            "files_uploads",
-            "files_upload_sessions",
-            "files_upload_parts",
-        ]))
+        .relocation(
+            Relocation::new()
+                .stay(&["files_file", "files_share_links", "files_variants"])
+                .ephemeral(&["files_uploads", "files_upload_parts"]),
+        )
         .permissions(permissions::all())
         .events(events::all())
-        .body_limits([BodyLimit::post("/", bytes), BodyLimit::put(sessions::http::PART_PATH, part)])
+        .body_limits([BodyLimit::put(uploads::http::PART_PATH, part)])
         .translation("vi", include_str!("../locales/vi.json"))
         .schedules([
             // Một lần mỗi ngày cho cả bản cài (database điều khiển): job quét mọi nơi lưu file và đối
             // chiếu từng khoá với database của đúng khách — chạy trên mọi database chỉ lặp lại việc đó.
             Schedule::new(cleanup::CLEAN_ORPHANS, cleanup::CLEAN_ORPHANS, day).on_control_only(),
-            // Lượt tải thẳng bỏ dở: bảng `files_uploads` nằm ở database của từng khách,
-            // nên chạy trên mọi database.
-            Schedule::new(uploads::PURGE_UPLOADS, uploads::PURGE_UPLOADS, hour),
-            // Upload session bỏ dở: bảng ở database của từng khách, nên chạy trên mọi database.
-            Schedule::new(sessions::PURGE_SESSIONS, sessions::PURGE_SESSIONS, hour),
+            // Lượt tải lên bỏ dở / kẹt và file chờ quét quá lâu: bảng nằm ở database của từng khách, nên chạy trên
+            // mọi database.
+            Schedule::new(uploads::SWEEP, uploads::SWEEP, hour),
             // Thùng rác: xoá vĩnh viễn file quá hạn giữ (job của kernel, mỗi database một lần mỗi ngày).
             autoxide_kernel::db::trash::Trash::schedule(PURGE_TRASH),
         ])
-        .cross_tenant([PURGE_TRASH_REASON])
+        .cross_tenant([
+            PURGE_TRASH_REASON,
+            uploads::LINK_REASON,
+            downloads::DOWNLOAD_LINK_REASON,
+            share::SHARE_LINK_REASON,
+        ])
     }
 
     fn configure(&mut self, reader: &mut ConfigReader<'_>) -> Result<(), Invalid> {
@@ -150,9 +160,15 @@ impl Module for FilesModule {
         let databases: DatabaseRegistry = context.kernel()?;
         let mut service = FileService::new(storage.clone(), context.kernel()?, config.limits);
         service.entitlements = context.kernel()?;
-        service.direct = config.direct;
-        service.sessions = config.sessions;
+        service.uploads = config.uploads;
+        service.links = uploads::Links {
+            secrets: Some(context.require::<autoxide_kernel::secret::SecretKey>()?),
+            public_url: (*context.require::<autoxide_kernel::unstable::public_url::PublicUrl>()?)
+                .clone(),
+        };
         service.jobs = context.kernel()?;
+        service.link_limits = config.links;
+        service.thumbnails = config.thumbnails.clone();
         service.trash = context.kernel()?;
         if let Some(scan) = &config.scan {
             tracing::info!(address = %scan.address, "uploaded files are scanned for viruses with clamd");
@@ -178,7 +194,8 @@ impl Module for FilesModule {
             autoxide_kernel::privacy::USER_DELETED,
             service.clone(),
         ))?;
-        context.routes(http::routes(service.clone()))?;
+        let tenants: autoxide_kernel::unstable::tenancy::TenantDirectory = context.kernel()?;
+        context.routes(http::routes(service.clone(), tenants))?;
         context.tools(tools::all(&service))?;
         context.job(JobRegistration::new(
             cleanup::CLEAN_ORPHANS,
@@ -188,21 +205,14 @@ impl Module for FilesModule {
             }),
         ))?;
         context.job(JobRegistration::new(
-            uploads::PURGE_UPLOADS,
-            Arc::new(uploads::PurgeUploads {
-                service: service.clone(),
-                databases: databases.clone(),
-            }),
+            uploads::SWEEP,
+            Arc::new(uploads::Sweep { service: service.clone(), databases }),
         ))?;
-        context.job(JobRegistration::new(
-            sessions::PURGE_SESSIONS,
-            Arc::new(sessions::PurgeSessions { service: service.clone(), databases }),
-        ))?;
-        // Nối hàng GiB có thể lâu: job được chạy tới 6 giờ (worker tự gia hạn giữ job, không ai chạy trùng).
+        // Ghép và chép hàng GiB có thể lâu: job được chạy tới 6 giờ (worker tự gia hạn giữ job, không ai chạy trùng).
         context.job(
             JobRegistration::new(
-                sessions::COMPLETE_SESSION,
-                Arc::new(sessions::CompleteSession { service: service.clone() }),
+                uploads::COMPLETE_UPLOAD,
+                Arc::new(uploads::CompleteUpload { service: service.clone() }),
             )
             .timeout(std::time::Duration::from_secs(6 * 3600)),
         )?;
@@ -214,9 +224,17 @@ impl Module for FilesModule {
             )
             .timeout(scan_limit),
         )?;
+        // Giải mã ảnh có timeout riêng (`variants.rs`); job thêm thời gian đọc nội dung và ghi kết quả.
+        context.job(
+            JobRegistration::new(
+                variants::MAKE_VARIANTS,
+                Arc::new(variants::MakeVariants { service: service.clone() }),
+            )
+            .timeout(std::time::Duration::from_secs(600)),
+        )?;
         context.job(JobRegistration::new(
-            sessions::REMOVE_PARTS,
-            Arc::new(sessions::RemoveParts { service: service.clone() }),
+            uploads::REMOVE_CONTENT,
+            Arc::new(uploads::RemoveContent { service: service.clone() }),
         ))?;
         // Job dọn thùng rác của kernel: tìm file quá hạn rồi gọi `Purge` của service ở khách của từng file.
         context.job(trash.purge_job::<entity::FileRow>(
@@ -225,6 +243,9 @@ impl Module for FilesModule {
             service.clone(),
         ))?;
         // `Arc<FileService>` tự đổi thành `Arc<dyn Files>`: module khác chỉ thấy trait.
+        context.provide::<dyn autoxide_kernel::unstable::imports::UploadedFiles>(Arc::new(
+            import_source::ImportSource(service.clone()),
+        ))?;
         context.provide::<dyn api::Files>(service)?;
         // Nơi lưu riêng của placement mở bằng cùng cài đặt.
         context.provide::<dyn autoxide_kernel::unstable::storage::StorageOpener>(Arc::new(
@@ -268,13 +289,17 @@ pub(crate) mod testing {
 
     use std::sync::Arc;
 
+    use autoxide_kernel::access::Principal;
     use autoxide_kernel::config::ConfigReader;
     use autoxide_kernel::database::Database;
     use autoxide_kernel::event::Outbox;
     use autoxide_kernel::migration::ModuleMigrations;
+    use autoxide_kernel::pagination::PageRequest;
+    use autoxide_kernel::tenancy::TenantContext;
     use autoxide_kernel::unstable::config::{Config, ConfigSource};
     use autoxide_kernel::unstable::migration::Migrator;
     use autoxide_testkit::TestDatabase;
+    use uuid::Uuid;
 
     use crate::config::{Backend, Limits};
     use crate::service::FileService;
@@ -304,10 +329,123 @@ pub(crate) mod testing {
             .await
             .unwrap();
         let outbox = Outbox::standalone("files", crate::events::all());
-        (Arc::new(FileService::new(storage, outbox, limits)), database)
+        let mut service = FileService::new(storage, outbox, limits);
+        service.links.secrets = Some(Arc::new(autoxide_kernel::secret::SecretKey::new(
+            database.clone(),
+            Some(vec![7; 32]),
+        )));
+        (Arc::new(service), database)
     }
 
     pub fn no_limits() -> Limits {
         Limits { max_bytes: 1024 * 1024, allowed_types: None }
+    }
+
+    /// Phần `raw` của token trong link tải về máy chủ `url` (khách mặc định: không tiền tố).
+    pub fn link_raw(url: &str) -> String {
+        let token = url.split_once("?token=").map(|(_, token)| token).unwrap_or_default();
+        autoxide_kernel::unstable::tenancy::split_link_token(token)
+            .map(|(_, raw)| raw.to_owned())
+            .unwrap_or_default()
+    }
+
+    /// Gửi `content` cho mọi phần của lượt `id` (đích lấy như client: `part_targets`): link về máy chủ thì gọi
+    /// `receive_part`, link giả của `MemoryStorage` thì `put_presigned` (nơi lưu `memory`).
+    pub async fn send_parts(
+        files: &FileService,
+        tenant: &TenantContext,
+        principal: &Principal,
+        id: Uuid,
+        content: &[u8],
+        memory: Option<&autoxide_testkit::MemoryStorage>,
+    ) {
+        let page = PageRequest::first(200, autoxide_kernel::pagination::Order::Asc);
+        let parts = files.part_targets(tenant, principal, id, &page).await.unwrap();
+        let mut start = 0usize;
+        for part in parts.data {
+            let size = usize::try_from(part.size).unwrap();
+            let bytes = &content[start..start + size];
+            start += size;
+            match memory {
+                Some(memory) => memory.put_presigned(&part.target.url, bytes.to_vec()),
+                None => {
+                    let raw = link_raw(&part.target.url);
+                    let stream =
+                        futures_util::stream::iter([Ok(bytes::Bytes::from(bytes.to_vec()))]);
+                    files
+                        .receive_part(tenant, id, part.number, &raw, Box::pin(stream))
+                        .await
+                        .unwrap();
+                }
+            }
+        }
+    }
+
+    /// Tạo một file qua luồng chung (bắt đầu → gửi nội dung → hoàn tất) trên nơi lưu không cấp link (ổ đĩa).
+    pub async fn upload(
+        files: &FileService,
+        tenant: &TenantContext,
+        principal: &Principal,
+        name: &str,
+        content_type: &str,
+        content: &[u8],
+    ) -> crate::service::FileRecord {
+        let input = crate::uploads::StartUpload {
+            name: name.to_owned(),
+            content_type: content_type.to_owned(),
+            size: content.len() as u64,
+            sha256: None,
+        };
+        let started = files.start_upload(tenant, principal, input).await.unwrap();
+        let id = started.upload.id;
+        send_parts(files, tenant, principal, id, content, None).await;
+        let mut state = files.complete_upload(tenant, principal, id).await.unwrap();
+        // Nhiều phần: việc hoàn tất là của job — test chạy nó ngay.
+        if state.file.is_none() {
+            files.finish(tenant, id).await.unwrap();
+            state = files.upload_state(tenant, principal, id).await.unwrap();
+        }
+        state.file.unwrap()
+    }
+
+    /// Như [`upload`] qua REST của `app`: bắt đầu, PUT tới đích (link tương đối về chính app), hoàn tất. Trả trạng
+    /// thái và thân JSON của lần hoàn tất, hay của bước đầu tiên hỏng.
+    pub async fn upload_http(
+        app: &autoxide_testkit::TestApp,
+        token: &str,
+        name: &str,
+        content_type: &str,
+        content: &[u8],
+    ) -> (autoxide_testkit::http::StatusCode, serde_json::Value) {
+        use autoxide_testkit::http::StatusCode;
+        let start =
+            serde_json::json!({"name": name, "content_type": content_type, "size": content.len()});
+        let answer =
+            app.post("/api/v1/files/uploads").token(token).json(start).send().await.unwrap();
+        if answer.status_code() != StatusCode::CREATED {
+            return (answer.status_code(), answer.json());
+        }
+        let id = answer.json()["data"]["id"].as_str().unwrap().to_owned();
+        let parts = app
+            .get(&format!("/api/v1/files/uploads/{id}/parts?limit=200"))
+            .token(token)
+            .send()
+            .await
+            .unwrap();
+        let mut start = 0usize;
+        for part in parts.json()["data"].as_array().unwrap() {
+            let size = usize::try_from(part["size"].as_u64().unwrap()).unwrap();
+            let url = part["target"]["url"].as_str().unwrap();
+            // Không token đăng nhập: link tự mang quyền.
+            let sent =
+                app.put(url).bytes(content[start..start + size].to_vec()).send().await.unwrap();
+            start += size;
+            if sent.status_code() != StatusCode::OK {
+                return (sent.status_code(), sent.json());
+            }
+        }
+        let path = format!("/api/v1/files/uploads/{id}/complete");
+        let answer = app.post(&path).token(token).send().await.unwrap();
+        (answer.status_code(), answer.json())
     }
 }

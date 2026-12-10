@@ -107,7 +107,7 @@ user (it is already in their language). Codes of a module start with its name (`
 | 409 | `idempotency_key_in_progress` | The first request with this key is still running | Wait `Retry-After` (1 s) and send the same request with the **same** key |
 | 409 | `<module>.…_taken`, `conflict` | A unique value is taken, or the state does not allow it | Show `detail` next to the field |
 | 412 | `precondition_failed` | Someone changed the record since you read it | Read it again, show the new version, apply the change again |
-| 413 | `payload_too_large` | The body or file is larger than the server accepts | Tell the user the limit; upload big files [straight to storage](direct-uploads.md) |
+| 413 | `payload_too_large` | The body or file is larger than the server accepts | Tell the user the limit; files go through [uploads](files.md), never in a request body |
 | 416 | `range_not_satisfiable`, `<module>.range_not_satisfiable` | The `Range` you asked for is outside the file; `Content-Range: bytes */<size>` gives its size | Ask again for a range inside the size, or without `Range` |
 | 422 | `validation_failed` | Invalid input; **every** invalid field is in `errors[]` | Show each `errors[].detail` next to its `errors[].field` |
 | 422 | `invalid_body` | Unknown or misspelt field, wrong JSON type | A bug in the app: fix the request |

@@ -12,7 +12,7 @@
 use std::sync::Arc;
 
 use super::registry::{ChildTenant, FileStore};
-use super::{DatabaseRegistry, OrgId, PlacementId, TenancyMode, TenantContext, TenantId};
+use super::{DatabaseRegistry, PlacementId, TenancyMode, TenantContext, TenantId};
 use crate::database::Database;
 use crate::error::Error;
 use crate::storage::Storage;
@@ -323,14 +323,6 @@ impl TenantDirectory {
     /// The descendant tenants of tenant `id` (IDs and names only, no data).
     pub async fn tenant_descendants(&self, id: TenantId) -> Result<Vec<ChildTenant>, Error> {
         self.registry.tenant_descendants(id).await
-    }
-
-    /// The tenant and node of the verified domain `host` (IDs only); `None` for a domain nobody verified.
-    pub async fn site_of_domain(
-        &self,
-        host: &str,
-    ) -> Result<Option<(TenantId, Option<OrgId>)>, Error> {
-        self.registry.domain_site(host).await
     }
 }
 

@@ -11,13 +11,14 @@ use std::time::Duration;
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::unstable::storage::{
-    ByteStream, ObjectInfo, PresignedUpload, StoredFile, UploadConstraints,
+    ByteStream, DownloadHeaders, ObjectInfo, PresignedDownload, PresignedUpload, StoredFile,
+    UploadConstraints, UploadedPart,
 };
 use bytes::{Bytes, BytesMut};
 use futures_util::{StreamExt as _, TryStreamExt as _};
 use reqwest::{Method, StatusCode, header};
 use rusty_s3::actions::{
-    CompleteMultipartUpload, CreateMultipartUpload, ListObjectsV2, S3Action as _,
+    CompleteMultipartUpload, CreateMultipartUpload, ListObjectsV2, ListParts, S3Action as _,
 };
 use rusty_s3::{Bucket, Credentials, UrlStyle};
 use url::Url;
@@ -221,10 +222,10 @@ impl S3Store {
         Ok((keys, more))
     }
 
-    /// Link `PUT` ký SigV4, ký kèm `content-type` và `x-amz-checksum-sha256`: S3 từ chối request
-    /// thiếu hay sai một trong hai, và từ chối nội dung khác hash — tức khác cả cỡ. `content-length` không ký
-    /// (như trước); nó vẫn được trả để client gửi. Dịch vụ tương thích S3 có thể không kiểm hash: lệnh xác
-    /// nhận luôn đọc lại, đo cỡ và băm.
+    /// Link `PUT` ký SigV4, ký kèm `content-length`, `content-type` và (khi client khai) `x-amz-checksum-sha256`: S3
+    /// từ chối request thiếu hay sai header đã ký — nên không ai PUT được nội dung lớn hơn cỡ đã khai (vượt hạn mức
+    /// trên nơi lưu thật) — và từ chối nội dung khác hash. Dịch vụ tương thích S3 có thể không kiểm: lệnh hoàn tất luôn
+    /// đọc lại, đo cỡ và băm.
     pub(super) async fn presign_upload(
         &self,
         object: &str,
@@ -233,22 +234,229 @@ impl S3Store {
     ) -> Result<PresignedUpload, Error> {
         use base64::Engine as _;
         let credentials = self.inner.credentials.get(&self.inner.http).await?;
-        let checksum = base64::engine::general_purpose::STANDARD.encode(constraints.sha256);
         let issued = Timestamp::now();
         let mut action = self.inner.bucket.put_object(Some(&credentials), object);
+        action.headers_mut().insert("content-length", constraints.size.to_string());
         action.headers_mut().insert("content-type", constraints.content_type.clone());
-        action.headers_mut().insert("x-amz-checksum-sha256", checksum.clone());
-        let url = action.sign(ttl);
-        let headers = vec![
+        let mut headers = vec![
             ("content-length".to_owned(), constraints.size.to_string()),
             ("content-type".to_owned(), constraints.content_type.clone()),
-            ("x-amz-checksum-sha256".to_owned(), checksum),
         ];
-        let expires_at = issued
-            .checked_add(Span::from_std(ttl))
-            .ok_or_else(|| Error::internal("the upload link lifetime is out of range"))?;
-        Ok(PresignedUpload::new("PUT", url.to_string(), headers, expires_at))
+        if let Some(sha256) = &constraints.sha256 {
+            let checksum = base64::engine::general_purpose::STANDARD.encode(sha256);
+            action.headers_mut().insert("x-amz-checksum-sha256", checksum.clone());
+            headers.push(("x-amz-checksum-sha256".to_owned(), checksum));
+        }
+        let url = action.sign(ttl);
+        Ok(PresignedUpload::new("PUT", url.to_string(), headers, expires_after(issued, ttl)?))
     }
+
+    /// Link tải thẳng `GetObject` có hạn `ttl`: S3 trả `Content-Type` và `Content-Disposition` theo `headers`
+    /// (tham số `response-content-type` / `response-content-disposition`, nằm trong chữ ký nên client không đổi
+    /// được), không theo thứ đã lưu cùng object. Range do S3 tự xử lý.
+    pub(super) async fn presign_download(
+        &self,
+        object: &str,
+        headers: &DownloadHeaders,
+        ttl: Duration,
+    ) -> Result<PresignedDownload, Error> {
+        let credentials = self.inner.credentials.get(&self.inner.http).await?;
+        let issued = Timestamp::now();
+        let mut action = self.inner.bucket.get_object(Some(&credentials), object);
+        action.query_mut().insert("response-content-type", headers.content_type.clone());
+        action
+            .query_mut()
+            .insert("response-content-disposition", headers.content_disposition.clone());
+        let url = action.sign(ttl);
+        Ok(PresignedDownload::new(url.to_string(), expires_after(issued, ttl)?))
+    }
+
+    /// Bắt đầu một multipart upload do client gửi từng phần (`CreateMultipartUpload`, ký `content-type`: object ghép
+    /// xong mang loại đó). Trả ID của nó.
+    pub(super) async fn create_multipart_upload(
+        &self,
+        object: &str,
+        content_type: &str,
+    ) -> Result<String, Error> {
+        let credentials = self.inner.credentials.get(&self.inner.http).await?;
+        let mut action = CreateMultipartUpload::new(&self.inner.bucket, Some(&credentials), object);
+        action.headers_mut().insert("content-type", content_type.to_owned());
+        let url = action.sign(SIGN_FOR);
+        let headers = [("content-type", content_type.to_owned())];
+        let response = self.inner.send(Method::POST, url, &headers, None).await?;
+        let body =
+            check(response, "CreateMultipartUpload").await?.text().await.map_err(storage_error)?;
+        let created = CreateMultipartUpload::parse_response(&body).map_err(storage_error)?;
+        Ok(created.upload_id().to_owned())
+    }
+
+    /// Link `PUT` ký sẵn cho phần `number` của multipart upload `upload_id` (`UploadPart`), ký kèm `content-length`:
+    /// không ai gửi được một phần lớn hơn cỡ của nó. Không ký checksum (R2 và vài dịch vụ tương thích không nhận
+    /// checksum từng phần): cỡ từng phần còn được kiểm bằng `ListParts` lúc hoàn tất, cả file được đọc lại, đo cỡ và
+    /// băm.
+    pub(super) async fn presign_upload_part(
+        &self,
+        object: &str,
+        upload_id: &str,
+        number: u32,
+        size: u64,
+        ttl: Duration,
+    ) -> Result<PresignedUpload, Error> {
+        let number = u16::try_from(number)
+            .map_err(|_| storage_error("a multipart upload has at most 10000 parts"))?;
+        let credentials = self.inner.credentials.get(&self.inner.http).await?;
+        let issued = Timestamp::now();
+        let mut action =
+            self.inner.bucket.upload_part(Some(&credentials), object, number, upload_id);
+        action.headers_mut().insert("content-length", size.to_string());
+        let url = action.sign(ttl);
+        let headers = vec![("content-length".to_owned(), size.to_string())];
+        Ok(PresignedUpload::new("PUT", url.to_string(), headers, expires_after(issued, ttl)?))
+    }
+
+    /// Phần đã nhận của multipart upload `upload_id`, theo số thứ tự (đọc hết các trang của `ListParts`). `None`:
+    /// không còn multipart upload đó (đã ghép xong hay đã huỷ).
+    pub(super) async fn list_upload_parts(
+        &self,
+        object: &str,
+        upload_id: &str,
+    ) -> Result<Option<Vec<UploadedPart>>, Error> {
+        let mut parts = Vec::new();
+        let mut marker: Option<u16> = None;
+        loop {
+            let credentials = self.inner.credentials.get(&self.inner.http).await?;
+            let mut action =
+                ListParts::new(&self.inner.bucket, Some(&credentials), object, upload_id);
+            if let Some(marker) = marker {
+                action.set_part_number_marker(marker);
+            }
+            let url = action.sign(SIGN_FOR);
+            let response = self.inner.send(Method::GET, url, &[], None).await?;
+            if response.status() == StatusCode::NOT_FOUND {
+                return Ok(None);
+            }
+            let body = check(response, "ListParts").await?.text().await.map_err(storage_error)?;
+            let (page, next) = parse_list_parts(&body)?;
+            parts.extend(page);
+            match next {
+                Some(next) => marker = Some(next),
+                None => break,
+            }
+        }
+        parts.sort_by_key(|part| part.number);
+        Ok(Some(parts))
+    }
+
+    /// Ghép `parts` thành object (`CompleteMultipartUpload`).
+    pub(super) async fn complete_multipart_upload(
+        &self,
+        object: &str,
+        upload_id: &str,
+        parts: &[UploadedPart],
+    ) -> Result<(), Error> {
+        let credentials = self.inner.credentials.get(&self.inner.http).await?;
+        let action = CompleteMultipartUpload::new(
+            &self.inner.bucket,
+            Some(&credentials),
+            object,
+            upload_id,
+            parts.iter().map(|part| part.etag.as_str()),
+        );
+        let url = action.sign(SIGN_FOR);
+        let body = Bytes::from(action.body());
+        let response = self.inner.send(Method::POST, url, &[], Some(body)).await?;
+        let text = check(response, "CompleteMultipartUpload")
+            .await?
+            .text()
+            .await
+            .map_err(storage_error)?;
+        // S3 có thể trả 200 mà thân là lỗi (lỗi xảy ra sau khi đã gửi header).
+        if text.contains("<Error>") {
+            return Err(storage_error(format!("CompleteMultipartUpload: {}", s3_error(&text))));
+        }
+        Ok(())
+    }
+
+    /// Huỷ multipart upload `upload_id` cùng các phần nó giữ; không còn thì coi là xong.
+    pub(super) async fn abort_multipart_upload(
+        &self,
+        object: &str,
+        upload_id: &str,
+    ) -> Result<(), Error> {
+        let credentials = self.inner.credentials.get(&self.inner.http).await?;
+        let url = self
+            .inner
+            .bucket
+            .abort_multipart_upload(Some(&credentials), object, upload_id)
+            .sign(SIGN_FOR);
+        let response = self.inner.send(Method::DELETE, url, &[], None).await?;
+        if response.status() == StatusCode::NOT_FOUND {
+            return Ok(());
+        }
+        check(response, "AbortMultipartUpload").await.map(drop)
+    }
+}
+
+/// Đọc trả lời `ListParts`: các phần (số, cỡ, ETag) và số phần để đọc trang sau (`None`: trang cuối). Tự đọc thay
+/// `ListParts::parse_response` của `rusty-s3`: nó đòi phần tử gốc `ListPartsResult` và từ chối mọi biến thể, trong khi
+/// dịch vụ tương thích S3 trả khác nhau (moto: `ListPartsResponse`). Chỉ cần ba trường của mỗi `<Part>` và hai trường
+/// phân trang, nên tìm thẳng theo tên thẻ, bỏ qua phần còn lại.
+fn parse_list_parts(body: &str) -> Result<(Vec<UploadedPart>, Option<u16>), Error> {
+    let invalid = || storage_error("ListParts: unexpected answer");
+    let mut parts = Vec::new();
+    let mut rest = body;
+    while let Some(start) = rest.find("<Part>") {
+        let after = &rest[start + "<Part>".len()..];
+        let end = after.find("</Part>").ok_or_else(invalid)?;
+        let part = &after[..end];
+        let number = xml_text(part, "PartNumber").and_then(|text| text.parse().ok());
+        let size = xml_text(part, "Size").and_then(|text| text.parse().ok());
+        let etag = xml_text(part, "ETag").map(unescape_xml);
+        let (Some(number), Some(size), Some(etag)) = (number, size, etag) else {
+            return Err(invalid());
+        };
+        parts.push(UploadedPart::new(number, size, etag));
+        rest = &after[end + "</Part>".len()..];
+    }
+    // Trường phân trang nằm ngoài các `<Part>`: đọc trên thân đã bỏ chúng đi cho chắc.
+    let outside = body
+        .split("<Part>")
+        .map(|piece| piece.split_once("</Part>").map_or(piece, |(_, tail)| tail));
+    let outside: String = outside.collect();
+    let truncated = xml_text(&outside, "IsTruncated").is_some_and(|text| text.trim() == "true");
+    let next = match truncated {
+        true => Some(
+            xml_text(&outside, "NextPartNumberMarker")
+                .and_then(|text| text.trim().parse().ok())
+                .ok_or_else(invalid)?,
+        ),
+        false => None,
+    };
+    Ok((parts, next))
+}
+
+/// Chữ trong thẻ `<tag>…</tag>` đầu tiên của `xml`.
+fn xml_text<'a>(xml: &'a str, tag: &str) -> Option<&'a str> {
+    let open = format!("<{tag}>");
+    let start = xml.find(&open)? + open.len();
+    let end = xml[start..].find(&format!("</{tag}>"))?;
+    Some(&xml[start..start + end])
+}
+
+/// Bỏ mã thực thể XML (`&quot;` trong ETag…).
+fn unescape_xml(text: &str) -> String {
+    text.replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
+}
+
+/// Lúc link ký lúc `issued` với hạn `ttl` hết hạn.
+fn expires_after(issued: Timestamp, ttl: Duration) -> Result<Timestamp, Error> {
+    issued
+        .checked_add(Span::from_std(ttl))
+        .ok_or_else(|| Error::internal("the upload link lifetime is out of range"))
 }
 
 impl Inner {
@@ -555,6 +763,51 @@ impl InstanceCredentials {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `ListParts` như S3 trả (kèm `Initiator`, `Owner`, `StorageClass`, checksum): đọc được phần, cỡ, ETag, trang sau.
+    #[test]
+    fn doc_list_parts_cua_s3() {
+        let body = r#"<?xml version="1.0" encoding="utf-8"?>
+<ListPartsResponse xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Bucket>b</Bucket><Key>k</Key><UploadId>u</UploadId><PartNumberMarker>0</PartNumberMarker><NextPartNumberMarker>2</NextPartNumberMarker><MaxParts>2</MaxParts><IsTruncated>true</IsTruncated><Part><PartNumber>1</PartNumber><LastModified>2026-12-10T05:12:52.000Z</LastModified><ETag>"aa"</ETag><Size>10</Size></Part><Part><PartNumber>2</PartNumber><LastModified>2026-12-10T05:12:52.000Z</LastModified><ETag>&quot;bb&quot;</ETag><ChecksumCRC32>x</ChecksumCRC32><Size>3</Size></Part><Initiator><ID>i</ID><DisplayName>d</DisplayName></Initiator><Owner><DisplayName>d</DisplayName><ID>i</ID></Owner><StorageClass>STANDARD</StorageClass></ListPartsResponse>"#;
+        let (parts, next) = parse_list_parts(body).unwrap();
+        let parts: Vec<(u32, u64, &str)> =
+            parts.iter().map(|part| (part.number, part.size, part.etag.as_str())).collect();
+        assert_eq!(parts, [(1, 10, "\"aa\""), (2, 3, "\"bb\"")]);
+        assert_eq!(next, Some(2));
+        let last =
+            body.replace("<IsTruncated>true</IsTruncated>", "<IsTruncated>false</IsTruncated>");
+        assert_eq!(parse_list_parts(&last).unwrap().1, None);
+    }
+
+    /// Link ký sẵn ký cả `content-length`: S3 / R2 từ chối thân khác cỡ đã khai (không vượt hạn mức trên nơi lưu).
+    #[tokio::test]
+    async fn link_ky_san_ky_ca_co_noi_dung() {
+        let store = S3Store::open(&S3Config {
+            bucket: "b".to_owned(),
+            prefix: None,
+            region: "us-east-1".to_owned(),
+            endpoint: Some("http://127.0.0.1:9".to_owned()),
+            access_key_id: Some("key".to_owned()),
+            secret_access_key: Some("secret".to_owned()),
+            country: None,
+        })
+        .unwrap();
+        let signed = |url: &str| {
+            let url = Url::parse(url).unwrap();
+            url.query_pairs()
+                .find(|(name, _)| name == "X-Amz-SignedHeaders")
+                .unwrap()
+                .1
+                .into_owned()
+        };
+        let constraints = UploadConstraints::new(5, "text/plain", None);
+        let ttl = Duration::from_secs(60);
+        let link = store.presign_upload("o", &constraints, ttl).await.unwrap();
+        assert_eq!(signed(&link.url), "content-length;content-type;host");
+        let part = store.presign_upload_part("o", "up", 2, 5, ttl).await.unwrap();
+        assert_eq!(signed(&part.url), "content-length;host");
+        assert!(part.headers.contains(&("content-length".to_owned(), "5".to_owned())));
+    }
 
     #[test]
     fn doc_loi_xml_cua_s3() {

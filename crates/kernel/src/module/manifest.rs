@@ -61,6 +61,8 @@ pub struct Manifest {
     pub(crate) cross_tenant: Vec<crate::tenancy::CrossTenant>,
     pub(crate) features: Vec<crate::entitlement::Feature>,
     pub(crate) limits: Vec<crate::entitlement::Limit>,
+    pub(crate) flags: Vec<crate::ops::flags::Flag>,
+    pub(crate) importers: Vec<crate::ops::imports::Importer>,
     pub(crate) permissions: Vec<Permission>,
     pub(crate) conflicts: Vec<crate::access::PermissionConflict>,
     pub(crate) events: Vec<EventInfo>,
@@ -99,6 +101,8 @@ impl Manifest {
             cross_tenant: Vec::new(),
             features: Vec::new(),
             limits: Vec::new(),
+            flags: Vec::new(),
+            importers: Vec::new(),
             permissions: Vec::new(),
             conflicts: Vec::new(),
             events: Vec::new(),
@@ -332,6 +336,26 @@ impl Manifest {
     /// roles that hold the old name lose access.
     pub fn permissions(mut self, permissions: impl IntoIterator<Item = Permission>) -> Self {
         self.permissions.extend(permissions);
+        self
+    }
+
+    /// Feature flags (`<module>.<name>`): a new feature turned on for a few tenants or a share of users first, then
+    /// widened (`FeatureFlags::enabled`). Asking about a flag no module declares is an error. Not a plan feature:
+    /// what a tenant buys is [`features`](Self::features).
+    #[autoxide_macros::unstable_pub]
+    pub fn flags(mut self, flags: impl IntoIterator<Item = crate::ops::flags::Flag>) -> Self {
+        self.flags.extend(flags);
+        self
+    }
+
+    /// Importers (`<module>.<kind>`): the module takes rows from CSV / Excel files through the kernel's bulk import
+    /// (`POST /api/v1/kernel/imports`). Each needs a handler registered at start (`StartContext::import_handler`).
+    #[autoxide_macros::unstable_pub]
+    pub fn importers(
+        mut self,
+        importers: impl IntoIterator<Item = crate::ops::imports::Importer>,
+    ) -> Self {
+        self.importers.extend(importers);
         self
     }
 

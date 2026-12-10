@@ -152,6 +152,13 @@ async fn permission_va_du_lieu_rieng_tung_nguoi() {
             [
                 "kernel.navigation",
                 "kernel.current_tenant",
+                "kernel.list_my_feature_flags",
+                "kernel.list_importers",
+                "kernel.create_import",
+                "kernel.list_imports",
+                "kernel.get_import",
+                "kernel.cancel_import",
+                "kernel.list_import_errors",
                 "kernel.list_approvals",
                 "kernel.decide_approval",
                 "kernel.list_share_kinds",

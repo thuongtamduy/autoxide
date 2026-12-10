@@ -1,5 +1,5 @@
-//! Tool MCP của module `files`: cùng service và permission với `/api/v1/files`. Nội dung
-//! file đi qua MCP dạng base64, nên tool chỉ dành cho file nhỏ; file lớn dùng REST.
+//! Tool MCP của module `files`: cùng service và permission với `/api/v1/files`. Tải lên qua tool của lượt tải lên
+//! (`uploads/tools.rs`: agent tự gửi byte tới đích được cấp); đọc nội dung qua MCP dạng base64, nên chỉ cho file nhỏ.
 
 use std::sync::Arc;
 
@@ -12,12 +12,11 @@ use autoxide_kernel::tenancy::TenantContext;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use bytes::Bytes;
-use futures_util::StreamExt as _;
 use futures_util::TryStreamExt as _;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::http::{FileResponse, StartUploadRequest};
+use crate::http::FileResponse;
 use crate::permissions::{FILES_MANAGE, FILES_UPLOAD};
 use crate::service::FileService;
 
@@ -32,16 +31,14 @@ pub(crate) struct FileId {
     pub(crate) id: Uuid,
 }
 
-/// A small file to upload.
+/// A file (or one of its thumbnails) to download.
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct UploadInput {
-    /// File name, 1 to 255 characters.
-    name: String,
-    /// Media type, e.g. `text/plain`. Omit for `application/octet-stream`.
-    content_type: Option<String>,
-    /// The content, base64-encoded (standard alphabet, with padding).
-    content_base64: String,
+pub(crate) struct DownloadUrlInput {
+    /// Id of the file.
+    id: Uuid,
+    /// A thumbnail size (from `files.list_file_variants`) instead of the file itself.
+    variant: Option<u32>,
 }
 
 /// A file with its content.
@@ -53,56 +50,10 @@ pub(crate) struct FileContent {
     content_base64: String,
 }
 
-/// An upload straight to storage to complete.
-#[derive(Debug, Deserialize, Validate, Schema)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct UploadId {
-    /// Id of the upload, from `files.create_upload`.
-    id: Uuid,
-}
-
 pub(crate) fn all(service: &Arc<FileService>) -> Vec<Tool> {
-    let (list, get, read, upload, delete) =
+    let (list, get, read, delete, link) =
         (service.clone(), service.clone(), service.clone(), service.clone(), service.clone());
-    let (start, complete) = (service.clone(), service.clone());
     vec![
-        Tool::new(
-            "create_upload",
-            "Start uploading a large file straight to storage (S3): give its name, type, exact \
-             size and SHA-256 (hex); you get a signed link. Send the file there yourself with the \
-             given method and headers, then call `files.confirm_upload`. On disk storage this \
-             answers `files.direct_upload_unavailable`: use `files.upload_file` instead.",
-            move |tenant: TenantContext, principal: Principal, input: StartUploadRequest| {
-                let service = start.clone();
-                async move {
-                    let started = service.start_upload(&tenant, &principal, input.into()).await?;
-                    let id = started.upload.id;
-                    Ok::<_, Error>(autoxide_kernel::unstable::upload::UploadLink::new(
-                        id,
-                        started.link,
-                    ))
-                }
-            },
-        )
-        .requires(FILES_UPLOAD),
-        Tool::new(
-            "confirm_upload",
-            "Complete an upload started with `files.create_upload` after sending the file: the \
-             server checks its size and SHA-256 and creates the file (a mismatching file is \
-             removed). Calling it again returns the same file.",
-            move |tenant: TenantContext, principal: Principal, input: UploadId| {
-                let service = complete.clone();
-                async move {
-                    let file = match service.complete_upload(&tenant, &principal, input.id).await? {
-                        crate::uploads::Completed::Created(file)
-                        | crate::uploads::Completed::Existing(file) => file,
-                    };
-                    Ok::<_, Error>(FileResponse::from(file))
-                }
-            },
-        )
-        .requires(FILES_UPLOAD)
-        .or_requires(FILES_MANAGE),
         Tool::new(
             "list_files",
             "List the files you uploaded, newest first; follow `pagination.next_cursor` for more.",
@@ -144,13 +95,16 @@ pub(crate) fn all(service: &Arc<FileService>) -> Vec<Tool> {
                     if u64::try_from(file.size).unwrap_or(u64::MAX) > MAX_TOOL_BYTES {
                         return Err(too_large_for_tool(input.id));
                     }
+                    let whole = crate::range::RangeRequest::default();
                     let download = service
-                        .download(&tenant, &principal, input.id, |_| false)
+                        .download(&tenant, &principal, input.id, None, &whole, |_| false)
                         .await?
+                        .and_then(|download| download.content.map(|content| (download.file, content)))
                         .ok_or_else(|| Error::internal("a download without a known version"))?;
-                    let chunks: Vec<Bytes> = download.content.try_collect().await?;
+                    let (file, content) = download;
+                    let chunks: Vec<Bytes> = content.try_collect().await?;
                     let content_base64 = STANDARD.encode(chunks.concat());
-                    Ok(FileContent { file: download.file.into(), content_base64 })
+                    Ok(FileContent { file: file.into(), content_base64 })
                 }
             },
         )
@@ -158,33 +112,27 @@ pub(crate) fn all(service: &Arc<FileService>) -> Vec<Tool> {
         .or_requires(FILES_MANAGE)
         .read_only(),
         Tool::new(
-            "upload_file",
-            "Upload a small file, its content base64-encoded (the size and type limits of the \
-             server apply). Upload large files with `POST /api/v1/files`.",
-            move |tenant: TenantContext, principal: Principal, input: UploadInput| {
-                let service = upload.clone();
+            "get_download_url",
+            "Get an address to download a file (or, with `variant`, one of its thumbnails) without signing in, \
+             valid for a few minutes: for files of any size, and straight from S3-compatible storage when files \
+             are kept there. Same access as `get_file`.",
+            move |tenant: TenantContext, principal: Principal, input: DownloadUrlInput| {
+                let service = link.clone();
                 async move {
-                    let content = STANDARD.decode(input.content_base64.trim()).map_err(|_| {
-                        Error::bad_request(
-                            "files.invalid_base64",
-                            "`content_base64` is not valid base64.",
-                        )
-                    })?;
-                    let stream = futures_util::stream::iter([Ok(Bytes::from(content))]).boxed();
-                    let file = service
-                        .upload(
-                            &tenant,
-                            &principal,
-                            &input.name,
-                            input.content_type.as_deref(),
-                            stream,
-                        )
-                        .await?;
-                    Ok::<_, Error>(FileResponse::from(file))
+                    let link =
+                        service.download_url(&tenant, &principal, input.id, input.variant).await?;
+                    Ok::<_, Error>(crate::http::DownloadUrlResponse {
+                        url: link.url,
+                        expires_at: link.expires_at,
+                    })
                 }
             },
         )
-        .requires(FILES_UPLOAD),
+        .requires(FILES_UPLOAD)
+        .or_requires(FILES_MANAGE)
+        .read_only()
+        // Địa chỉ mang quyền tải: không cache.
+        .returns_secret(),
         Tool::new(
             "delete_file",
             "Move a file to the trash; restore it with `restore_file` until the daily purge deletes it for good \
@@ -204,7 +152,9 @@ pub(crate) fn all(service: &Arc<FileService>) -> Vec<Tool> {
     .into_iter()
     .chain(crate::trash::tools(service))
     .chain(crate::scan::http::tools(service))
-    .chain(crate::sessions::tools::all(service))
+    .chain(crate::uploads::tools::all(service))
+    .chain(crate::share::http::tools(service))
+    .chain(crate::variants::http::tools(service))
     .collect()
 }
 
@@ -238,25 +188,28 @@ mod tests {
             let ada = Principal::new(Uuid::now_v7(), ["files.upload".to_owned()]);
             let bob = Principal::new(Uuid::now_v7(), ["files.upload".to_owned()]);
 
-            let input = json!({"name": "a.txt", "content_type": "text/plain", "content_base64": "aGVsbG8="});
-            let file = tool("upload_file").call(tenant.clone(), ada.clone(), input).await.unwrap();
-            assert_eq!((file["name"].as_str(), file["size"].as_u64()), (Some("a.txt"), Some(5)));
-            let id = file["id"].clone();
+            let file =
+                crate::testing::upload(&files, &tenant, &ada, "a.txt", "text/plain", b"hello")
+                    .await;
+            let id = json!(file.id);
 
-            let read = tool("read_file").call(tenant.clone(), ada.clone(), json!({"id": id})).await.unwrap();
+            let read = tool("read_file")
+                .call(tenant.clone(), ada.clone(), json!({"id": id}))
+                .await
+                .unwrap();
             assert_eq!(read["content_base64"], "aGVsbG8=");
-            assert_eq!(read["sha256"], file["sha256"]);
-            let page = tool("list_files").call(tenant.clone(), ada.clone(), json!({})).await.unwrap();
+            assert_eq!(read["sha256"], file.sha256.as_str());
+            let page =
+                tool("list_files").call(tenant.clone(), ada.clone(), json!({})).await.unwrap();
             assert_eq!(page["data"][0]["id"], id);
             // File của người khác: như không có, giống REST.
-            let theirs = tool("get_file").call(tenant.clone(), bob, json!({"id": id})).await.unwrap_err();
+            let theirs =
+                tool("get_file").call(tenant.clone(), bob, json!({"id": id})).await.unwrap_err();
             assert_eq!(theirs.code(), "files.file_not_found");
-            let bad = json!({"name": "b.txt", "content_base64": "%%%"});
-            let bad = tool("upload_file").call(tenant.clone(), ada.clone(), bad).await.unwrap_err();
-            assert_eq!(bad.code(), "files.invalid_base64");
 
             tool("delete_file").call(tenant.clone(), ada.clone(), json!({"id": id})).await.unwrap();
-            let gone = tool("read_file").call(tenant.clone(), ada, json!({"id": id})).await.unwrap_err();
+            let gone =
+                tool("read_file").call(tenant.clone(), ada, json!({"id": id})).await.unwrap_err();
             assert_eq!(gone.code(), "files.file_not_found");
         })
         .await
@@ -271,46 +224,21 @@ mod tests {
             let (files, database) = service(test, limits).await;
             let tenant = TenantContext::default_on(database);
             let ada = Principal::new(Uuid::now_v7(), ["files.upload".to_owned()]);
-            let big = Bytes::from(vec![b'x'; usize::try_from(MAX_TOOL_BYTES).unwrap() + 1]);
-            let stream = futures_util::stream::iter([Ok(big)]).boxed();
-            let file = files.upload(&tenant, &ada, "big.bin", None, stream).await.unwrap();
+            let big = vec![b'x'; usize::try_from(MAX_TOOL_BYTES).unwrap() + 1];
+            let file = crate::testing::upload(
+                &files,
+                &tenant,
+                &ada,
+                "big.bin",
+                "application/octet-stream",
+                &big,
+            )
+            .await;
             let tools = all(&files);
             let read = tools.iter().find(|tool| tool.name() == "read_file").unwrap();
             let error = read.call(tenant, ada, json!({"id": file.id})).await.unwrap_err();
             assert_eq!(error.code(), "files.too_large_for_tool");
             assert!(error.to_string().contains(&format!("/api/v1/files/{}/content", file.id)));
-        })
-        .await
-        .unwrap();
-    }
-
-    /// Tool tải thẳng: cùng service với REST (link giả của nơi lưu trong bộ nhớ).
-    #[tokio::test]
-    async fn tai_thang_qua_tool() {
-        TestDatabase::run(async |test| {
-            let storage = std::sync::Arc::new(autoxide_testkit::MemoryStorage::new());
-            storage.presign(true);
-            let (files, database) =
-                crate::testing::service_on(test, no_limits(), storage.clone()).await;
-            let tools = all(&files);
-            let tool = |name: &str| tools.iter().find(|tool| tool.name() == name).unwrap();
-            let tenant = TenantContext::default_on(database);
-            let ada = Principal::new(Uuid::now_v7(), ["files.upload".to_owned()]);
-            let sha = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
-            let input =
-                json!({"name": "a.txt", "content_type": "text/plain", "size": 5, "sha256": sha});
-            let link =
-                tool("create_upload").call(tenant.clone(), ada.clone(), input).await.unwrap();
-            assert_eq!(link["method"], "PUT");
-            storage.put_presigned(link["url"].as_str().unwrap(), &b"hello"[..]);
-            let confirm = json!({"id": link["id"]});
-            let file = tool("confirm_upload")
-                .call(tenant.clone(), ada.clone(), confirm.clone())
-                .await
-                .unwrap();
-            assert_eq!((file["id"].clone(), file["size"].as_u64()), (link["id"].clone(), Some(5)));
-            let again = tool("confirm_upload").call(tenant, ada, confirm).await.unwrap();
-            assert_eq!(again, file);
         })
         .await
         .unwrap();

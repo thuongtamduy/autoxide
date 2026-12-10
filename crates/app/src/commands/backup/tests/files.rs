@@ -15,10 +15,10 @@ async fn backup_mang_theo_file_da_tai_len() {
         let token = admin_token(&runtime, "root@example.com").await;
         let auth = format!("Bearer {token}");
         let image = png(7, 5);
-        let headers = [("authorization", auth.as_str()), ("content-type", "image/png")];
-        let (status, _, uploaded) =
-            call(&runtime, "POST", "/api/v1/files?name=a.png", &headers, image.clone()).await;
-        assert_eq!(status, StatusCode::CREATED, "{uploaded}");
+        let (status, uploaded) =
+            crate::e2e::file_upload::upload_runtime(&runtime, &auth, "a.png", "image/png", &image)
+                .await;
+        assert_eq!(status, 200, "{uploaded}");
         let id = uploaded["data"]["id"].as_str().unwrap().to_owned();
         runtime.database.close().await.unwrap();
 

@@ -426,6 +426,9 @@ impl Modules {
                     .iter()
                     .filter(|event| event.scope() == Some(crate::event::EventScope::Unit))
                     .map(crate::event::EventInfo::name),
+            )
+            .with_recipient_events(
+                self.events.for_recipient().into_iter().map(|(_, event)| event.name()),
             ))
     }
 
@@ -520,12 +523,15 @@ impl Modules {
                 catalog: self.permissions.clone(),
                 translations: self.translations.clone(),
             };
-            let me = crate::user_flags::routes(flags)
+            let mut me = crate::user_flags::routes(flags)
                 .merge(crate::ops::my_permissions::routes(mine))
                 .merge(crate::ops::can::routes(crate::ops::can::CanState {
                     permissions: self.permissions.clone(),
                     entitlements: self.entitlements.clone(),
                 }));
+            if let Ok(service) = self.flags.service() {
+                me = me.merge(crate::ops::flags::me_routes(service));
+            }
             routes.push((crate::user_flags::ME, Routes::from_router(me)));
         }
         routes

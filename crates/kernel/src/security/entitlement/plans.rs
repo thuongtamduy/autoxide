@@ -78,6 +78,10 @@ struct Cache {
 /// Tenants per `IN (…)` list of a query over several tenants (well under the bound parameters both databases accept).
 const IN_CHUNK: usize = 500;
 
+/// Sandbox levels followed when a sandbox inherits its source tenant's plan: one is enough (a sandbox copies a real
+/// tenant); more is broken data, see [`PlanService::sources`].
+const MAX_SANDBOX_DEPTH: usize = 2;
+
 /// Tenants kept in the cache before the expired ones are dropped.
 const CACHE_PRUNE_AT: usize = 10_000;
 
@@ -127,10 +131,12 @@ impl Cache {
         }
     }
 
-    fn forget(&self, tenant: TenantId) {
+    fn forget(&self, tenants: &[TenantId]) {
         self.generation.fetch_add(1, Ordering::SeqCst);
         if let Ok(mut cached) = self.tenants.lock() {
-            cached.remove(&tenant);
+            for tenant in tenants {
+                cached.remove(tenant);
+            }
         }
     }
 
@@ -277,9 +283,35 @@ impl PlanService {
         Ok(found)
     }
 
+    /// Drops the cached entitlements of `tenant` and of its sandboxes (an unassigned sandbox inherits its source
+    /// tenant's plan, so a plan change of the source must reach it now, not when its cache entry expires). The
+    /// sandboxes cannot be listed: the whole tenant cache is dropped.
+    pub(super) async fn forget_with_sandboxes(&self, tenant: TenantId) {
+        use crate::tenancy::sandbox::entity::SandboxRow;
+        let sandboxes = self
+            .plane()
+            .read_latest()
+            .find::<SandboxRow>()
+            .filter(SandboxRow::SANDBOX_OF.eq(Some(tenant.as_uuid())))
+            .filter(SandboxRow::KIND.eq(crate::tenancy::TenantKind::Sandbox.as_str().to_owned()))
+            .all()
+            .await;
+        match sandboxes {
+            Ok(rows) => {
+                let mut tenants = vec![tenant];
+                tenants.extend(rows.iter().map(|row| TenantId::from_uuid(row.id)));
+                self.cache.forget(&tenants);
+            }
+            Err(error) => {
+                tracing::warn!(tenant_id = %tenant, code = error.code(), error = %error, "cannot list the tenant's sandboxes; dropping every cached entitlement");
+                self.cache.clear();
+            }
+        }
+    }
+
     /// Where the entitlements of `tenant` come from, and when the plans it used were read.
     async fn source(&self, tenant: TenantId) -> Result<(Instant, Source), Error> {
-        let (read_at, mut found) = self.sources(&[tenant]).await?;
+        let (read_at, mut found) = self.sources(&[tenant], 0).await?;
         let source = found.remove(&tenant).unwrap_or(Source::None);
         Ok((read_at, source))
     }
@@ -287,9 +319,14 @@ impl PlanService {
     /// Where the entitlements of each of `tenants` come from, and when the plans they used were read: a few queries
     /// for the whole list (one per 500 tenants, plus one round per level of sandboxes), not a few per tenant (a page
     /// of the tenant list, the `near_limit` filter).
+    ///
+    /// `depth`: how many sandbox levels above the first call this one is. A sandbox always copies a real tenant (one
+    /// level), so a chain longer than [`MAX_SANDBOX_DEPTH`] is broken data (two sandboxes copying each other): the
+    /// sandboxes at that level get the default plan instead of following the chain forever.
     async fn sources(
         &self,
         tenants: &[TenantId],
+        depth: usize,
     ) -> Result<(Instant, BTreeMap<TenantId, Source>), Error> {
         let mut found = BTreeMap::new();
         // Bỏ trùng bằng tập (không `Vec::contains`: danh sách có thể là mọi khách, thành bình phương số khách).
@@ -326,8 +363,12 @@ impl PlanService {
             .collect();
         let inherited = if parents.is_empty() {
             BTreeMap::new()
+        } else if depth >= MAX_SANDBOX_DEPTH {
+            // Dữ liệu hỏng (sandbox trỏ vòng): dừng đi ngược, sandbox ở mức này chịu gói mặc định (không bỏ giới hạn).
+            tracing::error!(tenants = ?parents, depth, "sandbox chain too deep (a sandbox copies a sandbox in a loop?); using the default plan");
+            BTreeMap::new()
         } else {
-            let (parents_read_at, inherited) = Box::pin(self.sources(&parents)).await?;
+            let (parents_read_at, inherited) = Box::pin(self.sources(&parents, depth + 1)).await?;
             read_at = read_at.min(parents_read_at);
             inherited
         };
@@ -511,7 +552,7 @@ impl Entitlements for PlanService {
         usage: bool,
     ) -> Result<BTreeMap<TenantId, TenantPlanView>, Error> {
         // Cả trang một lần: nguồn quyền dùng của mọi khách, rồi sổ lượng dùng của những khách có gói.
-        let (_, sources) = self.sources(tenants).await?;
+        let (_, sources) = self.sources(tenants, 0).await?;
         let limited: Vec<TenantId> = sources
             .iter()
             .filter(|(_, source)| !matches!(source, Source::Platform | Source::None))

@@ -14,7 +14,7 @@ use serde_json::Value;
 use autoxide_kernel::unstable::security::DataKeys;
 
 use crate::chain;
-use crate::entity::AuditEntry;
+use crate::entity::{AuditEntry, ForgottenSubject};
 
 /// Ghi audit log. Không giữ database: dòng ghi vào database của khách mang event.
 pub(crate) struct Recorder {
@@ -42,12 +42,10 @@ impl EventHandler for Recorder {
             subject: event.subject.clone(),
             // Bản ghi không thuộc nút nào (hay event cấp khách) thuộc nút gốc — cách module đọc bản ghi coi `org_id`
             // trống. Nút gốc có id bằng id khách.
-            org_id: Some(
-                event
-                    .org_id()
-                    .unwrap_or_else(|| autoxide_kernel::tenancy::root_of(event.tenant.id()))
-                    .as_uuid(),
-            ),
+            org_id: event
+                .org_id()
+                .unwrap_or_else(|| autoxide_kernel::tenancy::root_of(event.tenant.id()))
+                .as_uuid(),
             before,
             after,
             details,
@@ -96,16 +94,26 @@ impl Recorder {
             // chuỗi đang giữ, nên không chen được giữa lúc đó và lúc ghi event xoá.
             // Chỉ event về một tài khoản (subject `auth.user:<id>`, như event xoá) mới cần tra; câu tra đi thẳng index
             // `(tenant_id, subject, action)` và dừng ở dòng đầu (`exists`): không phụ thuộc số dòng của tài khoản.
-            let erased = deleted_user(event).is_none()
-                && row.subject.as_deref().is_some_and(|subject| subject.starts_with(USER_SUBJECT))
-                && transaction
+            // Dòng xoá đã bị dọn theo thời hạn lưu thì bằng chứng của nó ở `audit_forgotten` (bước dọn ghi trước khi xoá
+            // dòng; tra theo khoá chính) vẫn còn.
+            let user_subject = deleted_user(event).is_none()
+                && row.subject.as_deref().is_some_and(|subject| subject.starts_with(USER_SUBJECT));
+            let erased = user_subject
+                && (transaction
                     .find::<AuditEntry>()
                     .filter(AuditEntry::SUBJECT.eq(row.subject.clone()))
                     .filter(
                         AuditEntry::ACTION.eq(autoxide_kernel::privacy::USER_DELETED.to_owned()),
                     )
                     .exists()
-                    .await?;
+                    .await?
+                    || transaction
+                        .find::<ForgottenSubject>()
+                        .filter(
+                            ForgottenSubject::SUBJECT.eq(row.subject.clone().unwrap_or_default()),
+                        )
+                        .exists()
+                        .await?);
             let row = &if erased {
                 AuditEntry { before: None, after: None, details: None, ..row.clone() }
             } else {

@@ -10,6 +10,7 @@ pub(crate) mod branch_disclosure;
 pub(crate) mod child_context;
 pub(crate) mod connections;
 pub(crate) mod faults;
+pub(crate) mod file_upload;
 pub(crate) mod guides;
 pub(crate) mod guides_endpoints;
 pub(crate) mod idle_polling;

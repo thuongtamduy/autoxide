@@ -366,6 +366,26 @@ where
         .filter(AuditEntry::SEQUENCE.eq(Some(checkpoint.sequence)))
         .one()
         .await?;
+    // Dòng không còn: hợp lệ chỉ khi nằm trong đoạn đã xoá theo thời hạn lưu (mốc neo ở đầu chuỗi, trong chữ ký của nó
+    // — kiểm chuỗi báo đầu chuỗi bị sửa); đúng dòng mốc thì mã băm phải khớp.
+    if row.is_none() {
+        let head = handle
+            .find::<ChainHead>()
+            .filter(ChainHead::TENANT_ID.eq(tenant))
+            .filter(ChainHead::NAME.eq(HEAD.to_owned()))
+            .one()
+            .await?;
+        if let Some(Ok(Some(pruned))) = head.as_ref().map(chain::pruned_of) {
+            if checkpoint.sequence < pruned.sequence {
+                return Ok(None);
+            }
+            if checkpoint.sequence == pruned.sequence {
+                return Ok((pruned.hash != checkpoint.chain_hash).then_some(
+                    "the chain differs from a checkpoint (it was rebuilt or rolled back)",
+                ));
+            }
+        }
+    }
     Ok(match row {
         None => Some("an entry covered by a checkpoint is missing (the chain was cut back)"),
         Some(row) if row.chain_hash.as_deref() != Some(checkpoint.chain_hash.as_str()) => {

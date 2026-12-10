@@ -47,8 +47,6 @@ pub(crate) mod request;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub(crate) mod sandbox;
 pub(crate) mod settings;
-#[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
-pub(crate) mod site;
 pub(crate) mod status;
 mod verified_domains;
 
@@ -493,6 +491,9 @@ mod tests {
             TenantStatus::Suspended,
             TenantStatus::Maintenance,
             TenantStatus::Moving,
+            TenantStatus::Deleted,
+            TenantStatus::Merged,
+            TenantStatus::Abandoned,
         ] {
             assert_eq!(TenantStatus::parse(status.as_str()), Some(status));
         }

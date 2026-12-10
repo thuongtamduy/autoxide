@@ -575,7 +575,7 @@ impl PlanService {
             .collect::<std::collections::BTreeSet<_>>()
             .into_iter()
             .collect();
-        let (_, sources) = self.sources(&tenants).await?;
+        let (_, sources) = self.sources(&tenants, 0).await?;
         let limits: BTreeMap<TenantId, _> =
             sources.iter().map(|(tenant, source)| (*tenant, self.merge(source))).collect();
         let mut found = std::collections::BTreeSet::new();

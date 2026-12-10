@@ -1,5 +1,10 @@
-//! Event module `notifications` phát. Không phát event cho từng tin (audit phình; nhật ký gửi đã là
+//! Event module `notifications` phát. Không phát event audit cho từng tin (audit phình; nhật ký gửi đã là
 //! `notifications_messages`). Payload chỉ ID — không email, số điện thoại, endpoint hay token.
+//!
+//! Riêng hộp thư: mỗi tin vào hộp thư / đổi trạng thái đọc phát một event "chỉ tới người nhận"
+//! (`EventInfo::to_recipient`) để client đang mở luồng SSE của chính người đó thấy ngay. Loại event này không vào
+//! audit, không đi webhook (kernel không giao cho bên nghe mọi event), chỉ người nhận thấy qua luồng. Payload chỉ ID
+//! và trạng thái, không tiêu đề / nội dung: client đọc tin qua REST, nên bảng event không giữ nội dung tin.
 
 use autoxide_kernel::event::{Event, EventInfo};
 use autoxide_kernel::http::Schema;
@@ -17,7 +22,8 @@ macro_rules! events {
             }
         )*
 
-        pub(crate) fn all() -> Vec<EventInfo> {
+        /// Event ghi audit như mọi event (không kể event hộp thư bên dưới).
+        fn audited() -> Vec<EventInfo> {
             vec![$($constant),*]
         }
     };
@@ -106,6 +112,84 @@ pub(crate) struct PlatformNoticeQueued {
     pub notice_id: Uuid,
     /// `security` or `transactional`.
     pub category: String,
+}
+
+/// Payload of `notifications.inbox_received`.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct InboxReceived {
+    /// The person whose inbox received the notification; the stream sends the event to them alone and removes
+    /// this field.
+    pub recipient: Uuid,
+    /// The inbox item (`GET /api/v1/notifications/me/inbox` lists it with its title and text).
+    pub id: Uuid,
+    /// The notification kind.
+    pub kind: String,
+    /// `security` or `transactional`.
+    pub category: String,
+    /// Why the person receives it: `security`, `activity`, `assigned`, `mentioned`, `subscribed`, `role` or
+    /// `manual`.
+    pub reason: String,
+}
+
+/// Payload of `notifications.inbox_updated`: the item's state after the change.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct InboxUpdated {
+    /// The person whose inbox changed; the stream sends the event to them alone and removes this field.
+    pub recipient: Uuid,
+    /// The inbox item.
+    pub id: Uuid,
+    pub read: bool,
+    pub done: bool,
+    pub saved: bool,
+}
+
+/// Payload of `notifications.inbox_all_read`.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct InboxAllRead {
+    /// The person whose inbox changed; the stream sends the event to them alone and removes this field.
+    pub recipient: Uuid,
+    /// How many items were marked read.
+    pub changed: u64,
+}
+
+impl Event for InboxReceived {
+    const NAME: &'static str = "notifications.inbox_received";
+}
+
+impl Event for InboxUpdated {
+    const NAME: &'static str = "notifications.inbox_updated";
+}
+
+impl Event for InboxAllRead {
+    const NAME: &'static str = "notifications.inbox_all_read";
+}
+
+pub(crate) const INBOX_RECEIVED: EventInfo = EventInfo::of::<InboxReceived>(
+    "A notification arrived in a person's in-app inbox (`id`, `kind`, `category`, `reason`). Sent through the \
+     real-time stream to that person alone; not audited, not sent to webhooks.",
+)
+.to_recipient();
+
+pub(crate) const INBOX_UPDATED: EventInfo = EventInfo::of::<InboxUpdated>(
+    "A person marked a notification of their inbox read, unread, done or saved (`id` and its new `read`, `done`, \
+     `saved`). Sent through the real-time stream to that person alone; not audited, not sent to webhooks.",
+)
+.to_recipient();
+
+pub(crate) const INBOX_ALL_READ: EventInfo = EventInfo::of::<InboxAllRead>(
+    "A person marked every notification of their inbox read (`changed`). Sent through the real-time stream to \
+     that person alone; not audited, not sent to webhooks.",
+)
+.to_recipient();
+
+/// Tên các event chỉ dành cho người nhận (`recipient` trong payload): xoá theo người dùng khi tài khoản bị xoá.
+pub(crate) const FOR_RECIPIENT: [&str; 3] =
+    [InboxReceived::NAME, InboxUpdated::NAME, InboxAllRead::NAME];
+
+pub(crate) fn all() -> Vec<EventInfo> {
+    let mut all = audited();
+    all.extend([INBOX_RECEIVED, INBOX_UPDATED, INBOX_ALL_READ]);
+    all
 }
 
 events! {

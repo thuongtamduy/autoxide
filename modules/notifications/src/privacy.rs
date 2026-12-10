@@ -9,7 +9,9 @@ use autoxide_kernel::tenancy::TenantContext;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::entity::{DeliverySetting, DeviceToken, Inbox, Message, Preference, PushSubscription};
+use crate::entity::{
+    DeliverySetting, DeviceToken, Inbox, Message, OwnEvent, Preference, PushSubscription,
+};
 use crate::service::NotificationsService;
 
 /// Số dòng tối đa mỗi phần trong bản xuất (mới nhất trước).
@@ -79,12 +81,21 @@ impl PersonalData for NotificationsPersonalData {
 }
 
 impl NotificationsService {
-    /// Xoá dữ liệu của người dùng `user` đã bị xoá: hộp thư, tuỳ chọn, đăng ký đẩy; nhật ký gửi giữ
-    /// dòng (thống kê) nhưng bỏ địa chỉ và giá trị. Gọi lại vô hại.
+    /// Xoá dữ liệu của người dùng `user` đã bị xoá: hộp thư, tuỳ chọn, đăng ký đẩy, event hộp thư thời gian thực gửi
+    /// cho họ (giữ `recipient` và loại tin tới 7 ngày); nhật ký gửi giữ dòng (thống kê) nhưng bỏ địa chỉ và giá trị.
+    /// Gọi lại vô hại.
     // Không dùng `self`: module đang tắt (chế độ "nghỉ") gọi được mà không có service.
     pub(crate) async fn erase_user(tenant: &TenantContext, user: Uuid) -> Result<(), Error> {
         let transaction = tenant.db().begin_write().await?;
         transaction.delete::<Inbox>().filter(Inbox::USER_ID.eq(user)).exec().await?;
+        // Event chỉ dành cho người nhận (`recipient` trong payload — chỉ luồng thời gian thực đọc). Bảng event không có
+        // cột người nhận: lọc theo tên event rồi theo ID trong payload (việc hiếm, chỉ khi xoá tài khoản).
+        transaction
+            .delete::<OwnEvent>()
+            .filter(OwnEvent::NAME.is_in(crate::events::FOR_RECIPIENT.map(str::to_owned)))
+            .filter(OwnEvent::PAYLOAD.contains_verbatim(&user.to_string()))
+            .exec()
+            .await?;
         transaction.delete::<Preference>().filter(Preference::USER_ID.eq(user)).exec().await?;
         transaction
             .delete::<PushSubscription>()

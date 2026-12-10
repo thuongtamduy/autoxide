@@ -57,7 +57,7 @@ const event = wh.verify(rawBody, {
 
 ## 3. Gửi event thử
 
-`POST /api/v1/webhooks/{id}/test` gửi một event loại `webhooks.test` chỉ tới endpoint này, có chữ ký và thử lại như mọi event khác; payload không mang dữ liệu nào. Theo dõi lần gửi nó trả về. Mỗi lần gửi thử được ghi vào audit log (`webhooks.test_sent`); tối đa 10 lần mỗi phút cho một endpoint, quá thì `429 webhooks.rate_limited` kèm `Retry-After`.
+`POST /api/v1/webhooks/{id}/test` gửi một event loại `webhooks.test` chỉ tới endpoint này, có chữ ký và thử lại như mọi event khác; payload không mang dữ liệu nào. Theo dõi lần gửi nó trả về. Mỗi lần gửi thử được ghi vào audit log (`webhooks.test_sent`); tối đa 10 lần mỗi phút cho các endpoint gửi tới cùng một địa chỉ (`scheme://host:port`), quá thì `429 webhooks.rate_limited` kèm `Retry-After`.
 
 <!-- example: send-test -->
 ```bash
@@ -87,7 +87,7 @@ curl -sS "$API/api/v1/webhooks/deliveries?status=failed" -H "Authorization: Bear
 
 ## 5. Thử lại, tạm dừng và gửi lại
 
-Lần gửi không nhận được `2xx` được thử lại với khoảng chờ tăng dần, 13 lần trong khoảng hai giờ, rồi thành `failed`. Khi không lần gửi nào tới một endpoint thành công suốt **5 ngày** kể từ một lần hỏng hẳn (khách đổi được bằng cài đặt `webhooks.pause_after_days`, 1 tới 90), lần hỏng hẳn kế tiếp làm máy chủ tắt endpoint: `paused_reason` là `delivery_failing` và event `webhooks.endpoint_paused` được ghi. Khi bên nhận chạy lại, bật endpoint (`PATCH` với `"disabled": false`) rồi gửi những gì nó đã lỡ bằng `POST /api/v1/webhooks/{id}/recover`: lệnh này xếp gửi lại các lần gửi hỏng tạo từ `since`, 100 lần mỗi lời gọi (`more: true` nghĩa là gọi tiếp), tối đa 60 lời gọi mỗi giờ cho một endpoint. Gửi lại một lần gửi bằng `POST /api/v1/webhooks/deliveries/{id}/redeliver`. Cả hai giữ nguyên thân và `webhook-id` ban đầu.
+Lần gửi không nhận được `2xx` được thử lại với khoảng chờ tăng dần, 13 lần trong khoảng hai giờ, rồi thành `failed`. Khi không lần gửi nào tới một endpoint thành công suốt **5 ngày** kể từ một lần hỏng hẳn (khách đổi được bằng cài đặt `webhooks.pause_after_days`, 1 tới 90), lần hỏng hẳn kế tiếp làm máy chủ tắt endpoint: `paused_reason` là `delivery_failing` và event `webhooks.endpoint_paused` được ghi. Khi bên nhận chạy lại, bật endpoint (`PATCH` với `"disabled": false`) rồi gửi những gì nó đã lỡ bằng `POST /api/v1/webhooks/{id}/recover`: lệnh này xếp gửi lại các lần gửi hỏng tạo từ `since`, 100 lần mỗi lời gọi (`more: true` nghĩa là gọi tiếp), tối đa 60 lời gọi mỗi giờ cho các endpoint gửi tới cùng một địa chỉ. Gửi lại một lần gửi bằng `POST /api/v1/webhooks/deliveries/{id}/redeliver`, tối đa 60 lần mỗi phút cho mỗi địa chỉ. Cả hai giữ nguyên thân và `webhook-id` ban đầu.
 
 <!-- example: recover -->
 ```bash

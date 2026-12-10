@@ -19,13 +19,31 @@
 pub use crate::contracts::{provider, push, sms};
 // Hợp đồng giữa module với module và dịch vụ dùng chung chưa chốt hình dạng.
 pub use crate::contracts::{accounts, mail, resource, storage};
-pub use crate::data::{search, upload};
+pub use crate::data::search;
 pub use crate::ops::{doctor, task};
 pub use crate::security::{antispam, entitlement, idempotency, ip_hash, net, throttle, tokens};
 pub use crate::values::{email, phone, public_url, template};
 // Tính năng chưa chín.
 pub use crate::data::sync;
 pub use crate::ops::{connections, find, work};
+
+/// Feature flags: a module declares a [`flags::Flag`] in `Manifest::flags` and asks [`flags::FeatureFlags`] (from
+/// `context.kernel()` in `start`) whether it is on for a caller — a tenant override, then a percentage rollout by user,
+/// then the default. An experiment, not a plan feature ([`entitlement`]).
+pub mod flags {
+    pub use crate::ops::flags::{FeatureFlags, Flag, FlagSubject};
+}
+
+/// Bulk import of CSV / Excel files: a module declares an [`imports::Importer`] in `Manifest::importers` (its columns
+/// and the permission it needs) and registers an [`imports::ImportHandler`] with `StartContext::import_handler` (check
+/// one row, write a batch in the kernel's transaction). Runs, progress and errors are the kernel's
+/// (`/api/v1/kernel/imports`).
+pub mod imports {
+    pub use crate::ops::imports::{
+        ColumnKind, ImportBatch, ImportColumn, ImportContext, ImportHandler, ImportRow, Importer,
+        UploadedFile, UploadedFiles,
+    };
+}
 
 /// Approval requests a module raises itself, e.g. activating an eligible role.
 /// The module records one with [`approvals::raise`] in its write transaction and acts on the event
@@ -126,7 +144,7 @@ pub mod http {
     pub use crate::http::raw_body::RawBody;
     pub use crate::http::reply::Reply;
     pub use crate::http::security_headers::{API_CSP, DOCS_CSP};
-    pub use crate::http::upload::{StreamedDownload, Upload, UploadFailure};
+    pub use crate::http::upload::{IsHead, StreamedDownload, Upload, UploadFailure};
     pub use crate::http::webhook::Webhook;
 }
 
@@ -153,7 +171,7 @@ pub mod mcp {
 }
 
 /// The experimental part of multi-tenancy: tenant administration, statuses and placements, the database registry,
-/// moving / splitting / merging tenants, sandboxes, custom domains, sites, link tokens and organization-tree
+/// moving / splitting / merging tenants, sandboxes, custom domains, link tokens and organization-tree
 /// settings. The stable part stays in [`crate::tenancy`].
 pub mod tenancy {
     pub use crate::data::tenancy::admin::view::{
@@ -199,7 +217,6 @@ pub mod tenancy {
     pub use crate::data::tenancy::settings::{
         CONNECTION_GROUP, StaleReport, StaleSetting, StaleTenantSettings,
     };
-    pub use crate::data::tenancy::site::{SITE_PARAM, Site, SiteQuery, site_not_found};
     pub use crate::data::tenancy::status::{
         DEFAULT_TENANT, MAIN_PLACEMENT, NO_TENANT, PlacementId, PlacementKind, TenancyMode,
         TenantStatus, ensure_serving,

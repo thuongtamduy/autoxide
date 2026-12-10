@@ -9,7 +9,7 @@ use autoxide_kernel::error::ErrorKind;
 use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_testkit::{MemoryStorage, TestDatabase};
 use bytes::Bytes;
-use futures_util::{StreamExt as _, TryStreamExt as _};
+use futures_util::TryStreamExt as _;
 use serde_json::json;
 
 use super::*;
@@ -75,10 +75,6 @@ fn manager() -> Principal {
     Principal::new(Uuid::now_v7(), ["files.manage".to_owned()])
 }
 
-fn body(text: &'static [u8]) -> ByteStream {
-    futures_util::stream::iter([Ok(Bytes::from_static(text))]).boxed()
-}
-
 fn first_page() -> PageRequest {
     PageRequest::first(10, Default::default())
 }
@@ -133,7 +129,10 @@ async fn download_error(
     who: &Principal,
     id: Uuid,
 ) -> Error {
-    match files.download(tenant, who, id, |_| false).await {
+    match files
+        .download(tenant, who, id, None, &crate::range::RangeRequest::default(), |_| false)
+        .await
+    {
         Ok(_) => panic!("the download must be refused"),
         Err(error) => error,
     }
@@ -146,9 +145,30 @@ async fn khong_co_may_quet_thi_dung_nhu_cu() {
         let (files, database) = service(test, no_limits()).await;
         let tenant = TenantContext::default_on(database.clone());
         let ada = uploader();
-        let file = files.upload(&tenant, &ada, "a.txt", None, body(b"hello")).await.unwrap();
+        let file = crate::testing::upload(
+            &files,
+            &tenant,
+            &ada,
+            "a.txt",
+            "application/octet-stream",
+            b"hello",
+        )
+        .await;
         assert_eq!(file.scan_status, "unscanned");
-        assert!(files.download(&tenant, &ada, file.id, |_| false).await.unwrap().is_some());
+        assert!(
+            files
+                .download(
+                    &tenant,
+                    &ada,
+                    file.id,
+                    None,
+                    &crate::range::RangeRequest::default(),
+                    |_| false
+                )
+                .await
+                .unwrap()
+                .is_some()
+        );
         assert_eq!(scan_jobs(&database).await, 0);
         let error = files.rescan(&tenant, &manager(), file.id).await.unwrap_err();
         assert_eq!(error.code(), "files.scan_unavailable");
@@ -170,7 +190,15 @@ async fn quet_sach_roi_moi_tai_duoc() {
         let (files, database) = scanning(test, &fake).await;
         let tenant = TenantContext::default_on(database.clone());
         let ada = uploader();
-        let file = files.upload(&tenant, &ada, "a.txt", None, body(b"hello")).await.unwrap();
+        let file = crate::testing::upload(
+            &files,
+            &tenant,
+            &ada,
+            "a.txt",
+            "application/octet-stream",
+            b"hello",
+        )
+        .await;
         assert_eq!(file.scan_status, "pending_scan");
         assert_eq!(scan_jobs(&database).await, 1);
         for who in [&ada, &manager()] {
@@ -179,7 +207,17 @@ async fn quet_sach_roi_moi_tai_duoc() {
             assert_eq!(error.kind(), ErrorKind::Conflict);
         }
         let etag = file.etag();
-        let error = files.download(&tenant, &ada, file.id, |seen| seen == etag).await.err();
+        let error = files
+            .download(
+                &tenant,
+                &ada,
+                file.id,
+                None,
+                &crate::range::RangeRequest::default(),
+                |seen| seen == etag,
+            )
+            .await
+            .err();
         assert_eq!(
             error.map(|error| error.code().to_owned()).as_deref(),
             Some("files.scan_pending")
@@ -189,7 +227,20 @@ async fn quet_sach_roi_moi_tai_duoc() {
         let scanned = status(&files, &tenant, file.id).await;
         assert_eq!((scanned.scan_status.as_str(), scanned.scan_threat), ("clean", None));
         assert!(scanned.scanned_at.is_some());
-        assert!(files.download(&tenant, &ada, file.id, |_| false).await.unwrap().is_some());
+        assert!(
+            files
+                .download(
+                    &tenant,
+                    &ada,
+                    file.id,
+                    None,
+                    &crate::range::RangeRequest::default(),
+                    |_| false
+                )
+                .await
+                .unwrap()
+                .is_some()
+        );
         run(&files, &tenant, file.id).await.unwrap();
         assert_eq!(fake.calls.load(Ordering::SeqCst), 1);
         assert_eq!(infected_events(&database).await, 0);
@@ -208,8 +259,24 @@ async fn file_nhiem_bi_cach_ly() {
         let tenant = TenantContext::default_on(database.clone());
         let other = other_tenant(&database);
         let (ada, boss) = (uploader(), manager());
-        let file = files.upload(&tenant, &ada, "bad.exe", None, body(b"EICAR")).await.unwrap();
-        let fine = files.upload(&tenant, &ada, "ok.txt", None, body(b"fine")).await.unwrap();
+        let file = crate::testing::upload(
+            &files,
+            &tenant,
+            &ada,
+            "bad.exe",
+            "application/octet-stream",
+            b"EICAR",
+        )
+        .await;
+        let fine = crate::testing::upload(
+            &files,
+            &tenant,
+            &ada,
+            "ok.txt",
+            "application/octet-stream",
+            b"fine",
+        )
+        .await;
         run(&files, &tenant, file.id).await.unwrap();
 
         let quarantined = status(&files, &tenant, file.id).await;
@@ -259,7 +326,15 @@ async fn may_quet_loi_cham_hay_tu_choi() {
         let (files, database) = scanning(test, &fake).await;
         let tenant = TenantContext::default_on(database.clone());
         let (ada, boss) = (uploader(), manager());
-        let file = files.upload(&tenant, &ada, "a.txt", None, body(b"hello")).await.unwrap();
+        let file = crate::testing::upload(
+            &files,
+            &tenant,
+            &ada,
+            "a.txt",
+            "application/octet-stream",
+            b"hello",
+        )
+        .await;
 
         assert!(run(&files, &tenant, file.id).await.is_err());
         assert_eq!(status(&files, &tenant, file.id).await.scan_status, "pending_scan");
@@ -298,7 +373,15 @@ async fn may_quet_loi_cham_hay_tu_choi() {
         assert_eq!(status(&files, &tenant, file.id).await.scan_status, "clean");
 
         fake.set(Mode::Refuse);
-        let big = files.upload(&tenant, &ada, "big.bin", None, body(b"big")).await.unwrap();
+        let big = crate::testing::upload(
+            &files,
+            &tenant,
+            &ada,
+            "big.bin",
+            "application/octet-stream",
+            b"big",
+        )
+        .await;
         run(&files, &tenant, big.id).await.unwrap();
         let refused = status(&files, &tenant, big.id).await;
         assert_eq!(refused.scan_status, "scan_failed");
@@ -308,46 +391,47 @@ async fn may_quet_loi_cham_hay_tu_choi() {
     .unwrap();
 }
 
-/// Upload session: file ghép xong mới quét, chờ quét tới khi job quét chạy.
+/// Lượt nhiều phần: file ghép xong (job hoàn tất) mới quét, chờ quét tới khi job quét chạy.
 #[tokio::test]
-async fn upload_session_quet_sau_khi_ghep() {
+async fn luot_nhieu_phan_quet_sau_khi_ghep() {
     TestDatabase::run(async |test| {
         let fake = Fake::new(Mode::Clean);
-        let (files, database) = scanning(test, &fake).await;
+        let (mut files, database) = scanning(test, &fake).await;
+        Arc::get_mut(&mut files).unwrap().uploads.part_bytes = 4;
         let tenant = TenantContext::default_on(database.clone());
         let ada = uploader();
         let content = b"hello world";
-        let started = files
-            .start_session(
-                &tenant,
-                &ada,
-                crate::sessions::NewSession {
-                    name: "a.txt".into(),
-                    content_type: "text/plain".into(),
-                    size: content.len() as u64,
-                    part_size: None,
-                    sha256: None,
-                },
-            )
-            .await
-            .unwrap();
-        let id = started.session.id;
-        let sha = autoxide_kernel::unstable::upload::hex(&sha2::Sha256::digest(content));
-        files.put_part(&tenant, &ada, id, 1, &sha, body(content)).await.unwrap();
+        let input = crate::uploads::StartUpload {
+            name: "a.txt".into(),
+            content_type: "text/plain".into(),
+            size: content.len() as u64,
+            sha256: None,
+        };
+        let id = files.start_upload(&tenant, &ada, input).await.unwrap().upload.id;
+        crate::testing::send_parts(&files, &tenant, &ada, id, content, None).await;
         assert_eq!(scan_jobs(&database).await, 0, "nothing to scan before the parts are joined");
-        files.request_completion(&tenant, &ada, id).await.unwrap();
+        let state = files.complete_upload(&tenant, &ada, id).await.unwrap();
+        assert_eq!(state.upload.status, "completing");
         let job = JobContext::for_tenant(
             tenant.clone(),
-            crate::sessions::COMPLETE_SESSION,
-            json!({"session_id": id}),
+            crate::uploads::COMPLETE_UPLOAD,
+            json!({"upload_id": id}),
             1,
         );
-        crate::sessions::CompleteSession { service: files.clone() }.run(&job).await.unwrap();
+        crate::uploads::CompleteUpload { service: files.clone() }.run(&job).await.unwrap();
         assert_eq!(status(&files, &tenant, id).await.scan_status, "pending_scan");
         assert_eq!(scan_jobs(&database).await, 1);
         assert_eq!(download_error(&files, &tenant, &ada, id).await.code(), "files.scan_pending");
         run(&files, &tenant, id).await.unwrap();
-        assert!(files.download(&tenant, &ada, id, |_| false).await.unwrap().is_some());
+        assert!(
+            files
+                .download(&tenant, &ada, id, None, &crate::range::RangeRequest::default(), |_| {
+                    false
+                })
+                .await
+                .unwrap()
+                .is_some()
+        );
     })
     .await
     .unwrap();
@@ -362,7 +446,15 @@ async fn ghi_dong_thoi() {
         let (files, database) = scanning(test, &fake).await;
         let tenant = TenantContext::default_on(database.clone());
         let ada = uploader();
-        let file = files.upload(&tenant, &ada, "bad.exe", None, body(b"EICAR")).await.unwrap();
+        let file = crate::testing::upload(
+            &files,
+            &tenant,
+            &ada,
+            "bad.exe",
+            "application/octet-stream",
+            b"EICAR",
+        )
+        .await;
         let (one, two) = tokio::join!(run(&files, &tenant, file.id), run(&files, &tenant, file.id));
         one.unwrap();
         two.unwrap();
@@ -384,8 +476,6 @@ async fn ghi_dong_thoi() {
     .unwrap();
 }
 
-use sha2::Digest as _;
-
 fn other_tenant(database: &Database) -> TenantContext {
     TenantContext::new(
         autoxide_kernel::tenancy::TenantId::from_uuid(Uuid::now_v7()),
@@ -395,4 +485,53 @@ fn other_tenant(database: &Database) -> TenantContext {
         autoxide_kernel::unstable::tenancy::MAIN_PLACEMENT,
         database.clone(),
     )
+}
+
+async fn variant_jobs(database: &Database) -> i64 {
+    count(database, "SELECT COUNT(*) FROM files_jobs WHERE kind = 'files.make_variants'").await
+}
+
+/// Ảnh chờ quét: chưa dựng ảnh thu nhỏ; quét sạch thì job ảnh thu nhỏ được đẩy cùng lúc ghi kết quả. File bị cách ly
+/// (quét lại ra nhiễm): mọi link chia sẻ của nó bị thu hồi, tải bằng link không được.
+#[tokio::test]
+async fn quet_sach_moi_dung_anh_nhiem_thi_thu_hoi_link() {
+    TestDatabase::run(async |test| {
+        let fake = Fake::new(Mode::Clean);
+        let (files, database) = scanning(test, &fake).await;
+        let tenant = TenantContext::default_on(database.clone());
+        let ada =
+            Principal::new(Uuid::now_v7(), ["files.upload".to_owned(), "files.share".to_owned()]);
+        let mut image = Vec::new();
+        image::ImageBuffer::from_fn(400, 300, |x, _| image::Rgb([x as u8, 1, 2]))
+            .write_to(&mut std::io::Cursor::new(&mut image), image::ImageFormat::Png)
+            .unwrap();
+        let file =
+            crate::testing::upload(&files, &tenant, &ada, "a.png", "image/png", &image).await;
+        assert_eq!(variant_jobs(&database).await, 0);
+        run(&files, &tenant, file.id).await.unwrap();
+        assert_eq!(variant_jobs(&database).await, 1);
+
+        let expires_at = Timestamp::now() + Duration::from_hours(1);
+        let input = crate::share::NewShareLink { expires_at, max_downloads: None };
+        let created = files.create_share_link(&tenant, &ada, file.id, input).await.unwrap();
+        let raw = created.url.rsplit('/').next().unwrap().to_owned();
+        let whole = crate::range::RangeRequest::default();
+        assert!(files.download_shared(&tenant, &raw, &whole, false, |_| false).await.is_ok());
+
+        files.rescan(&tenant, &manager(), file.id).await.unwrap();
+        fake.set(Mode::Infected);
+        run(&files, &tenant, file.id).await.unwrap();
+        let read = tenant.db().read_latest();
+        let link = read.find::<crate::entity::ShareLinkRow>().one().await.unwrap().unwrap();
+        assert!(link.revoked_at.is_some() && link.revoked_by.is_none(), "{link:?}");
+        let error =
+            files.download_shared(&tenant, &raw, &whole, false, |_| false).await.err().unwrap();
+        assert_eq!(error.code(), "files.share_link_revoked");
+        // Cũng không tạo link mới được cho file nhiễm.
+        let input = crate::share::NewShareLink { expires_at, max_downloads: None };
+        let refused = files.create_share_link(&tenant, &ada, file.id, input).await.err().unwrap();
+        assert_eq!(refused.code(), "files.infected");
+    })
+    .await
+    .unwrap();
 }

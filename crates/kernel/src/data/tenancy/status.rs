@@ -75,6 +75,9 @@ pub enum TenantStatus {
     /// Merged into another tenant: the data has moved to the receiving tenant; requests get
     /// `tenant_not_found`.
     Merged,
+    /// Provisioning never finished and the tenant was set aside to be deleted for good: requests get
+    /// `tenant_suspended`; it can only be deleted (never reopened, never provisioned again).
+    Abandoned,
 }
 
 impl TenantStatus {
@@ -87,6 +90,7 @@ impl TenantStatus {
             TenantStatus::Moving => "moving",
             TenantStatus::Deleted => "deleted",
             TenantStatus::Merged => "merged",
+            TenantStatus::Abandoned => "abandoned",
         }
     }
 
@@ -100,6 +104,7 @@ impl TenantStatus {
             "moving" => Some(TenantStatus::Moving),
             "deleted" => Some(TenantStatus::Deleted),
             "merged" => Some(TenantStatus::Merged),
+            "abandoned" => Some(TenantStatus::Abandoned),
             _ => None,
         }
     }
@@ -136,12 +141,13 @@ impl PlacementKind {
 /// Checks whether `tenant` can be served: suspended → `tenant_suspended`; maintenance / being moved / being
 /// provisioned, or a placement not fully migrated → `tenant_maintenance`.
 pub fn ensure_serving(tenant: &TenantContext) -> Result<(), Error> {
-    if !tenant.schema_ready() && tenant.status() != TenantStatus::Suspended {
+    let suspended = matches!(tenant.status(), TenantStatus::Suspended | TenantStatus::Abandoned);
+    if !tenant.schema_ready() && !suspended {
         return Err(errors::tenant_maintenance(30));
     }
     match tenant.status() {
         TenantStatus::Active => Ok(()),
-        TenantStatus::Suspended => Err(errors::tenant_suspended()),
+        TenantStatus::Suspended | TenantStatus::Abandoned => Err(errors::tenant_suspended()),
         TenantStatus::Maintenance | TenantStatus::Moving | TenantStatus::Provisioning => {
             Err(errors::tenant_maintenance(30))
         }

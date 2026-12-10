@@ -14,6 +14,8 @@ mod chain;
 mod cross_tenant;
 mod entity;
 mod export;
+#[cfg(test)]
+mod history_tests;
 mod http;
 #[cfg(test)]
 mod http_tests;
@@ -22,6 +24,7 @@ mod migration;
 mod query_tests;
 mod recorder;
 mod relocation;
+mod retention;
 mod service;
 mod tools;
 
@@ -43,7 +46,11 @@ use crate::service::AuditService;
 
 /// Module `audit`, để binary đăng ký trong `crates/app/src/modules.rs`.
 pub fn module() -> impl Module {
-    AuditModule { keys: relocation::KeySlot::default(), anchor_dir: None }
+    AuditModule {
+        keys: relocation::KeySlot::default(),
+        anchor_dir: None,
+        retention_months: retention::MINIMUM_MONTHS,
+    }
 }
 
 struct AuditModule {
@@ -51,6 +58,8 @@ struct AuditModule {
     keys: relocation::KeySlot,
     /// `AUTOXIDE_AUDIT_ANCHOR_DIR`: thư mục checkpoint; điền ở `configure`.
     anchor_dir: Option<std::path::PathBuf>,
+    /// `AUTOXIDE_AUDIT_RETENTION_MONTHS`: thời hạn lưu (tháng, ≥ 12); điền ở `configure`.
+    retention_months: u32,
 }
 
 // Hợp đồng module: khai tĩnh trong `manifest`, đăng ký thứ cần service trong `start`.
@@ -68,11 +77,13 @@ impl Module for AuditModule {
             RecordInfo::of::<entity::AuditEntry>(),
             RecordInfo::of::<entity::ChainedEntry>(),
             RecordInfo::of::<entity::ChainHead>(),
+            RecordInfo::of::<entity::ForgottenSubject>(),
         ])
         // Tách / gộp khách: ghi lại dòng vào chuỗi băm của khách nhận, nguồn giữ nguyên.
         .relocation(relocation::relocation(self.keys.clone()))
-        // Ký checkpoint neo chuỗi ra ngoài mỗi 15 phút (không có nơi lưu thì job không làm gì).
-        .schedules([anchor::schedule()])
+        // Ký checkpoint neo chuỗi ra ngoài mỗi 15 phút (không có nơi lưu thì job không làm gì); dọn dòng quá hạn
+        // lưu mỗi ngày.
+        .schedules([anchor::schedule(), retention::schedule()])
         .permissions([http::AUDIT_READ.permission(), http::AUDIT_VERIFY])
         // Mọi lý do chạm khách khác khách được trao: một chỗ, xem `cross_tenant.rs`.
         .cross_tenant(cross_tenant::all())
@@ -83,16 +94,18 @@ impl Module for AuditModule {
                     .permissions(&[crate::http::AUDIT_READ.permission()]),
             ),
         )
-        // Audit log nối chuỗi băm nên không cắt bớt từng dòng theo tuổi: giữ tới khi xoá hẳn
-        // khách. Phần dữ liệu cá nhân (`before` / `after` / `details`) bị xoá khi tài khoản bị xoá.
+        // Giữ `AUTOXIDE_AUDIT_RETENTION_MONTHS` tháng (ít nhất 12, NĐ 333/2026/NĐ-CP), xoá theo đoạn đầu chuỗi băm
+        // (`retention.rs`). Phần dữ liệu cá nhân (`before` / `after` / `details`) bị xoá sớm hơn, khi tài khoản bị xoá.
         .retention([RetentionPolicy::new(
             "audit.entries",
             "Who did what and when. The personal details of an entry (before / after values) are \
-             erased when the account they describe is deleted; the entry itself stays until the \
-             tenant is deleted.",
+             erased when the account they describe is deleted; the entry itself is removed once it \
+             is older than the retention period (at least 12 months). The id of a deleted account is \
+             kept (with no other data) as proof that its entries were erased on purpose.",
             DataCategory::Security,
-            Keep::UntilDeleted,
-        )])
+            Keep::Days(retention::days(self.retention_months)),
+        )
+        .setting(retention::RETENTION_MONTHS.name)])
     }
 
     fn configure(
@@ -100,6 +113,7 @@ impl Module for AuditModule {
         reader: &mut autoxide_kernel::config::ConfigReader<'_>,
     ) -> Result<(), autoxide_kernel::config::Invalid> {
         self.anchor_dir = anchor::read_dir(reader)?;
+        self.retention_months = retention::read_months(reader)?;
         Ok(())
     }
 
@@ -128,6 +142,14 @@ impl Module for AuditModule {
                 anchors: anchors.clone(),
                 keys: keys.clone(),
                 tenants: tenants.clone(),
+            }),
+        ))?;
+        context.job(autoxide_kernel::job::JobRegistration::new(
+            retention::PURGE_JOB,
+            Arc::new(retention::PurgeJob {
+                keys: keys.clone(),
+                tenants: tenants.clone(),
+                months: self.retention_months,
             }),
         ))?;
         context.task(autoxide_kernel::unstable::task::Task::new(

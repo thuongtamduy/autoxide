@@ -503,7 +503,8 @@ class AuditEntryResponse(TypedDict):
     #: (`personal_permission` in `GET /api/v1/kernel/modules`) when you lack that permission.
     before: NotRequired[Any]
 
-    #: Other facts about the change.
+    #: Other facts about the change. Like `before`, an event that carries personal data shows only `access` (how
+    #: the actor reached the tenant: delegation or support) when you lack its `personal_permission`.
     details: NotRequired[Any]
 
     #: Id of the event that recorded the change; ids sort by time.
@@ -518,7 +519,7 @@ class AuditEntryResponse(TypedDict):
     #: Unit of the organization tree the record belonged to when it changed (the tenant's root unit
     #: for records that belong to no unit). `audit.read` granted at a unit shows the entries of that
     #: unit and the units below it.
-    org_id: NotRequired[str | None]
+    org_id: str
 
     #: When the audit log recorded it (shortly after).
     recorded_at: str
@@ -1258,6 +1259,18 @@ class CreateScimTokenRequest(TypedDict):
     name: str
 
 
+class CreateShareLinkRequest(TypedDict):
+    """A public share link to create."""
+
+    #: When the link stops working: in the future, and at most `AUTOXIDE_FILES_SHARE_LINK_MAX_DAYS` days (30 by
+    #: default) from now.
+    expires_at: str
+
+    #: How many downloads the link allows (1 to 1000000); absent: any number until it expires. With a limit, every
+    #: request counts as one download of the whole file (`Range` is not honoured).
+    max_downloads: NotRequired[int | None]
+
+
 class CreateUnitRequest(TypedDict):
     """A new unit."""
 
@@ -1703,6 +1716,13 @@ class Data_DeliveryResponse(TypedDict):
     data: DeliveryResponse
 
 
+class Data_DownloadUrlResponse(TypedDict):
+    """Envelope of a single result."""
+
+    #: An address to download a file from without signing in, for a short time.
+    data: DownloadUrlResponse
+
+
 class Data_EndUserResponse(TypedDict):
     """Envelope of a single result."""
 
@@ -1731,6 +1751,13 @@ class Data_EventExampleResponse(TypedDict):
     data: EventExampleResponse
 
 
+class Data_FeatureFlag(TypedDict):
+    """Envelope of a single result."""
+
+    #: A feature flag a module declares, with its platform-wide rollout and your tenant's override.
+    data: FeatureFlag
+
+
 class Data_FeedbackResponse(TypedDict):
     """Envelope of a single result."""
 
@@ -1741,7 +1768,8 @@ class Data_FeedbackResponse(TypedDict):
 class Data_FileResponse(TypedDict):
     """Envelope of a single result."""
 
-    #: An uploaded file. The content is at `GET /api/v1/files/{id}/content`.
+    #: An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with
+    #: `POST /api/v1/files/uploads`.
     data: FileResponse
 
 
@@ -1793,6 +1821,13 @@ class Data_IdentityResponse(TypedDict):
 
     #: A sign-in with an outside provider linked to your account.
     data: IdentityResponse
+
+
+class Data_Import(TypedDict):
+    """Envelope of a single result."""
+
+    #: A bulk import: one importer over one file.
+    data: Import
 
 
 class Data_InvitationResponse(TypedDict):
@@ -2056,6 +2091,13 @@ class Data_ReauthResponse(TypedDict):
     data: ReauthResponse
 
 
+class Data_ReceivedPartResponse(TypedDict):
+    """Envelope of a single result."""
+
+    #: A part received by this server.
+    data: ReceivedPartResponse
+
+
 class Data_RecoverResponse(TypedDict):
     """Envelope of a single result."""
 
@@ -2126,6 +2168,13 @@ class Data_Share(TypedDict):
 
     #: A share of a record.
     data: Share
+
+
+class Data_ShareLinkResponse(TypedDict):
+    """Envelope of a single result."""
+
+    #: A public share link of a file.
+    data: ShareLinkResponse
 
 
 class Data_StartResponse(TypedDict):
@@ -2275,26 +2324,11 @@ class Data_UnitTypeResponse(TypedDict):
     data: UnitTypeResponse
 
 
-class Data_UploadLink(TypedDict):
+class Data_UploadResponse(TypedDict):
     """Envelope of a single result."""
 
-    #: Where and how to send a file straight to storage: send it with exactly this method, URL and
-    #: headers before `expires_at`, then complete the upload with its `id`.
-    data: UploadLink
-
-
-class Data_UploadPartResponse(TypedDict):
-    """Envelope of a single result."""
-
-    #: A part received.
-    data: UploadPartResponse
-
-
-class Data_UploadSessionResponse(TypedDict):
-    """Envelope of a single result."""
-
-    #: An upload session: where an upload in parts stands.
-    data: UploadSessionResponse
+    #: An upload: a file on its way in.
+    data: UploadResponse
 
 
 class Data_UserFlag(TypedDict):
@@ -2525,6 +2559,18 @@ class DeliveryResponse(TypedDict):
     status: str
 
 
+class DownloadUrlResponse(TypedDict):
+    """An address to download a file from without signing in, for a short time."""
+
+    #: The URL stops working at this time; ask for a fresh one.
+    expires_at: str
+
+    #: Send `GET` to this URL (with a `Range` header if you want part of the file) before `expires_at`. A signed URL
+    #: of the storage, or of this API; it may be relative to this API (it starts with `/api/v1/`) when the server has
+    #: no public URL set: then send it to the address you call.
+    url: str
+
+
 class EmailChangeReport(TypedDict):
     """The token from the mail sent to the old address after an email change."""
 
@@ -2660,6 +2706,43 @@ class ExtendRequest(TypedDict):
     reason: str
 
 
+class FeatureFlag(TypedDict):
+    """A feature flag a module declares, with its platform-wide rollout and your tenant's override."""
+
+    #: Platform-wide default replacing the declared one; `null`: the declared default.
+    enabled: NotRequired[bool | None]
+
+    #: Share of users (0 to 100) the flag is on for, picked by a stable hash of the flag and the user; `null`: no
+    #: percentage rollout. Raising it never turns the flag off for anyone it was on for.
+    rollout_percent: NotRequired[int | None]
+
+    #: What everyone gets when nothing else is set.
+    declared_default: bool
+
+    description: str
+
+    #: `<module>.<name>`.
+    key: str
+
+    #: The module that declares it.
+    module: str
+
+    #: Your tenant turned it on (`true`) or off (`false`) for itself; `null`: no override. An override wins over the
+    #: rollout and the defaults.
+    tenant_override: NotRequired[bool | None]
+
+
+class FeatureFlagRollout(TypedDict):
+    """The platform-wide state to give a flag; both fields replace the stored ones (`null` clears)."""
+
+    #: Platform-wide default replacing the declared one; `null` or left out: the declared default.
+    enabled: NotRequired[bool | None]
+
+    #: Share of users (0 to 100) to turn the flag on for; `null` or left out: no percentage rollout. While set, it
+    #: decides for every user without a tenant override, so `enabled` applies only once it is cleared.
+    rollout_percent: NotRequired[int | None]
+
+
 # What a mail provider reported.
 FeedbackKindInput: TypeAlias = 'Literal["hard_bounce", "complaint"]'
 
@@ -2684,9 +2767,12 @@ class FeedbackResponse(TypedDict):
 
 
 class FileResponse(TypedDict):
-    """An uploaded file. The content is at `GET /api/v1/files/{id}/content`."""
+    """An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with
+    `POST /api/v1/files/uploads`.
+    """
 
-    #: Media type given at upload.
+    #: Media type, read from the content when the upload completed (the declared one when the content has no
+    #: recognizable signature, e.g. text).
     content_type: str
 
     created_at: str
@@ -2944,6 +3030,119 @@ class IdentityResponse(TypedDict):
     provider_id: str
 
     provider_name: str
+
+
+class Import(TypedDict):
+    """A bulk import: one importer over one file."""
+
+    created_at: str
+
+    created_by: str
+
+    #: Only checks the rows; nothing is written.
+    dry_run: bool
+
+    error: NotRequired[ImportFailure | None]
+
+    #: Errors kept for download; past the limit (`AUTOXIDE_IMPORT_MAX_ERRORS`) more rows fail than errors are kept.
+    errors_stored: int
+
+    file_name: NotRequired[str | None]
+
+    #: Bytes of the file.
+    file_size: int
+
+    finished_at: NotRequired[str | None]
+
+    #: `csv` or `xlsx`.
+    format: str
+
+    id: str
+
+    importer: str
+
+    #: Header in the file → column of the importer.
+    mapping: dict[str, str]
+
+    #: Rows with at least one error (see `GET /kernel/imports/{id}/errors`).
+    rows_failed: int
+
+    #: Data rows read so far.
+    rows_read: int
+
+    #: Rows that passed every check.
+    rows_valid: int
+
+    #: Rows saved (0 for a dry run).
+    rows_written: int
+
+    started_at: NotRequired[str | None]
+
+    #: `queued`, `running`, `succeeded` (every row was read; see `rows_failed`), `failed` (see `error`) or
+    #: `cancelled`. `uploading` while the file is still arriving.
+    status: str
+
+    #: Data rows in the file, once counted.
+    total_rows: NotRequired[int | None]
+
+    updated_at: str
+
+
+class ImportFailure(TypedDict):
+    """Why a whole import failed."""
+
+    code: str
+
+    message: str
+
+
+class ImportRowError(TypedDict):
+    """One problem of one row of an imported file."""
+
+    code: str
+
+    #: The column of the importer; `null`: the whole row.
+    column: NotRequired[str | None]
+
+    message: str
+
+    #: The row in the file (the header is row 1).
+    row: int
+
+
+class Importer(TypedDict):
+    """An importer you may run: what it imports, the permission it needs, the columns it reads."""
+
+    columns: list[ImporterColumn]
+
+    description: str
+
+    #: `<module>.<kind>`.
+    key: str
+
+    #: The module whose data it imports.
+    module: str
+
+    #: The permission a person needs to start it.
+    permission: str
+
+
+class ImporterColumn(TypedDict):
+    """A column an importer reads."""
+
+    description: str
+
+    #: At most this many characters.
+    max_length: NotRequired[int | None]
+
+    #: The header of the column in the file (or the target of `mapping`).
+    name: str
+
+    #: Every row must have a value.
+    required: bool
+
+    #: `text`, `integer`, `boolean`, `date` (`YYYY-MM-DD`), `timestamp` (RFC 3339) or `uuid`.
+    type: str
 
 
 class InvitationRequest(TypedDict):
@@ -3564,6 +3763,10 @@ class ModuleEvent(TypedDict):
     #: the event is not streamed.
     stream_permission: NotRequired[str | None]
 
+    #: The event is meant for one person (e.g. a notification arriving in their inbox): the stream sends it to
+    #: that person alone, with no permission needed, and it is neither audited nor sent to webhooks.
+    stream_recipient: NotRequired[bool]
+
 
 class ModuleFeature(TypedDict):
     """A feature a plan can turn on or off."""
@@ -3800,6 +4003,14 @@ class MoveUnitRequest(TypedDict):
 
     #: The new parent; you need `organizations.units.write` there too.
     parent_id: str
+
+
+class MyFeatureFlag(TypedDict):
+    """A feature flag as it applies to you: show or hide the feature it guards."""
+
+    enabled: bool
+
+    key: str
 
 
 class MyPermission(TypedDict):
@@ -4832,6 +5043,10 @@ Page_EventTypeResponse: TypeAlias = 'Page[EventTypeResponse]'
 
 
 # One page of a list.
+Page_FeatureFlag: TypeAlias = 'Page[FeatureFlag]'
+
+
+# One page of a list.
 Page_FileResponse: TypeAlias = 'Page[FileResponse]'
 
 
@@ -4849,6 +5064,18 @@ Page_GuardrailResponse: TypeAlias = 'Page[GuardrailResponse]'
 
 # One page of a list.
 Page_IdentityResponse: TypeAlias = 'Page[IdentityResponse]'
+
+
+# One page of a list.
+Page_Import: TypeAlias = 'Page[Import]'
+
+
+# One page of a list.
+Page_ImportRowError: TypeAlias = 'Page[ImportRowError]'
+
+
+# One page of a list.
+Page_Importer: TypeAlias = 'Page[Importer]'
 
 
 # One page of a list.
@@ -4889,6 +5116,10 @@ Page_MigrationRun: TypeAlias = 'Page[MigrationRun]'
 
 # One page of a list.
 Page_ModuleInfo: TypeAlias = 'Page[ModuleInfo]'
+
+
+# One page of a list.
+Page_MyFeatureFlag: TypeAlias = 'Page[MyFeatureFlag]'
 
 
 # One page of a list.
@@ -4960,10 +5191,6 @@ Page_PurposeResponse: TypeAlias = 'Page[PurposeResponse]'
 
 
 # One page of a list.
-Page_RecordEvent: TypeAlias = 'Page[RecordEvent]'
-
-
-# One page of a list.
 Page_RecordType: TypeAlias = 'Page[RecordType]'
 
 
@@ -5020,6 +5247,10 @@ Page_ShareKindInfo: TypeAlias = 'Page[ShareKindInfo]'
 
 
 # One page of a list.
+Page_ShareLinkResponse: TypeAlias = 'Page[ShareLinkResponse]'
+
+
+# One page of a list.
 Page_SupportGrantResponse: TypeAlias = 'Page[SupportGrantResponse]'
 
 
@@ -5073,6 +5304,10 @@ Page_UserFlag: TypeAlias = 'Page[UserFlag]'
 
 # One page of a list.
 Page_UserResponse: TypeAlias = 'Page[UserResponse]'
+
+
+# One page of a list.
+Page_VariantResponse: TypeAlias = 'Page[VariantResponse]'
 
 
 class Pagination(TypedDict):
@@ -5586,23 +5821,17 @@ class ReauthResponse(TypedDict):
     reauth_token: NotRequired[str | None]
 
 
-class RecordEvent(TypedDict):
-    """An event recorded about a record."""
+class ReceivedPartResponse(TypedDict):
+    """A part received by this server."""
 
-    actor_id: NotRequired[str | None]
+    #: Number of the part, from 1.
+    number: int
 
-    actor_name: NotRequired[str | None]
+    #: SHA-256 of the part, as 64 hex digits.
+    sha256: str
 
-    at: str
-
-    id: str
-
-    #: Name of the event, e.g. `notes.note_created`.
-    name: str
-
-    #: What happened, in the language of `Accept-Language`, when the event has a readable
-    #: sentence.
-    text: NotRequired[str | None]
+    #: Size in bytes.
+    size: int
 
 
 class RecordRequestBody(TypedDict):
@@ -6094,6 +6323,17 @@ class RoleResponse(TypedDict):
     updated_at: str
 
 
+class Rollout(TypedDict):
+    """The platform-wide state of one flag."""
+
+    #: Platform-wide default replacing the declared one; `null`: the declared default.
+    enabled: NotRequired[bool | None]
+
+    #: Share of users (0 to 100) the flag is on for, picked by a stable hash of the flag and the user; `null`: no
+    #: percentage rollout. Raising it never turns the flag off for anyone it was on for.
+    rollout_percent: NotRequired[int | None]
+
+
 class RotateApiKeyRequest(TypedDict):
     """How to replace a key."""
 
@@ -6554,6 +6794,41 @@ class ShareKindInfo(TypedDict):
     relations: list[RelationInfo]
 
 
+class ShareLinkResponse(TypedDict):
+    """A public share link of a file."""
+
+    created_at: str
+
+    #: The user who created the link.
+    created_by: str
+
+    #: Downloads served so far.
+    downloads: int
+
+    expires_at: str
+
+    #: The shared file.
+    file_id: str
+
+    id: str
+
+    last_download_at: NotRequired[str | None]
+
+    #: Most downloads the link allows; absent: no limit.
+    max_downloads: NotRequired[int | None]
+
+    revoked_at: NotRequired[str | None]
+
+    #: `active`, `expired`, `used_up` (no downloads left) or `revoked` (by hand, or because the file was moved to
+    #: the trash or quarantined).
+    status: str
+
+    #: The link to hand out: whoever has it downloads the file without signing in. Only in the answer that creates
+    #: the link (the server keeps only a hash of it); it may be relative to this API (it starts with `/api/v1/`) when
+    #: the server has no public URL set.
+    url: NotRequired[str | None]
+
+
 class StartPasskeyRegistrationRequest(TypedDict):
     """Proof that you are the account owner."""
 
@@ -6603,38 +6878,20 @@ class StartTotpRequest(TypedDict):
 
 
 class StartUploadRequest(TypedDict):
-    """A file to upload straight to storage."""
+    """A file to upload."""
 
-    #: Media type of the file; the upload link only accepts this `Content-Type`.
+    #: Media type of the file. The server reads the real type from the content when you complete the upload: it
+    #: must be in the same group (`image/…`, `application/…`) and allowed here, or the upload fails.
     content_type: str
 
-    #: File name, 1 to 255 characters, without `/` or `\`.
+    #: File name, 1 to 255 characters, without `/` or `\`. Given back on download.
     name: str
 
-    #: SHA-256 of the content, as 64 hex digits; checked when you complete the upload.
-    sha256: str
-
-    #: Exact size in bytes; the link only accepts this size.
-    size: int
-
-
-class StartUploadSessionRequest(TypedDict):
-    """A file to upload in parts."""
-
-    #: Media type of the file.
-    content_type: str
-
-    #: File name, 1 to 255 characters, without `/` or `\`.
-    name: str
-
-    #: Size of each part in bytes; the last part holds the rest. Omit for the server's choice (8 MiB, or more
-    #: when the file would have over 10000 parts).
-    part_size: NotRequired[int | None]
-
-    #: SHA-256 of the whole file, as 64 hex digits; when given, it is checked when you complete the session.
+    #: SHA-256 of the file, as 64 hex digits; when given, it is checked when you complete the upload (and S3
+    #: refuses other content outright).
     sha256: NotRequired[str | None]
 
-    #: Exact size of the whole file in bytes.
+    #: Exact size of the file in bytes.
     size: int
 
 
@@ -6897,7 +7154,8 @@ class Tenant(TypedDict):
     slug: str
 
     #: `provisioning`, `active`, `suspended` (every request is refused with
-    #: `403 tenant_suspended`), `maintenance`, `moving` or `deleted` (its data was deleted; every
+    #: `403 tenant_suspended`), `maintenance`, `moving`, `abandoned` (provisioning never finished and the tenant
+    #: is waiting to be deleted: it can only be deleted), `merged` or `deleted` (its data was deleted; every
     #: request answers `404 tenant_not_found`).
     status: str
 
@@ -6981,8 +7239,27 @@ class TenantDomainRecord(TypedDict):
     value: str
 
 
+class TenantErasedCopy(TypedDict):
+    """A copy of the tenant's data deleted at a placement other than its own (left by a move with `keep_source`, or
+    by an aborted move).
+    """
+
+    #: Files deleted from the placement's own file storage.
+    files: int
+
+    #: Name of the placement that kept the copy.
+    placement: str
+
+    #: Rows deleted there.
+    rows: int
+
+
 class TenantErasure(TypedDict):
     """What deleting a tenant removed."""
+
+    #: Copies of the tenant's data deleted at other placements (left by earlier moves); not counted in
+    #: `rows` and `files`.
+    copies: list[TenantErasedCopy]
 
     #: Files deleted.
     files: int
@@ -7061,6 +7338,13 @@ class TenantExportLink(TypedDict):
     url: str
 
 
+class TenantFeatureFlagInput(TypedDict):
+    """Turn a flag on or off for your tenant."""
+
+    #: `true`: on for every user of your tenant; `false`: off for every user of your tenant.
+    enabled: bool
+
+
 # A move of a tenant to another placement.
 TenantMove = TypedDict(
     'TenantMove',
@@ -7075,6 +7359,8 @@ TenantMove = TypedDict(
         #: or aborted.
         'gave_up': 'bool',
         'id': 'str',
+        #: The tenant's data is kept at `from` after the move; becomes `false` once that copy is
+        #: deleted (`purge`, or a later move away from `from`).
         'keep_source': 'bool',
         #: Sum of `tables[].rows`.
         'rows': 'int',
@@ -7543,88 +7829,84 @@ class UpdateUserRequest(TypedDict):
     name: NotRequired[str | None]
 
 
-class UploadLink(TypedDict):
-    """Where and how to send a file straight to storage: send it with exactly this method, URL and
-    headers before `expires_at`, then complete the upload with its `id`.
-    """
-
-    #: The URL stops working at this time.
-    expires_at: str
-
-    #: Headers to send with the file, exactly as given (the signature covers them).
-    headers: dict[str, str]
-
-    #: Id of the upload; also the id of the record it becomes.
-    id: str
-
-    #: HTTP method to send the file with.
-    method: str
-
-    #: Signed URL of the storage to send the file to (not this server).
-    url: str
-
-
 class UploadPartResponse(TypedDict):
-    """A part received."""
+    """One part of an upload and where to send it."""
 
     #: Number of the part, from 1.
     number: int
 
-    #: When it was received.
-    received_at: str
+    #: The part has arrived (with the right size). Sending it again replaces it.
+    received: bool
 
-    #: SHA-256 of the part, as 64 hex digits.
-    sha256: str
-
-    #: Size in bytes.
+    #: Exact size of the part in bytes.
     size: int
 
+    #: Where to send the part; a fresh address each time you ask.
+    target: UploadTarget
 
-class UploadSessionResponse(TypedDict):
-    """An upload session: where an upload in parts stands."""
 
-    #: Media type of the file it becomes.
+class UploadResponse(TypedDict):
+    """An upload: a file on its way in."""
+
+    #: Media type declared at the start.
     content_type: str
 
     created_at: str
 
-    #: `code` of the last completion problem: `files.upload_session_mismatch` (back to `pending`: send the right
-    #: parts and complete again) or `files.upload_session_failed`.
+    #: `code` of the problem that made the upload fail: `files.upload_mismatch`, `files.part_mismatch`,
+    #: `files.type_mismatch`, `files.type_not_allowed`, `files.upload_incomplete` or `files.upload_failed` (the
+    #: storage kept failing).
     error: NotRequired[str | None]
 
-    #: The session and its parts are removed if no part arrives before this time (every part moves it later).
+    #: `pending`: the upload and what was sent are removed if not completed by this time. `completing`: the time by
+    #: which it ends. `completed` / `failed`: when it ended.
     expires_at: str
 
-    #: The file the session became once completed.
-    file_id: NotRequired[str | None]
+    file: NotRequired[FileResponse | None]
 
-    #: Id of the session.
+    #: Id of the upload; also the id of the file it becomes.
     id: str
 
     #: Name of the file it becomes.
     name: str
 
-    #: Number of parts, numbered from 1.
+    #: Number of parts, numbered from 1. One part: send the file to `target`; more: get each part's address with
+    #: `GET /api/v1/files/uploads/{id}/parts`.
     part_count: int
 
-    #: Size of each part in bytes; the last part holds the rest.
+    #: Size of each part in bytes (the last part holds the rest); the whole size when `part_count` is 1.
     part_size: int
 
-    #: Bytes received so far.
-    received_bytes: int
-
-    #: Number of parts received so far; list them with `GET /api/v1/files/upload-sessions/{id}/parts`.
-    received_parts: int
-
-    #: SHA-256 of the whole file declared at the start, if any.
+    #: SHA-256 declared at the start, if any.
     sha256: NotRequired[str | None]
 
-    #: Size of the whole file in bytes.
+    #: Size of the file in bytes.
     size: int
 
-    #: `pending` (takes parts), `completing` (being put together into the file), `completed` (the file exists:
-    #: `file_id`) or `failed` (completing failed for good; start a new session).
+    #: `pending` (takes content), `completing` (being checked and stored), `completed` (the file is `file`) or
+    #: `failed` (see `error`; its content was removed).
     status: str
+
+    target: NotRequired[UploadTarget | None]
+
+
+class UploadTarget(TypedDict):
+    """Where and how to send content: send exactly this method, URL and headers, the body being the bytes, before
+    `expires_at`. The same whether files are kept on disk or on S3-compatible storage.
+    """
+
+    #: The URL stops working at this time; get a fresh one with `GET /api/v1/files/uploads/{id}/parts`.
+    expires_at: str
+
+    #: Headers to send with the bytes, exactly as given (a signature may cover them).
+    headers: dict[str, str]
+
+    #: HTTP method to send the bytes with.
+    method: str
+
+    #: URL to send the bytes to: a signed URL of the storage, or of this API. It may be relative to this API (it
+    #: starts with `/api/v1/`) when the server has no public URL set; then send it to the address you call.
+    url: str
 
 
 class UserFlag(TypedDict):
@@ -7702,6 +7984,29 @@ class UserRolesRequest(TypedDict):
     role_ids: list[str]
 
 
+class VariantResponse(TypedDict):
+    """A thumbnail of an image file."""
+
+    #: Size of the thumbnail in bytes.
+    bytes: int
+
+    #: `image/jpeg`, or `image/webp` for an image with transparency.
+    content_type: str
+
+    created_at: str
+
+    height: int
+
+    #: SHA-256 of the thumbnail, as 64 hex digits.
+    sha256: str
+
+    #: The size asked for: the longest side, in pixels. Download it with
+    #: `GET /api/v1/files/{id}/content?variant=<size>`.
+    size: int
+
+    width: int
+
+
 class VerificationConfirmation(TypedDict):
     """The token from a verification mail."""
 
@@ -7724,12 +8029,17 @@ class VerificationResponse(TypedDict):
     #: none is configured or none was written yet.
     checkpoint_sequence: NotRequired[int | None]
 
-    #: Entries found intact, from the first: all of them when `intact`, those before
+    #: Entries found intact, from the first one kept: all of them when `intact`, those before
     #: `broken_sequence` when `broken`.
     entries: int
 
     #: Why it is `broken`, in English, e.g. `its data was changed`.
     reason: NotRequired[str | None]
+
+    #: Position of the last entry removed by the retention period
+    #: (`AUTOXIDE_AUDIT_RETENTION_MONTHS`): the check starts right after it. `null` when no entry
+    #: was removed.
+    removed_before: NotRequired[int | None]
 
     #: `intact` (nothing was changed, removed or inserted) or `broken`.
     status: str

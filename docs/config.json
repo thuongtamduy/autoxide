@@ -55,6 +55,15 @@
       "tier": "advanced"
     },
     {
+      "default": "12",
+      "description": "Months an audit log entry is kept before a daily job removes it (12 to 1200; a month counts as 31 days). At least 12: Vietnam's Decree 333/2026/ND-CP (Article 16(6)(c), Article 20(3)) requires keeping system logs for 12 months; set more when another law asks for longer. Removing old entries keeps the rest of the hash chain verifiable.",
+      "name": "AUTOXIDE_AUDIT_RETENTION_MONTHS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
       "default": "900",
       "description": "How long an access token stays valid, in seconds (60 to 86400). Short is safer: a stolen token works only until it expires.",
       "name": "AUTOXIDE_AUTH_ACCESS_TOKEN_SECONDS",
@@ -488,7 +497,7 @@
     },
     {
       "default": null,
-      "description": "Media types that may be uploaded, comma-separated; `image/*` allows every image type. Unset: every type. Other types are answered with 415.",
+      "description": "Media types that may be uploaded, comma-separated; `image/*` allows every image type. Unset: every type. Checked against the declared type when an upload starts and against the real type (read from the content) when it completes.",
       "name": "AUTOXIDE_FILES_ALLOWED_TYPES",
       "old_names": [],
       "required": false,
@@ -505,26 +514,17 @@
       "tier": "stable"
     },
     {
+      "default": "300",
+      "description": "How long an address from `GET /api/v1/files/{id}/download-url` stays valid, in seconds (60 to 86400). Whoever has the address can download the file until then, without signing in.",
+      "name": "AUTOXIDE_FILES_DOWNLOAD_LINK_SECONDS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
       "default": "5368709120",
-      "description": "Largest file that can be uploaded straight to S3 with `POST /api/v1/files/uploads`, in bytes (1 to 5368709120, the most one S3 PUT takes). Only used when files are stored on S3.",
-      "name": "AUTOXIDE_FILES_DIRECT_MAX_BYTES",
-      "old_names": [],
-      "required": false,
-      "secret": false,
-      "tier": "advanced"
-    },
-    {
-      "default": "900",
-      "description": "How long a link to upload straight to S3 stays valid, in seconds (60 to 3600). Uploads not completed within an hour after that are removed.",
-      "name": "AUTOXIDE_FILES_DIRECT_UPLOAD_SECONDS",
-      "old_names": [],
-      "required": false,
-      "secret": false,
-      "tier": "advanced"
-    },
-    {
-      "default": "26214400",
-      "description": "Largest file that can be uploaded, in bytes (1 to 5368709120). Larger uploads are answered with 413. Big files also need enough time: raise AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS for slow clients.",
+      "description": "Largest file that can be uploaded, in bytes (1 to 68719476736). Larger uploads are refused when they start.",
       "name": "AUTOXIDE_FILES_MAX_BYTES",
       "old_names": [],
       "required": false,
@@ -577,27 +577,54 @@
       "tier": "advanced"
     },
     {
+      "default": "30",
+      "description": "Longest a public share link of a file may last, in days (1 to 365). Every share link has an end; asking for a later one is refused.",
+      "name": "AUTOXIDE_FILES_SHARE_LINK_MAX_DAYS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "50000000",
+      "description": "Largest image (width times height, 1 to 268435456) thumbnails are made for; larger images get none. Bounds the memory one thumbnail job takes (about 4 bytes per pixel).",
+      "name": "AUTOXIDE_FILES_THUMBNAIL_MAX_PIXELS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "256,1024",
+      "description": "Sizes of the thumbnails made for each uploaded image (JPEG, PNG, WebP, still GIF), as the longest side in pixels, comma-separated (16 to 4096, at most 8 sizes). An image smaller than a size gets no thumbnail of that size. `off`: no thumbnails.",
+      "name": "AUTOXIDE_FILES_THUMBNAIL_SIZES",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
       "default": "24",
-      "description": "How long an upload session waits for its next part, in hours (1 to 168); every part received starts the wait again. Sessions not completed in time are removed with their parts by an hourly job.",
-      "name": "AUTOXIDE_FILES_SESSION_HOURS",
+      "description": "How long an upload may take from start to completion, in hours (1 to 168). Uploads not completed in time are removed with what was sent, by an hourly job.",
+      "name": "AUTOXIDE_FILES_UPLOAD_HOURS",
       "old_names": [],
       "required": false,
       "secret": false,
       "tier": "advanced"
     },
     {
-      "default": "5368709120",
-      "description": "Largest file that can be uploaded in parts with an upload session (`POST /api/v1/files/upload-sessions`), in bytes (1 to 68719476736). Works whether files are stored on disk or on S3.",
-      "name": "AUTOXIDE_FILES_SESSION_MAX_BYTES",
+      "default": "3600",
+      "description": "How long each address to send an upload to stays valid, in seconds (60 to 604800), never past the end of the upload itself. Fresh addresses: `GET /api/v1/files/uploads/{id}/parts`.",
+      "name": "AUTOXIDE_FILES_UPLOAD_LINK_SECONDS",
       "old_names": [],
       "required": false,
       "secret": false,
       "tier": "advanced"
     },
     {
-      "default": "67108864",
-      "description": "Largest part of an upload session, in bytes (1 to 268435456). Each part is one request to the server, so it must also arrive within AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS.",
-      "name": "AUTOXIDE_FILES_SESSION_PART_MAX_BYTES",
+      "default": "8388608",
+      "description": "Files up to this size are sent with one PUT; larger files are sent in parts of this size (larger when a file would have more than 10000 parts). In bytes, 1 to 5368709120, and at least 5242880 (the smallest part S3 takes) when files are stored on S3. On disk each part is one request to this server, so it must arrive within AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS.",
+      "name": "AUTOXIDE_FILES_UPLOAD_PART_BYTES",
       "old_names": [],
       "required": false,
       "secret": false,
@@ -899,6 +926,42 @@
       "required": false,
       "secret": false,
       "tier": "stable"
+    },
+    {
+      "default": "20971520",
+      "description": "Largest file a bulk import accepts, in bytes (1024 to 1073741824). The file is kept in the tenant's database until the import ends.",
+      "name": "AUTOXIDE_IMPORT_MAX_BYTES",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "10000",
+      "description": "Most row errors kept per bulk import for download (0 to 1000000); rows past it still count as failed.",
+      "name": "AUTOXIDE_IMPORT_MAX_ERRORS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "100000",
+      "description": "Most data rows one bulk import reads (1 to 10000000); a larger file fails before any row is written.",
+      "name": "AUTOXIDE_IMPORT_MAX_ROWS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "30",
+      "description": "Days a bulk import and the errors of its rows are kept before a daily job deletes them (1 to 365).",
+      "name": "AUTOXIDE_IMPORT_RETENTION_DAYS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
     },
     {
       "default": "3600",

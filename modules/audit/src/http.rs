@@ -70,13 +70,14 @@ pub(crate) struct AuditEntryResponse {
     /// Unit of the organization tree the record belonged to when it changed (the tenant's root unit
     /// for records that belong to no unit). `audit.read` granted at a unit shows the entries of that
     /// unit and the units below it.
-    org_id: Option<Uuid>,
+    org_id: Uuid,
     /// State before the change, when it applies. `null` for an event whose payload carries personal data
     /// (`personal_permission` in `GET /api/v1/kernel/modules`) when you lack that permission.
     before: Option<Value>,
     /// State after the change, when it applies; `null` like `before`.
     after: Option<Value>,
-    /// Other facts about the change.
+    /// Other facts about the change. Like `before`, an event that carries personal data shows only `access` (how
+    /// the actor reached the tenant: delegation or support) when you lack its `personal_permission`.
     details: Option<Value>,
     /// When the change happened.
     occurred_at: Timestamp,
@@ -344,9 +345,13 @@ pub(crate) struct VerificationResponse {
     /// `intact` (nothing was changed, removed or inserted) or `broken`.
     #[schema(example = "intact")]
     pub(crate) status: String,
-    /// Entries found intact, from the first: all of them when `intact`, those before
+    /// Entries found intact, from the first one kept: all of them when `intact`, those before
     /// `broken_sequence` when `broken`.
     pub(crate) entries: u64,
+    /// Position of the last entry removed by the retention period
+    /// (`AUTOXIDE_AUDIT_RETENTION_MONTHS`): the check starts right after it. `null` when no entry
+    /// was removed.
+    pub(crate) removed_before: Option<i64>,
     /// Position of the first entry that does not match, when `broken`.
     pub(crate) broken_sequence: Option<i64>,
     /// Id of that entry, when it still exists.

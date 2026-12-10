@@ -706,7 +706,7 @@
                 "description": "State before the change, when it applies. `null` for an event whose payload carries personal data\n(`personal_permission` in `GET /api/v1/kernel/modules`) when you lack that permission."
               },
               "details": {
-                "description": "Other facts about the change."
+                "description": "Other facts about the change. Like `before`, an event that carries personal data shows only `access` (how\nthe actor reached the tenant: delegation or support) when you lack its `personal_permission`."
               },
               "id": {
                 "description": "Id of the event that recorded the change; ids sort by time.",
@@ -726,10 +726,7 @@
               "org_id": {
                 "description": "Unit of the organization tree the record belonged to when it changed (the tenant's root unit\nfor records that belong to no unit). `audit.read` granted at a unit shows the entries of that\nunit and the units below it.",
                 "format": "uuid",
-                "type": [
-                  "string",
-                  "null"
-                ]
+                "type": "string"
               },
               "recorded_at": {
                 "description": "When the audit log recorded it (shortly after).",
@@ -750,6 +747,7 @@
               "module",
               "action",
               "actor_kind",
+              "org_id",
               "occurred_at",
               "recorded_at"
             ],
@@ -922,7 +920,7 @@
                 "description": "State before the change, when it applies. `null` for an event whose payload carries personal data\n(`personal_permission` in `GET /api/v1/kernel/modules`) when you lack that permission."
               },
               "details": {
-                "description": "Other facts about the change."
+                "description": "Other facts about the change. Like `before`, an event that carries personal data shows only `access` (how\nthe actor reached the tenant: delegation or support) when you lack its `personal_permission`."
               },
               "id": {
                 "description": "Id of the event that recorded the change; ids sort by time.",
@@ -942,10 +940,7 @@
               "org_id": {
                 "description": "Unit of the organization tree the record belonged to when it changed (the tenant's root unit\nfor records that belong to no unit). `audit.read` granted at a unit shows the entries of that\nunit and the units below it.",
                 "format": "uuid",
-                "type": [
-                  "string",
-                  "null"
-                ]
+                "type": "string"
               },
               "recorded_at": {
                 "description": "When the audit log recorded it (shortly after).",
@@ -966,6 +961,7 @@
               "module",
               "action",
               "actor_kind",
+              "org_id",
               "occurred_at",
               "recorded_at"
             ],
@@ -1083,7 +1079,7 @@
                 ]
               },
               "entries": {
-                "description": "Entries found intact, from the first: all of them when `intact`, those before\n`broken_sequence` when `broken`.",
+                "description": "Entries found intact, from the first one kept: all of them when `intact`, those before\n`broken_sequence` when `broken`.",
                 "format": "int64",
                 "minimum": 0,
                 "type": "integer"
@@ -1092,6 +1088,14 @@
                 "description": "Why it is `broken`, in English, e.g. `its data was changed`.",
                 "type": [
                   "string",
+                  "null"
+                ]
+              },
+              "removed_before": {
+                "description": "Position of the last entry removed by the retention period\n(`AUTOXIDE_AUDIT_RETENTION_MONTHS`): the check starts right after it. `null` when no entry\nwas removed.",
+                "format": "int64",
+                "type": [
+                  "integer",
                   "null"
                 ]
               },
@@ -6200,13 +6204,13 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Cancel an upload session that is not completed; the parts received are removed. Same access as `files.get_upload_session`.",
+      "description": "Cancel an upload that is not completed; what was sent is removed. Same access as `files.get_upload`.",
       "input_schema": {
         "additionalProperties": false,
-        "description": "An upload session to act on.",
+        "description": "An upload to act on.",
         "properties": {
           "id": {
-            "description": "Id of the upload session, from `files.start_upload_session`.",
+            "description": "Id of the upload, from `files.start_upload`.",
             "format": "uuid",
             "type": "string"
           }
@@ -6216,7 +6220,7 @@
         ],
         "type": "object"
       },
-      "name": "files.cancel_upload_session",
+      "name": "files.cancel_upload",
       "output_schema": {
         "properties": {
           "data": {
@@ -6244,7 +6248,7 @@
         "files.manage"
       ],
       "stability": "official",
-      "title": "Cancel upload session"
+      "title": "Cancel upload"
     },
     {
       "annotations": {
@@ -6257,13 +6261,13 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Complete an upload session once every part arrived: the server puts the parts together into one file in the background and answers with the session (`status` `completing`). Call `files.get_upload_session` until `status` is `completed` (the file is `file_id`), `pending` with `error` (fix the parts, complete again) or `failed`. Calling it again does not start it twice. Same access as `files.get_upload_session`.",
+      "description": "Complete an upload once its bytes were sent: the server checks the size, the SHA-256 (if declared) and the real type read from the content, then creates the file. A one-part upload answers with `status` `completed` and the `file`; a larger one with `completing` — call `files.get_upload` until it is `completed` or `failed`. Calling it again does not do it twice. Same access as `files.get_upload`.",
       "input_schema": {
         "additionalProperties": false,
-        "description": "An upload session to act on.",
+        "description": "An upload to act on.",
         "properties": {
           "id": {
-            "description": "Id of the upload session, from `files.start_upload_session`.",
+            "description": "Id of the upload, from `files.start_upload`.",
             "format": "uuid",
             "type": "string"
           }
@@ -6273,162 +6277,14 @@
         ],
         "type": "object"
       },
-      "name": "files.complete_upload_session",
+      "name": "files.complete_upload",
       "output_schema": {
-        "properties": {
-          "data": {
-            "description": "An upload session: where an upload in parts stands.",
+        "$defs": {
+          "FileResponse": {
+            "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with\n`POST /api/v1/files/uploads`.",
             "properties": {
               "content_type": {
-                "description": "Media type of the file it becomes.",
-                "example": "video/mp4",
-                "type": "string"
-              },
-              "created_at": {
-                "format": "date-time",
-                "type": "string"
-              },
-              "error": {
-                "description": "`code` of the last completion problem: `files.upload_session_mismatch` (back to `pending`: send the right\nparts and complete again) or `files.upload_session_failed`.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "expires_at": {
-                "description": "The session and its parts are removed if no part arrives before this time (every part moves it later).",
-                "format": "date-time",
-                "type": "string"
-              },
-              "file_id": {
-                "description": "The file the session became once completed.",
-                "format": "uuid",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "id": {
-                "description": "Id of the session.",
-                "format": "uuid",
-                "type": "string"
-              },
-              "name": {
-                "description": "Name of the file it becomes.",
-                "example": "video.mp4",
-                "type": "string"
-              },
-              "part_count": {
-                "description": "Number of parts, numbered from 1.",
-                "example": 88,
-                "format": "int64",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "part_size": {
-                "description": "Size of each part in bytes; the last part holds the rest.",
-                "example": 8388608,
-                "format": "int64",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "received_bytes": {
-                "description": "Bytes received so far.",
-                "example": 335544320,
-                "format": "int64",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "received_parts": {
-                "description": "Number of parts received so far; list them with `GET /api/v1/files/upload-sessions/{id}/parts`.",
-                "example": 40,
-                "format": "int64",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "sha256": {
-                "description": "SHA-256 of the whole file declared at the start, if any.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "size": {
-                "description": "Size of the whole file in bytes.",
-                "example": 734003200,
-                "format": "int64",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "status": {
-                "description": "`pending` (takes parts), `completing` (being put together into the file), `completed` (the file exists:\n`file_id`) or `failed` (completing failed for good; start a new session).",
-                "example": "pending",
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "name",
-              "content_type",
-              "size",
-              "part_size",
-              "part_count",
-              "status",
-              "received_parts",
-              "received_bytes",
-              "created_at",
-              "expires_at"
-            ],
-            "type": "object"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "type": "object"
-      },
-      "permissions": [
-        "files.upload",
-        "files.manage"
-      ],
-      "stability": "official",
-      "title": "Complete upload session"
-    },
-    {
-      "annotations": {
-        "destructive": false,
-        "idempotent": false,
-        "open_world": false,
-        "read_only": false,
-        "requires_approval_for_agent": false,
-        "returns_secret": false
-      },
-      "background": null,
-      "deprecation": null,
-      "description": "Complete an upload started with `files.create_upload` after sending the file: the server checks its size and SHA-256 and creates the file (a mismatching file is removed). Calling it again returns the same file.",
-      "input_schema": {
-        "additionalProperties": false,
-        "description": "An upload straight to storage to complete.",
-        "properties": {
-          "id": {
-            "description": "Id of the upload, from `files.create_upload`.",
-            "format": "uuid",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id"
-        ],
-        "type": "object"
-      },
-      "name": "files.confirm_upload",
-      "output_schema": {
-        "properties": {
-          "data": {
-            "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`.",
-            "properties": {
-              "content_type": {
-                "description": "Media type given at upload.",
+                "description": "Media type, read from the content when the upload completed (the declared one when the content has no\nrecognizable signature, e.g. text).",
                 "example": "application/pdf",
                 "type": "string"
               },
@@ -6494,6 +6350,151 @@
               "created_at"
             ],
             "type": "object"
+          },
+          "UploadTarget": {
+            "description": "Where and how to send content: send exactly this method, URL and headers, the body being the bytes, before\n`expires_at`. The same whether files are kept on disk or on S3-compatible storage.",
+            "properties": {
+              "expires_at": {
+                "description": "The URL stops working at this time; get a fresh one with `GET /api/v1/files/uploads/{id}/parts`.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "headers": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Headers to send with the bytes, exactly as given (a signature may cover them).",
+                "example": {
+                  "content-length": "48213",
+                  "content-type": "application/pdf"
+                },
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "method": {
+                "description": "HTTP method to send the bytes with.",
+                "example": "PUT",
+                "type": "string"
+              },
+              "url": {
+                "description": "URL to send the bytes to: a signed URL of the storage, or of this API. It may be relative to this API (it\nstarts with `/api/v1/`) when the server has no public URL set; then send it to the address you call.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "method",
+              "url",
+              "headers",
+              "expires_at"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "An upload: a file on its way in.",
+            "properties": {
+              "content_type": {
+                "description": "Media type declared at the start.",
+                "example": "application/pdf",
+                "type": "string"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "error": {
+                "description": "`code` of the problem that made the upload fail: `files.upload_mismatch`, `files.part_mismatch`,\n`files.type_mismatch`, `files.type_not_allowed`, `files.upload_incomplete` or `files.upload_failed` (the\nstorage kept failing).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "expires_at": {
+                "description": "`pending`: the upload and what was sent are removed if not completed by this time. `completing`: the time by\nwhich it ends. `completed` / `failed`: when it ended.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "file": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/FileResponse",
+                    "description": "The file the upload became, once completed (absent if it was deleted since, or is not yours to see)."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "id": {
+                "description": "Id of the upload; also the id of the file it becomes.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "name": {
+                "description": "Name of the file it becomes.",
+                "example": "report.pdf",
+                "type": "string"
+              },
+              "part_count": {
+                "description": "Number of parts, numbered from 1. One part: send the file to `target`; more: get each part's address with\n`GET /api/v1/files/uploads/{id}/parts`.",
+                "example": 1,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "part_size": {
+                "description": "Size of each part in bytes (the last part holds the rest); the whole size when `part_count` is 1.",
+                "example": 48213,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "sha256": {
+                "description": "SHA-256 declared at the start, if any.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "size": {
+                "description": "Size of the file in bytes.",
+                "example": 48213,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "status": {
+                "description": "`pending` (takes content), `completing` (being checked and stored), `completed` (the file is `file`) or\n`failed` (see `error`; its content was removed).",
+                "example": "pending",
+                "type": "string"
+              },
+              "target": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/UploadTarget",
+                    "description": "Where to send the whole file, when it goes in one part. Only in the answer that starts the upload."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "content_type",
+              "size",
+              "part_size",
+              "part_count",
+              "status",
+              "created_at",
+              "expires_at"
+            ],
+            "type": "object"
           }
         },
         "required": [
@@ -6506,7 +6507,7 @@
         "files.manage"
       ],
       "stability": "official",
-      "title": "Confirm upload"
+      "title": "Complete upload"
     },
     {
       "annotations": {
@@ -6515,91 +6516,119 @@
         "open_world": false,
         "read_only": false,
         "requires_approval_for_agent": false,
-        "returns_secret": false
+        "returns_secret": true
       },
       "background": null,
       "deprecation": null,
-      "description": "Start uploading a large file straight to storage (S3): give its name, type, exact size and SHA-256 (hex); you get a signed link. Send the file there yourself with the given method and headers, then call `files.confirm_upload`. On disk storage this answers `files.direct_upload_unavailable`: use `files.upload_file` instead.",
+      "description": "Share a file with a public link (no sign-in needed to download) until `expires_at`, optionally for at most `max_downloads` downloads. The answer holds the `url` once. Needs `files.share` and seeing the file (`files.upload` for your own, `files.manage` for anyone's).",
       "input_schema": {
         "additionalProperties": false,
-        "description": "A file to upload straight to storage.",
+        "description": "A share link to create through MCP.",
         "properties": {
-          "content_type": {
-            "description": "Media type of the file; the upload link only accepts this `Content-Type`.",
-            "example": "video/mp4",
+          "expires_at": {
+            "description": "When the link stops working (at most `AUTOXIDE_FILES_SHARE_LINK_MAX_DAYS` days from now).",
+            "format": "date-time",
             "type": "string"
           },
-          "name": {
-            "description": "File name, 1 to 255 characters, without `/` or `\\`.",
-            "example": "video.mp4",
+          "id": {
+            "description": "Id of the file.",
+            "format": "uuid",
             "type": "string"
           },
-          "sha256": {
-            "description": "SHA-256 of the content, as 64 hex digits; checked when you complete the upload.",
-            "type": "string"
-          },
-          "size": {
-            "description": "Exact size in bytes; the link only accepts this size.",
-            "example": 734003200,
+          "max_downloads": {
+            "description": "How many downloads the link allows; absent: no limit.",
             "format": "int64",
             "minimum": 0,
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "required": [
-          "name",
-          "content_type",
-          "size",
-          "sha256"
+          "id",
+          "expires_at"
         ],
         "type": "object"
       },
-      "name": "files.create_upload",
+      "name": "files.create_share_link",
       "output_schema": {
         "properties": {
           "data": {
-            "description": "Where and how to send a file straight to storage: send it with exactly this method, URL and\nheaders before `expires_at`, then complete the upload with its `id`.",
+            "description": "A public share link of a file.",
             "properties": {
-              "expires_at": {
-                "description": "The URL stops working at this time.",
+              "created_at": {
                 "format": "date-time",
                 "type": "string"
               },
-              "headers": {
-                "additionalProperties": {
-                  "type": "string"
-                },
-                "description": "Headers to send with the file, exactly as given (the signature covers them).",
-                "example": {
-                  "content-length": "734003200",
-                  "content-type": "video/mp4"
-                },
-                "propertyNames": {
-                  "type": "string"
-                },
-                "type": "object"
-              },
-              "id": {
-                "description": "Id of the upload; also the id of the record it becomes.",
+              "created_by": {
+                "description": "The user who created the link.",
                 "format": "uuid",
                 "type": "string"
               },
-              "method": {
-                "description": "HTTP method to send the file with.",
-                "example": "PUT",
+              "downloads": {
+                "description": "Downloads served so far.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "expires_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "file_id": {
+                "description": "The shared file.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "last_download_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "max_downloads": {
+                "description": "Most downloads the link allows; absent: no limit.",
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "revoked_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "description": "`active`, `expired`, `used_up` (no downloads left) or `revoked` (by hand, or because the file was moved to\nthe trash or quarantined).",
+                "example": "active",
                 "type": "string"
               },
               "url": {
-                "description": "Signed URL of the storage to send the file to (not this server).",
-                "type": "string"
+                "description": "The link to hand out: whoever has it downloads the file without signing in. Only in the answer that creates\nthe link (the server keeps only a hash of it); it may be relative to this API (it starts with `/api/v1/`) when\nthe server has no public URL set.",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
               "id",
-              "method",
-              "url",
-              "headers",
-              "expires_at"
+              "file_id",
+              "status",
+              "expires_at",
+              "downloads",
+              "created_by",
+              "created_at"
             ],
             "type": "object"
           }
@@ -6610,10 +6639,10 @@
         "type": "object"
       },
       "permissions": [
-        "files.upload"
+        "files.share"
       ],
       "stability": "official",
-      "title": "Create upload"
+      "title": "Create share link"
     },
     {
       "annotations": {
@@ -6679,6 +6708,77 @@
         "open_world": false,
         "read_only": true,
         "requires_approval_for_agent": false,
+        "returns_secret": true
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Get an address to download a file (or, with `variant`, one of its thumbnails) without signing in, valid for a few minutes: for files of any size, and straight from S3-compatible storage when files are kept there. Same access as `get_file`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A file (or one of its thumbnails) to download.",
+        "properties": {
+          "id": {
+            "description": "Id of the file.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "variant": {
+            "description": "A thumbnail size (from `files.list_file_variants`) instead of the file itself.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "files.get_download_url",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "An address to download a file from without signing in, for a short time.",
+            "properties": {
+              "expires_at": {
+                "description": "The URL stops working at this time; ask for a fresh one.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "url": {
+                "description": "Send `GET` to this URL (with a `Range` header if you want part of the file) before `expires_at`. A signed URL\nof the storage, or of this API; it may be relative to this API (it starts with `/api/v1/`) when the server has\nno public URL set: then send it to the address you call.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "expires_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "files.upload",
+        "files.manage"
+      ],
+      "stability": "official",
+      "title": "Get download url"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
         "returns_secret": false
       },
       "background": null,
@@ -6703,10 +6803,10 @@
       "output_schema": {
         "properties": {
           "data": {
-            "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`.",
+            "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with\n`POST /api/v1/files/uploads`.",
             "properties": {
               "content_type": {
-                "description": "Media type given at upload.",
+                "description": "Media type, read from the content when the upload completed (the declared one when the content has no\nrecognizable signature, e.g. text).",
                 "example": "application/pdf",
                 "type": "string"
               },
@@ -6797,13 +6897,13 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "See how far an upload session got: `received_parts` of `part_count`, `received_bytes`, `status` and `expires_at`. Your own sessions need `files.upload`; anyone's need `files.manage`.",
+      "description": "See an upload: `status` (`pending`, `completing`, `completed` with the `file`, or `failed` with `error`) and `expires_at`. Your own uploads need `files.upload`; anyone's need `files.manage`.",
       "input_schema": {
         "additionalProperties": false,
-        "description": "An upload session to act on.",
+        "description": "An upload to act on.",
         "properties": {
           "id": {
-            "description": "Id of the upload session, from `files.start_upload_session`.",
+            "description": "Id of the upload, from `files.start_upload`.",
             "format": "uuid",
             "type": "string"
           }
@@ -6813,15 +6913,128 @@
         ],
         "type": "object"
       },
-      "name": "files.get_upload_session",
+      "name": "files.get_upload",
       "output_schema": {
-        "properties": {
-          "data": {
-            "description": "An upload session: where an upload in parts stands.",
+        "$defs": {
+          "FileResponse": {
+            "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with\n`POST /api/v1/files/uploads`.",
             "properties": {
               "content_type": {
-                "description": "Media type of the file it becomes.",
-                "example": "video/mp4",
+                "description": "Media type, read from the content when the upload completed (the declared one when the content has no\nrecognizable signature, e.g. text).",
+                "example": "application/pdf",
+                "type": "string"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "name": {
+                "description": "File name given at upload.",
+                "example": "report.pdf",
+                "type": "string"
+              },
+              "owner_id": {
+                "description": "The user who uploaded the file.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "scan_status": {
+                "description": "Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`\n(not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or\n`scan_failed` (not downloadable; `files.manage` can scan it again).",
+                "example": "clean",
+                "type": "string"
+              },
+              "scan_threat": {
+                "description": "What the scanner found (`infected`), or why the scan failed (`scan_failed`).",
+                "example": "Eicar-Test-Signature",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "scanned_at": {
+                "description": "When the last scan ended.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "sha256": {
+                "description": "SHA-256 of the content, as 64 hex digits: check a download against it.",
+                "type": "string"
+              },
+              "size": {
+                "description": "Size in bytes.",
+                "example": 48213,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "content_type",
+              "size",
+              "sha256",
+              "owner_id",
+              "scan_status",
+              "created_at"
+            ],
+            "type": "object"
+          },
+          "UploadTarget": {
+            "description": "Where and how to send content: send exactly this method, URL and headers, the body being the bytes, before\n`expires_at`. The same whether files are kept on disk or on S3-compatible storage.",
+            "properties": {
+              "expires_at": {
+                "description": "The URL stops working at this time; get a fresh one with `GET /api/v1/files/uploads/{id}/parts`.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "headers": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Headers to send with the bytes, exactly as given (a signature may cover them).",
+                "example": {
+                  "content-length": "48213",
+                  "content-type": "application/pdf"
+                },
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "method": {
+                "description": "HTTP method to send the bytes with.",
+                "example": "PUT",
+                "type": "string"
+              },
+              "url": {
+                "description": "URL to send the bytes to: a signed URL of the storage, or of this API. It may be relative to this API (it\nstarts with `/api/v1/`) when the server has no public URL set; then send it to the address you call.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "method",
+              "url",
+              "headers",
+              "expires_at"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "An upload: a file on its way in.",
+            "properties": {
+              "content_type": {
+                "description": "Media type declared at the start.",
+                "example": "application/pdf",
                 "type": "string"
               },
               "created_at": {
@@ -6829,81 +7042,81 @@
                 "type": "string"
               },
               "error": {
-                "description": "`code` of the last completion problem: `files.upload_session_mismatch` (back to `pending`: send the right\nparts and complete again) or `files.upload_session_failed`.",
+                "description": "`code` of the problem that made the upload fail: `files.upload_mismatch`, `files.part_mismatch`,\n`files.type_mismatch`, `files.type_not_allowed`, `files.upload_incomplete` or `files.upload_failed` (the\nstorage kept failing).",
                 "type": [
                   "string",
                   "null"
                 ]
               },
               "expires_at": {
-                "description": "The session and its parts are removed if no part arrives before this time (every part moves it later).",
+                "description": "`pending`: the upload and what was sent are removed if not completed by this time. `completing`: the time by\nwhich it ends. `completed` / `failed`: when it ended.",
                 "format": "date-time",
                 "type": "string"
               },
-              "file_id": {
-                "description": "The file the session became once completed.",
-                "format": "uuid",
-                "type": [
-                  "string",
-                  "null"
+              "file": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/FileResponse",
+                    "description": "The file the upload became, once completed (absent if it was deleted since, or is not yours to see)."
+                  },
+                  {
+                    "type": "null"
+                  }
                 ]
               },
               "id": {
-                "description": "Id of the session.",
+                "description": "Id of the upload; also the id of the file it becomes.",
                 "format": "uuid",
                 "type": "string"
               },
               "name": {
                 "description": "Name of the file it becomes.",
-                "example": "video.mp4",
+                "example": "report.pdf",
                 "type": "string"
               },
               "part_count": {
-                "description": "Number of parts, numbered from 1.",
-                "example": 88,
+                "description": "Number of parts, numbered from 1. One part: send the file to `target`; more: get each part's address with\n`GET /api/v1/files/uploads/{id}/parts`.",
+                "example": 1,
                 "format": "int64",
                 "minimum": 0,
                 "type": "integer"
               },
               "part_size": {
-                "description": "Size of each part in bytes; the last part holds the rest.",
-                "example": 8388608,
-                "format": "int64",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "received_bytes": {
-                "description": "Bytes received so far.",
-                "example": 335544320,
-                "format": "int64",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "received_parts": {
-                "description": "Number of parts received so far; list them with `GET /api/v1/files/upload-sessions/{id}/parts`.",
-                "example": 40,
+                "description": "Size of each part in bytes (the last part holds the rest); the whole size when `part_count` is 1.",
+                "example": 48213,
                 "format": "int64",
                 "minimum": 0,
                 "type": "integer"
               },
               "sha256": {
-                "description": "SHA-256 of the whole file declared at the start, if any.",
+                "description": "SHA-256 declared at the start, if any.",
                 "type": [
                   "string",
                   "null"
                 ]
               },
               "size": {
-                "description": "Size of the whole file in bytes.",
-                "example": 734003200,
+                "description": "Size of the file in bytes.",
+                "example": 48213,
                 "format": "int64",
                 "minimum": 0,
                 "type": "integer"
               },
               "status": {
-                "description": "`pending` (takes parts), `completing` (being put together into the file), `completed` (the file exists:\n`file_id`) or `failed` (completing failed for good; start a new session).",
+                "description": "`pending` (takes content), `completing` (being checked and stored), `completed` (the file is `file`) or\n`failed` (see `error`; its content was removed).",
                 "example": "pending",
                 "type": "string"
+              },
+              "target": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/UploadTarget",
+                    "description": "Where to send the whole file, when it goes in one part. Only in the answer that starts the upload."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
@@ -6914,8 +7127,6 @@
               "part_size",
               "part_count",
               "status",
-              "received_parts",
-              "received_bytes",
               "created_at",
               "expires_at"
             ],
@@ -6932,7 +7143,181 @@
         "files.manage"
       ],
       "stability": "official",
-      "title": "Get upload session"
+      "title": "Get upload"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "List the thumbnails made for an image file (size, type, dimensions); get one with `files.get_download_url` and its `variant`. Same access as `get_file`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "The file whose thumbnails to list.",
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "The `next_cursor` of the previous page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Id of the file.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`asc` (smallest first, the default) or `desc`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "files.list_file_variants",
+      "output_schema": {
+        "$defs": {
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          },
+          "VariantResponse": {
+            "description": "A thumbnail of an image file.",
+            "properties": {
+              "bytes": {
+                "description": "Size of the thumbnail in bytes.",
+                "example": 18342,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "content_type": {
+                "description": "`image/jpeg`, or `image/webp` for an image with transparency.",
+                "example": "image/jpeg",
+                "type": "string"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "height": {
+                "example": 171,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "sha256": {
+                "description": "SHA-256 of the thumbnail, as 64 hex digits.",
+                "type": "string"
+              },
+              "size": {
+                "description": "The size asked for: the longest side, in pixels. Download it with\n`GET /api/v1/files/{id}/content?variant=<size>`.",
+                "example": 256,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "width": {
+                "example": 256,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "size",
+              "content_type",
+              "width",
+              "height",
+              "bytes",
+              "sha256",
+              "created_at"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/VariantResponse"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "files.upload",
+        "files.manage"
+      ],
+      "stability": "official",
+      "title": "List file variants"
     },
     {
       "annotations": {
@@ -6988,10 +7373,10 @@
       "output_schema": {
         "$defs": {
           "FileResponse": {
-            "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`.",
+            "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with\n`POST /api/v1/files/uploads`.",
             "properties": {
               "content_type": {
-                "description": "Media type given at upload.",
+                "description": "Media type, read from the content when the upload completed (the declared one when the content has no\nrecognizable signature, e.g. text).",
                 "example": "application/pdf",
                 "type": "string"
               },
@@ -7171,10 +7556,10 @@
       "output_schema": {
         "$defs": {
           "FileResponse": {
-            "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`.",
+            "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with\n`POST /api/v1/files/uploads`.",
             "properties": {
               "content_type": {
-                "description": "Media type given at upload.",
+                "description": "Media type, read from the content when the upload completed (the declared one when the content has no\nrecognizable signature, e.g. text).",
                 "example": "application/pdf",
                 "type": "string"
               },
@@ -7311,6 +7696,204 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "List the share links of a file (dead ones too), newest first, with their status and download count; follow `pagination.next_cursor` for more. Same access as `get_file`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "The file whose share links to list.",
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "The `next_cursor` of the previous page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Id of the file.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`desc` (newest first, the default) or `asc`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "files.list_share_links",
+      "output_schema": {
+        "$defs": {
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          },
+          "ShareLinkResponse": {
+            "description": "A public share link of a file.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "created_by": {
+                "description": "The user who created the link.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "downloads": {
+                "description": "Downloads served so far.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "expires_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "file_id": {
+                "description": "The shared file.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "last_download_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "max_downloads": {
+                "description": "Most downloads the link allows; absent: no limit.",
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "revoked_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "description": "`active`, `expired`, `used_up` (no downloads left) or `revoked` (by hand, or because the file was moved to\nthe trash or quarantined).",
+                "example": "active",
+                "type": "string"
+              },
+              "url": {
+                "description": "The link to hand out: whoever has it downloads the file without signing in. Only in the answer that creates\nthe link (the server keeps only a hash of it); it may be relative to this API (it starts with `/api/v1/`) when\nthe server has no public URL set.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "file_id",
+              "status",
+              "expires_at",
+              "downloads",
+              "created_by",
+              "created_at"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/ShareLinkResponse"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "files.upload",
+        "files.manage"
+      ],
+      "stability": "official",
+      "title": "List share links"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "List the files in the trash you may see, with when each is deleted for good; follow `pagination.next_cursor` for more.",
       "input_schema": {
         "additionalProperties": false,
@@ -7354,10 +7937,10 @@
       "output_schema": {
         "$defs": {
           "FileResponse": {
-            "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`.",
+            "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with\n`POST /api/v1/files/uploads`.",
             "properties": {
               "content_type": {
-                "description": "Media type given at upload.",
+                "description": "Media type, read from the content when the upload completed (the declared one when the content has no\nrecognizable signature, e.g. text).",
                 "example": "application/pdf",
                 "type": "string"
               },
@@ -7539,13 +8122,13 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "List the parts an upload session received, in part order; a number missing from the list still has to be sent. Follow `pagination.next_cursor` for more. Same access as `files.get_upload_session`.",
+      "description": "List the parts of an upload in part order, each with a fresh address to send it to (method, URL, headers) and whether it has arrived. Follow `pagination.next_cursor` for more. Same access as `files.get_upload`.",
       "input_schema": {
         "additionalProperties": false,
-        "description": "The parts of an upload session to list.",
+        "description": "The parts of an upload to list.",
         "properties": {
           "count": {
-            "description": "`true` to also get `pagination.total` (the number of parts received) on the first page.",
+            "description": "`true` to also get `pagination.total` (the number of parts) on the first page.",
             "type": [
               "boolean",
               "null"
@@ -7559,7 +8142,7 @@
             ]
           },
           "id": {
-            "description": "Id of the upload session.",
+            "description": "Id of the upload.",
             "format": "uuid",
             "type": "string"
           },
@@ -7622,7 +8205,7 @@
             "type": "object"
           },
           "UploadPartResponse": {
-            "description": "A part received.",
+            "description": "One part of an upload and where to send it.",
             "properties": {
               "number": {
                 "description": "Number of the part, from 1.",
@@ -7631,28 +8214,67 @@
                 "minimum": 0,
                 "type": "integer"
               },
-              "received_at": {
-                "description": "When it was received.",
-                "format": "date-time",
-                "type": "string"
-              },
-              "sha256": {
-                "description": "SHA-256 of the part, as 64 hex digits.",
-                "type": "string"
+              "received": {
+                "description": "The part has arrived (with the right size). Sending it again replaces it.",
+                "type": "boolean"
               },
               "size": {
-                "description": "Size in bytes.",
+                "description": "Exact size of the part in bytes.",
                 "example": 8388608,
                 "format": "int64",
                 "minimum": 0,
                 "type": "integer"
+              },
+              "target": {
+                "$ref": "#/$defs/UploadTarget",
+                "description": "Where to send the part; a fresh address each time you ask."
               }
             },
             "required": [
               "number",
               "size",
-              "sha256",
-              "received_at"
+              "received",
+              "target"
+            ],
+            "type": "object"
+          },
+          "UploadTarget": {
+            "description": "Where and how to send content: send exactly this method, URL and headers, the body being the bytes, before\n`expires_at`. The same whether files are kept on disk or on S3-compatible storage.",
+            "properties": {
+              "expires_at": {
+                "description": "The URL stops working at this time; get a fresh one with `GET /api/v1/files/uploads/{id}/parts`.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "headers": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Headers to send with the bytes, exactly as given (a signature may cover them).",
+                "example": {
+                  "content-length": "48213",
+                  "content-type": "application/pdf"
+                },
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "method": {
+                "description": "HTTP method to send the bytes with.",
+                "example": "PUT",
+                "type": "string"
+              },
+              "url": {
+                "description": "URL to send the bytes to: a signed URL of the storage, or of this API. It may be relative to this API (it\nstarts with `/api/v1/`) when the server has no public URL set; then send it to the address you call.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "method",
+              "url",
+              "headers",
+              "expires_at"
             ],
             "type": "object"
           }
@@ -7771,10 +8393,10 @@
       "output_schema": {
         "$defs": {
           "FileResponse": {
-            "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`.",
+            "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with\n`POST /api/v1/files/uploads`.",
             "properties": {
               "content_type": {
-                "description": "Media type given at upload.",
+                "description": "Media type, read from the content when the upload completed (the declared one when the content has no\nrecognizable signature, e.g. text).",
                 "example": "application/pdf",
                 "type": "string"
               },
@@ -7907,10 +8529,10 @@
       "output_schema": {
         "properties": {
           "data": {
-            "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`.",
+            "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with\n`POST /api/v1/files/uploads`.",
             "properties": {
               "content_type": {
-                "description": "Media type given at upload.",
+                "description": "Media type, read from the content when the upload completed (the declared one when the content has no\nrecognizable signature, e.g. text).",
                 "example": "application/pdf",
                 "type": "string"
               },
@@ -7993,6 +8615,69 @@
     {
       "annotations": {
         "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Revoke a share link of a file: it stops working at once. Same access as `get_file`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A share link to revoke.",
+        "properties": {
+          "id": {
+            "description": "Id of the file.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "link_id": {
+            "description": "Id of the link.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "link_id"
+        ],
+        "type": "object"
+      },
+      "name": "files.revoke_share_link",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The result of a tool that deletes a record: the id of the record deleted.",
+            "properties": {
+              "deleted": {
+                "description": "Id of the deleted record.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "deleted"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "files.upload",
+        "files.manage"
+      ],
+      "stability": "official",
+      "title": "Revoke share link"
+    },
+    {
+      "annotations": {
+        "destructive": false,
         "idempotent": false,
         "open_world": false,
         "read_only": false,
@@ -8021,10 +8706,10 @@
       "output_schema": {
         "properties": {
           "data": {
-            "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`.",
+            "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with\n`POST /api/v1/files/uploads`.",
             "properties": {
               "content_type": {
-                "description": "Media type given at upload.",
+                "description": "Media type, read from the content when the upload completed (the declared one when the content has no\nrecognizable signature, e.g. text).",
                 "example": "application/pdf",
                 "type": "string"
               },
@@ -8114,41 +8799,31 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Start uploading a file in parts (works whether files are stored on disk or on S3): give its name, type, exact size, optionally `part_size` (keep it small, e.g. 262144, since parts travel as base64) and the SHA-256 of the whole file. Then send every part with `files.upload_part` and finish with `files.complete_upload_session`. The tenant's storage quota holds the whole size from now on.",
+      "description": "Start uploading a file (the only way to add one): give its name, media type, exact size and, if you have it, its SHA-256 (hex). A file of up to `part_size` bytes comes back with `target`: send its bytes yourself with that method, URL and headers exactly. A larger one has `part_count` parts: get each part's address with `files.list_upload_parts`. Then call `files.complete_upload`. Works the same whether files are kept on disk or on S3.",
       "input_schema": {
         "additionalProperties": false,
-        "description": "A file to upload in parts.",
+        "description": "A file to upload.",
         "properties": {
           "content_type": {
-            "description": "Media type of the file.",
-            "example": "video/mp4",
+            "description": "Media type of the file. The server reads the real type from the content when you complete the upload: it\nmust be in the same group (`image/…`, `application/…`) and allowed here, or the upload fails.",
+            "example": "application/pdf",
             "type": "string"
           },
           "name": {
-            "description": "File name, 1 to 255 characters, without `/` or `\\`.",
-            "example": "video.mp4",
+            "description": "File name, 1 to 255 characters, without `/` or `\\`. Given back on download.",
+            "example": "report.pdf",
             "type": "string"
           },
-          "part_size": {
-            "description": "Size of each part in bytes; the last part holds the rest. Omit for the server's choice (8 MiB, or more\nwhen the file would have over 10000 parts).",
-            "example": 8388608,
-            "format": "int64",
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
           "sha256": {
-            "description": "SHA-256 of the whole file, as 64 hex digits; when given, it is checked when you complete the session.",
+            "description": "SHA-256 of the file, as 64 hex digits; when given, it is checked when you complete the upload (and S3\nrefuses other content outright).",
             "type": [
               "string",
               "null"
             ]
           },
           "size": {
-            "description": "Exact size of the whole file in bytes.",
-            "example": 734003200,
+            "description": "Exact size of the file in bytes.",
+            "example": 48213,
             "format": "int64",
             "minimum": 0,
             "type": "integer"
@@ -8161,172 +8836,14 @@
         ],
         "type": "object"
       },
-      "name": "files.start_upload_session",
+      "name": "files.start_upload",
       "output_schema": {
-        "properties": {
-          "data": {
-            "description": "An upload session: where an upload in parts stands.",
+        "$defs": {
+          "FileResponse": {
+            "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with\n`POST /api/v1/files/uploads`.",
             "properties": {
               "content_type": {
-                "description": "Media type of the file it becomes.",
-                "example": "video/mp4",
-                "type": "string"
-              },
-              "created_at": {
-                "format": "date-time",
-                "type": "string"
-              },
-              "error": {
-                "description": "`code` of the last completion problem: `files.upload_session_mismatch` (back to `pending`: send the right\nparts and complete again) or `files.upload_session_failed`.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "expires_at": {
-                "description": "The session and its parts are removed if no part arrives before this time (every part moves it later).",
-                "format": "date-time",
-                "type": "string"
-              },
-              "file_id": {
-                "description": "The file the session became once completed.",
-                "format": "uuid",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "id": {
-                "description": "Id of the session.",
-                "format": "uuid",
-                "type": "string"
-              },
-              "name": {
-                "description": "Name of the file it becomes.",
-                "example": "video.mp4",
-                "type": "string"
-              },
-              "part_count": {
-                "description": "Number of parts, numbered from 1.",
-                "example": 88,
-                "format": "int64",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "part_size": {
-                "description": "Size of each part in bytes; the last part holds the rest.",
-                "example": 8388608,
-                "format": "int64",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "received_bytes": {
-                "description": "Bytes received so far.",
-                "example": 335544320,
-                "format": "int64",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "received_parts": {
-                "description": "Number of parts received so far; list them with `GET /api/v1/files/upload-sessions/{id}/parts`.",
-                "example": 40,
-                "format": "int64",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "sha256": {
-                "description": "SHA-256 of the whole file declared at the start, if any.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "size": {
-                "description": "Size of the whole file in bytes.",
-                "example": 734003200,
-                "format": "int64",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "status": {
-                "description": "`pending` (takes parts), `completing` (being put together into the file), `completed` (the file exists:\n`file_id`) or `failed` (completing failed for good; start a new session).",
-                "example": "pending",
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "name",
-              "content_type",
-              "size",
-              "part_size",
-              "part_count",
-              "status",
-              "received_parts",
-              "received_bytes",
-              "created_at",
-              "expires_at"
-            ],
-            "type": "object"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "type": "object"
-      },
-      "permissions": [
-        "files.upload"
-      ],
-      "stability": "official",
-      "title": "Start upload session"
-    },
-    {
-      "annotations": {
-        "destructive": false,
-        "idempotent": false,
-        "open_world": false,
-        "read_only": false,
-        "requires_approval_for_agent": false,
-        "returns_secret": false
-      },
-      "background": null,
-      "deprecation": null,
-      "description": "Upload a small file, its content base64-encoded (the size and type limits of the server apply). Upload large files with `POST /api/v1/files`.",
-      "input_schema": {
-        "additionalProperties": false,
-        "description": "A small file to upload.",
-        "properties": {
-          "content_base64": {
-            "description": "The content, base64-encoded (standard alphabet, with padding).",
-            "type": "string"
-          },
-          "content_type": {
-            "description": "Media type, e.g. `text/plain`. Omit for `application/octet-stream`.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "name": {
-            "description": "File name, 1 to 255 characters.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
-          "content_base64"
-        ],
-        "type": "object"
-      },
-      "name": "files.upload_file",
-      "output_schema": {
-        "properties": {
-          "data": {
-            "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`.",
-            "properties": {
-              "content_type": {
-                "description": "Media type given at upload.",
+                "description": "Media type, read from the content when the upload completed (the declared one when the content has no\nrecognizable signature, e.g. text).",
                 "example": "application/pdf",
                 "type": "string"
               },
@@ -8392,6 +8909,151 @@
               "created_at"
             ],
             "type": "object"
+          },
+          "UploadTarget": {
+            "description": "Where and how to send content: send exactly this method, URL and headers, the body being the bytes, before\n`expires_at`. The same whether files are kept on disk or on S3-compatible storage.",
+            "properties": {
+              "expires_at": {
+                "description": "The URL stops working at this time; get a fresh one with `GET /api/v1/files/uploads/{id}/parts`.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "headers": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Headers to send with the bytes, exactly as given (a signature may cover them).",
+                "example": {
+                  "content-length": "48213",
+                  "content-type": "application/pdf"
+                },
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "method": {
+                "description": "HTTP method to send the bytes with.",
+                "example": "PUT",
+                "type": "string"
+              },
+              "url": {
+                "description": "URL to send the bytes to: a signed URL of the storage, or of this API. It may be relative to this API (it\nstarts with `/api/v1/`) when the server has no public URL set; then send it to the address you call.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "method",
+              "url",
+              "headers",
+              "expires_at"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "An upload: a file on its way in.",
+            "properties": {
+              "content_type": {
+                "description": "Media type declared at the start.",
+                "example": "application/pdf",
+                "type": "string"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "error": {
+                "description": "`code` of the problem that made the upload fail: `files.upload_mismatch`, `files.part_mismatch`,\n`files.type_mismatch`, `files.type_not_allowed`, `files.upload_incomplete` or `files.upload_failed` (the\nstorage kept failing).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "expires_at": {
+                "description": "`pending`: the upload and what was sent are removed if not completed by this time. `completing`: the time by\nwhich it ends. `completed` / `failed`: when it ended.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "file": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/FileResponse",
+                    "description": "The file the upload became, once completed (absent if it was deleted since, or is not yours to see)."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "id": {
+                "description": "Id of the upload; also the id of the file it becomes.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "name": {
+                "description": "Name of the file it becomes.",
+                "example": "report.pdf",
+                "type": "string"
+              },
+              "part_count": {
+                "description": "Number of parts, numbered from 1. One part: send the file to `target`; more: get each part's address with\n`GET /api/v1/files/uploads/{id}/parts`.",
+                "example": 1,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "part_size": {
+                "description": "Size of each part in bytes (the last part holds the rest); the whole size when `part_count` is 1.",
+                "example": 48213,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "sha256": {
+                "description": "SHA-256 declared at the start, if any.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "size": {
+                "description": "Size of the file in bytes.",
+                "example": 48213,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "status": {
+                "description": "`pending` (takes content), `completing` (being checked and stored), `completed` (the file is `file`) or\n`failed` (see `error`; its content was removed).",
+                "example": "pending",
+                "type": "string"
+              },
+              "target": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/UploadTarget",
+                    "description": "Where to send the whole file, when it goes in one part. Only in the answer that starts the upload."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "content_type",
+              "size",
+              "part_size",
+              "part_count",
+              "status",
+              "created_at",
+              "expires_at"
+            ],
+            "type": "object"
           }
         },
         "required": [
@@ -8403,102 +9065,7 @@
         "files.upload"
       ],
       "stability": "official",
-      "title": "Upload file"
-    },
-    {
-      "annotations": {
-        "destructive": false,
-        "idempotent": true,
-        "open_world": false,
-        "read_only": false,
-        "requires_approval_for_agent": false,
-        "returns_secret": false
-      },
-      "background": null,
-      "deprecation": null,
-      "description": "Send one part of an upload session, base64-encoded, with the SHA-256 of its bytes. Every part but the last is exactly `part_size` bytes. Sending a part again replaces it. Same access as `files.get_upload_session`.",
-      "input_schema": {
-        "additionalProperties": false,
-        "description": "One part to send.",
-        "properties": {
-          "content_base64": {
-            "description": "The bytes of the part, base64-encoded (standard alphabet, with padding).",
-            "type": "string"
-          },
-          "id": {
-            "description": "Id of the upload session.",
-            "format": "uuid",
-            "type": "string"
-          },
-          "number": {
-            "description": "Number of the part, from 1 to `part_count`.",
-            "format": "int64",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "sha256": {
-            "description": "SHA-256 of the part's bytes, as 64 hex digits.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "number",
-          "sha256",
-          "content_base64"
-        ],
-        "type": "object"
-      },
-      "name": "files.upload_part",
-      "output_schema": {
-        "properties": {
-          "data": {
-            "description": "A part received.",
-            "properties": {
-              "number": {
-                "description": "Number of the part, from 1.",
-                "example": 1,
-                "format": "int64",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "received_at": {
-                "description": "When it was received.",
-                "format": "date-time",
-                "type": "string"
-              },
-              "sha256": {
-                "description": "SHA-256 of the part, as 64 hex digits.",
-                "type": "string"
-              },
-              "size": {
-                "description": "Size in bytes.",
-                "example": 8388608,
-                "format": "int64",
-                "minimum": 0,
-                "type": "integer"
-              }
-            },
-            "required": [
-              "number",
-              "size",
-              "sha256",
-              "received_at"
-            ],
-            "type": "object"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "type": "object"
-      },
-      "permissions": [
-        "files.upload",
-        "files.manage"
-      ],
-      "stability": "official",
-      "title": "Upload part"
+      "title": "Start upload"
     },
     {
       "annotations": {
@@ -8659,6 +9226,199 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "Cancel a bulk import that has not ended: it stops before its next batch (rows already written stay).",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which import.",
+        "properties": {
+          "id": {
+            "description": "Id of the import.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "kernel.cancel_import",
+      "output_schema": {
+        "$defs": {
+          "ImportFailure": {
+            "description": "Why a whole import failed.",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "A bulk import: one importer over one file.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "created_by": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "dry_run": {
+                "description": "Only checks the rows; nothing is written.",
+                "type": "boolean"
+              },
+              "error": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/ImportFailure",
+                    "description": "Why the whole run failed (`status` `failed`)."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "errors_stored": {
+                "description": "Errors kept for download; past the limit (`AUTOXIDE_IMPORT_MAX_ERRORS`) more rows fail than errors are kept.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "file_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "file_size": {
+                "description": "Bytes of the file.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "finished_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "format": {
+                "description": "`csv` or `xlsx`.",
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "importer": {
+                "example": "notes.notes",
+                "type": "string"
+              },
+              "mapping": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Header in the file → column of the importer.",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "rows_failed": {
+                "description": "Rows with at least one error (see `GET /kernel/imports/{id}/errors`).",
+                "format": "int64",
+                "type": "integer"
+              },
+              "rows_read": {
+                "description": "Data rows read so far.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "rows_valid": {
+                "description": "Rows that passed every check.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "rows_written": {
+                "description": "Rows saved (0 for a dry run).",
+                "format": "int64",
+                "type": "integer"
+              },
+              "started_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "description": "`queued`, `running`, `succeeded` (every row was read; see `rows_failed`), `failed` (see `error`) or\n`cancelled`. `uploading` while the file is still arriving.",
+                "example": "succeeded",
+                "type": "string"
+              },
+              "total_rows": {
+                "description": "Data rows in the file, once counted.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "importer",
+              "status",
+              "dry_run",
+              "format",
+              "file_size",
+              "mapping",
+              "created_by",
+              "rows_read",
+              "rows_valid",
+              "rows_failed",
+              "rows_written",
+              "errors_stored",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "Cancel import"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "Cancel a data export of a tenant that is still `pending` or `running`: it stops within a few seconds and its partial file is deleted. Only the person who asked for it, or platform staff. Cancelling again returns it unchanged.",
       "input_schema": {
         "additionalProperties": false,
@@ -8792,6 +9552,248 @@
       ],
       "stability": "official",
       "title": "Cancel tenant export"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": false,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Start a bulk import of a CSV file (text in `content`), an .xlsx / CSV file (base64 in `content_base64`) or a file you already uploaded (`file_id`) with an importer; needs the importer's permission. It runs in the background: follow it with `get_import`, then `list_import_errors`. With `dry_run` nothing is written.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A file to import and how.",
+        "properties": {
+          "content": {
+            "description": "The CSV file as text (column names in the first row). Give this, `content_base64` or `file_id`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "content_base64": {
+            "description": "The file (CSV or `.xlsx`) in base64. Give this, `content` or `file_id`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "dry_run": {
+            "description": "`true`: only check the rows and report their errors; nothing is written.",
+            "type": "boolean"
+          },
+          "file_id": {
+            "description": "A file you already uploaded (module `files`), by id. Give this, `content` or `content_base64`.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "file_name": {
+            "description": "Name of the file, kept with the import for reference.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "format": {
+            "description": "`csv` or `xlsx`; found from the content when left out.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "importer": {
+            "description": "Key of the importer, `<module>.<kind>` (see `list_importers`).",
+            "type": "string"
+          },
+          "mapping": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Headers of the file → columns of the importer; without it a header matches the column of the same name.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "importer"
+        ],
+        "type": "object"
+      },
+      "name": "kernel.create_import",
+      "output_schema": {
+        "$defs": {
+          "ImportFailure": {
+            "description": "Why a whole import failed.",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "A bulk import: one importer over one file.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "created_by": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "dry_run": {
+                "description": "Only checks the rows; nothing is written.",
+                "type": "boolean"
+              },
+              "error": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/ImportFailure",
+                    "description": "Why the whole run failed (`status` `failed`)."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "errors_stored": {
+                "description": "Errors kept for download; past the limit (`AUTOXIDE_IMPORT_MAX_ERRORS`) more rows fail than errors are kept.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "file_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "file_size": {
+                "description": "Bytes of the file.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "finished_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "format": {
+                "description": "`csv` or `xlsx`.",
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "importer": {
+                "example": "notes.notes",
+                "type": "string"
+              },
+              "mapping": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Header in the file → column of the importer.",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "rows_failed": {
+                "description": "Rows with at least one error (see `GET /kernel/imports/{id}/errors`).",
+                "format": "int64",
+                "type": "integer"
+              },
+              "rows_read": {
+                "description": "Data rows read so far.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "rows_valid": {
+                "description": "Rows that passed every check.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "rows_written": {
+                "description": "Rows saved (0 for a dry run).",
+                "format": "int64",
+                "type": "integer"
+              },
+              "started_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "description": "`queued`, `running`, `succeeded` (every row was read; see `rows_failed`), `failed` (see `error`) or\n`cancelled`. `uploading` while the file is still arriving.",
+                "example": "succeeded",
+                "type": "string"
+              },
+              "total_rows": {
+                "description": "Data rows in the file, once counted.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "importer",
+              "status",
+              "dry_run",
+              "format",
+              "file_size",
+              "mapping",
+              "created_by",
+              "rows_read",
+              "rows_valid",
+              "rows_failed",
+              "rows_written",
+              "errors_stored",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "Create import"
     },
     {
       "annotations": {
@@ -9709,6 +10711,199 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "Get a bulk import: its status and progress (rows read, valid, failed, written).",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which import.",
+        "properties": {
+          "id": {
+            "description": "Id of the import.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "kernel.get_import",
+      "output_schema": {
+        "$defs": {
+          "ImportFailure": {
+            "description": "Why a whole import failed.",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "A bulk import: one importer over one file.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "created_by": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "dry_run": {
+                "description": "Only checks the rows; nothing is written.",
+                "type": "boolean"
+              },
+              "error": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/ImportFailure",
+                    "description": "Why the whole run failed (`status` `failed`)."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "errors_stored": {
+                "description": "Errors kept for download; past the limit (`AUTOXIDE_IMPORT_MAX_ERRORS`) more rows fail than errors are kept.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "file_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "file_size": {
+                "description": "Bytes of the file.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "finished_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "format": {
+                "description": "`csv` or `xlsx`.",
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "importer": {
+                "example": "notes.notes",
+                "type": "string"
+              },
+              "mapping": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Header in the file → column of the importer.",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "rows_failed": {
+                "description": "Rows with at least one error (see `GET /kernel/imports/{id}/errors`).",
+                "format": "int64",
+                "type": "integer"
+              },
+              "rows_read": {
+                "description": "Data rows read so far.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "rows_valid": {
+                "description": "Rows that passed every check.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "rows_written": {
+                "description": "Rows saved (0 for a dry run).",
+                "format": "int64",
+                "type": "integer"
+              },
+              "started_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "description": "`queued`, `running`, `succeeded` (every row was read; see `rows_failed`), `failed` (see `error`) or\n`cancelled`. `uploading` while the file is still arriving.",
+                "example": "succeeded",
+                "type": "string"
+              },
+              "total_rows": {
+                "description": "Data rows in the file, once counted.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "importer",
+              "status",
+              "dry_run",
+              "format",
+              "file_size",
+              "mapping",
+              "created_by",
+              "rows_read",
+              "rows_valid",
+              "rows_failed",
+              "rows_written",
+              "errors_stored",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "Get import"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "Get a placement migration run: its `status` (`pending`, `running`, `done`, `failed`), the migrations applied per placement and the error.",
       "input_schema": {
         "additionalProperties": false,
@@ -9939,6 +11134,10 @@
                   "string",
                   "null"
                 ]
+              },
+              "stream_recipient": {
+                "description": "The event is meant for one person (e.g. a notification arriving in their inbox): the stream sends it to\nthat person alone, with no permission needed, and it is neither audited nor sent to webhooks.",
+                "type": "boolean"
               }
             },
             "required": [
@@ -10747,7 +11946,7 @@
                 "type": "string"
               },
               "status": {
-                "description": "`provisioning`, `active`, `suspended` (every request is refused with\n`403 tenant_suspended`), `maintenance`, `moving` or `deleted` (its data was deleted; every\nrequest answers `404 tenant_not_found`).",
+                "description": "`provisioning`, `active`, `suspended` (every request is refused with\n`403 tenant_suspended`), `maintenance`, `moving`, `abandoned` (provisioning never finished and the tenant\nis waiting to be deleted: it can only be deleted), `merged` or `deleted` (its data was deleted; every\nrequest answers `404 tenant_not_found`).",
                 "example": "active",
                 "type": "string"
               },
@@ -11015,6 +12214,7 @@
                 "type": "string"
               },
               "keep_source": {
+                "description": "The tenant's data is kept at `from` after the move; becomes `false` once that copy is\ndeleted (`purge`, or a later move away from `from`).",
                 "type": "boolean"
               },
               "rows": {
@@ -11841,6 +13041,767 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "List the feature flags of the installed modules, by key, with each one's platform-wide default and rollout percentage and your tenant's override.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "maximum": 200,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`desc` (newest first, the default) or `asc` (oldest first).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "kernel.list_feature_flags",
+      "output_schema": {
+        "$defs": {
+          "FeatureFlag": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/Rollout"
+              },
+              {
+                "properties": {
+                  "declared_default": {
+                    "description": "What everyone gets when nothing else is set.",
+                    "type": "boolean"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "key": {
+                    "description": "`<module>.<name>`.",
+                    "example": "notes.stats",
+                    "type": "string"
+                  },
+                  "module": {
+                    "description": "The module that declares it.",
+                    "type": "string"
+                  },
+                  "tenant_override": {
+                    "description": "Your tenant turned it on (`true`) or off (`false`) for itself; `null`: no override. An override wins over the\nrollout and the defaults.",
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "key",
+                  "module",
+                  "description",
+                  "declared_default"
+                ],
+                "type": "object"
+              }
+            ],
+            "description": "A feature flag a module declares, with its platform-wide rollout and your tenant's override."
+          },
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          },
+          "Rollout": {
+            "description": "The platform-wide state of one flag.",
+            "properties": {
+              "enabled": {
+                "description": "Platform-wide default replacing the declared one; `null`: the declared default.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "rollout_percent": {
+                "description": "Share of users (0 to 100) the flag is on for, picked by a stable hash of the flag and the user; `null`: no\npercentage rollout. Raising it never turns the flag off for anyone it was on for.",
+                "format": "int32",
+                "maximum": 100,
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/FeatureFlag"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "kernel.flags.read"
+      ],
+      "stability": "official",
+      "title": "List feature flags"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "List the errors of the rows of a bulk import, by row: the row number, the column and what to fix.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which import, and which page of its errors.",
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` (the number of errors kept) on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "Where to continue: the `next_cursor` of the previous page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Id of the import.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "limit": {
+            "description": "Maximum number of errors to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "maximum": 200,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "kernel.list_import_errors",
+      "output_schema": {
+        "$defs": {
+          "ImportRowError": {
+            "description": "One problem of one row of an imported file.",
+            "properties": {
+              "code": {
+                "example": "required",
+                "type": "string"
+              },
+              "column": {
+                "description": "The column of the importer; `null`: the whole row.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "message": {
+                "type": "string"
+              },
+              "row": {
+                "description": "The row in the file (the header is row 1).",
+                "format": "int64",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "row",
+              "code",
+              "message"
+            ],
+            "type": "object"
+          },
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/ImportRowError"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "List import errors"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "List the importers you may run (bulk import of CSV / Excel files), by key, with the columns each reads and their types.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "maximum": 200,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`desc` (newest first, the default) or `asc` (oldest first).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "kernel.list_importers",
+      "output_schema": {
+        "$defs": {
+          "Importer": {
+            "description": "An importer you may run: what it imports, the permission it needs, the columns it reads.",
+            "properties": {
+              "columns": {
+                "items": {
+                  "$ref": "#/$defs/ImporterColumn"
+                },
+                "type": "array"
+              },
+              "description": {
+                "type": "string"
+              },
+              "key": {
+                "description": "`<module>.<kind>`.",
+                "example": "notes.notes",
+                "type": "string"
+              },
+              "module": {
+                "description": "The module whose data it imports.",
+                "type": "string"
+              },
+              "permission": {
+                "description": "The permission a person needs to start it.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "key",
+              "module",
+              "description",
+              "permission",
+              "columns"
+            ],
+            "type": "object"
+          },
+          "ImporterColumn": {
+            "description": "A column an importer reads.",
+            "properties": {
+              "description": {
+                "type": "string"
+              },
+              "max_length": {
+                "description": "At most this many characters.",
+                "format": "int32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "name": {
+                "description": "The header of the column in the file (or the target of `mapping`).",
+                "example": "title",
+                "type": "string"
+              },
+              "required": {
+                "description": "Every row must have a value.",
+                "type": "boolean"
+              },
+              "type": {
+                "description": "`text`, `integer`, `boolean`, `date` (`YYYY-MM-DD`), `timestamp` (RFC 3339) or `uuid`.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "type",
+              "required",
+              "description"
+            ],
+            "type": "object"
+          },
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/Importer"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "List importers"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "List bulk imports, newest first: your own, or every one of your tenant with `kernel.imports.manage`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "maximum": 200,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`desc` (newest first, the default) or `asc` (oldest first).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "kernel.list_imports",
+      "output_schema": {
+        "$defs": {
+          "Import": {
+            "description": "A bulk import: one importer over one file.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "created_by": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "dry_run": {
+                "description": "Only checks the rows; nothing is written.",
+                "type": "boolean"
+              },
+              "error": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/ImportFailure",
+                    "description": "Why the whole run failed (`status` `failed`)."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "errors_stored": {
+                "description": "Errors kept for download; past the limit (`AUTOXIDE_IMPORT_MAX_ERRORS`) more rows fail than errors are kept.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "file_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "file_size": {
+                "description": "Bytes of the file.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "finished_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "format": {
+                "description": "`csv` or `xlsx`.",
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "importer": {
+                "example": "notes.notes",
+                "type": "string"
+              },
+              "mapping": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Header in the file → column of the importer.",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "rows_failed": {
+                "description": "Rows with at least one error (see `GET /kernel/imports/{id}/errors`).",
+                "format": "int64",
+                "type": "integer"
+              },
+              "rows_read": {
+                "description": "Data rows read so far.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "rows_valid": {
+                "description": "Rows that passed every check.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "rows_written": {
+                "description": "Rows saved (0 for a dry run).",
+                "format": "int64",
+                "type": "integer"
+              },
+              "started_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "description": "`queued`, `running`, `succeeded` (every row was read; see `rows_failed`), `failed` (see `error`) or\n`cancelled`. `uploading` while the file is still arriving.",
+                "example": "succeeded",
+                "type": "string"
+              },
+              "total_rows": {
+                "description": "Data rows in the file, once counted.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "importer",
+              "status",
+              "dry_run",
+              "format",
+              "file_size",
+              "mapping",
+              "created_by",
+              "rows_read",
+              "rows_valid",
+              "rows_failed",
+              "rows_written",
+              "errors_stored",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          },
+          "ImportFailure": {
+            "description": "Why a whole import failed.",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "type": "object"
+          },
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/Import"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "List imports"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "List the modules installed in this server, in start order, with the permissions, events, jobs, schedules, MCP tools, deprecated endpoints and migrations each declares. Use it to learn what this server can do.",
       "input_schema": {
         "additionalProperties": false,
@@ -11948,6 +13909,10 @@
                   "string",
                   "null"
                 ]
+              },
+              "stream_recipient": {
+                "description": "The event is meant for one person (e.g. a notification arriving in their inbox): the stream sends it to\nthat person alone, with no permission needed, and it is neither audited nor sent to webhooks.",
+                "type": "boolean"
               }
             },
             "required": [
@@ -12458,6 +14423,133 @@
       ],
       "stability": "official",
       "title": "List modules"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "List every feature flag as it applies to you (on or off), by key.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "maximum": 200,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`desc` (newest first, the default) or `asc` (oldest first).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "kernel.list_my_feature_flags",
+      "output_schema": {
+        "$defs": {
+          "MyFeatureFlag": {
+            "description": "A feature flag as it applies to you: show or hide the feature it guards.",
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "key": {
+                "example": "notes.stats",
+                "type": "string"
+              }
+            },
+            "required": [
+              "key",
+              "enabled"
+            ],
+            "type": "object"
+          },
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/MyFeatureFlag"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "List my feature flags"
     },
     {
       "annotations": {
@@ -13424,7 +15516,7 @@
                 "type": "string"
               },
               "status": {
-                "description": "`provisioning`, `active`, `suspended` (every request is refused with\n`403 tenant_suspended`), `maintenance`, `moving` or `deleted` (its data was deleted; every\nrequest answers `404 tenant_not_found`).",
+                "description": "`provisioning`, `active`, `suspended` (every request is refused with\n`403 tenant_suspended`), `maintenance`, `moving`, `abandoned` (provisioning never finished and the tenant\nis waiting to be deleted: it can only be deleted), `merged` or `deleted` (its data was deleted; every\nrequest answers `404 tenant_not_found`).",
                 "example": "active",
                 "type": "string"
               },
@@ -13775,6 +15867,7 @@
                 "type": "string"
               },
               "keep_source": {
+                "description": "The tenant's data is kept at `from` after the move; becomes `false` once that copy is\ndeleted (`purge`, or a later move away from `from`).",
                 "type": "boolean"
               },
               "rows": {
@@ -14516,6 +16609,114 @@
         "idempotent": true,
         "open_world": false,
         "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Remove your tenant's override of a feature flag, so it follows the platform-wide rollout again.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which flag.",
+        "properties": {
+          "key": {
+            "description": "Key of the flag, `<module>.<name>`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "type": "object"
+      },
+      "name": "kernel.remove_tenant_feature_flag",
+      "output_schema": {
+        "$defs": {
+          "Rollout": {
+            "description": "The platform-wide state of one flag.",
+            "properties": {
+              "enabled": {
+                "description": "Platform-wide default replacing the declared one; `null`: the declared default.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "rollout_percent": {
+                "description": "Share of users (0 to 100) the flag is on for, picked by a stable hash of the flag and the user; `null`: no\npercentage rollout. Raising it never turns the flag off for anyone it was on for.",
+                "format": "int32",
+                "maximum": 100,
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/Rollout"
+              },
+              {
+                "properties": {
+                  "declared_default": {
+                    "description": "What everyone gets when nothing else is set.",
+                    "type": "boolean"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "key": {
+                    "description": "`<module>.<name>`.",
+                    "example": "notes.stats",
+                    "type": "string"
+                  },
+                  "module": {
+                    "description": "The module that declares it.",
+                    "type": "string"
+                  },
+                  "tenant_override": {
+                    "description": "Your tenant turned it on (`true`) or off (`false`) for itself; `null`: no override. An override wins over the\nrollout and the defaults.",
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "key",
+                  "module",
+                  "description",
+                  "declared_default"
+                ],
+                "type": "object"
+              }
+            ],
+            "description": "A feature flag a module declares, with its platform-wide rollout and your tenant's override."
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "kernel.flags.manage"
+      ],
+      "stability": "official",
+      "title": "Remove tenant feature flag"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
         "requires_approval_for_agent": true,
         "returns_secret": false
       },
@@ -14961,6 +17162,131 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "Set a feature flag's platform-wide state for every tenant: `enabled` replaces the declared default, `rollout_percent` (0 to 100) turns it on for that share of users; `null` clears each. A tenant's own override still wins (platform staff only).",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which flag, and its new platform-wide state.",
+        "properties": {
+          "enabled": {
+            "description": "Platform-wide default replacing the declared one; `null` or left out: the declared default.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "key": {
+            "description": "Key of the flag, `<module>.<name>`.",
+            "type": "string"
+          },
+          "rollout_percent": {
+            "description": "Share of users (0 to 100) to turn the flag on for; `null` or left out: no percentage rollout.",
+            "format": "int32",
+            "maximum": 100,
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "type": "object"
+      },
+      "name": "kernel.set_feature_flag_rollout",
+      "output_schema": {
+        "$defs": {
+          "Rollout": {
+            "description": "The platform-wide state of one flag.",
+            "properties": {
+              "enabled": {
+                "description": "Platform-wide default replacing the declared one; `null`: the declared default.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "rollout_percent": {
+                "description": "Share of users (0 to 100) the flag is on for, picked by a stable hash of the flag and the user; `null`: no\npercentage rollout. Raising it never turns the flag off for anyone it was on for.",
+                "format": "int32",
+                "maximum": 100,
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/Rollout"
+              },
+              {
+                "properties": {
+                  "declared_default": {
+                    "description": "What everyone gets when nothing else is set.",
+                    "type": "boolean"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "key": {
+                    "description": "`<module>.<name>`.",
+                    "example": "notes.stats",
+                    "type": "string"
+                  },
+                  "module": {
+                    "description": "The module that declares it.",
+                    "type": "string"
+                  },
+                  "tenant_override": {
+                    "description": "Your tenant turned it on (`true`) or off (`false`) for itself; `null`: no override. An override wins over the\nrollout and the defaults.",
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "key",
+                  "module",
+                  "description",
+                  "declared_default"
+                ],
+                "type": "object"
+              }
+            ],
+            "description": "A feature flag a module declares, with its platform-wide rollout and your tenant's override."
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "kernel.flags.rollout"
+      ],
+      "stability": "official",
+      "title": "Set feature flag rollout"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "Set a setting of the current tenant that is not secret, e.g. a plain field of its account at a partner (`<module>.connection.<kind>.<field>`). Secret settings (API keys, passwords) are refused with `kernel.setting_secret_rest_only`: a person sets them with `PUT /api/v1/kernel/settings/{name}`, so the value never passes through an agent.",
       "input_schema": {
         "additionalProperties": false,
@@ -15070,6 +17396,119 @@
       ],
       "stability": "official",
       "title": "Set setting"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Turn a feature flag on or off for every user of your tenant; it wins over the platform-wide rollout.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which flag, and whether your tenant has it on or off.",
+        "properties": {
+          "enabled": {
+            "description": "`true`: on for every user of your tenant; `false`: off for every user of your tenant.",
+            "type": "boolean"
+          },
+          "key": {
+            "description": "Key of the flag, `<module>.<name>`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "enabled"
+        ],
+        "type": "object"
+      },
+      "name": "kernel.set_tenant_feature_flag",
+      "output_schema": {
+        "$defs": {
+          "Rollout": {
+            "description": "The platform-wide state of one flag.",
+            "properties": {
+              "enabled": {
+                "description": "Platform-wide default replacing the declared one; `null`: the declared default.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "rollout_percent": {
+                "description": "Share of users (0 to 100) the flag is on for, picked by a stable hash of the flag and the user; `null`: no\npercentage rollout. Raising it never turns the flag off for anyone it was on for.",
+                "format": "int32",
+                "maximum": 100,
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/Rollout"
+              },
+              {
+                "properties": {
+                  "declared_default": {
+                    "description": "What everyone gets when nothing else is set.",
+                    "type": "boolean"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "key": {
+                    "description": "`<module>.<name>`.",
+                    "example": "notes.stats",
+                    "type": "string"
+                  },
+                  "module": {
+                    "description": "The module that declares it.",
+                    "type": "string"
+                  },
+                  "tenant_override": {
+                    "description": "Your tenant turned it on (`true`) or off (`false`) for itself; `null`: no override. An override wins over the\nrollout and the defaults.",
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "key",
+                  "module",
+                  "description",
+                  "declared_default"
+                ],
+                "type": "object"
+              }
+            ],
+            "description": "A feature flag a module declares, with its platform-wide rollout and your tenant's override."
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "kernel.flags.manage"
+      ],
+      "stability": "official",
+      "title": "Set tenant feature flag"
     },
     {
       "annotations": {

@@ -109,6 +109,8 @@ fn tenant_of(token: &str, prefix: &str) -> Option<TenantId> {
 }
 
 impl OAuthService {
+    /// Khách trong mã / token: phải còn phục vụ. Không đòi khách ghi được: đổi mã và xoay refresh token là ghi sổ của chính
+    /// credential, cho ở khách chỉ đọc như `/login`, `/refresh` (client vẫn đọc, xuất được dữ liệu).
     pub(super) async fn tenant(&self, id: TenantId) -> Result<TenantContext, OAuthError> {
         let tenant = self
             .tenants

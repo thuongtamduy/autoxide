@@ -96,10 +96,12 @@ turn it on with `AUTOXIDE_AUTH_OIDC=true`, then each tenant adds its providers w
 only when both sides have verified the email, and two-step sign-in still applies. See
 [`docs/guides/oidc.md`](guides/oidc.md).
 
-Users with the `files.upload` permission upload a file by sending its raw content to
-`POST /api/v1/files?name=report.pdf` with its `Content-Type`, then list, download
-(`GET /api/v1/files/{id}/content`) and delete their own files; `files.manage` reaches
-everyone's. Uploads are limited to 25 MiB (`AUTOXIDE_FILES_MAX_BYTES`) and, when you
+Users with the `files.upload` permission upload a file in three steps, the same on disk,
+S3 or R2: `POST /api/v1/files/uploads` gives an address, the client sends the bytes there,
+then `POST /api/v1/files/uploads/{id}/complete` checks them (size, SHA-256, the real type
+read from the content) and creates the file ([guide](guides/files.md)). They list,
+download (`GET /api/v1/files/{id}/content`) and delete their own files; `files.manage`
+reaches everyone's. Files are limited to 5 GiB (`AUTOXIDE_FILES_MAX_BYTES`) and, when you
 set `AUTOXIDE_FILES_ALLOWED_TYPES` (for example `image/*,application/pdf`), to those
 media types.
 

@@ -314,7 +314,8 @@ async fn hoat_dong_gan_day_theo_cau_cua_event() {
 }
 
 /// event có payload mang dữ liệu cá nhân (`EventInfo::personal`) — người đọc audit thiếu quyền đọc
-/// không che của module thấy dòng (tên event, người làm, bản ghi) nhưng không thấy `before` / `after`.
+/// không che của module thấy dòng (tên event, người làm, bản ghi) nhưng không thấy `before` / `after` / phần còn lại
+/// của payload trong `details`.
 #[tokio::test]
 async fn audit_bo_payload_ca_nhan_khi_thieu_quyen() {
     TestDatabase::run(async |test| {
@@ -331,7 +332,7 @@ async fn audit_bo_payload_ca_nhan_khi_thieu_quyen() {
             app.default_tenant(),
             "shop",
             "shop.customer_joined".to_owned(),
-            json!({"after": {"email": "ada@example.com"}}),
+            json!({"after": {"email": "ada@example.com"}, "referrer": "bob@example.com"}),
         )
         .actor(Actor::user(Uuid::now_v7()))
         .subject(Some("shop.customer:1".to_owned()))
@@ -342,11 +343,15 @@ async fn audit_bo_payload_ca_nhan_khi_thieu_quyen() {
         assert_eq!(status, StatusCode::OK, "{masked}");
         assert_eq!(masked["data"][0]["action"], "shop.customer_joined");
         assert_eq!(masked["data"][0]["after"], Value::Null, "{masked}");
+        assert_eq!(masked["data"][0]["details"], Value::Null, "{masked}");
         assert!(!masked.to_string().contains("ada@example.com"), "{masked}");
+        assert!(!masked.to_string().contains("bob@example.com"), "{masked}");
         let one = get(&app, &format!("/api/v1/audit/{}", joined.id), "auditor").await.1;
         assert_eq!(one["data"]["after"], Value::Null, "{one}");
+        assert_eq!(one["data"]["details"], Value::Null, "{one}");
         let (_, full) = get(&app, "/api/v1/audit", "full").await;
         assert_eq!(full["data"][0]["after"]["email"], "ada@example.com", "{full}");
+        assert_eq!(full["data"][0]["details"]["referrer"], "bob@example.com", "{full}");
     })
     .await
     .unwrap();
@@ -405,109 +410,6 @@ async fn hoat_dong_gan_day_phan_trang() {
         let (status, bad) = get(&app, "/api/v1/audit/activity?limit=0", "clerk").await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(bad["errors"][0]["field"], "limit");
-    })
-    .await
-    .unwrap();
-}
-
-/// Bàn kỹ thuật: event theo bản ghi đọc từ audit, cần `kernel.devtools.read`.
-#[tokio::test]
-async fn ban_ky_thuat_xem_event_theo_ban_ghi() {
-    TestDatabase::run(async |test| {
-        let app = TestApp::builder(test)
-            .user("dev", 0, &["kernel.devtools.read"])
-            .user("nobody", 0, &[])
-            .module(crate::module())
-            .build()
-            .await
-            .unwrap();
-        let recorder = app_recorder(&app);
-        let ada = Uuid::now_v7();
-        for (name, subject) in
-            [("auth.user_updated", "auth.user:1"), ("auth.role_created", "auth.role:1")]
-        {
-            recorder.handle(&event(&app, name, ada, subject)).await.unwrap();
-        }
-        let (status, body) =
-            get(&app, "/api/v1/kernel/devtools/events?object=auth.user:1", "dev").await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        let names: Vec<&str> = body["data"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|e| e["name"].as_str().unwrap())
-            .collect();
-        assert_eq!(names, ["auth.user_updated"]);
-        assert_eq!(body["data"][0]["actor_id"], ada.to_string());
-        let (denied, _) =
-            get(&app, "/api/v1/kernel/devtools/events?object=auth.user:1", "nobody").await;
-        assert_eq!(denied, StatusCode::FORBIDDEN);
-        let (wrong, _) =
-            get(&app, "/api/v1/kernel/devtools/events?object=nothing", "dev").await;
-        assert_eq!(wrong, StatusCode::UNPROCESSABLE_ENTITY);
-
-        // Phân trang keyset trong audit: theo `next_cursor` tới hết không trùng
-        // không sót, mới nhất trước; `order=asc` ngược lại; đối tượng sai và `limit` sai báo chung một lỗi.
-        for _ in 0..4 {
-            recorder.handle(&event(&app, "auth.user_updated", ada, "auth.user:1")).await.unwrap();
-        }
-        let (_, all) =
-            get(&app, "/api/v1/kernel/devtools/events?object=auth.user:1&limit=200", "dev").await;
-        let every: Vec<Value> =
-            all["data"].as_array().unwrap().iter().map(|line| line["id"].clone()).collect();
-        assert_eq!(every.len(), 5);
-        for (order, expected) in [("desc", every.clone()), ("asc", every.iter().rev().cloned().collect())] {
-            let mut seen = Vec::new();
-            let mut uri = format!("/api/v1/kernel/devtools/events?object=auth.user:1&limit=2&order={order}");
-            loop {
-                let (status, body) = get(&app, &uri, "dev").await;
-                assert_eq!(status, StatusCode::OK, "{body}");
-                seen.extend(body["data"].as_array().unwrap().iter().map(|line| line["id"].clone()));
-                match body["pagination"]["next_cursor"].as_str() {
-                    Some(cursor) => {
-                        uri = format!(
-                            "/api/v1/kernel/devtools/events?object=auth.user:1&limit=2&order={order}&cursor={cursor}"
-                        );
-                    }
-                    None => break,
-                }
-            }
-            assert_eq!(seen, expected, "{order}");
-        }
-        let (status, both) =
-            get(&app, "/api/v1/kernel/devtools/events?object=nothing&limit=0", "dev").await;
-        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-        assert_eq!(both["errors"].as_array().unwrap().len(), 2, "{both}");
-    })
-    .await
-    .unwrap();
-}
-
-/// Lịch sử theo bản ghi: chỉ event có đúng chủ thể, mới trước, kèm người làm.
-#[tokio::test]
-async fn lich_su_theo_ban_ghi() {
-    TestDatabase::run(async |test| {
-        let (app, recorder) = setup(test).await;
-        let ada = Uuid::now_v7();
-        for (name, subject) in [
-            ("auth.user_updated", "auth.user:1"),
-            ("auth.role_created", "auth.role:1"),
-            ("auth.user_disabled", "auth.user:1"),
-        ] {
-            recorder.handle(&event(&app, name, ada, subject)).await.unwrap();
-        }
-        let history = app
-            .modules()
-            .api::<dyn autoxide_kernel::unstable::resource::RecordHistory>()
-            .expect("audit công bố RecordHistory");
-        let tenant = app.default_tenant();
-        let lines = history
-            .history(&tenant, "auth.user:1", 10, autoxide_kernel::i18n::Language::En)
-            .await
-            .unwrap();
-        let actions: Vec<&str> = lines.iter().map(|line| line.action.as_str()).collect();
-        assert_eq!(actions, ["auth.user_disabled", "auth.user_updated"]);
-        assert_eq!(lines[0].actor_user_id, Some(ada));
     })
     .await
     .unwrap();

@@ -119,7 +119,10 @@ impl WebhookService {
         }
         for (index, event) in events.iter().enumerate() {
             let event = event.trim();
-            if event != ALL_EVENTS && !self.catalog.contains(event) {
+            // Event chỉ tới người nhận (`EventInfo::to_recipient`) không bao giờ đi webhook: coi như không có.
+            let deliverable =
+                self.catalog.iter().any(|info| info.name() == event && !info.is_for_recipient());
+            if event != ALL_EVENTS && !deliverable {
                 problems.push(FieldError::new(
                     format!("events[{index}]"),
                     "unknown",

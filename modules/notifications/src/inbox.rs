@@ -5,8 +5,9 @@
 //! `tenant_id`): không ai thấy hay sửa tin của người khác — tin không phải của mình trả 404 như tin không có.
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::db::{Executor, Queries as _};
 use autoxide_kernel::error::{Error, FieldError};
+use autoxide_kernel::event::Actor;
 use autoxide_kernel::http::Schema;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
@@ -15,6 +16,7 @@ use uuid::Uuid;
 
 use crate::api::{Category, Reason};
 use crate::entity::Inbox;
+use crate::events::{InboxAllRead, InboxReceived, InboxUpdated};
 use crate::service::{NotificationsService, now};
 
 pub(crate) fn inbox_not_found() -> Error {
@@ -125,7 +127,55 @@ fn check_view(view: &InboxView, problems: &mut Vec<FieldError>) -> CheckedView {
     CheckedView { state, unread: view.unread, kind: kind.map(str::to_owned), category, reason }
 }
 
+/// Trạng thái của một tin mà người dùng thấy: (đã đọc, xong, lưu).
+fn state(row: &Inbox) -> (bool, bool, bool) {
+    (row.read_at.is_some(), row.done, row.saved)
+}
+
+/// Chủ thể (`subject`) của event một tin trong hộp thư.
+fn subject(id: Uuid) -> Option<String> {
+    Some(format!("notifications.inbox:{id}"))
+}
+
 impl NotificationsService {
+    /// Ghi event "tin vào hộp thư" của dòng `row` vừa thêm, trong cùng transaction: client đang mở luồng SSE của
+    /// người nhận thấy ngay; transaction hỏng thì không có event.
+    pub(crate) async fn record_received<C: Executor>(
+        &self,
+        transaction: &C,
+        tenant: &TenantContext,
+        row: &Inbox,
+    ) -> Result<(), Error> {
+        let event = InboxReceived {
+            recipient: row.user_id,
+            id: row.id,
+            kind: row.kind.clone(),
+            category: row.category.clone(),
+            reason: row.reason.clone(),
+        };
+        self.outbox.record(transaction, tenant, Actor::system(), subject(row.id), &event).await
+    }
+
+    /// Ghi event "tin đổi trạng thái" với trạng thái sau khi đổi của `row`.
+    async fn record_updated<C: Executor>(
+        &self,
+        transaction: &C,
+        tenant: &TenantContext,
+        principal: &Principal,
+        row: &Inbox,
+    ) -> Result<(), Error> {
+        let event = InboxUpdated {
+            recipient: row.user_id,
+            id: row.id,
+            read: row.read_at.is_some(),
+            done: row.done,
+            saved: row.saved,
+        };
+        self.outbox
+            .record(transaction, tenant, Actor::from(principal), subject(row.id), &event)
+            .await
+    }
+
     /// Một trang hộp thư của người gọi, mới nhất trước. Bộ lọc mặc định (`state=inbox`) và `state=saved` có index
     /// khớp (`tenant_id`, `user_id`, `done` / `saved`, `id`); `all` dùng (`tenant_id`, `user_id`, `id`).
     pub(crate) async fn inbox(
@@ -190,7 +240,7 @@ impl NotificationsService {
         id: Uuid,
     ) -> Result<Inbox, Error> {
         let transaction = tenant.db().begin_write().await?;
-        transaction
+        let changed = transaction
             .update::<Inbox>()
             .set(Inbox::READ_AT, Some(now()))
             .filter(Inbox::ID.eq(id))
@@ -203,9 +253,14 @@ impl NotificationsService {
             .filter(Inbox::ID.eq(id))
             .filter(Inbox::USER_ID.eq(principal.user_id()))
             .one()
-            .await?;
+            .await?
+            .ok_or_else(inbox_not_found)?;
+        // Gọi lại khi tin đã đọc: không đổi gì, không phát event.
+        if changed > 0 {
+            self.record_updated(&transaction, tenant, principal, &row).await?;
+        }
         transaction.commit().await?;
-        row.ok_or_else(inbox_not_found)
+        Ok(row)
     }
 
     pub(crate) async fn mark_all_read(
@@ -221,6 +276,13 @@ impl NotificationsService {
             .filter(Inbox::READ_AT.is_null())
             .exec()
             .await?;
+        if changed > 0 {
+            let event = InboxAllRead { recipient: principal.user_id(), changed };
+            let subject = Some(format!("notifications.inbox_of:{}", principal.user_id()));
+            self.outbox
+                .record(&transaction, tenant, Actor::from(principal), subject, &event)
+                .await?;
+        }
         transaction.commit().await?;
         Ok(changed)
     }
@@ -245,6 +307,15 @@ impl NotificationsService {
         let user = principal.user_id();
         let at = now();
         let transaction = tenant.db().begin_write().await?;
+        // Trạng thái người dùng thấy (đọc / xong / lưu) trước khi đổi: không đổi gì (gọi lại cùng giá trị, hay
+        // `read=false` rồi `done=true` trên tin đã đọc và xong) thì không phát event.
+        let before = transaction
+            .find::<Inbox>()
+            .filter(Inbox::ID.eq(id))
+            .filter(Inbox::USER_ID.eq(user))
+            .one()
+            .await?
+            .ok_or_else(inbox_not_found)?;
         // Đã đọc / chưa đọc trước: `done = true` vẫn đánh dấu đã đọc bên dưới.
         match read {
             Some(true) => {
@@ -263,6 +334,7 @@ impl NotificationsService {
                     .set(Inbox::READ_AT, None)
                     .filter(Inbox::ID.eq(id))
                     .filter(Inbox::USER_ID.eq(user))
+                    .filter(Inbox::READ_AT.is_not_null())
                     .exec()
                     .await?;
             }
@@ -296,6 +368,7 @@ impl NotificationsService {
                     .set(Inbox::DONE_AT, None)
                     .filter(Inbox::ID.eq(id))
                     .filter(Inbox::USER_ID.eq(user))
+                    .filter(Inbox::DONE.eq(true))
                     .exec()
                     .await?;
             }
@@ -307,6 +380,7 @@ impl NotificationsService {
                 .set(Inbox::SAVED, saved)
                 .filter(Inbox::ID.eq(id))
                 .filter(Inbox::USER_ID.eq(user))
+                .filter(Inbox::SAVED.ne(saved))
                 .exec()
                 .await?;
             // Bỏ lưu một tin đã xong: hạn 90 ngày tính lại từ lúc bỏ lưu, để tin không bị xoá ngay ở lần dọn kế.
@@ -326,8 +400,12 @@ impl NotificationsService {
             .filter(Inbox::ID.eq(id))
             .filter(Inbox::USER_ID.eq(user))
             .one()
-            .await?;
+            .await?
+            .ok_or_else(inbox_not_found)?;
+        if state(&before) != state(&row) {
+            self.record_updated(&transaction, tenant, principal, &row).await?;
+        }
         transaction.commit().await?;
-        row.ok_or_else(inbox_not_found)
+        Ok(row)
     }
 }

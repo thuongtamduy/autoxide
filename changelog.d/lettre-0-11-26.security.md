@@ -1,0 +1,1 @@
+- Upgraded the `lettre` mail library to 0.11.26 to pick up fixes for RUSTSEC-2026-0665 to RUSTSEC-2026-0669 (SMTP and header injection, MIME boundary and line-ending handling, file transport path traversal).

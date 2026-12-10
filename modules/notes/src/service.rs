@@ -23,6 +23,7 @@ use autoxide_kernel::privacy::{PersonalData, deleted_user};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::access::{ShareTarget, Shares};
+use autoxide_kernel::unstable::flags::{FeatureFlags, Flag};
 use autoxide_kernel::unstable::sync::{ChangesQuery, SyncChange, SyncLog, SyncResource};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -42,6 +43,32 @@ pub(crate) struct NewNote {
     pub org_id: Option<Uuid>,
 }
 
+/// Ghi chú đã kiểm, sẵn để ghi: tên đã chuẩn hoá, nút và người sở hữu đã chọn.
+#[derive(Debug, Clone)]
+pub(crate) struct PreparedNote {
+    pub id: Uuid,
+    pub title: String,
+    pub body: String,
+    pub org: OrgId,
+    pub owner: Uuid,
+}
+
+/// Kiểm `input` của `principal` (độ dài, nút mặc định) — không đọc database.
+pub(crate) fn prepare(
+    tenant: &TenantContext,
+    principal: &Principal,
+    input: NewNote,
+    id: Uuid,
+) -> Result<PreparedNote, Error> {
+    let owner = owner(Actor::from(principal))?;
+    let title = check(Some(&input.title), Some(&input.body))?.unwrap_or_default();
+    let org = match input.org_id {
+        Some(org) => OrgId::from_uuid(org),
+        None => default_org(tenant, principal)?,
+    };
+    Ok(PreparedNote { id, title, body: input.body, org, owner })
+}
+
 /// Thay đổi cho một ghi chú; trường `None` giữ nguyên.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct NoteChanges {
@@ -59,6 +86,23 @@ pub(crate) struct NoteService {
     sync: SyncLog,
     /// Thùng rác của kernel: hạn giữ (`AUTOXIDE_TRASH_RETENTION_DAYS`) và job dọn.
     trash: Trash,
+    /// Feature flag của kernel: hỏi flag `notes.stats` đã bật cho người gọi chưa.
+    flags: FeatureFlags,
+}
+
+/// Feature flag mẫu: endpoint thử nghiệm `GET /api/v1/notes/{id}/stats` chỉ trả lời khi flag bật cho người gọi
+/// (khách tự bật, hay nhân sự nền tảng mở dần theo phần trăm người dùng). Khác hạn mức `NOTES_LIMIT` (gói bán):
+/// flag là thử nghiệm tạm thời, xong thì gỡ flag và giữ (hay bỏ) tính năng.
+pub(crate) const NOTE_STATS: Flag = Flag::new(
+    "notes.stats",
+    "Experimental: word and character counts of a note at `GET /api/v1/notes/{id}/stats`.",
+);
+
+/// Số đếm của một ghi chú (endpoint thử nghiệm sau flag `notes.stats`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct NoteStats {
+    pub words: u64,
+    pub characters: u64,
 }
 
 /// Ghi chú đồng bộ được với app ngoại tuyến: danh sách ở `/api/v1/notes`.
@@ -81,7 +125,33 @@ impl NoteService {
         sync: SyncLog,
         trash: Trash,
     ) -> Self {
-        NoteService { outbox, entitlements, sync, trash }
+        NoteService { outbox, entitlements, sync, trash, flags: FeatureFlags::default() }
+    }
+
+    /// Gắn feature flag của kernel (từ `context.kernel()` trong `start`). Service dựng tay trong test không gắn thì
+    /// endpoint thử nghiệm báo lỗi nội bộ, phần còn lại chạy như thường.
+    pub(crate) fn with_flags(mut self, flags: FeatureFlags) -> Self {
+        self.flags = flags;
+        self
+    }
+
+    /// Số từ và ký tự của ghi chú `id`. Flag `notes.stats` tắt cho người gọi thì 404 `feature_flag_off`, như thể
+    /// endpoint chưa có; ghi chú ngoài phạm vi `notes.read` báo như không có.
+    pub(crate) async fn stats(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        id: Uuid,
+    ) -> Result<NoteStats, Error> {
+        // Hỏi flag TRƯỚC khi đọc ghi chú: flag tắt thì không lộ ghi chú có hay không. Đọc từ cache của kernel, không
+        // tốn query ở đường nóng.
+        self.flags.require(&NOTE_STATS, principal).await?;
+        let note = self.get(tenant, principal, id).await?;
+        let text = format!("{} {}", note.title, note.body);
+        let words = u64::try_from(text.split_whitespace().count()).unwrap_or(u64::MAX);
+        let characters = u64::try_from(note.title.chars().count() + note.body.chars().count())
+            .unwrap_or(u64::MAX);
+        Ok(NoteStats { words, characters })
     }
 
     /// Thùng rác (hạn giữ, cho danh sách thùng rác).
@@ -117,24 +187,34 @@ impl NoteService {
         input: NewNote,
         id: Uuid,
     ) -> Result<Note, Error> {
-        let actor = Actor::from(principal);
-        let owner = owner(actor)?;
-        let title = check(Some(&input.title), Some(&input.body))?.unwrap_or_default();
-        let org = match input.org_id {
-            Some(org) => OrgId::from_uuid(org),
-            None => default_org(tenant, principal)?,
-        };
-        let now = now();
+        let prepared = prepare(tenant, principal, input, id)?;
         let transaction = tenant.db().begin_write().await?;
+        let note = self.insert_in(&transaction, tenant, principal, prepared).await?;
+        transaction.commit().await?;
+        tracing::info!(note_id = %note.id, "note created");
+        Ok(note)
+    }
+
+    /// Ghi ghi chú đã kiểm `note` trong `transaction` (không commit): kiểm quyền ghi ở nút (nút đang khoá →
+    /// `org_frozen`), thêm dòng, event, luồng thay đổi. Tạo qua REST / MCP và nhập hàng loạt dùng chung hàm này.
+    pub(crate) async fn insert_in(
+        &self,
+        transaction: &autoxide_kernel::db::TenantTx,
+        tenant: &TenantContext,
+        principal: &Principal,
+        note: PreparedNote,
+    ) -> Result<Note, Error> {
+        let PreparedNote { id, title, body, org, owner } = note;
         // Nút do người gọi nêu: ngoài phạm vi → 403 `org_out_of_scope`; nút đang khoá → `org_frozen`.
-        principal.require_write_at(&transaction, &NOTES_WRITE, at(org, owner)).await?;
+        principal.require_write_at(transaction, &NOTES_WRITE, at(org, owner)).await?;
+        let now = now();
         let note = Note {
             id,
             tenant_id: TenantKey::new(tenant.id()),
             org_id: Some(org.as_uuid()),
             owner_id: owner,
             title: title.clone(),
-            body: input.body,
+            body,
             created_at: now,
             updated_at: now,
             deleted_at: None,
@@ -147,14 +227,23 @@ impl NoteService {
             .map_err(|error| title_conflict(error, &title))?;
         let event = events::NoteCreated(Change { before: None, after: Some(snapshot(&note)) });
         self.outbox
-            .record(&transaction, tenant, actor, events::note_subject(note.id), &event)
+            .record(
+                transaction,
+                tenant,
+                Actor::from(principal),
+                events::note_subject(note.id),
+                &event,
+            )
             .await?;
-        self.sync
-            .changed(&transaction, tenant, &NOTES_SYNC, note.id, target(tenant, &note))
-            .await?;
-        transaction.commit().await?;
-        tracing::info!(note_id = %note.id, "note created");
+        self.sync.changed(transaction, tenant, &NOTES_SYNC, note.id, target(tenant, &note)).await?;
         Ok(note)
+    }
+
+    /// Quyền dùng theo gói (giữ chỗ hạn mức cho một lô nhập).
+    pub(crate) fn entitlements(
+        &self,
+    ) -> &autoxide_kernel::unstable::entitlement::EntitlementsHandle {
+        &self.entitlements
     }
 
     /// Một trang ghi chú trong phạm vi `notes.read` của người gọi, mới tạo trước (mặc định).
@@ -563,7 +652,7 @@ fn target(tenant: &TenantContext, note: &Note) -> OrgTarget {
     OrgTarget::new(org, Some(note.owner_id))
 }
 
-fn at(org: OrgId, owner: Uuid) -> OrgTarget {
+pub(crate) fn at(org: OrgId, owner: Uuid) -> OrgTarget {
     OrgTarget::new(org, Some(owner))
 }
 
@@ -651,15 +740,16 @@ fn check(title: Option<&str>, body: Option<&str>) -> Result<Option<String>, Erro
 
 /// Vi phạm index unique (chủ, tên) thành lỗi 409 dễ hiểu; lỗi khác giữ nguyên.
 fn title_conflict(error: Error, title: &str) -> Error {
-    if is_unique_violation(&error) {
-        Error::conflict(
-            "notes.title_taken",
-            "You already have a note titled `{title}`. Choose another title.",
-        )
-        .with_param("title", title)
-    } else {
-        error
-    }
+    if is_unique_violation(&error) { title_taken(title) } else { error }
+}
+
+/// Người gọi đã có ghi chú tên `title`.
+pub(crate) fn title_taken(title: &str) -> Error {
+    Error::conflict(
+        "notes.title_taken",
+        "You already have a note titled `{title}`. Choose another title.",
+    )
+    .with_param("title", title)
 }
 
 fn not_found(id: Uuid) -> Error {

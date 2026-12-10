@@ -4,6 +4,7 @@
 # dòng; khoá không còn module nào khai thì xoá dòng.
 address.platform_import_event
 audit.anchor_checkpoints
+audit.purge_expired
 audit.sign_chain_heads
 audit.verify_chains
 auth.bench_seed
@@ -16,7 +17,10 @@ auth.platform
 auth.role_activations
 auth.sandbox
 auth.support
+files.download_link
 files.purge_trash
+files.share_link
+files.upload_link
 idempotency.cleanup
 mail.bounces_retention
 mail.messages_retention

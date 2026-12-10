@@ -10,6 +10,8 @@
     column v2_from bigint NULL
     column key_id uuid NULL
     column mac character varying(64) NULL
+    column pruned_to bigint NULL
+    column pruned_hash character varying(64) NULL
     UNIQUE index (auto) (tenant_id, name)
 + table audit_entry
     column tenant_id uuid NOT NULL
@@ -29,7 +31,7 @@
     column payload_hash character varying(64) NULL
     column chain_hash character varying(64) NULL
     column chain_key_id uuid NULL
-    column org_id uuid NULL
+    column org_id uuid NOT NULL
     UNIQUE index (auto) (id)
     UNIQUE index audit_entry_sequence_idx (tenant_id, sequence)
     index audit_entry_action_idx (tenant_id, action, id)
@@ -41,6 +43,13 @@
     index audit_entry_subject_action_idx (tenant_id, subject, action)
     index audit_entry_subject_idx (tenant_id, subject, id)
     index audit_entry_tenant_list_idx (tenant_id, id)
++ table audit_forgotten
+    column tenant_id uuid NOT NULL
+    column subject character varying(200) NOT NULL
+    column key_id uuid NOT NULL
+    column mac character varying(64) NOT NULL
+    column created_at timestamp with time zone NOT NULL
+    UNIQUE index (auto) (tenant_id, subject)
 + table audit_jobs
     column tenant_id uuid NOT NULL
     column id uuid NOT NULL

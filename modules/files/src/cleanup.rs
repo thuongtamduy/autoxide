@@ -1,8 +1,8 @@
 //! Job dọn hằng ngày: nội dung dưới `files/` mà không còn dòng nào trong `files_file` trỏ tới
 //! — request bị huỷ giữa lúc ghi nội dung và lúc lưu dòng, xoá nội dung hỏng sau khi
-//! dòng đã xoá, upload kết thúc sau khi tài khoản đã bị xoá; và nội dung phần dưới `files-parts/<phiên>/` mà
-//! phiên không còn sống (`pending` / `completing`) — sót lại khi xoá nội dung lỗi giữa chừng. `files/<id>` của
-//! một phiên đang nối (`completing`, cùng ID) chưa có dòng file nhưng không bị đụng tới.
+//! dòng đã xoá, upload kết thúc sau khi tài khoản đã bị xoá; và nội dung phần dưới `files-parts/<lượt>/` mà
+//! lượt không còn sống (`pending` / `completing`) — sót lại khi xoá nội dung lỗi giữa chừng. `files/<id>` của
+//! một lượt đang nối (`completing`, cùng ID) chưa có dòng file nhưng không bị đụng tới.
 //!
 //! Theo khách: nội dung của khách mặc định ở `files/<id>`, của khách khác ở
 //! `tenants/<khách>/files/<id>`. Mỗi khoá được đối chiếu với **database của chính khách đó**
@@ -26,7 +26,7 @@ use uuid::Uuid;
 use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::unstable::tenancy::{DatabaseRegistry, FileStore};
 
-use crate::entity::{FileRow, SESSION_COMPLETING, SESSION_PENDING, SessionRow};
+use crate::entity::{FileRow, UPLOAD_COMPLETING, UPLOAD_PENDING, UploadRow};
 use crate::service::FileService;
 
 pub(crate) const CLEAN_ORPHANS: &str = "files.clean_orphans";
@@ -35,21 +35,33 @@ const GRACE_HOURS: i64 = 24;
 /// Số khoá kiểm mỗi câu truy vấn.
 const BATCH: usize = 200;
 const PREFIX: &str = "files/";
-/// Nội dung phần của upload session (`sessions.rs`).
+/// Nội dung tạm của lượt tải lên (`uploads.rs`): phần gửi về máy chủ, object tạm trên S3.
 const PARTS_PREFIX: &str = "files-parts/";
+/// Ảnh thu nhỏ (`variants.rs`): `files-variants/<file>/<cỡ>-<id dòng>`, mồ côi khi dòng không còn.
+const VARIANTS_PREFIX: &str = "files-variants/";
 
-/// Một khoá có thể mồ côi: nội dung file `files/<id>`, hay phần `files-parts/<phiên>/<id phần>`.
+/// Một khoá có thể mồ côi: nội dung file `files/<id>`, hay phần `files-parts/<lượt>/<id phần>`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Candidate {
     File(Uuid),
-    Part { session: Uuid, part: Uuid },
+    Part {
+        upload: Uuid,
+        part: Uuid,
+    },
+    /// Ảnh thu nhỏ `files-variants/<file>/<cỡ>-<dòng>`: mồ côi khi không còn dòng `files_variants` mang ID đó.
+    Variant {
+        file: Uuid,
+        row: Uuid,
+    },
 }
 
 impl Candidate {
     /// ID mang thời điểm tạo của nội dung.
     fn created_id(self) -> Uuid {
         match self {
-            Candidate::File(id) | Candidate::Part { part: id, .. } => id,
+            Candidate::File(id)
+            | Candidate::Part { part: id, .. }
+            | Candidate::Variant { row: id, .. } => id,
         }
     }
 }
@@ -78,9 +90,15 @@ fn parse_key(key: &str) -> Option<(TenantId, Candidate)> {
     if let Some(id) = own.strip_prefix(PREFIX) {
         return Some((tenant, Candidate::File(Uuid::parse_str(id).ok()?)));
     }
-    let (session, part) = own.strip_prefix(PARTS_PREFIX)?.split_once('/')?;
-    let (session, part) = (Uuid::parse_str(session).ok()?, Uuid::parse_str(part).ok()?);
-    Some((tenant, Candidate::Part { session, part }))
+    if let Some(rest) = own.strip_prefix(VARIANTS_PREFIX) {
+        let (file, name) = rest.split_once('/')?;
+        let (_, row) = name.split_once('-')?;
+        let (file, row) = (Uuid::parse_str(file).ok()?, Uuid::parse_str(row).ok()?);
+        return Some((tenant, Candidate::Variant { file, row }));
+    }
+    let (upload, part) = own.strip_prefix(PARTS_PREFIX)?.split_once('/')?;
+    let (upload, part) = (Uuid::parse_str(upload).ok()?, Uuid::parse_str(part).ok()?);
+    Some((tenant, Candidate::Part { upload, part }))
 }
 
 impl FileService {
@@ -110,14 +128,13 @@ impl FileService {
         let storage = &store.storage;
         let cutoff = now - Duration::from_hours(GRACE_HOURS);
         let mut keys = storage.keys_with_prefix(PREFIX).await?;
-        keys.extend(
-            storage
-                .keys_with_prefix("tenants/")
-                .await?
-                .into_iter()
-                .filter(|key| key.contains("/files/") || key.contains("/files-parts/")),
-        );
+        keys.extend(storage.keys_with_prefix("tenants/").await?.into_iter().filter(|key| {
+            key.contains("/files/")
+                || key.contains("/files-parts/")
+                || key.contains("/files-variants/")
+        }));
         keys.extend(storage.keys_with_prefix(PARTS_PREFIX).await?);
+        keys.extend(storage.keys_with_prefix(VARIANTS_PREFIX).await?);
         // Theo khách: (khoá, nội dung) đủ cũ.
         let mut by_tenant: std::collections::BTreeMap<TenantId, Vec<(String, Candidate)>> =
             std::collections::BTreeMap::new();
@@ -145,28 +162,30 @@ impl FileService {
                 let ids: Vec<Uuid> = chunk
                     .iter()
                     .map(|(_, candidate)| match candidate {
-                        Candidate::File(id) | Candidate::Part { session: id, .. } => *id,
+                        Candidate::File(id)
+                        | Candidate::Part { upload: id, .. }
+                        | Candidate::Variant { file: id, .. } => *id,
                     })
                     .collect();
-                // Thứ tự đọc là bắt buộc: phiên còn sống TRƯỚC, dòng file SAU. Một phiên chỉ đi một chiều, từ sống
+                // Thứ tự đọc là bắt buộc: lượt còn sống TRƯỚC, dòng file SAU. Một lượt chỉ đi một chiều, từ sống
                 // (`pending` / `completing`) sang có file (`completed`, cùng transaction tạo dòng file cùng ID) hay sang
-                // chết; nên nếu lúc đọc phiên nó đã không còn sống mà vẫn sẽ có file, thì dòng file đã commit trước lúc
+                // chết; nên nếu lúc đọc lượt nó đã không còn sống mà vẫn sẽ có file, thì dòng file đã commit trước lúc
                 // đó và lần đọc file sau thấy nó. Đọc ngược lại thì lệnh hoàn tất commit xen giữa hai lần đọc làm ta xoá
                 // nội dung của một file vừa có. `read_latest()`: dòng vừa lưu chưa tới read replica thì vẫn thấy, không
                 // chiếm khoá ghi.
                 let rows: Vec<(Uuid,)> = tenant
                     .db()
                     .read_latest()
-                    .find::<SessionRow>()
-                    .filter(SessionRow::ID.is_in(ids.clone()))
+                    .find::<UploadRow>()
+                    .filter(UploadRow::ID.is_in(ids.clone()))
                     .filter(
-                        SessionRow::STATUS
-                            .is_in([SESSION_PENDING.to_owned(), SESSION_COMPLETING.to_owned()]),
+                        UploadRow::STATUS
+                            .is_in([UPLOAD_PENDING.to_owned(), UPLOAD_COMPLETING.to_owned()]),
                     )
-                    .select((SessionRow::ID,))
+                    .select((UploadRow::ID,))
                     .all()
                     .await?;
-                // Phiên còn sống: phần của nó, và file nó đang nối (cùng ID), chưa phải mồ côi.
+                // Lượt còn sống: phần của nó, và file nó đang nối (cùng ID), chưa phải mồ côi.
                 let live: HashSet<Uuid> = rows.into_iter().map(|(id,)| id).collect();
                 // File trong thùng rác vẫn giữ nội dung (khôi phục được): không phải mồ côi.
                 let rows: Vec<(Uuid,)> = tenant
@@ -179,10 +198,29 @@ impl FileService {
                     .all()
                     .await?;
                 let files: HashSet<Uuid> = rows.into_iter().map(|(id,)| id).collect();
+                // Dòng ảnh thu nhỏ còn có của các file đó: nội dung của dòng đã bỏ (xoá lỗi) là mồ côi dù file còn.
+                let variant_ids: Vec<Uuid> = chunk
+                    .iter()
+                    .filter_map(|(_, candidate)| match candidate {
+                        Candidate::Variant { row, .. } => Some(*row),
+                        _ => None,
+                    })
+                    .collect();
+                let rows: Vec<(Uuid,)> = tenant
+                    .db()
+                    .read_latest()
+                    .find::<crate::entity::VariantRow>()
+                    .filter(crate::entity::VariantRow::ID.is_in(variant_ids))
+                    .select((crate::entity::VariantRow::ID,))
+                    .all()
+                    .await?;
+                let variants: HashSet<Uuid> = rows.into_iter().map(|(id,)| id).collect();
                 for (key, candidate) in chunk {
                     let kept = match candidate {
                         Candidate::File(id) => files.contains(id) || live.contains(id),
-                        Candidate::Part { session, .. } => live.contains(session),
+                        Candidate::Part { upload, .. } => live.contains(upload),
+                        // Dòng ảnh còn (file trong thùng rác giữ ảnh thu nhỏ như giữ nội dung).
+                        Candidate::Variant { row, .. } => variants.contains(row),
                     };
                     if kept {
                         continue;
@@ -223,10 +261,8 @@ mod tests {
             let (files, database) = service(test, no_limits()).await;
             let tenant = autoxide_kernel::tenancy::TenantContext::default_on(database.clone());
             let ada = Principal::with_all_permissions(uuid::Uuid::now_v7());
-            let kept = files
-                .upload(&tenant, &ada, "a.txt", Some("text/plain"), content("kept"))
-                .await
-                .unwrap();
+            let kept =
+                crate::testing::upload(&files, &tenant, &ada, "a.txt", "text/plain", b"kept").await;
             let storage = files.storage().clone();
             let orphan = format!("files/{}", uuid::Uuid::now_v7());
             storage.put(&orphan, content("orphan")).await.unwrap();
@@ -259,6 +295,9 @@ mod tests {
                 1
             );
             assert!(storage.get(&orphan).await.unwrap().is_none());
+            let parts =
+                storage.keys_with_prefix(&crate::entity::parts_prefix(kept.id)).await.unwrap();
+            assert!(parts.is_empty(), "{parts:?}");
             assert!(storage.get(&kept.storage_key()).await.unwrap().is_some());
             assert!(storage.get("files/not-an-id").await.unwrap().is_some());
         })

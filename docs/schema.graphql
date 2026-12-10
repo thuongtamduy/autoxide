@@ -721,7 +721,8 @@ type AuditEntryResponse {
 	"""
 	before: JSON
 	"""
-	Other facts about the change.
+	Other facts about the change. Like `before`, an event that carries personal data shows only `access` (how
+	the actor reached the tenant: delegation or support) when you lack its `personal_permission`.
 	"""
 	details: JSON
 	"""
@@ -1767,6 +1768,22 @@ input CreateScimTokenRequestInput {
 }
 
 """
+A public share link to create.
+"""
+input CreateShareLinkRequestInput {
+	"""
+	When the link stops working: in the future, and at most `AUTOXIDE_FILES_SHARE_LINK_MAX_DAYS` days (30 by
+	default) from now.
+	"""
+	expires_at: String!
+	"""
+	How many downloads the link allows (1 to 1000000); absent: any number until it expires. With a limit, every
+	request counts as one download of the whole file (`Range` is not honoured).
+	"""
+	max_downloads: Int64
+}
+
+"""
 A new unit.
 """
 input CreateUnitRequestInput {
@@ -2046,6 +2063,22 @@ type DeliveryResponseEdge {
 }
 
 """
+An address to download a file from without signing in, for a short time.
+"""
+type DownloadUrlResponse {
+	"""
+	The URL stops working at this time; ask for a fresh one.
+	"""
+	expires_at: String
+	"""
+	Send `GET` to this URL (with a `Range` header if you want part of the file) before `expires_at`. A signed URL
+	of the storage, or of this API; it may be relative to this API (it starts with `/api/v1/`) when the server has
+	no public URL set: then send it to the address you call.
+	"""
+	url: String
+}
+
+"""
 The token from the mail sent to the old address after an email change.
 """
 input EmailChangeReportInput {
@@ -2294,6 +2327,21 @@ input ExtendRequestInput {
 }
 
 """
+The platform-wide state to give a flag; both fields replace the stored ones (`null` clears).
+"""
+input FeatureFlagRolloutInput {
+	"""
+	Platform-wide default replacing the declared one; `null` or left out: the declared default.
+	"""
+	enabled: Boolean
+	"""
+	Share of users (0 to 100) to turn the flag on for; `null` or left out: no percentage rollout. While set, it
+	decides for every user without a tenant override, so `enabled` applies only once it is cleared.
+	"""
+	rollout_percent: Int
+}
+
+"""
 One report from a mail provider about one recipient address.
 """
 input FeedbackRequestInput {
@@ -2319,11 +2367,13 @@ type FeedbackResponse {
 }
 
 """
-An uploaded file. The content is at `GET /api/v1/files/{id}/content`.
+An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with
+`POST /api/v1/files/uploads`.
 """
 type FileResponse {
 	"""
-	Media type given at upload.
+	Media type, read from the content when the upload completed (the declared one when the content has no
+	recognizable signature, e.g. text).
 	"""
 	content_type: String
 	created_at: String
@@ -2627,6 +2677,205 @@ One item of a page, with where to continue after it.
 """
 type IdentityResponseEdge {
 	node: IdentityResponse
+	"""
+	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
+	"""
+	cursor: String
+}
+
+"""
+A bulk import: one importer over one file.
+"""
+type Import {
+	created_at: String
+	created_by: ID
+	"""
+	Only checks the rows; nothing is written.
+	"""
+	dry_run: Boolean
+	error: ImportFailure
+	"""
+	Errors kept for download; past the limit (`AUTOXIDE_IMPORT_MAX_ERRORS`) more rows fail than errors are kept.
+	"""
+	errors_stored: Int64
+	file_name: String
+	"""
+	Bytes of the file.
+	"""
+	file_size: Int64
+	finished_at: String
+	"""
+	`csv` or `xlsx`.
+	"""
+	format: String
+	id: ID
+	importer: String
+	"""
+	Header in the file → column of the importer.
+	"""
+	mapping: JSON
+	"""
+	Rows with at least one error (see `GET /kernel/imports/{id}/errors`).
+	"""
+	rows_failed: Int64
+	"""
+	Data rows read so far.
+	"""
+	rows_read: Int64
+	"""
+	Rows that passed every check.
+	"""
+	rows_valid: Int64
+	"""
+	Rows saved (0 for a dry run).
+	"""
+	rows_written: Int64
+	started_at: String
+	"""
+	`queued`, `running`, `succeeded` (every row was read; see `rows_failed`), `failed` (see `error`) or
+	`cancelled`. `uploading` while the file is still arriving.
+	"""
+	status: String
+	"""
+	Data rows in the file, once counted.
+	"""
+	total_rows: Int64
+	updated_at: String
+}
+
+"""
+One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
+"""
+type ImportConnection {
+	edges: [ImportEdge!]!
+	nodes: [Import]!
+	pageInfo: PageInfo!
+	"""
+	Items matching the filters over all pages: only on the first page with `count: true`.
+	"""
+	totalCount: Int64
+}
+
+"""
+One item of a page, with where to continue after it.
+"""
+type ImportEdge {
+	node: Import
+	"""
+	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
+	"""
+	cursor: String
+}
+
+"""
+Why a whole import failed.
+"""
+type ImportFailure {
+	code: String
+	message: String
+}
+
+"""
+One problem of one row of an imported file.
+"""
+type ImportRowError {
+	code: String
+	"""
+	The column of the importer; `null`: the whole row.
+	"""
+	column: String
+	message: String
+	"""
+	The row in the file (the header is row 1).
+	"""
+	row: Int64
+}
+
+"""
+One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
+"""
+type ImportRowErrorConnection {
+	edges: [ImportRowErrorEdge!]!
+	nodes: [ImportRowError]!
+	pageInfo: PageInfo!
+	"""
+	Items matching the filters over all pages: only on the first page with `count: true`.
+	"""
+	totalCount: Int64
+}
+
+"""
+One item of a page, with where to continue after it.
+"""
+type ImportRowErrorEdge {
+	node: ImportRowError
+	"""
+	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
+	"""
+	cursor: String
+}
+
+"""
+An importer you may run: what it imports, the permission it needs, the columns it reads.
+"""
+type Importer {
+	columns: [ImporterColumn]
+	description: String
+	"""
+	`<module>.<kind>`.
+	"""
+	key: String
+	"""
+	The module whose data it imports.
+	"""
+	module: String
+	"""
+	The permission a person needs to start it.
+	"""
+	permission: String
+}
+
+"""
+A column an importer reads.
+"""
+type ImporterColumn {
+	description: String
+	"""
+	At most this many characters.
+	"""
+	max_length: Int
+	"""
+	The header of the column in the file (or the target of `mapping`).
+	"""
+	name: String
+	"""
+	Every row must have a value.
+	"""
+	required: Boolean
+	"""
+	`text`, `integer`, `boolean`, `date` (`YYYY-MM-DD`), `timestamp` (RFC 3339) or `uuid`.
+	"""
+	type: String
+}
+
+"""
+One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
+"""
+type ImporterConnection {
+	edges: [ImporterEdge!]!
+	nodes: [Importer]!
+	pageInfo: PageInfo!
+	"""
+	Items matching the filters over all pages: only on the first page with `count: true`.
+	"""
+	totalCount: Int64
+}
+
+"""
+One item of a page, with where to continue after it.
+"""
+type ImporterEdge {
+	node: Importer
 	"""
 	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
 	"""
@@ -3505,6 +3754,11 @@ type ModuleEvent {
 	the event is not streamed.
 	"""
 	stream_permission: String
+	"""
+	The event is meant for one person (e.g. a notification arriving in their inbox): the stream sends it to
+	that person alone, with no permission needed, and it is neither audited nor sent to webhooks.
+	"""
+	stream_recipient: Boolean
 }
 
 """
@@ -5630,15 +5884,16 @@ type Mutation {
 		idempotency_key: String,		input: UpdateUserRequestInput!
 	): UserResponse
 	"""
-	Cancel an upload session.
+	Cancel an upload.
 	
-	Requires `files.upload` for your own sessions, `files.manage` for anyone's. The parts received are removed.
+	Requires `files.upload` for your own uploads, `files.manage` for anyone's. What was sent is removed and the
+	quota it held is given back.
 	
-	REST: `DELETE /api/v1/files/upload-sessions/{id}`. Permission: `files.upload` or `files.manage`.
+	REST: `DELETE /api/v1/files/uploads/{id}`. Permission: `files.upload` or `files.manage`.
 	"""
-	files_cancel_upload_session(
+	files_cancel_upload(
 		"""
-		Id of the upload session.
+		Id of the upload.
 		"""
 		id: ID!,
 		"""
@@ -5647,16 +5902,18 @@ type Mutation {
 		idempotency_key: String
 	): Boolean
 	"""
-	Complete an upload straight to storage.
+	Complete an upload: check it and create the file.
 	
-	Requires `files.upload` (your own uploads; `files.manage` for anyone's). The server reads the
-	file back and checks its size and SHA-256 against what you declared; a file that does not match
-	is removed (`422 files.upload_mismatch`) — send the right file to the same link and complete
-	again. Calling it again after it succeeded returns the same file with `200`.
+	Requires `files.upload` for your own uploads, `files.manage` for anyone's. Everything must have arrived. The
+	server reads the content back: its size and SHA-256 (if declared) must match, and its real type (read from the
+	bytes) must be allowed and in the same group as the declared one — the file keeps the real type. A one-part
+	upload is done in this call: `200` with `status` `completed` and the `file` (created like any file: event, virus
+	scan, quota). A larger one is put together in the background: `202` with `status` `completing`; poll
+	`GET /api/v1/files/uploads/{id}`. Calling it again answers the same way, without doing it twice.
 	
 	REST: `POST /api/v1/files/uploads/{id}/complete`. Permission: `files.upload` or `files.manage`.
 	"""
-	files_complete_file_upload(
+	files_complete_upload(
 		"""
 		Id of the upload.
 		"""
@@ -5665,30 +5922,28 @@ type Mutation {
 		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
 		"""
 		idempotency_key: String!
-	): FileResponse
+	): UploadResponse
 	"""
-	Complete an upload session: put the parts together into the file.
+	Share a file with a public link.
 	
-	Requires `files.upload` for your own sessions, `files.manage` for anyone's. Every part must have arrived. The
-	server puts the parts together in the background (a large file takes a while): the answer is `202` with the
-	session in `status` `completing`, and `Location` points to it. Follow it with
-	`GET /api/v1/files/upload-sessions/{id}` until `status` is `completed` (the file is `file_id`; it is created like
-	`POST /api/v1/files`: same checks, event, storage quota held since the start), `pending` with `error`
-	`files.upload_session_mismatch` (the parts put together do not have the declared SHA-256: send the right parts and
-	complete again) or `failed`. Calling it again answers the same way, without starting it twice.
+	Requires `files.share`, and seeing the file (`files.upload` for your own, `files.manage` for anyone's). The link
+	lets anyone download the file without signing in, until `expires_at` (required), until `max_downloads` is reached,
+	or until it is revoked; moving the file to the trash or a virus found in it revokes its links too. The answer
+	holds the link (`url`) once: keep it. Only files cleared by the virus scan can be shared. Creating, revoking and
+	every download are recorded in the audit log.
 	
-	REST: `POST /api/v1/files/upload-sessions/{id}/complete`. Permission: `files.upload` or `files.manage`.
+	REST: `POST /api/v1/files/{id}/share-links`. Permission: `files.share`.
 	"""
-	files_complete_upload_session(
+	files_create_share_link(
 		"""
-		Id of the upload session.
+		Id of the file.
 		"""
 		id: ID!,
 		"""
 		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
 		"""
-		idempotency_key: String!
-	): UploadSessionResponse
+		idempotency_key: String!,		input: CreateShareLinkRequestInput!
+	): ShareLinkResponse
 	"""
 	Move a file to the trash.
 	
@@ -5752,6 +6007,28 @@ type Mutation {
 		idempotency_key: String!
 	): FileResponse
 	"""
+	Revoke a share link.
+	
+	The link stops working at once. Anyone who may see the file (`files.upload` for your own, `files.manage` for
+	anyone's) can revoke its links. Revoking a dead link changes nothing.
+	
+	REST: `DELETE /api/v1/files/{id}/share-links/{link_id}`. Permission: `files.upload` or `files.manage`.
+	"""
+	files_revoke_share_link(
+		"""
+		Id of the file.
+		"""
+		id: ID!,
+		"""
+		Id of the link.
+		"""
+		link_id: ID!,
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String
+	): Boolean
+	"""
 	Scan a file for viruses again.
 	
 	The file goes back to `pending_scan` (it cannot be downloaded meanwhile) and is scanned in the
@@ -5772,41 +6049,23 @@ type Mutation {
 		idempotency_key: String!
 	): FileResponse
 	"""
-	Start an upload straight to storage.
+	Start an upload.
 	
-	Requires `files.upload`. For large files when files are stored on S3: the answer is a signed
-	link; send the file there (not to this server) with the given method and headers before
-	`expires_at`, then call `POST /api/v1/files/uploads/{id}/complete`. The link only accepts the
-	declared size and type. When files are stored on the server's disk the answer is `409
-	files.direct_upload_unavailable`: upload through `POST /api/v1/files`. Retry safely with an
-	`Idempotency-Key` header.
+	Requires `files.upload`. The only way to upload a file, whether files are kept on disk or on S3-compatible
+	storage (S3, R2…): give the name, type, exact size (and SHA-256 if you have it); the answer says where to send
+	the bytes. A file of up to `part_size` bytes goes in one request to `target`; a larger one in `part_count` parts,
+	each to its own address from `GET /api/v1/files/uploads/{id}/parts`. Then call
+	`POST /api/v1/files/uploads/{id}/complete`. From now on the upload holds its size in the tenant's storage quota,
+	until it completes, is cancelled, expires or fails. Retry safely with an `Idempotency-Key` header.
 	
 	REST: `POST /api/v1/files/uploads`. Permission: `files.upload`.
 	"""
-	files_start_file_upload(
+	files_start_upload(
 		"""
 		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
 		"""
 		idempotency_key: String!,		input: StartUploadRequestInput!
-	): UploadLink
-	"""
-	Start an upload in parts.
-	
-	Requires `files.upload`. For large files and unreliable networks, whether files are stored on disk or on S3:
-	send the parts with `PUT /api/v1/files/upload-sessions/{id}/parts/{number}` (in any order, several at once if
-	you like), ask what arrived with `GET /api/v1/files/upload-sessions/{id}` after a cut, then
-	`POST /api/v1/files/upload-sessions/{id}/complete`. From now on the session holds the whole size in the tenant's
-	storage quota, until the file is created or the session is cancelled, expires or fails. Retry safely with an
-	`Idempotency-Key` header.
-	
-	REST: `POST /api/v1/files/upload-sessions`. Permission: `files.upload`.
-	"""
-	files_start_upload_session(
-		"""
-		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
-		"""
-		idempotency_key: String!,		input: StartUploadSessionRequestInput!
-	): UploadSessionResponse
+	): UploadResponse
 	"""
 	Add a domain to this tenant.
 	
@@ -5846,6 +6105,24 @@ type Mutation {
 		"""
 		idempotency_key: String!
 	): ApprovalRequest
+	"""
+	Cancel a bulk import.
+	
+	Your own import, or any with `kernel.imports.manage`. It stops before its next batch: rows already written stay
+	written. The file is deleted.
+	
+	REST: `POST /api/v1/kernel/imports/{id}/cancel`.
+	"""
+	kernel_cancel_import(
+		"""
+		Id of the import.
+		"""
+		id: ID!,
+		"""
+		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
+		"""
+		idempotency_key: String!
+	): Import
 	"""
 	Cancel a data export of a tenant.
 	
@@ -6097,10 +6374,11 @@ type Mutation {
 	Delete a tenant and its data for good.
 	
 	Requires `kernel.tenants.delete` and an account of the platform tenant. Cannot be undone. The
-	tenant must be suspended first (`PATCH /tenants/{id}` with `status: suspended`); export its data
+	tenant must be suspended first (`PATCH /tenants/{id}` with `status: suspended`; a tenant merged
+	into another or never provisioned can be deleted as it is); export its data
 	before if it is wanted (`POST /tenants/{id}/exports`). Every row of the tenant in its database
-	and every file of it is deleted, except the tables modules must keep (accounting records); its
-	domains are released. The tenant stays listed with status `deleted`, and every request to it
+	and every file of it is deleted, except the tables modules must keep (accounting records); the
+	copies earlier moves left at other placements are deleted too; its domains are released. The tenant stays listed with status `deleted`, and every request to it
 	answers `404 tenant_not_found`.
 	
 	An AI agent's call waits for a person's approval (202, see `x-approval`).
@@ -6236,6 +6514,24 @@ type Mutation {
 		approval: ID
 	): Boolean
 	"""
+	Remove your tenant's override of a feature flag.
+	
+	Requires `kernel.flags.manage` at the tenant's root unit. Your tenant follows the platform-wide rollout again. Removing an override that
+	does not exist changes nothing.
+	
+	REST: `DELETE /api/v1/kernel/flags/{key}/tenant`. Permission: `kernel.flags.manage`.
+	"""
+	kernel_remove_tenant_feature_flag(
+		"""
+		Key of the flag, `<module>.<name>`.
+		"""
+		key: String!,
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String
+	): JSON
+	"""
 	Take a tenant off its plan.
 	
 	Requires `kernel.plans.manage` and an account of the platform tenant. The tenant gets the default plan, or no
@@ -6315,6 +6611,26 @@ type Mutation {
 		idempotency_key: String!
 	): JobRunView
 	"""
+	Set a feature flag's platform-wide rollout.
+	
+	Requires `kernel.flags.rollout` and an account of the platform tenant. `enabled` replaces the declared default
+	for every tenant; `rollout_percent` turns the flag on for that share of users (a stable hash of the flag and the
+	user, so raising it never turns it off for anyone). Both replace the stored values (`null` clears). A tenant's
+	own override still wins. Other servers see the change within `AUTOXIDE_TENANCY_CACHE_SECONDS`.
+	
+	REST: `PUT /api/v1/kernel/flags/{key}`. Permission: `kernel.flags.rollout`.
+	"""
+	kernel_set_feature_flag_rollout(
+		"""
+		Key of the flag, `<module>.<name>`.
+		"""
+		key: String!,
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String,		input: FeatureFlagRolloutInput!
+	): JSON
+	"""
 	Set a setting of a tenant (platform staff).
 	
 	Requires `kernel.tenants.manage` and an account of the platform tenant. Like
@@ -6338,6 +6654,24 @@ type Mutation {
 		"""
 		idempotency_key: String,		input: TenantSettingValueInput!
 	): TenantSettingState
+	"""
+	Turn a feature flag on or off for your tenant.
+	
+	Requires `kernel.flags.manage` at the tenant's root unit. The override applies to every user of your tenant and wins over the
+	platform-wide rollout; remove it with `DELETE` to follow the rollout again.
+	
+	REST: `PUT /api/v1/kernel/flags/{key}/tenant`. Permission: `kernel.flags.manage`.
+	"""
+	kernel_set_tenant_feature_flag(
+		"""
+		Key of the flag, `<module>.<name>`.
+		"""
+		key: String!,
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String,		input: TenantFeatureFlagInputInput!
+	): JSON
 	"""
 	Put a tenant on a plan.
 	
@@ -6463,7 +6797,9 @@ type Mutation {
 	
 	Requires `kernel.tenants.manage` and an account of the platform tenant. A suspended tenant
 	answers every request with `403 tenant_suspended` (other servers see the change within
-	`AUTOXIDE_TENANCY_CACHE_SECONDS`). The platform tenant cannot be suspended.
+	`AUTOXIDE_TENANCY_CACHE_SECONDS`). The platform tenant cannot be suspended. A deleted or merged
+	tenant cannot be changed (final status); only an `active` or `suspended` tenant changes status by
+	hand (a provisioning tenant becomes active only once provisioned, or can be deleted as it is).
 	
 	REST: `PATCH /api/v1/kernel/tenants/{id}`. Permission: `kernel.tenants.manage`.
 	"""
@@ -7638,7 +7974,7 @@ type Mutation {
 	Requires `webhooks.manage` at the endpoint's unit. Queues again the deliveries that failed for good since
 	`since`, oldest first, at most 100 per call (`more`: call again), with their original body and `webhook-id`.
 	Turn the endpoint on first. Recorded in the audit log (`webhooks.deliveries_recovered`). At most 60 calls per hour
-	for one endpoint.
+	for the endpoints sending to one address (`scheme://host:port`).
 	
 	REST: `POST /api/v1/webhooks/{id}/recover`. Permission: `webhooks.manage`.
 	"""
@@ -7657,7 +7993,8 @@ type Mutation {
 	
 	Requires `webhooks.manage`. Reopens a delivery that succeeded or failed for good and sends it
 	again with the same body and `webhook-id` (receivers can drop it if they already handled it),
-	retrying as usual. Recorded in the audit log.
+	retrying as usual. Recorded in the audit log. At most 60 calls per minute for the endpoints sending to one
+	address (`scheme://host:port`).
 	
 	REST: `POST /api/v1/webhooks/deliveries/{id}/redeliver`. Permission: `webhooks.manage`.
 	"""
@@ -7701,7 +8038,8 @@ type Mutation {
 	Requires `webhooks.manage` at the endpoint's unit. Sends an event of type `webhooks.test` to this endpoint only,
 	signed and retried like any other, whatever events it subscribes to; its payload carries no data
 	(`endpoint_id`, `message`). Follow it with `GET /api/v1/webhooks/deliveries/{id}`. Recorded in the audit log
-	(`webhooks.test_sent`). At most 10 tests per minute for one endpoint.
+	(`webhooks.test_sent`). At most 10 tests per minute for the endpoints sending to one address
+	(`scheme://host:port`).
 	
 	REST: `POST /api/v1/webhooks/{id}/test`. Permission: `webhooks.manage`.
 	"""
@@ -7739,6 +8077,38 @@ type Mutation {
 		"""
 		idempotency_key: String,		input: UpdateEndpointRequestInput!
 	): EndpointResponse
+}
+
+"""
+A feature flag as it applies to you: show or hide the feature it guards.
+"""
+type MyFeatureFlag {
+	enabled: Boolean
+	key: String
+}
+
+"""
+One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
+"""
+type MyFeatureFlagConnection {
+	edges: [MyFeatureFlagEdge!]!
+	nodes: [MyFeatureFlag]!
+	pageInfo: PageInfo!
+	"""
+	Items matching the filters over all pages: only on the first page with `count: true`.
+	"""
+	totalCount: Int64
+}
+
+"""
+One item of a page, with where to continue after it.
+"""
+type MyFeatureFlagEdge {
+	node: MyFeatureFlag
+	"""
+	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
+	"""
+	cursor: String
 }
 
 """
@@ -11062,6 +11432,28 @@ type Query {
 	"""
 	auth_me: MeResponse
 	"""
+	Get an address to download a file from without signing in.
+	
+	Requires `files.upload` for your own files, `files.manage` for anyone's. The address works for a short time
+	(`AUTOXIDE_FILES_DOWNLOAD_LINK_SECONDS`, 5 minutes by default) for whoever holds it: use it for a browser download,
+	an `<img>` or a video player. Where files are kept on S3-compatible storage it is a signed URL of the storage (the
+	download does not go through this API); on disk it leads to `GET /api/v1/files/{id}/download`. Either way it takes
+	`Range` and answers with the file's type and name as `attachment`. `variant` gives the address of a thumbnail.
+	
+	REST: `GET /api/v1/files/{id}/download-url`. Permission: `files.upload` or `files.manage`.
+	"""
+	files_get_download_url(
+		"""
+		Id of the file.
+		"""
+		id: ID!,
+		"""
+		A thumbnail of an image instead of the file itself: its size (longest side in pixels), one of those listed by
+		`GET /api/v1/files/{id}/variants`.
+		"""
+		variant: Int
+	): DownloadUrlResponse
+	"""
 	Get the details of a file.
 	
 	Requires `files.upload` for your own files, `files.manage` for anyone's.
@@ -11075,19 +11467,51 @@ type Query {
 		id: ID!
 	): FileResponse
 	"""
-	Get an upload session: how much has arrived.
+	Get an upload.
 	
-	Requires `files.upload` for your own sessions, `files.manage` for anyone's. After a cut, compare
-	`received_parts` with `part_count`, and list the parts to see which numbers are missing.
+	Requires `files.upload` for your own uploads, `files.manage` for anyone's. After `complete` answered `202`,
+	poll this until `status` is `completed` (the file is `file`) or `failed` (see `error`).
 	
-	REST: `GET /api/v1/files/upload-sessions/{id}`. Permission: `files.upload` or `files.manage`.
+	REST: `GET /api/v1/files/uploads/{id}`. Permission: `files.upload` or `files.manage`.
 	"""
-	files_get_upload_session(
+	files_get_upload(
 		"""
-		Id of the upload session.
+		Id of the upload.
 		"""
 		id: ID!
-	): UploadSessionResponse
+	): UploadResponse
+	"""
+	List the thumbnails of an image file.
+	
+	Requires `files.upload` for your own files, `files.manage` for anyone's. Thumbnails are made in the background once
+	an image (JPEG, PNG, WebP, still GIF) can be downloaded, in the sizes the server is set up for
+	(`AUTOXIDE_FILES_THUMBNAIL_SIZES`), never larger than the image; an image that cannot be read, is too large or is
+	animated gets none. Smallest first unless `order=desc`. They count against the storage quota.
+	
+	REST: `GET /api/v1/files/{id}/variants`. Permission: `files.upload` or `files.manage`.
+	"""
+	files_list_file_variants(
+		"""
+		Id of the file.
+		"""
+		id: ID!,
+		"""
+		How many items to return (the REST `limit`).
+		"""
+		first: Int,
+		"""
+		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
+		"""
+		after: String,
+		"""
+		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.
+		"""
+		order: String,
+		"""
+		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
+		"""
+		count: Boolean
+	): VariantResponseConnection
 	"""
 	List your files.
 	
@@ -11143,6 +11567,36 @@ type Query {
 		count: Boolean
 	): FileResponseConnection
 	"""
+	List the share links of a file.
+	
+	Anyone who may see the file (`files.upload` for your own, `files.manage` for anyone's) sees its links, dead ones
+	too, newest first unless `order=asc`. The links themselves (`url`) are never shown again.
+	
+	REST: `GET /api/v1/files/{id}/share-links`. Permission: `files.upload` or `files.manage`.
+	"""
+	files_list_share_links(
+		"""
+		Id of the file.
+		"""
+		id: ID!,
+		"""
+		How many items to return (the REST `limit`).
+		"""
+		first: Int,
+		"""
+		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
+		"""
+		after: String,
+		"""
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		"""
+		order: String,
+		"""
+		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
+		"""
+		count: Boolean
+	): ShareLinkResponseConnection
+	"""
 	List the files in the trash.
 	
 	Your deleted files (with `files.manage`: everyone's), most recently uploaded first unless
@@ -11171,15 +11625,18 @@ type Query {
 		count: Boolean
 	): TrashedFileResponseConnection
 	"""
-	List the parts received by an upload session.
+	List where to send each part of an upload.
 	
-	Requires `files.upload` for your own sessions, `files.manage` for anyone's. In part order unless `order=desc`.
+	Requires `files.upload` for your own uploads, `files.manage` for anyone's. One page of the parts by number
+	(ascending unless `order=desc`), each with a fresh address and whether it has arrived: use it to send a large
+	file in parts (in any order, several at once if you like), to resume after a cut, and to get new addresses when
+	old ones expire. Works for a one-part upload too.
 	
-	REST: `GET /api/v1/files/upload-sessions/{id}/parts`. Permission: `files.upload` or `files.manage`.
+	REST: `GET /api/v1/files/uploads/{id}/parts`. Permission: `files.upload` or `files.manage`.
 	"""
 	files_list_upload_parts(
 		"""
-		Id of the upload session.
+		Id of the upload.
 		"""
 		id: ID!,
 		"""
@@ -11299,6 +11756,19 @@ type Query {
 	"""
 	kernel_get_current_tenant: CurrentTenant
 	"""
+	Get a bulk import.
+	
+	Your own import, or any import of your tenant with `kernel.imports.manage`: its status and progress.
+	
+	REST: `GET /api/v1/kernel/imports/{id}`.
+	"""
+	kernel_get_import(
+		"""
+		Id of the import.
+		"""
+		id: ID!
+	): Import
+	"""
 	Get a background job.
 	
 	Your own job, or any tracked job of the tenant with `kernel.jobs.read`: its status, progress
@@ -11399,9 +11869,9 @@ type Query {
 	"""
 	Get the activity of a record.
 	
-	Requires being able to read the record. The events recorded about it (when the program keeps an
-	audit log), by when each was recorded (its ID): newest first unless `order=asc`; paged with
-	`limit` / `cursor`; empty when the program keeps no audit log.
+	Requires being able to read the record. The events the audit log recorded about it, by when
+	each was recorded (its ID): newest first unless `order=asc`; paged with `limit` / `cursor`.
+	A program without the `audit` module keeps no activity: 404 `kernel.record_history_unavailable`.
 	
 	REST: `GET /api/v1/kernel/records/{kind}/{id}/activity`.
 	"""
@@ -11583,6 +12053,112 @@ type Query {
 		"""
 		count: Boolean
 	): ConnectionWebhookConnection
+	"""
+	List the feature flags.
+	
+	Requires `kernel.flags.read`. Every flag the installed modules declare, by key, with its platform-wide
+	default and rollout percentage and your tenant's override.
+	
+	REST: `GET /api/v1/kernel/flags`. Permission: `kernel.flags.read`.
+	"""
+	kernel_list_feature_flags(
+		"""
+		How many items to return (the REST `limit`).
+		"""
+		first: Int,
+		"""
+		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
+		"""
+		after: String,
+		"""
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		"""
+		order: String,
+		"""
+		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
+		"""
+		count: Boolean
+	): JSONConnection
+	"""
+	List the row errors of a bulk import.
+	
+	Your own import, or any with `kernel.imports.manage`. In row order; at most `AUTOXIDE_IMPORT_MAX_ERRORS` are kept.
+	
+	REST: `GET /api/v1/kernel/imports/{id}/errors`.
+	"""
+	kernel_list_import_errors(
+		"""
+		Id of the import.
+		"""
+		id: ID!,
+		"""
+		How many items to return (the REST `limit`).
+		"""
+		first: Int,
+		"""
+		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
+		"""
+		after: String,
+		"""
+		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.
+		"""
+		order: String,
+		"""
+		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
+		"""
+		count: Boolean
+	): ImportRowErrorConnection
+	"""
+	List the importers you may run.
+	
+	Any signed-in caller: the importers of the installed modules whose permission you have, by key, with the columns
+	each reads.
+	
+	REST: `GET /api/v1/kernel/imports/importers`.
+	"""
+	kernel_list_importers(
+		"""
+		How many items to return (the REST `limit`).
+		"""
+		first: Int,
+		"""
+		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
+		"""
+		after: String,
+		"""
+		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.
+		"""
+		order: String,
+		"""
+		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
+		"""
+		count: Boolean
+	): ImporterConnection
+	"""
+	List bulk imports.
+	
+	Any signed-in caller: your own imports, or every import of your tenant with `kernel.imports.manage`; newest first.
+	
+	REST: `GET /api/v1/kernel/imports`.
+	"""
+	kernel_list_imports(
+		"""
+		How many items to return (the REST `limit`).
+		"""
+		first: Int,
+		"""
+		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
+		"""
+		after: String,
+		"""
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		"""
+		order: String,
+		"""
+		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
+		"""
+		count: Boolean
+	): ImportConnection
 	"""
 	List background jobs.
 	
@@ -11797,37 +12373,6 @@ type Query {
 		"""
 		count: Boolean
 	): PlanConnection
-	"""
-	List the events of a record.
-	
-	Requires `kernel.devtools.read`. The events recorded about the record in the audit log
-	(events themselves are removed once delivered), newest first unless `order=asc`; paged with
-	`limit` / `cursor`; empty when the program keeps no audit log.
-	
-	REST: `GET /api/v1/kernel/devtools/events`. Permission: `kernel.devtools.read`.
-	"""
-	kernel_list_record_events(
-		"""
-		The record, as `<kind>:<id>`, e.g. `notes.note:0190…`.
-		"""
-		object: String!,
-		"""
-		How many items to return (the REST `limit`).
-		"""
-		first: Int,
-		"""
-		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
-		"""
-		after: String,
-		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
-		"""
-		order: String,
-		"""
-		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
-		"""
-		count: Boolean
-	): RecordEventConnection
 	"""
 	List the types of record that menus and embeds can point to.
 	
@@ -12163,8 +12708,8 @@ type Query {
 		"""
 		count: Boolean,
 		"""
-		Only tenants in this state: `provisioning`, `active`, `suspended`, `maintenance` or
-		`moving`.
+		Only tenants in this state: `provisioning`, `active`, `suspended`, `maintenance`, `moving`,
+		`abandoned`, `merged` or `deleted`.
 		"""
 		status: String,
 		"""
@@ -12335,6 +12880,32 @@ type Query {
 		"""
 		count: Boolean
 	): MailMessageResponseConnection
+	"""
+	List my feature flags.
+	
+	Any signed-in caller: every declared flag, by key, as it applies to you (your tenant's override, then the
+	rollout, then the default). Show or hide the features they guard; the server checks the flag again on every call.
+	
+	REST: `GET /api/v1/me/feature-flags`.
+	"""
+	me_list_my_feature_flags(
+		"""
+		How many items to return (the REST `limit`).
+		"""
+		first: Int,
+		"""
+		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
+		"""
+		after: String,
+		"""
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		"""
+		order: String,
+		"""
+		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
+		"""
+		count: Boolean
+	): MyFeatureFlagConnection
 	"""
 	List my interface flags.
 	
@@ -13495,46 +14066,21 @@ type ReauthResponse {
 }
 
 """
-An event recorded about a record.
+A part received by this server.
 """
-type RecordEvent {
-	actor_id: ID
-	actor_name: String
-	at: String
-	id: ID
+type ReceivedPartResponse {
 	"""
-	Name of the event, e.g. `notes.note_created`.
+	Number of the part, from 1.
 	"""
-	name: String
+	number: Int64
 	"""
-	What happened, in the language of `Accept-Language`, when the event has a readable
-	sentence.
+	SHA-256 of the part, as 64 hex digits.
 	"""
-	text: String
-}
-
-"""
-One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
-"""
-type RecordEventConnection {
-	edges: [RecordEventEdge!]!
-	nodes: [RecordEvent]!
-	pageInfo: PageInfo!
+	sha256: String
 	"""
-	Items matching the filters over all pages: only on the first page with `count: true`.
+	Size in bytes.
 	"""
-	totalCount: Int64
-}
-
-"""
-One item of a page, with where to continue after it.
-"""
-type RecordEventEdge {
-	node: RecordEvent
-	"""
-	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
-	"""
-	cursor: String
+	size: Int64
 }
 
 """
@@ -14846,6 +15392,68 @@ type ShareKindInfoEdge {
 }
 
 """
+A public share link of a file.
+"""
+type ShareLinkResponse {
+	created_at: String
+	"""
+	The user who created the link.
+	"""
+	created_by: ID
+	"""
+	Downloads served so far.
+	"""
+	downloads: Int64
+	expires_at: String
+	"""
+	The shared file.
+	"""
+	file_id: ID
+	id: ID
+	last_download_at: String
+	"""
+	Most downloads the link allows; absent: no limit.
+	"""
+	max_downloads: Int64
+	revoked_at: String
+	"""
+	`active`, `expired`, `used_up` (no downloads left) or `revoked` (by hand, or because the file was moved to
+	the trash or quarantined).
+	"""
+	status: String
+	"""
+	The link to hand out: whoever has it downloads the file without signing in. Only in the answer that creates
+	the link (the server keeps only a hash of it); it may be relative to this API (it starts with `/api/v1/`) when
+	the server has no public URL set.
+	"""
+	url: String
+}
+
+"""
+One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
+"""
+type ShareLinkResponseConnection {
+	edges: [ShareLinkResponseEdge!]!
+	nodes: [ShareLinkResponse]!
+	pageInfo: PageInfo!
+	"""
+	Items matching the filters over all pages: only on the first page with `count: true`.
+	"""
+	totalCount: Int64
+}
+
+"""
+One item of a page, with where to continue after it.
+"""
+type ShareLinkResponseEdge {
+	node: ShareLinkResponse
+	"""
+	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
+	"""
+	cursor: String
+}
+
+"""
 Proof that you are the account owner.
 """
 input StartPasskeyRegistrationRequestInput {
@@ -14911,50 +15519,25 @@ input StartTotpRequestInput {
 }
 
 """
-A file to upload straight to storage.
+A file to upload.
 """
 input StartUploadRequestInput {
 	"""
-	Media type of the file; the upload link only accepts this `Content-Type`.
+	Media type of the file. The server reads the real type from the content when you complete the upload: it
+	must be in the same group (`image/…`, `application/…`) and allowed here, or the upload fails.
 	"""
 	content_type: String!
 	"""
-	File name, 1 to 255 characters, without `/` or `\`.
+	File name, 1 to 255 characters, without `/` or `\`. Given back on download.
 	"""
 	name: String!
 	"""
-	SHA-256 of the content, as 64 hex digits; checked when you complete the upload.
-	"""
-	sha256: String!
-	"""
-	Exact size in bytes; the link only accepts this size.
-	"""
-	size: Int64!
-}
-
-"""
-A file to upload in parts.
-"""
-input StartUploadSessionRequestInput {
-	"""
-	Media type of the file.
-	"""
-	content_type: String!
-	"""
-	File name, 1 to 255 characters, without `/` or `\`.
-	"""
-	name: String!
-	"""
-	Size of each part in bytes; the last part holds the rest. Omit for the server's choice (8 MiB, or more
-	when the file would have over 10000 parts).
-	"""
-	part_size: Int64
-	"""
-	SHA-256 of the whole file, as 64 hex digits; when given, it is checked when you complete the session.
+	SHA-256 of the file, as 64 hex digits; when given, it is checked when you complete the upload (and S3
+	refuses other content outright).
 	"""
 	sha256: String
 	"""
-	Exact size of the whole file in bytes.
+	Exact size of the file in bytes.
 	"""
 	size: Int64!
 }
@@ -15350,7 +15933,8 @@ type Tenant {
 	slug: String
 	"""
 	`provisioning`, `active`, `suspended` (every request is refused with
-	`403 tenant_suspended`), `maintenance`, `moving` or `deleted` (its data was deleted; every
+	`403 tenant_suspended`), `maintenance`, `moving`, `abandoned` (provisioning never finished and the tenant
+	is waiting to be deleted: it can only be deleted), `merged` or `deleted` (its data was deleted; every
 	request answers `404 tenant_not_found`).
 	"""
 	status: String
@@ -15502,9 +16086,33 @@ type TenantEdge {
 }
 
 """
+A copy of the tenant's data deleted at a placement other than its own (left by a move with `keep_source`, or
+by an aborted move).
+"""
+type TenantErasedCopy {
+	"""
+	Files deleted from the placement's own file storage.
+	"""
+	files: Int64
+	"""
+	Name of the placement that kept the copy.
+	"""
+	placement: String
+	"""
+	Rows deleted there.
+	"""
+	rows: Int64
+}
+
+"""
 What deleting a tenant removed.
 """
 type TenantErasure {
+	"""
+	Copies of the tenant's data deleted at other placements (left by earlier moves); not counted in
+	`rows` and `files`.
+	"""
+	copies: [TenantErasedCopy]
 	"""
 	Files deleted.
 	"""
@@ -15615,6 +16223,16 @@ type TenantExportLink {
 }
 
 """
+Turn a flag on or off for your tenant.
+"""
+input TenantFeatureFlagInputInput {
+	"""
+	`true`: on for every user of your tenant; `false`: off for every user of your tenant.
+	"""
+	enabled: Boolean!
+}
+
+"""
 A move of a tenant to another placement.
 """
 type TenantMove {
@@ -15632,6 +16250,10 @@ type TenantMove {
 	"""
 	gave_up: Boolean
 	id: ID
+	"""
+	The tenant's data is kept at `from` after the move; becomes `false` once that copy is
+	deleted (`purge`, or a later move away from `from`).
+	"""
 	keep_source: Boolean
 	"""
 	Sum of `tables[].rows`.
@@ -16311,34 +16933,7 @@ input UpdateUserRequestInput {
 }
 
 """
-Where and how to send a file straight to storage: send it with exactly this method, URL and
-headers before `expires_at`, then complete the upload with its `id`.
-"""
-type UploadLink {
-	"""
-	The URL stops working at this time.
-	"""
-	expires_at: String
-	"""
-	Headers to send with the file, exactly as given (the signature covers them).
-	"""
-	headers: JSON
-	"""
-	Id of the upload; also the id of the record it becomes.
-	"""
-	id: ID
-	"""
-	HTTP method to send the file with.
-	"""
-	method: String
-	"""
-	Signed URL of the storage to send the file to (not this server).
-	"""
-	url: String
-}
-
-"""
-A part received.
+One part of an upload and where to send it.
 """
 type UploadPartResponse {
 	"""
@@ -16346,17 +16941,17 @@ type UploadPartResponse {
 	"""
 	number: Int64
 	"""
-	When it was received.
+	The part has arrived (with the right size). Sending it again replaces it.
 	"""
-	received_at: String
+	received: Boolean
 	"""
-	SHA-256 of the part, as 64 hex digits.
-	"""
-	sha256: String
-	"""
-	Size in bytes.
+	Exact size of the part in bytes.
 	"""
 	size: Int64
+	"""
+	Where to send the part; a fresh address each time you ask.
+	"""
+	target: UploadTarget
 }
 
 """
@@ -16384,29 +16979,28 @@ type UploadPartResponseEdge {
 }
 
 """
-An upload session: where an upload in parts stands.
+An upload: a file on its way in.
 """
-type UploadSessionResponse {
+type UploadResponse {
 	"""
-	Media type of the file it becomes.
+	Media type declared at the start.
 	"""
 	content_type: String
 	created_at: String
 	"""
-	`code` of the last completion problem: `files.upload_session_mismatch` (back to `pending`: send the right
-	parts and complete again) or `files.upload_session_failed`.
+	`code` of the problem that made the upload fail: `files.upload_mismatch`, `files.part_mismatch`,
+	`files.type_mismatch`, `files.type_not_allowed`, `files.upload_incomplete` or `files.upload_failed` (the
+	storage kept failing).
 	"""
 	error: String
 	"""
-	The session and its parts are removed if no part arrives before this time (every part moves it later).
+	`pending`: the upload and what was sent are removed if not completed by this time. `completing`: the time by
+	which it ends. `completed` / `failed`: when it ended.
 	"""
 	expires_at: String
+	file: FileResponse
 	"""
-	The file the session became once completed.
-	"""
-	file_id: ID
-	"""
-	Id of the session.
+	Id of the upload; also the id of the file it becomes.
 	"""
 	id: ID
 	"""
@@ -16414,34 +17008,52 @@ type UploadSessionResponse {
 	"""
 	name: String
 	"""
-	Number of parts, numbered from 1.
+	Number of parts, numbered from 1. One part: send the file to `target`; more: get each part's address with
+	`GET /api/v1/files/uploads/{id}/parts`.
 	"""
 	part_count: Int64
 	"""
-	Size of each part in bytes; the last part holds the rest.
+	Size of each part in bytes (the last part holds the rest); the whole size when `part_count` is 1.
 	"""
 	part_size: Int64
 	"""
-	Bytes received so far.
-	"""
-	received_bytes: Int64
-	"""
-	Number of parts received so far; list them with `GET /api/v1/files/upload-sessions/{id}/parts`.
-	"""
-	received_parts: Int64
-	"""
-	SHA-256 of the whole file declared at the start, if any.
+	SHA-256 declared at the start, if any.
 	"""
 	sha256: String
 	"""
-	Size of the whole file in bytes.
+	Size of the file in bytes.
 	"""
 	size: Int64
 	"""
-	`pending` (takes parts), `completing` (being put together into the file), `completed` (the file exists:
-	`file_id`) or `failed` (completing failed for good; start a new session).
+	`pending` (takes content), `completing` (being checked and stored), `completed` (the file is `file`) or
+	`failed` (see `error`; its content was removed).
 	"""
 	status: String
+	target: UploadTarget
+}
+
+"""
+Where and how to send content: send exactly this method, URL and headers, the body being the bytes, before
+`expires_at`. The same whether files are kept on disk or on S3-compatible storage.
+"""
+type UploadTarget {
+	"""
+	The URL stops working at this time; get a fresh one with `GET /api/v1/files/uploads/{id}/parts`.
+	"""
+	expires_at: String
+	"""
+	Headers to send with the bytes, exactly as given (a signature may cover them).
+	"""
+	headers: JSON
+	"""
+	HTTP method to send the bytes with.
+	"""
+	method: String
+	"""
+	URL to send the bytes to: a signed URL of the storage, or of this API. It may be relative to this API (it
+	starts with `/api/v1/`) when the server has no public URL set; then send it to the address you call.
+	"""
+	url: String
 }
 
 """
@@ -16584,6 +17196,56 @@ input UserRolesRequestInput {
 }
 
 """
+A thumbnail of an image file.
+"""
+type VariantResponse {
+	"""
+	Size of the thumbnail in bytes.
+	"""
+	bytes: Int64
+	"""
+	`image/jpeg`, or `image/webp` for an image with transparency.
+	"""
+	content_type: String
+	created_at: String
+	height: Int64
+	"""
+	SHA-256 of the thumbnail, as 64 hex digits.
+	"""
+	sha256: String
+	"""
+	The size asked for: the longest side, in pixels. Download it with
+	`GET /api/v1/files/{id}/content?variant=<size>`.
+	"""
+	size: Int64
+	width: Int64
+}
+
+"""
+One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
+"""
+type VariantResponseConnection {
+	edges: [VariantResponseEdge!]!
+	nodes: [VariantResponse]!
+	pageInfo: PageInfo!
+	"""
+	Items matching the filters over all pages: only on the first page with `count: true`.
+	"""
+	totalCount: Int64
+}
+
+"""
+One item of a page, with where to continue after it.
+"""
+type VariantResponseEdge {
+	node: VariantResponse
+	"""
+	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
+	"""
+	cursor: String
+}
+
+"""
 The token from a verification mail.
 """
 input VerificationConfirmationInput {
@@ -16612,7 +17274,7 @@ type VerificationResponse {
 	"""
 	checkpoint_sequence: Int64
 	"""
-	Entries found intact, from the first: all of them when `intact`, those before
+	Entries found intact, from the first one kept: all of them when `intact`, those before
 	`broken_sequence` when `broken`.
 	"""
 	entries: Int64
@@ -16620,6 +17282,12 @@ type VerificationResponse {
 	Why it is `broken`, in English, e.g. `its data was changed`.
 	"""
 	reason: String
+	"""
+	Position of the last entry removed by the retention period
+	(`AUTOXIDE_AUDIT_RETENTION_MONTHS`): the check starts right after it. `null` when no entry
+	was removed.
+	"""
+	removed_before: Int64
 	"""
 	`intact` (nothing was changed, removed or inserted) or `broken`.
 	"""

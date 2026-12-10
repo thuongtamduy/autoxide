@@ -84,8 +84,20 @@ impl ChainProbe {
         for (tenant,) in tenants {
             let keys =
                 keys_of(&self.keys.in_sweep(&all, TenantId::from_uuid(tenant.as_uuid()))).await?;
+            // Mốc neo của đoạn đã xoá theo thời hạn lưu: số dòng đếm chỉ phần còn giữ; dòng chưa neo tìm sau mốc.
+            let pruned = snapshot
+                .find::<ChainHead>()
+                .filter(ChainHead::TENANT_ID.eq(tenant))
+                .filter(ChainHead::NAME.eq(HEAD.to_owned()))
+                .one()
+                .await?
+                .and_then(|head| head.pruned_to)
+                .unwrap_or(0);
             match verify(&snapshot, tenant, &keys).await? {
-                Verdict::Intact(count) => checked.entries += count,
+                Verdict::Intact(last) => {
+                    checked.entries +=
+                        last.saturating_sub(u64::try_from(pruned).unwrap_or_default());
+                }
                 Verdict::Broken { sequence, id, reason } => {
                     let at = id.map_or_else(String::new, |id| format!(" (id {id})"));
                     let tenant = tenant.as_uuid();
@@ -128,7 +140,7 @@ impl ChainProbe {
                 let first = snapshot
                     .find::<AuditEntry>()
                     .filter(AuditEntry::TENANT_ID.eq(tenant))
-                    .filter(AuditEntry::SEQUENCE.eq(Some(anchored_up_to + 1)))
+                    .filter(AuditEntry::SEQUENCE.eq(Some(anchored_up_to.max(pruned) + 1)))
                     .one()
                     .await?;
                 // Job bỏ qua khách đang dời / đang khởi tạo: với khách đó cho hạn dài hơn, không bỏ hẳn (đổi trạng thái
@@ -137,7 +149,10 @@ impl ChainProbe {
                     Some(TenantStatus::Moving | TenantStatus::Provisioning) => {
                         Some(crate::anchor::LATE_WHILE_MOVING)
                     }
-                    Some(TenantStatus::Deleted | TenantStatus::Merged) => None,
+                    // Khách bỏ dở chờ xoá hẳn (`abandoned`): như khách đã xoá, không còn ai neo chuỗi của nó.
+                    Some(
+                        TenantStatus::Deleted | TenantStatus::Merged | TenantStatus::Abandoned,
+                    ) => None,
                     _ => Some(self.late),
                 };
                 if let Some(first) = first
@@ -147,7 +162,7 @@ impl ChainProbe {
                     checked.stale = Some(format!(
                         "tenant {}: entry #{} (written {}) still has no checkpoint{}",
                         tenant.as_uuid(),
-                        anchored_up_to + 1,
+                        anchored_up_to.max(pruned) + 1,
                         first.recorded_at,
                         if checkpoints.is_empty() {
                             " (none yet: the `audit.anchor` job may not have run since checkpoints were \

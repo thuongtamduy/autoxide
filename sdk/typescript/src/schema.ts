@@ -385,7 +385,10 @@ export type AuditEntryResponse = {
    * (`personal_permission` in `GET /api/v1/kernel/modules`) when you lack that permission.
    */
   before?: unknown;
-  /** Other facts about the change. */
+  /**
+   * Other facts about the change. Like `before`, an event that carries personal data shows only `access` (how
+   * the actor reached the tenant: delegation or support) when you lack its `personal_permission`.
+   */
   details?: unknown;
   /** Id of the event that recorded the change; ids sort by time. */
   id: string;
@@ -398,7 +401,7 @@ export type AuditEntryResponse = {
    * for records that belong to no unit). `audit.read` granted at a unit shows the entries of that
    * unit and the units below it.
    */
-  org_id?: string | null;
+  org_id: string;
   /** When the audit log recorded it (shortly after). */
   recorded_at: string;
   /** Record that changed, as `<kind>:<id>`, e.g. `auth.user:0190…`. */
@@ -1013,6 +1016,20 @@ export type CreateScimTokenRequest = {
   name: string;
 };
 
+/** A public share link to create. */
+export type CreateShareLinkRequest = {
+  /**
+   * When the link stops working: in the future, and at most `AUTOXIDE_FILES_SHARE_LINK_MAX_DAYS` days (30 by
+   * default) from now.
+   */
+  expires_at: string;
+  /**
+   * How many downloads the link allows (1 to 1000000); absent: any number until it expires. With a limit, every
+   * request counts as one download of the whole file (`Range` is not honoured).
+   */
+  max_downloads?: number | null;
+};
+
 /** A new unit. */
 export type CreateUnitRequest = {
   /** Internal code, 1 to 64 characters, unique in the tenant. */
@@ -1400,7 +1417,10 @@ export type Data_AuditEntryResponse = {
      * (`personal_permission` in `GET /api/v1/kernel/modules`) when you lack that permission.
      */
     before?: unknown;
-    /** Other facts about the change. */
+    /**
+     * Other facts about the change. Like `before`, an event that carries personal data shows only `access` (how
+     * the actor reached the tenant: delegation or support) when you lack its `personal_permission`.
+     */
     details?: unknown;
     /** Id of the event that recorded the change; ids sort by time. */
     id: string;
@@ -1413,7 +1433,7 @@ export type Data_AuditEntryResponse = {
      * for records that belong to no unit). `audit.read` granted at a unit shows the entries of that
      * unit and the units below it.
      */
-    org_id?: string | null;
+    org_id: string;
     /** When the audit log recorded it (shortly after). */
     recorded_at: string;
     /** Record that changed, as `<kind>:<id>`, e.g. `auth.user:0190…`. */
@@ -1749,6 +1769,21 @@ export type Data_DeliveryResponse = {
 };
 
 /** Envelope of a single result. */
+export type Data_DownloadUrlResponse = {
+  /** An address to download a file from without signing in, for a short time. */
+  data: {
+    /** The URL stops working at this time; ask for a fresh one. */
+    expires_at: string;
+    /**
+     * Send `GET` to this URL (with a `Range` header if you want part of the file) before `expires_at`. A signed URL
+     * of the storage, or of this API; it may be relative to this API (it starts with `/api/v1/`) when the server has
+     * no public URL set: then send it to the address you call.
+     */
+    url: string;
+  };
+};
+
+/** Envelope of a single result. */
 export type Data_EndUserResponse = {
   /** An end-user account of the tenant. */
   data: {
@@ -1823,6 +1858,25 @@ export type Data_EventExampleResponse = {
 };
 
 /** Envelope of a single result. */
+export type Data_FeatureFlag = {
+  /** A feature flag a module declares, with its platform-wide rollout and your tenant's override. */
+  data: Rollout & {
+    /** What everyone gets when nothing else is set. */
+    declared_default: boolean;
+    description: string;
+    /** `<module>.<name>`. */
+    key: string;
+    /** The module that declares it. */
+    module: string;
+    /**
+     * Your tenant turned it on (`true`) or off (`false`) for itself; `null`: no override. An override wins over the
+     * rollout and the defaults.
+     */
+    tenant_override?: boolean | null;
+  };
+};
+
+/** Envelope of a single result. */
 export type Data_FeedbackResponse = {
   /** What recording a report did. */
   data: {
@@ -1833,9 +1887,15 @@ export type Data_FeedbackResponse = {
 
 /** Envelope of a single result. */
 export type Data_FileResponse = {
-  /** An uploaded file. The content is at `GET /api/v1/files/{id}/content`. */
+  /**
+   * An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with
+   * `POST /api/v1/files/uploads`.
+   */
   data: {
-    /** Media type given at upload. */
+    /**
+     * Media type, read from the content when the upload completed (the declared one when the content has no
+     * recognizable signature, e.g. text).
+     */
     content_type: string;
     created_at: string;
     id: string;
@@ -1981,6 +2041,49 @@ export type Data_IdentityResponse = {
     provider: string;
     provider_id: string;
     provider_name: string;
+  };
+};
+
+/** Envelope of a single result. */
+export type Data_Import = {
+  /** A bulk import: one importer over one file. */
+  data: {
+    created_at: string;
+    created_by: string;
+    /** Only checks the rows; nothing is written. */
+    dry_run: boolean;
+    error?: ImportFailure | null;
+    /** Errors kept for download; past the limit (`AUTOXIDE_IMPORT_MAX_ERRORS`) more rows fail than errors are kept. */
+    errors_stored: number;
+    file_name?: string | null;
+    /** Bytes of the file. */
+    file_size: number;
+    finished_at?: string | null;
+    /** `csv` or `xlsx`. */
+    format: string;
+    id: string;
+    importer: string;
+    /** Header in the file → column of the importer. */
+    mapping: {
+      [key: string]: string;
+    };
+    /** Rows with at least one error (see `GET /kernel/imports/{id}/errors`). */
+    rows_failed: number;
+    /** Data rows read so far. */
+    rows_read: number;
+    /** Rows that passed every check. */
+    rows_valid: number;
+    /** Rows saved (0 for a dry run). */
+    rows_written: number;
+    started_at?: string | null;
+    /**
+     * `queued`, `running`, `succeeded` (every row was read; see `rows_failed`), `failed` (see `error`) or
+     * `cancelled`. `uploading` while the file is still arriving.
+     */
+    status: string;
+    /** Data rows in the file, once counted. */
+    total_rows?: number | null;
+    updated_at: string;
   };
 };
 
@@ -2728,6 +2831,19 @@ export type Data_ReauthResponse = {
 };
 
 /** Envelope of a single result. */
+export type Data_ReceivedPartResponse = {
+  /** A part received by this server. */
+  data: {
+    /** Number of the part, from 1. */
+    number: number;
+    /** SHA-256 of the part, as 64 hex digits. */
+    sha256: string;
+    /** Size in bytes. */
+    size: number;
+  };
+};
+
+/** Envelope of a single result. */
 export type Data_RecoverResponse = {
   /** What `recover` queued. */
   data: {
@@ -2940,6 +3056,37 @@ export type Data_Share = {
 };
 
 /** Envelope of a single result. */
+export type Data_ShareLinkResponse = {
+  /** A public share link of a file. */
+  data: {
+    created_at: string;
+    /** The user who created the link. */
+    created_by: string;
+    /** Downloads served so far. */
+    downloads: number;
+    expires_at: string;
+    /** The shared file. */
+    file_id: string;
+    id: string;
+    last_download_at?: string | null;
+    /** Most downloads the link allows; absent: no limit. */
+    max_downloads?: number | null;
+    revoked_at?: string | null;
+    /**
+     * `active`, `expired`, `used_up` (no downloads left) or `revoked` (by hand, or because the file was moved to
+     * the trash or quarantined).
+     */
+    status: string;
+    /**
+     * The link to hand out: whoever has it downloads the file without signing in. Only in the answer that creates
+     * the link (the server keeps only a hash of it); it may be relative to this API (it starts with `/api/v1/`) when
+     * the server has no public URL set.
+     */
+    url?: string | null;
+  };
+};
+
+/** Envelope of a single result. */
 export type Data_StartResponse = {
   /** Where to send the browser. */
   data: {
@@ -3095,7 +3242,8 @@ export type Data_Tenant = {
     slug: string;
     /**
      * `provisioning`, `active`, `suspended` (every request is refused with
-     * `403 tenant_suspended`), `maintenance`, `moving` or `deleted` (its data was deleted; every
+     * `403 tenant_suspended`), `maintenance`, `moving`, `abandoned` (provisioning never finished and the tenant
+     * is waiting to be deleted: it can only be deleted), `merged` or `deleted` (its data was deleted; every
      * request answers `404 tenant_not_found`).
      */
     status: string;
@@ -3143,6 +3291,11 @@ export type Data_TenantDomain = {
 export type Data_TenantErasure = {
   /** What deleting a tenant removed. */
   data: {
+    /**
+     * Copies of the tenant's data deleted at other placements (left by earlier moves); not counted in
+     * `rows` and `files`.
+     */
+    copies: TenantErasedCopy[];
     /** Files deleted. */
     files: number;
     /** Tables kept, as modules require (accounting records must be kept for years). */
@@ -3211,6 +3364,10 @@ export type Data_TenantMove = {
      */
     gave_up: boolean;
     id: string;
+    /**
+     * The tenant's data is kept at `from` after the move; becomes `false` once that copy is
+     * deleted (`purge`, or a later move away from `from`).
+     */
     keep_source: boolean;
     /** Sum of `tables[].rows`. */
     rows: number;
@@ -3437,79 +3594,45 @@ export type Data_UnitTypeResponse = {
 };
 
 /** Envelope of a single result. */
-export type Data_UploadLink = {
-  /**
-   * Where and how to send a file straight to storage: send it with exactly this method, URL and
-   * headers before `expires_at`, then complete the upload with its `id`.
-   */
+export type Data_UploadResponse = {
+  /** An upload: a file on its way in. */
   data: {
-    /** The URL stops working at this time. */
-    expires_at: string;
-    /** Headers to send with the file, exactly as given (the signature covers them). */
-    headers: {
-      [key: string]: string;
-    };
-    /** Id of the upload; also the id of the record it becomes. */
-    id: string;
-    /** HTTP method to send the file with. */
-    method: string;
-    /** Signed URL of the storage to send the file to (not this server). */
-    url: string;
-  };
-};
-
-/** Envelope of a single result. */
-export type Data_UploadPartResponse = {
-  /** A part received. */
-  data: {
-    /** Number of the part, from 1. */
-    number: number;
-    /** When it was received. */
-    received_at: string;
-    /** SHA-256 of the part, as 64 hex digits. */
-    sha256: string;
-    /** Size in bytes. */
-    size: number;
-  };
-};
-
-/** Envelope of a single result. */
-export type Data_UploadSessionResponse = {
-  /** An upload session: where an upload in parts stands. */
-  data: {
-    /** Media type of the file it becomes. */
+    /** Media type declared at the start. */
     content_type: string;
     created_at: string;
     /**
-     * `code` of the last completion problem: `files.upload_session_mismatch` (back to `pending`: send the right
-     * parts and complete again) or `files.upload_session_failed`.
+     * `code` of the problem that made the upload fail: `files.upload_mismatch`, `files.part_mismatch`,
+     * `files.type_mismatch`, `files.type_not_allowed`, `files.upload_incomplete` or `files.upload_failed` (the
+     * storage kept failing).
      */
     error?: string | null;
-    /** The session and its parts are removed if no part arrives before this time (every part moves it later). */
+    /**
+     * `pending`: the upload and what was sent are removed if not completed by this time. `completing`: the time by
+     * which it ends. `completed` / `failed`: when it ended.
+     */
     expires_at: string;
-    /** The file the session became once completed. */
-    file_id?: string | null;
-    /** Id of the session. */
+    file?: FileResponse | null;
+    /** Id of the upload; also the id of the file it becomes. */
     id: string;
     /** Name of the file it becomes. */
     name: string;
-    /** Number of parts, numbered from 1. */
+    /**
+     * Number of parts, numbered from 1. One part: send the file to `target`; more: get each part's address with
+     * `GET /api/v1/files/uploads/{id}/parts`.
+     */
     part_count: number;
-    /** Size of each part in bytes; the last part holds the rest. */
+    /** Size of each part in bytes (the last part holds the rest); the whole size when `part_count` is 1. */
     part_size: number;
-    /** Bytes received so far. */
-    received_bytes: number;
-    /** Number of parts received so far; list them with `GET /api/v1/files/upload-sessions/{id}/parts`. */
-    received_parts: number;
-    /** SHA-256 of the whole file declared at the start, if any. */
+    /** SHA-256 declared at the start, if any. */
     sha256?: string | null;
-    /** Size of the whole file in bytes. */
+    /** Size of the file in bytes. */
     size: number;
     /**
-     * `pending` (takes parts), `completing` (being put together into the file), `completed` (the file exists:
-     * `file_id`) or `failed` (completing failed for good; start a new session).
+     * `pending` (takes content), `completing` (being checked and stored), `completed` (the file is `file`) or
+     * `failed` (see `error`; its content was removed).
      */
     status: string;
+    target?: UploadTarget | null;
   };
 };
 
@@ -3700,12 +3823,18 @@ export type Data_VerificationResponse = {
      */
     checkpoint_sequence?: number | null;
     /**
-     * Entries found intact, from the first: all of them when `intact`, those before
+     * Entries found intact, from the first one kept: all of them when `intact`, those before
      * `broken_sequence` when `broken`.
      */
     entries: number;
     /** Why it is `broken`, in English, e.g. `its data was changed`. */
     reason?: string | null;
+    /**
+     * Position of the last entry removed by the retention period
+     * (`AUTOXIDE_AUDIT_RETENTION_MONTHS`): the check starts right after it. `null` when no entry
+     * was removed.
+     */
+    removed_before?: number | null;
     /** `intact` (nothing was changed, removed or inserted) or `broken`. */
     status: string;
   };
@@ -3861,6 +3990,18 @@ export type DeliveryResponse = {
   status: string;
 };
 
+/** An address to download a file from without signing in, for a short time. */
+export type DownloadUrlResponse = {
+  /** The URL stops working at this time; ask for a fresh one. */
+  expires_at: string;
+  /**
+   * Send `GET` to this URL (with a `Range` header if you want part of the file) before `expires_at`. A signed URL
+   * of the storage, or of this API; it may be relative to this API (it starts with `/api/v1/`) when the server has
+   * no public URL set: then send it to the address you call.
+   */
+  url: string;
+};
+
 /** The token from the mail sent to the old address after an email change. */
 export type EmailChangeReport = {
   token: string;
@@ -3971,6 +4112,33 @@ export type ExtendRequest = {
   reason: string;
 };
 
+/** A feature flag a module declares, with its platform-wide rollout and your tenant's override. */
+export type FeatureFlag = Rollout & {
+  /** What everyone gets when nothing else is set. */
+  declared_default: boolean;
+  description: string;
+  /** `<module>.<name>`. */
+  key: string;
+  /** The module that declares it. */
+  module: string;
+  /**
+   * Your tenant turned it on (`true`) or off (`false`) for itself; `null`: no override. An override wins over the
+   * rollout and the defaults.
+   */
+  tenant_override?: boolean | null;
+};
+
+/** The platform-wide state to give a flag; both fields replace the stored ones (`null` clears). */
+export type FeatureFlagRollout = {
+  /** Platform-wide default replacing the declared one; `null` or left out: the declared default. */
+  enabled?: boolean | null;
+  /**
+   * Share of users (0 to 100) to turn the flag on for; `null` or left out: no percentage rollout. While set, it
+   * decides for every user without a tenant override, so `enabled` applies only once it is cleared.
+   */
+  rollout_percent?: number | null;
+};
+
 /** What a mail provider reported. */
 export type FeedbackKindInput = "hard_bounce" | "complaint";
 
@@ -3989,9 +4157,15 @@ export type FeedbackResponse = {
   suppressed: boolean;
 };
 
-/** An uploaded file. The content is at `GET /api/v1/files/{id}/content`. */
+/**
+ * An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with
+ * `POST /api/v1/files/uploads`.
+ */
 export type FileResponse = {
-  /** Media type given at upload. */
+  /**
+   * Media type, read from the content when the upload completed (the declared one when the content has no
+   * recognizable signature, e.g. text).
+   */
   content_type: string;
   created_at: string;
   id: string;
@@ -4201,6 +4375,87 @@ export type IdentityResponse = {
   provider: string;
   provider_id: string;
   provider_name: string;
+};
+
+/** A bulk import: one importer over one file. */
+export type Import = {
+  created_at: string;
+  created_by: string;
+  /** Only checks the rows; nothing is written. */
+  dry_run: boolean;
+  error?: ImportFailure | null;
+  /** Errors kept for download; past the limit (`AUTOXIDE_IMPORT_MAX_ERRORS`) more rows fail than errors are kept. */
+  errors_stored: number;
+  file_name?: string | null;
+  /** Bytes of the file. */
+  file_size: number;
+  finished_at?: string | null;
+  /** `csv` or `xlsx`. */
+  format: string;
+  id: string;
+  importer: string;
+  /** Header in the file → column of the importer. */
+  mapping: {
+    [key: string]: string;
+  };
+  /** Rows with at least one error (see `GET /kernel/imports/{id}/errors`). */
+  rows_failed: number;
+  /** Data rows read so far. */
+  rows_read: number;
+  /** Rows that passed every check. */
+  rows_valid: number;
+  /** Rows saved (0 for a dry run). */
+  rows_written: number;
+  started_at?: string | null;
+  /**
+   * `queued`, `running`, `succeeded` (every row was read; see `rows_failed`), `failed` (see `error`) or
+   * `cancelled`. `uploading` while the file is still arriving.
+   */
+  status: string;
+  /** Data rows in the file, once counted. */
+  total_rows?: number | null;
+  updated_at: string;
+};
+
+/** Why a whole import failed. */
+export type ImportFailure = {
+  code: string;
+  message: string;
+};
+
+/** One problem of one row of an imported file. */
+export type ImportRowError = {
+  code: string;
+  /** The column of the importer; `null`: the whole row. */
+  column?: string | null;
+  message: string;
+  /** The row in the file (the header is row 1). */
+  row: number;
+};
+
+/** An importer you may run: what it imports, the permission it needs, the columns it reads. */
+export type Importer = {
+  columns: ImporterColumn[];
+  description: string;
+  /** `<module>.<kind>`. */
+  key: string;
+  /** The module whose data it imports. */
+  module: string;
+  /** The permission a person needs to start it. */
+  permission: string;
+};
+
+/** A column an importer reads. */
+export type ImporterColumn = {
+  description: string;
+  /** At most this many characters. */
+  max_length?: number | null;
+  /** The header of the column in the file (or the target of `mapping`). */
+  name: string;
+  /** Every row must have a value. */
+  required: boolean;
+  /** `text`, `integer`, `boolean`, `date` (`YYYY-MM-DD`), `timestamp` (RFC 3339) or `uuid`. */
+  type: string;
 };
 
 /** A new invitation. */
@@ -4676,6 +4931,11 @@ export type ModuleEvent = {
    * the event is not streamed.
    */
   stream_permission?: string | null;
+  /**
+   * The event is meant for one person (e.g. a notification arriving in their inbox): the stream sends it to
+   * that person alone, with no permission needed, and it is neither audited nor sent to webhooks.
+   */
+  stream_recipient?: boolean;
 };
 
 /** A feature a plan can turn on or off. */
@@ -4866,6 +5126,12 @@ export type ModuleToolDeprecation = {
 export type MoveUnitRequest = {
   /** The new parent; you need `organizations.units.write` there too. */
   parent_id: string;
+};
+
+/** A feature flag as it applies to you: show or hide the feature it guards. */
+export type MyFeatureFlag = {
+  enabled: boolean;
+  key: string;
 };
 
 /** A permission the caller holds. */
@@ -5818,7 +6084,10 @@ export type Page_AuditEntryResponse = {
      * (`personal_permission` in `GET /api/v1/kernel/modules`) when you lack that permission.
      */
     before?: unknown;
-    /** Other facts about the change. */
+    /**
+     * Other facts about the change. Like `before`, an event that carries personal data shows only `access` (how
+     * the actor reached the tenant: delegation or support) when you lack its `personal_permission`.
+     */
     details?: unknown;
     /** Id of the event that recorded the change; ids sort by time. */
     id: string;
@@ -5831,7 +6100,7 @@ export type Page_AuditEntryResponse = {
      * for records that belong to no unit). `audit.read` granted at a unit shows the entries of that
      * unit and the units below it.
      */
-    org_id?: string | null;
+    org_id: string;
     /** When the audit log recorded it (shortly after). */
     recorded_at: string;
     /** Record that changed, as `<kind>:<id>`, e.g. `auth.user:0190…`. */
@@ -6139,10 +6408,33 @@ export type Page_EventTypeResponse = {
 };
 
 /** One page of a list. */
+export type Page_FeatureFlag = {
+  /** The items of this page, in the requested order. */
+  data: (Rollout & {
+    /** What everyone gets when nothing else is set. */
+    declared_default: boolean;
+    description: string;
+    /** `<module>.<name>`. */
+    key: string;
+    /** The module that declares it. */
+    module: string;
+    /**
+     * Your tenant turned it on (`true`) or off (`false`) for itself; `null`: no override. An override wins over the
+     * rollout and the defaults.
+     */
+    tenant_override?: boolean | null;
+  })[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
 export type Page_FileResponse = {
   /** The items of this page, in the requested order. */
   data: {
-    /** Media type given at upload. */
+    /**
+     * Media type, read from the content when the upload completed (the declared one when the content has no
+     * recognizable signature, e.g. text).
+     */
     content_type: string;
     created_at: string;
     id: string;
@@ -6236,6 +6528,80 @@ export type Page_IdentityResponse = {
     provider: string;
     provider_id: string;
     provider_name: string;
+  }[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
+export type Page_Import = {
+  /** The items of this page, in the requested order. */
+  data: {
+    created_at: string;
+    created_by: string;
+    /** Only checks the rows; nothing is written. */
+    dry_run: boolean;
+    error?: ImportFailure | null;
+    /** Errors kept for download; past the limit (`AUTOXIDE_IMPORT_MAX_ERRORS`) more rows fail than errors are kept. */
+    errors_stored: number;
+    file_name?: string | null;
+    /** Bytes of the file. */
+    file_size: number;
+    finished_at?: string | null;
+    /** `csv` or `xlsx`. */
+    format: string;
+    id: string;
+    importer: string;
+    /** Header in the file → column of the importer. */
+    mapping: {
+      [key: string]: string;
+    };
+    /** Rows with at least one error (see `GET /kernel/imports/{id}/errors`). */
+    rows_failed: number;
+    /** Data rows read so far. */
+    rows_read: number;
+    /** Rows that passed every check. */
+    rows_valid: number;
+    /** Rows saved (0 for a dry run). */
+    rows_written: number;
+    started_at?: string | null;
+    /**
+     * `queued`, `running`, `succeeded` (every row was read; see `rows_failed`), `failed` (see `error`) or
+     * `cancelled`. `uploading` while the file is still arriving.
+     */
+    status: string;
+    /** Data rows in the file, once counted. */
+    total_rows?: number | null;
+    updated_at: string;
+  }[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
+export type Page_ImportRowError = {
+  /** The items of this page, in the requested order. */
+  data: {
+    code: string;
+    /** The column of the importer; `null`: the whole row. */
+    column?: string | null;
+    message: string;
+    /** The row in the file (the header is row 1). */
+    row: number;
+  }[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
+export type Page_Importer = {
+  /** The items of this page, in the requested order. */
+  data: {
+    columns: ImporterColumn[];
+    description: string;
+    /** `<module>.<kind>`. */
+    key: string;
+    /** The module whose data it imports. */
+    module: string;
+    /** The permission a person needs to start it. */
+    permission: string;
   }[];
   pagination: Pagination;
 };
@@ -6515,6 +6881,16 @@ export type Page_ModuleInfo = {
     subscriptions: string[];
     /** MCP tools the module offers at `/mcp`. */
     tools: ModuleTool[];
+  }[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
+export type Page_MyFeatureFlag = {
+  /** The items of this page, in the requested order. */
+  data: {
+    enabled: boolean;
+    key: string;
   }[];
   pagination: Pagination;
 };
@@ -6899,25 +7275,6 @@ export type Page_PurposeResponse = {
 };
 
 /** One page of a list. */
-export type Page_RecordEvent = {
-  /** The items of this page, in the requested order. */
-  data: {
-    actor_id?: string | null;
-    actor_name?: string | null;
-    at: string;
-    id: string;
-    /** Name of the event, e.g. `notes.note_created`. */
-    name: string;
-    /**
-     * What happened, in the language of `Accept-Language`, when the event has a readable
-     * sentence.
-     */
-    text?: string | null;
-  }[];
-  pagination: Pagination;
-};
-
-/** One page of a list. */
 export type Page_RecordType = {
   /** The items of this page, in the requested order. */
   data: {
@@ -7241,6 +7598,38 @@ export type Page_ShareKindInfo = {
 };
 
 /** One page of a list. */
+export type Page_ShareLinkResponse = {
+  /** The items of this page, in the requested order. */
+  data: {
+    created_at: string;
+    /** The user who created the link. */
+    created_by: string;
+    /** Downloads served so far. */
+    downloads: number;
+    expires_at: string;
+    /** The shared file. */
+    file_id: string;
+    id: string;
+    last_download_at?: string | null;
+    /** Most downloads the link allows; absent: no limit. */
+    max_downloads?: number | null;
+    revoked_at?: string | null;
+    /**
+     * `active`, `expired`, `used_up` (no downloads left) or `revoked` (by hand, or because the file was moved to
+     * the trash or quarantined).
+     */
+    status: string;
+    /**
+     * The link to hand out: whoever has it downloads the file without signing in. Only in the answer that creates
+     * the link (the server keeps only a hash of it); it may be relative to this API (it starts with `/api/v1/`) when
+     * the server has no public URL set.
+     */
+    url?: string | null;
+  }[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
 export type Page_SupportGrantResponse = {
   /** The items of this page, in the requested order. */
   data: {
@@ -7361,7 +7750,8 @@ export type Page_Tenant = {
     slug: string;
     /**
      * `provisioning`, `active`, `suspended` (every request is refused with
-     * `403 tenant_suspended`), `maintenance`, `moving` or `deleted` (its data was deleted; every
+     * `403 tenant_suspended`), `maintenance`, `moving`, `abandoned` (provisioning never finished and the tenant
+     * is waiting to be deleted: it can only be deleted), `merged` or `deleted` (its data was deleted; every
      * request answers `404 tenant_not_found`).
      */
     status: string;
@@ -7540,12 +7930,12 @@ export type Page_UploadPartResponse = {
   data: {
     /** Number of the part, from 1. */
     number: number;
-    /** When it was received. */
-    received_at: string;
-    /** SHA-256 of the part, as 64 hex digits. */
-    sha256: string;
-    /** Size in bytes. */
+    /** The part has arrived (with the right size). Sending it again replaces it. */
+    received: boolean;
+    /** Exact size of the part in bytes. */
     size: number;
+    /** Where to send the part; a fresh address each time you ask. */
+    target: UploadTarget;
   }[];
   pagination: Pagination;
 };
@@ -7605,6 +7995,28 @@ export type Page_UserResponse = {
     /** The user's roles, by name. Only with `include=roles` on the user list. */
     roles?: UserRole[] | null;
     updated_at: string;
+  }[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
+export type Page_VariantResponse = {
+  /** The items of this page, in the requested order. */
+  data: {
+    /** Size of the thumbnail in bytes. */
+    bytes: number;
+    /** `image/jpeg`, or `image/webp` for an image with transparency. */
+    content_type: string;
+    created_at: string;
+    height: number;
+    /** SHA-256 of the thumbnail, as 64 hex digits. */
+    sha256: string;
+    /**
+     * The size asked for: the longest side, in pixels. Download it with
+     * `GET /api/v1/files/{id}/content?variant=<size>`.
+     */
+    size: number;
+    width: number;
   }[];
   pagination: Pagination;
 };
@@ -8028,19 +8440,14 @@ export type ReauthResponse = {
   reauth_token?: string | null;
 };
 
-/** An event recorded about a record. */
-export type RecordEvent = {
-  actor_id?: string | null;
-  actor_name?: string | null;
-  at: string;
-  id: string;
-  /** Name of the event, e.g. `notes.note_created`. */
-  name: string;
-  /**
-   * What happened, in the language of `Accept-Language`, when the event has a readable
-   * sentence.
-   */
-  text?: string | null;
+/** A part received by this server. */
+export type ReceivedPartResponse = {
+  /** Number of the part, from 1. */
+  number: number;
+  /** SHA-256 of the part, as 64 hex digits. */
+  sha256: string;
+  /** Size in bytes. */
+  size: number;
 };
 
 /** A request a data subject made on another channel (letter, paper form, phone), recorded by staff. */
@@ -8479,6 +8886,17 @@ export type RoleResponse = {
   updated_at: string;
 };
 
+/** The platform-wide state of one flag. */
+export type Rollout = {
+  /** Platform-wide default replacing the declared one; `null`: the declared default. */
+  enabled?: boolean | null;
+  /**
+   * Share of users (0 to 100) the flag is on for, picked by a stable hash of the flag and the user; `null`: no
+   * percentage rollout. Raising it never turns the flag off for anyone it was on for.
+   */
+  rollout_percent?: number | null;
+};
+
 /** How to replace a key. */
 export type RotateApiKeyRequest = {
   /**
@@ -8841,6 +9259,34 @@ export type ShareKindInfo = {
   relations: RelationInfo[];
 };
 
+/** A public share link of a file. */
+export type ShareLinkResponse = {
+  created_at: string;
+  /** The user who created the link. */
+  created_by: string;
+  /** Downloads served so far. */
+  downloads: number;
+  expires_at: string;
+  /** The shared file. */
+  file_id: string;
+  id: string;
+  last_download_at?: string | null;
+  /** Most downloads the link allows; absent: no limit. */
+  max_downloads?: number | null;
+  revoked_at?: string | null;
+  /**
+   * `active`, `expired`, `used_up` (no downloads left) or `revoked` (by hand, or because the file was moved to
+   * the trash or quarantined).
+   */
+  status: string;
+  /**
+   * The link to hand out: whoever has it downloads the file without signing in. Only in the answer that creates
+   * the link (the server keeps only a hash of it); it may be relative to this API (it starts with `/api/v1/`) when
+   * the server has no public URL set.
+   */
+  url?: string | null;
+};
+
 /** Proof that you are the account owner. */
 export type StartPasskeyRegistrationRequest = {
   /** Your current password: a stolen access token alone must not add a passkey. */
@@ -8888,32 +9334,21 @@ export type StartTotpRequest = {
   reauth_token?: string | null;
 };
 
-/** A file to upload straight to storage. */
+/** A file to upload. */
 export type StartUploadRequest = {
-  /** Media type of the file; the upload link only accepts this `Content-Type`. */
+  /**
+   * Media type of the file. The server reads the real type from the content when you complete the upload: it
+   * must be in the same group (`image/…`, `application/…`) and allowed here, or the upload fails.
+   */
   content_type: string;
-  /** File name, 1 to 255 characters, without `/` or `\`. */
-  name: string;
-  /** SHA-256 of the content, as 64 hex digits; checked when you complete the upload. */
-  sha256: string;
-  /** Exact size in bytes; the link only accepts this size. */
-  size: number;
-};
-
-/** A file to upload in parts. */
-export type StartUploadSessionRequest = {
-  /** Media type of the file. */
-  content_type: string;
-  /** File name, 1 to 255 characters, without `/` or `\`. */
+  /** File name, 1 to 255 characters, without `/` or `\`. Given back on download. */
   name: string;
   /**
-   * Size of each part in bytes; the last part holds the rest. Omit for the server's choice (8 MiB, or more
-   * when the file would have over 10000 parts).
+   * SHA-256 of the file, as 64 hex digits; when given, it is checked when you complete the upload (and S3
+   * refuses other content outright).
    */
-  part_size?: number | null;
-  /** SHA-256 of the whole file, as 64 hex digits; when given, it is checked when you complete the session. */
   sha256?: string | null;
-  /** Exact size of the whole file in bytes. */
+  /** Exact size of the file in bytes. */
   size: number;
 };
 
@@ -9124,7 +9559,8 @@ export type Tenant = {
   slug: string;
   /**
    * `provisioning`, `active`, `suspended` (every request is refused with
-   * `403 tenant_suspended`), `maintenance`, `moving` or `deleted` (its data was deleted; every
+   * `403 tenant_suspended`), `maintenance`, `moving`, `abandoned` (provisioning never finished and the tenant
+   * is waiting to be deleted: it can only be deleted), `merged` or `deleted` (its data was deleted; every
    * request answers `404 tenant_not_found`).
    */
   status: string;
@@ -9201,8 +9637,26 @@ export type TenantDomainRecord = {
   value: string;
 };
 
+/**
+ * A copy of the tenant's data deleted at a placement other than its own (left by a move with `keep_source`, or
+ * by an aborted move).
+ */
+export type TenantErasedCopy = {
+  /** Files deleted from the placement's own file storage. */
+  files: number;
+  /** Name of the placement that kept the copy. */
+  placement: string;
+  /** Rows deleted there. */
+  rows: number;
+};
+
 /** What deleting a tenant removed. */
 export type TenantErasure = {
+  /**
+   * Copies of the tenant's data deleted at other placements (left by earlier moves); not counted in
+   * `rows` and `files`.
+   */
+  copies: TenantErasedCopy[];
   /** Files deleted. */
   files: number;
   /** Tables kept, as modules require (accounting records must be kept for years). */
@@ -9268,6 +9722,12 @@ export type TenantExportLink = {
   url: string;
 };
 
+/** Turn a flag on or off for your tenant. */
+export type TenantFeatureFlagInput = {
+  /** `true`: on for every user of your tenant; `false`: off for every user of your tenant. */
+  enabled: boolean;
+};
+
 /** A move of a tenant to another placement. */
 export type TenantMove = {
   created_at: string;
@@ -9282,6 +9742,10 @@ export type TenantMove = {
    */
   gave_up: boolean;
   id: string;
+  /**
+   * The tenant's data is kept at `from` after the move; becomes `false` once that copy is
+   * deleted (`purge`, or a later move away from `from`).
+   */
   keep_source: boolean;
   /** Sum of `tables[].rows`. */
   rows: number;
@@ -9669,72 +10133,76 @@ export type UpdateUserRequest = {
   name?: string | null;
 };
 
-/**
- * Where and how to send a file straight to storage: send it with exactly this method, URL and
- * headers before `expires_at`, then complete the upload with its `id`.
- */
-export type UploadLink = {
-  /** The URL stops working at this time. */
-  expires_at: string;
-  /** Headers to send with the file, exactly as given (the signature covers them). */
-  headers: {
-    [key: string]: string;
-  };
-  /** Id of the upload; also the id of the record it becomes. */
-  id: string;
-  /** HTTP method to send the file with. */
-  method: string;
-  /** Signed URL of the storage to send the file to (not this server). */
-  url: string;
-};
-
-/** A part received. */
+/** One part of an upload and where to send it. */
 export type UploadPartResponse = {
   /** Number of the part, from 1. */
   number: number;
-  /** When it was received. */
-  received_at: string;
-  /** SHA-256 of the part, as 64 hex digits. */
-  sha256: string;
-  /** Size in bytes. */
+  /** The part has arrived (with the right size). Sending it again replaces it. */
+  received: boolean;
+  /** Exact size of the part in bytes. */
   size: number;
+  /** Where to send the part; a fresh address each time you ask. */
+  target: UploadTarget;
 };
 
-/** An upload session: where an upload in parts stands. */
-export type UploadSessionResponse = {
-  /** Media type of the file it becomes. */
+/** An upload: a file on its way in. */
+export type UploadResponse = {
+  /** Media type declared at the start. */
   content_type: string;
   created_at: string;
   /**
-   * `code` of the last completion problem: `files.upload_session_mismatch` (back to `pending`: send the right
-   * parts and complete again) or `files.upload_session_failed`.
+   * `code` of the problem that made the upload fail: `files.upload_mismatch`, `files.part_mismatch`,
+   * `files.type_mismatch`, `files.type_not_allowed`, `files.upload_incomplete` or `files.upload_failed` (the
+   * storage kept failing).
    */
   error?: string | null;
-  /** The session and its parts are removed if no part arrives before this time (every part moves it later). */
+  /**
+   * `pending`: the upload and what was sent are removed if not completed by this time. `completing`: the time by
+   * which it ends. `completed` / `failed`: when it ended.
+   */
   expires_at: string;
-  /** The file the session became once completed. */
-  file_id?: string | null;
-  /** Id of the session. */
+  file?: FileResponse | null;
+  /** Id of the upload; also the id of the file it becomes. */
   id: string;
   /** Name of the file it becomes. */
   name: string;
-  /** Number of parts, numbered from 1. */
+  /**
+   * Number of parts, numbered from 1. One part: send the file to `target`; more: get each part's address with
+   * `GET /api/v1/files/uploads/{id}/parts`.
+   */
   part_count: number;
-  /** Size of each part in bytes; the last part holds the rest. */
+  /** Size of each part in bytes (the last part holds the rest); the whole size when `part_count` is 1. */
   part_size: number;
-  /** Bytes received so far. */
-  received_bytes: number;
-  /** Number of parts received so far; list them with `GET /api/v1/files/upload-sessions/{id}/parts`. */
-  received_parts: number;
-  /** SHA-256 of the whole file declared at the start, if any. */
+  /** SHA-256 declared at the start, if any. */
   sha256?: string | null;
-  /** Size of the whole file in bytes. */
+  /** Size of the file in bytes. */
   size: number;
   /**
-   * `pending` (takes parts), `completing` (being put together into the file), `completed` (the file exists:
-   * `file_id`) or `failed` (completing failed for good; start a new session).
+   * `pending` (takes content), `completing` (being checked and stored), `completed` (the file is `file`) or
+   * `failed` (see `error`; its content was removed).
    */
   status: string;
+  target?: UploadTarget | null;
+};
+
+/**
+ * Where and how to send content: send exactly this method, URL and headers, the body being the bytes, before
+ * `expires_at`. The same whether files are kept on disk or on S3-compatible storage.
+ */
+export type UploadTarget = {
+  /** The URL stops working at this time; get a fresh one with `GET /api/v1/files/uploads/{id}/parts`. */
+  expires_at: string;
+  /** Headers to send with the bytes, exactly as given (a signature may cover them). */
+  headers: {
+    [key: string]: string;
+  };
+  /** HTTP method to send the bytes with. */
+  method: string;
+  /**
+   * URL to send the bytes to: a signed URL of the storage, or of this API. It may be relative to this API (it
+   * starts with `/api/v1/`) when the server has no public URL set; then send it to the address you call.
+   */
+  url: string;
 };
 
 /** A flag the interface keeps for the signed-in user, e.g. a dismissed hint. */
@@ -9806,6 +10274,24 @@ export type UserRolesRequest = {
   role_ids: string[];
 };
 
+/** A thumbnail of an image file. */
+export type VariantResponse = {
+  /** Size of the thumbnail in bytes. */
+  bytes: number;
+  /** `image/jpeg`, or `image/webp` for an image with transparency. */
+  content_type: string;
+  created_at: string;
+  height: number;
+  /** SHA-256 of the thumbnail, as 64 hex digits. */
+  sha256: string;
+  /**
+   * The size asked for: the longest side, in pixels. Download it with
+   * `GET /api/v1/files/{id}/content?variant=<size>`.
+   */
+  size: number;
+  width: number;
+};
+
 /** The token from a verification mail. */
 export type VerificationConfirmation = {
   token: string;
@@ -9825,12 +10311,18 @@ export type VerificationResponse = {
    */
   checkpoint_sequence?: number | null;
   /**
-   * Entries found intact, from the first: all of them when `intact`, those before
+   * Entries found intact, from the first one kept: all of them when `intact`, those before
    * `broken_sequence` when `broken`.
    */
   entries: number;
   /** Why it is `broken`, in English, e.g. `its data was changed`. */
   reason?: string | null;
+  /**
+   * Position of the last entry removed by the retention period
+   * (`AUTOXIDE_AUDIT_RETENTION_MONTHS`): the check starts right after it. `null` when no entry
+   * was removed.
+   */
+  removed_before?: number | null;
   /** `intact` (nothing was changed, removed or inserted) or `broken`. */
   status: string;
 };
@@ -12449,22 +12941,6 @@ export interface paths {
         default: Problem;
       };
     };
-    /** Upload a file. */
-    post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; query: { name: string }; };
-      requestBody: Blob;
-      responses: {
-        201: Data_FileResponse;
-        400: Problem;
-        401: Problem;
-        403: Problem;
-        413: Problem;
-        415: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
   };
   "/api/v1/files/quarantine": {
     /** List the quarantined files. */
@@ -12475,6 +12951,23 @@ export interface paths {
         401: Problem;
         403: Problem;
         422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/files/shared/{token}": {
+    /** Download a shared file. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { token: string }; };
+      responses: {
+        200: Blob;
+        206: Blob;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        410: Problem;
+        416: Problem;
         429: Problem;
         default: Problem;
       };
@@ -12510,13 +13003,13 @@ export interface paths {
       };
     };
   };
-  "/api/v1/files/upload-sessions": {
-    /** Start an upload in parts. */
+  "/api/v1/files/uploads": {
+    /** Start an upload. */
     post: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
-      requestBody: StartUploadSessionRequest;
+      requestBody: StartUploadRequest;
       responses: {
-        201: Data_UploadSessionResponse;
+        201: Data_UploadResponse;
         401: Problem;
         403: Problem;
         422: Problem;
@@ -12525,12 +13018,12 @@ export interface paths {
       };
     };
   };
-  "/api/v1/files/upload-sessions/{id}": {
-    /** Get an upload session: how much has arrived. */
+  "/api/v1/files/uploads/{id}": {
+    /** Get an upload. */
     get: {
       parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
       responses: {
-        200: Data_UploadSessionResponse;
+        200: Data_UploadResponse;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -12538,7 +13031,7 @@ export interface paths {
         default: Problem;
       };
     };
-    /** Cancel an upload session. */
+    /** Cancel an upload. */
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
@@ -12552,23 +13045,26 @@ export interface paths {
       };
     };
   };
-  "/api/v1/files/upload-sessions/{id}/complete": {
-    /** Complete an upload session: put the parts together into the file. */
+  "/api/v1/files/uploads/{id}/complete": {
+    /** Complete an upload: check it and create the file. */
     post: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
       responses: {
-        202: Data_UploadSessionResponse;
+        200: Data_UploadResponse;
+        202: Data_UploadResponse;
         401: Problem;
         403: Problem;
         404: Problem;
         409: Problem;
+        415: Problem;
+        422: Problem;
         429: Problem;
         default: Problem;
       };
     };
   };
-  "/api/v1/files/upload-sessions/{id}/parts": {
-    /** List the parts received by an upload session. */
+  "/api/v1/files/uploads/{id}/parts": {
+    /** List where to send each part of an upload. */
     get: {
       parameters: { header: { "Accept-Language"?: string }; path: { id: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
       responses: {
@@ -12576,58 +13072,24 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         422: Problem;
         429: Problem;
         default: Problem;
       };
     };
   };
-  "/api/v1/files/upload-sessions/{id}/parts/{number}": {
-    /** Send one part of an upload session. */
+  "/api/v1/files/uploads/{id}/parts/{number}": {
+    /** Send one part of an upload to this server. */
     put: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string; number: number }; query: { sha256: string }; };
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string; number: number }; query: { token: string }; };
       requestBody: Blob;
       responses: {
-        200: Data_UploadPartResponse;
+        200: Data_ReceivedPartResponse;
         400: Problem;
-        401: Problem;
         403: Problem;
-        404: Problem;
         409: Problem;
         413: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/files/uploads": {
-    /** Start an upload straight to storage. */
-    post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
-      requestBody: StartUploadRequest;
-      responses: {
-        201: Data_UploadLink;
-        401: Problem;
-        403: Problem;
-        409: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/files/uploads/{id}/complete": {
-    /** Complete an upload straight to storage. */
-    post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
-      responses: {
-        200: Data_FileResponse;
-        201: Data_FileResponse;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        409: Problem;
         422: Problem;
         429: Problem;
         default: Problem;
@@ -12664,9 +13126,42 @@ export interface paths {
   "/api/v1/files/{id}/content": {
     /** Download the content of a file. */
     get: {
-      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; query: { variant?: number }; };
       responses: {
         200: Blob;
+        206: Blob;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        416: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/files/{id}/download": {
+    /** Download a file through a download address. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; query: { variant?: number; token: string }; };
+      responses: {
+        200: Blob;
+        206: Blob;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        416: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/files/{id}/download-url": {
+    /** Get an address to download a file from without signing in. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; query: { variant?: number }; };
+      responses: {
+        200: Data_DownloadUrlResponse;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -12700,6 +13195,65 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/files/{id}/share-links": {
+    /** List the share links of a file. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      responses: {
+        200: Page_ShareLinkResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Share a file with a public link. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
+      requestBody: CreateShareLinkRequest;
+      responses: {
+        201: Data_ShareLinkResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/files/{id}/share-links/{link_id}": {
+    /** Revoke a share link. */
+    delete: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string; link_id: string }; };
+      responses: {
+        204: void;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/files/{id}/variants": {
+    /** List the thumbnails of an image file. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      responses: {
+        200: Page_VariantResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        422: Problem;
         429: Problem;
         default: Problem;
       };
@@ -12802,20 +13356,6 @@ export interface paths {
       parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
       responses: {
         200: Page_ConnectionWebhook;
-        401: Problem;
-        403: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/kernel/devtools/events": {
-    /** List the events of a record. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { object: string; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
-      responses: {
-        200: Page_RecordEvent;
         401: Problem;
         403: Problem;
         422: Problem;
@@ -12962,6 +13502,175 @@ export interface paths {
         200: Data_FindView;
         401: Problem;
         422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/kernel/flags": {
+    /** List the feature flags. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      responses: {
+        200: Page_FeatureFlag;
+        401: Problem;
+        403: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/kernel/flags/{key}": {
+    /** Set a feature flag's platform-wide rollout. */
+    put: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { key: string }; };
+      requestBody: FeatureFlagRollout;
+      responses: {
+        200: Data_FeatureFlag;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/kernel/flags/{key}/tenant": {
+    /** Turn a feature flag on or off for your tenant. */
+    put: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { key: string }; };
+      requestBody: TenantFeatureFlagInput;
+      responses: {
+        200: Data_FeatureFlag;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Remove your tenant's override of a feature flag. */
+    delete: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { key: string }; };
+      responses: {
+        200: Data_FeatureFlag;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/kernel/imports": {
+    /** List bulk imports. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      responses: {
+        200: Page_Import;
+        401: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Start a bulk import. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; query: { importer: string; dry_run?: boolean; format?: string; name?: string; file_id?: string; mapping?: string }; };
+      requestBody: Blob;
+      responses: {
+        201: Data_Import;
+        400: Problem;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        413: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/kernel/imports/importers": {
+    /** List the importers you may run. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      responses: {
+        200: Page_Importer;
+        401: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/kernel/imports/importers/{key}/template": {
+    /** Download the CSV template of an importer. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { key: string }; };
+      responses: {
+        200: string;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/kernel/imports/{id}": {
+    /** Get a bulk import. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      responses: {
+        200: Data_Import;
+        401: Problem;
+        404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/kernel/imports/{id}/cancel": {
+    /** Cancel a bulk import. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
+      responses: {
+        200: Data_Import;
+        401: Problem;
+        404: Problem;
+        409: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/kernel/imports/{id}/errors": {
+    /** List the row errors of a bulk import. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      responses: {
+        200: Page_ImportRowError;
+        401: Problem;
+        404: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/kernel/imports/{id}/errors/download": {
+    /** Download the row errors of a bulk import as CSV. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      responses: {
+        200: string;
+        401: Problem;
+        404: Problem;
         429: Problem;
         default: Problem;
       };
@@ -13303,6 +14012,7 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         429: Problem;
         default: Problem;
       };
@@ -13555,6 +14265,7 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         412: Problem;
         422: Problem;
         429: Problem;
@@ -13993,6 +14704,19 @@ export interface paths {
       requestBody: CanRequest;
       responses: {
         200: Data_Vec_CanAnswer;
+        401: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/me/feature-flags": {
+    /** List my feature flags. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      responses: {
+        200: Page_MyFeatureFlag;
         401: Problem;
         422: Problem;
         429: Problem;

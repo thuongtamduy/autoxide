@@ -240,6 +240,14 @@ impl LoginLinks {
         // transaction, link còn nguyên để dùng lại khi khách ghi được. Khoá dòng người dùng TRƯỚC dòng token (thứ tự
         // khoá chung: đổi mật khẩu, khoá tài khoản khoá người dùng rồi mới thu hồi token của họ); xem token (không khoá)
         // để biết là ai.
+        // Khách ghi được không (gói / trạng thái khách) đọc TRƯỚC transaction ghi (không đọc gói khi đang giữ khoá); chỉ
+        // dùng khi link nhận tài khoản chưa xác minh.
+        let read_only = autoxide_kernel::unstable::tenancy::ensure_writable_from_token(
+            &tenant,
+            &self.entitlements,
+        )
+        .await
+        .err();
         let transaction = tenant.db().begin_write().await?;
         let peeked = tokens().peek(&transaction, &tenant, PURPOSE, raw).await?;
         if let Some(user_id) = peeked.and_then(|token| token.subject.parse::<Uuid>().ok()) {
@@ -263,7 +271,9 @@ impl LoginLinks {
             transaction.commit().await?;
             return Err(invalid());
         };
-        if self.claim_unverified(&transaction, &tenant, user_id).await? == Claim::PasskeyOnly {
+        if self.claim_unverified(&transaction, &tenant, user_id, read_only).await?
+            == Claim::PasskeyOnly
+        {
             // Không đổi gì ngoài việc dùng token (như trước: token đã dùng thì không thử lại được).
             transaction.commit().await?;
             return Err(passkey_only());
@@ -308,12 +318,14 @@ impl LoginLinks {
     /// thứ hai duy nhất của role đòi MFA (`role::passkey_required_on`, cùng điều kiện đặt lại mật
     /// khẩu qua mail giữ passkey): [`Claim::PasskeyOnly`], bên gọi từ chối như `login_verified`.
     /// Passkey của tài khoản không giữ role đó không phải yếu tố thứ hai (đặt lại mật khẩu cũng gỡ
-    /// nó): nhận như thường. Tài khoản bị khoá: không đổi gì (`login_verified` từ chối).
+    /// nó): nhận như thường. Tài khoản bị khoá: không đổi gì (`login_verified` từ chối). `read_only`: lỗi khách
+    /// không ghi được, bên gọi kiểm trước transaction.
     async fn claim_unverified(
         &self,
         transaction: &TenantTx,
         tenant: &TenantContext,
         user_id: Uuid,
+        read_only: Option<Error>,
     ) -> Result<Claim, Error> {
         use crate::user::entity::UserRow;
         let Some(account) = transaction
@@ -342,9 +354,10 @@ impl LoginLinks {
         // Nhận tài khoản đổi dữ liệu của khách (email đã xác minh, gỡ mọi cửa vào cũ): khách chỉ đọc (dời database,
         // sao lưu, gói chỉ đọc) thì không — khách lấy từ token (request không nêu khách) không qua chốt của kernel.
         // Đăng nhập thường (tài khoản đã xác minh) vẫn được, như `/login`. Lỗi ở đây: bên gọi huỷ transaction, token
-        // còn nguyên. Chỉ xét ở đây (hiếm: tài khoản chưa xác minh), gói thường nằm sẵn trong bộ nhớ đệm.
-        autoxide_kernel::unstable::tenancy::ensure_writable_from_token(tenant, &self.entitlements)
-            .await?;
+        // còn nguyên. `read_only`: kết quả kiểm bên gọi làm trước transaction.
+        if let Some(error) = read_only {
+            return Err(error);
+        }
         let now = now();
         transaction
             .update::<UserRow>()

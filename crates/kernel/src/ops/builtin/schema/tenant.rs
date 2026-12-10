@@ -30,6 +30,17 @@ pub(super) fn create(plan: &mut Plan) {
             .column(schema::timestamp_with_time_zone("updated_at"))
             .primary_key(["tenant_id", "name"]),
     );
+    // `kernel_tenant_flags`: Khách tự bật / tắt một feature flag cho mình (ghi đè rollout toàn hệ thống).
+    plan.create_table(
+        Table::new("kernel_tenant_flags")
+            .column(schema::uuid("tenant_id"))
+            .column(schema::string_len("key", 128))
+            .column(schema::boolean("enabled"))
+            .column(schema::uuid_null("updated_by"))
+            .column(schema::timestamp_with_time_zone("updated_at"))
+            .primary_key(["tenant_id", "key"]),
+    );
+    imports(plan);
     // `kernel_org_units`: Nút của cây tổ chức trong mỗi khách.
     plan.create_table(
         Table::new("kernel_org_units")
@@ -302,8 +313,75 @@ pub(super) fn create(plan: &mut Plan) {
     );
 }
 
+/// Bulk import (`ops::imports`): the runs, the uploaded file in pieces, the errors of rows.
+fn imports(plan: &mut Plan) {
+    // `kernel_imports`: Lượt nhập dữ liệu hàng loạt (một importer, một file): trạng thái và tiến độ, ghi cùng mỗi lô.
+    plan.create_table(
+        Table::new("kernel_imports")
+            .column(schema::pk_uuid("id"))
+            .column(schema::uuid("tenant_id"))
+            .column(schema::string_len("importer", 128))
+            .column(schema::string_len("status", 16))
+            .column(schema::boolean("dry_run"))
+            .column(schema::string_len("format", 8))
+            .column(schema::string_len_null("file_name", 255))
+            .column(schema::big_integer("file_size"))
+            .column(schema::text("mapping"))
+            .column(schema::uuid("created_by"))
+            .column(schema::big_integer_null("total_rows"))
+            .column(schema::big_integer("rows_read"))
+            .column(schema::big_integer("rows_valid"))
+            .column(schema::big_integer("rows_failed"))
+            .column(schema::big_integer("rows_written"))
+            .column(schema::big_integer("errors_stored"))
+            .column(schema::string_len_null("error_code", 128))
+            .column(schema::text_null("error_message"))
+            .column(schema::timestamp_with_time_zone("created_at"))
+            .column(schema::timestamp_with_time_zone("updated_at"))
+            .column(schema::timestamp_with_time_zone_null("started_at"))
+            .column(schema::timestamp_with_time_zone_null("finished_at")),
+    );
+    // Danh sách lượt của khách (quản trị) và của một người, mới trước.
+    plan.create_index(
+        Index::new("kernel_imports_tenant_idx").on("kernel_imports", ["tenant_id", "id"]),
+    );
+    plan.create_index(
+        Index::new("kernel_imports_creator_idx")
+            .on("kernel_imports", ["tenant_id", "created_by", "id"]),
+    );
+    // Job dọn của khách tìm lượt quá hạn lưu.
+    plan.create_index(
+        Index::new("kernel_imports_updated_idx")
+            .on("kernel_imports", ["tenant_id", "updated_at", "id"]),
+    );
+    // `kernel_import_chunks`: File của lượt nhập, cắt thành khối; xoá khi lượt kết thúc.
+    plan.create_table(
+        Table::new("kernel_import_chunks")
+            .column(schema::uuid("tenant_id"))
+            .column(schema::uuid("import_id"))
+            .column(schema::integer("seq"))
+            .column(schema::blob("data"))
+            .primary_key(["tenant_id", "import_id", "seq"]),
+    );
+    // `kernel_import_errors`: Lỗi của từng dòng trong file nhập (có trần số lỗi lưu mỗi lượt).
+    plan.create_table(
+        Table::new("kernel_import_errors")
+            .column(schema::uuid("tenant_id"))
+            .column(schema::uuid("import_id"))
+            .column(schema::big_integer("seq"))
+            .column(schema::big_integer("row_number"))
+            .column(schema::string_len_null("column_name", 128))
+            .column(schema::string_len("code", 128))
+            .column(schema::text("message"))
+            .primary_key(["tenant_id", "import_id", "seq"]),
+    );
+}
+
 pub(super) fn drop(plan: &mut Plan) {
     for table in [
+        "kernel_import_errors",
+        "kernel_import_chunks",
+        "kernel_imports",
         "kernel_data_keys",
         "kernel_tenant_keys",
         "kernel_shares",
@@ -316,6 +394,7 @@ pub(super) fn drop(plan: &mut Plan) {
         "kernel_event_deliveries",
         "kernel_org_closure",
         "kernel_org_units",
+        "kernel_tenant_flags",
         "kernel_tenant_settings",
         "kernel_user_flags",
     ] {

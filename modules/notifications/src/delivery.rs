@@ -411,27 +411,32 @@ impl NotificationsService {
             return Ok(Sent::Skipped(SkipReason::NoAddress));
         };
         // ID của dòng hộp thư = ID của tin: chạy lại không tạo dòng thứ hai.
+        let item = Inbox {
+            id: row.id,
+            tenant_id: TenantKey::new(tenant.id()),
+            user_id: user,
+            kind: row.kind.clone(),
+            category: kind.category.as_str().to_owned(),
+            reason: row.reason.clone(),
+            title: rendered.title.chars().take(300).collect(),
+            body: rendered.body.clone(),
+            link: row.link.clone(),
+            read_at: None,
+            done: false,
+            done_at: None,
+            saved: false,
+            created_at: row.created_at,
+        };
         let transaction = tenant.db().begin_write().await?;
-        transaction
-            .insert(Inbox {
-                id: row.id,
-                tenant_id: TenantKey::new(tenant.id()),
-                user_id: user,
-                kind: row.kind.clone(),
-                category: kind.category.as_str().to_owned(),
-                reason: row.reason.clone(),
-                title: rendered.title.chars().take(300).collect(),
-                body: rendered.body.clone(),
-                link: row.link.clone(),
-                read_at: None,
-                done: false,
-                done_at: None,
-                saved: false,
-                created_at: row.created_at,
-            })
+        let inserted = transaction
+            .insert(item.clone())
             .on_conflict_do_nothing([Inbox::ID.key()])
             .exec()
             .await?;
+        // Chạy lại (dòng đã có): không báo lần hai.
+        if inserted > 0 {
+            self.record_received(&transaction, tenant, &item).await?;
+        }
         transaction.commit().await?;
         Ok(Sent::Done(None))
     }

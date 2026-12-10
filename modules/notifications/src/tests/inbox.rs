@@ -281,3 +281,108 @@ async fn tool_mcp_hop_thu_dung_chung_service() {
     .await
     .unwrap();
 }
+
+/// (tên, người nhận, ID tin) của các event hộp thư đã ghi, theo thứ tự.
+async fn inbox_events(fx: &Fixture) -> Vec<(String, String, String)> {
+    use autoxide_kernel::unstable::db::SqlQueries as _;
+    let rows: Vec<(String, String)> = all_tenants(fx.app.database())
+        .read()
+        .sql("SELECT name, payload FROM notifications_events WHERE name LIKE 'notifications.inbox%' ORDER BY id")
+        .all()
+        .await
+        .unwrap();
+    rows.into_iter()
+        .map(|(name, payload)| {
+            let payload: Value = serde_json::from_str(&payload).unwrap();
+            let recipient = payload["recipient"].as_str().unwrap().to_owned();
+            let id = payload["id"].as_str().unwrap_or("all").to_owned();
+            (name, recipient, id)
+        })
+        .collect()
+}
+
+/// Tin vào hộp thư / đổi trạng thái ghi event "chỉ tới người nhận" cùng transaction (luồng SSE đẩy tới client của
+/// người đó): đúng người nhận; job chạy lại, gọi lại cùng giá trị, đánh dấu đọc hết khi không còn gì thì không ghi
+/// thêm; người khác sửa tin không ghi gì.
+#[tokio::test]
+async fn hop_thu_ghi_event_cho_nguoi_nhan() {
+    TestDatabase::run(async |test| {
+        let fx = fixture(test).await;
+        fx.notifier.notify(DEFAULT_TENANT, to_alice(&SHIPPED, "order-1")).await.unwrap();
+        run_jobs(&fx.app).await;
+        run_jobs(&fx.app).await;
+        let alice = Uuid::from_u128(2).to_string();
+        let (_, inbox) = call(&fx.app, "GET", "/me/inbox", "alice", None).await;
+        let item = inbox["data"][0]["id"].as_str().unwrap().to_owned();
+        let received = ("notifications.inbox_received".to_owned(), alice.clone(), item.clone());
+        assert_eq!(inbox_events(&fx).await, std::slice::from_ref(&received));
+
+        let uri = format!("/me/inbox/{item}");
+        let (status, _) = call(&fx.app, "PATCH", &uri, "admin", Some(json!({"saved": true}))).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        for _ in 0..2 {
+            call(&fx.app, "POST", &format!("/me/inbox/{item}/read"), "alice", None).await;
+            call(&fx.app, "PATCH", &uri, "alice", Some(json!({"saved": false, "done": false})))
+                .await;
+        }
+        call(&fx.app, "POST", "/me/inbox/read-all", "alice", None).await;
+        let updated = ("notifications.inbox_updated".to_owned(), alice.clone(), item.clone());
+        assert_eq!(inbox_events(&fx).await, [received.clone(), updated.clone()]);
+
+        // Đổi thật (lưu, bỏ đọc) thì mỗi lần một event; đọc hết khi có tin chưa đọc thì một event cho cả hộp thư.
+        call(&fx.app, "PATCH", &uri, "alice", Some(json!({"saved": true}))).await;
+        call(&fx.app, "PATCH", &uri, "alice", Some(json!({"read": false}))).await;
+        let (status, _) = call(&fx.app, "POST", "/me/inbox/read-all", "alice", None).await;
+        assert!(status.is_success());
+        let all_read = ("notifications.inbox_all_read".to_owned(), alice.clone(), "all".to_owned());
+        assert_eq!(
+            inbox_events(&fx).await,
+            [received.clone(), updated.clone(), updated.clone(), updated.clone(), all_read.clone()]
+        );
+        // Xong (một event); rồi bỏ đọc kèm xong trên tin đã đọc và xong: trạng thái cuối như cũ, không event.
+        call(&fx.app, "PATCH", &uri, "alice", Some(json!({"done": true}))).await;
+        let (status, _) =
+            call(&fx.app, "PATCH", &uri, "alice", Some(json!({"read": false, "done": true}))).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            inbox_events(&fx).await,
+            [received, updated.clone(), updated.clone(), updated.clone(), all_read, updated]
+        );
+    })
+    .await
+    .unwrap();
+}
+
+/// Tài khoản bị xoá: event hộp thư thời gian thực gửi cho người đó (giữ `recipient` và loại tin tới 7 ngày) bị xoá
+/// cùng hộp thư; event của người khác còn nguyên.
+#[tokio::test]
+async fn xoa_tai_khoan_xoa_event_hop_thu_cua_nguoi_do() {
+    TestDatabase::run(async |test| {
+        let fx = fixture(test).await;
+        fx.notifier.notify(DEFAULT_TENANT, to_alice(&SHIPPED, "order-1")).await.unwrap();
+        let to_admin = Notification::new(
+            SHIPPED.key(),
+            Recipient::User(Uuid::from_u128(1)),
+            json!({"code": "DH002", "percent": 10}),
+            "order-2",
+        );
+        fx.notifier.notify(DEFAULT_TENANT, to_admin).await.unwrap();
+        run_jobs(&fx.app).await;
+        call(&fx.app, "POST", "/me/inbox/read-all", "alice", None).await;
+        let (alice, admin) = (Uuid::from_u128(2).to_string(), Uuid::from_u128(1).to_string());
+        let recipients = |events: Vec<(String, String, String)>| {
+            let mut found: Vec<String> = events.into_iter().map(|(_, who, _)| who).collect();
+            found.sort();
+            found
+        };
+        assert_eq!(recipients(inbox_events(&fx).await), [admin.clone(), alice.clone(), alice]);
+
+        let tenant = fx.app.default_tenant();
+        crate::service::NotificationsService::erase_user(&tenant, Uuid::from_u128(2))
+            .await
+            .unwrap();
+        assert_eq!(recipients(inbox_events(&fx).await), [admin]);
+    })
+    .await
+    .unwrap();
+}

@@ -66,55 +66,70 @@ pub(crate) const AWS_SECRET_ACCESS_KEY: Setting =
 
 pub(crate) const MAX_BYTES: Setting = Setting::new(
     "AUTOXIDE_FILES_MAX_BYTES",
-    "Largest file that can be uploaded, in bytes (1 to 5368709120). Larger uploads are \
-     answered with 413. Big files also need enough time: raise \
-     AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS for slow clients.",
+    "Largest file that can be uploaded, in bytes (1 to 68719476736). Larger uploads are refused \
+     when they start.",
 )
-.with_default("26214400");
+.with_default("5368709120");
 
 pub(crate) const ALLOWED_TYPES: Setting = Setting::new(
     "AUTOXIDE_FILES_ALLOWED_TYPES",
     "Media types that may be uploaded, comma-separated; `image/*` allows every image type. \
-     Unset: every type. Other types are answered with 415.",
+     Unset: every type. Checked against the declared type when an upload starts and against the \
+     real type (read from the content) when it completes.",
 )
 .with_example("image/*,application/pdf,text/plain");
 
-pub(crate) const DIRECT_MAX_BYTES: Setting = Setting::new(
-    "AUTOXIDE_FILES_DIRECT_MAX_BYTES",
-    "Largest file that can be uploaded straight to S3 with `POST /api/v1/files/uploads`, in bytes \
-     (1 to 5368709120, the most one S3 PUT takes). Only used when files are stored on S3.",
+pub(crate) const UPLOAD_PART_BYTES: Setting = Setting::new(
+    "AUTOXIDE_FILES_UPLOAD_PART_BYTES",
+    "Files up to this size are sent with one PUT; larger files are sent in parts of this size \
+     (larger when a file would have more than 10000 parts). In bytes, 1 to 5368709120, and at least \
+     5242880 (the smallest part S3 takes) when files are stored on S3. On disk each part is one \
+     request to this server, so it must arrive within AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS.",
 )
-.with_default("5368709120");
+.with_default("8388608");
 
-pub(crate) const DIRECT_UPLOAD_SECONDS: Setting = Setting::new(
-    "AUTOXIDE_FILES_DIRECT_UPLOAD_SECONDS",
-    "How long a link to upload straight to S3 stays valid, in seconds (60 to 3600). Uploads not \
-     completed within an hour after that are removed.",
-)
-.with_default("900");
-
-pub(crate) const SESSION_MAX_BYTES: Setting = Setting::new(
-    "AUTOXIDE_FILES_SESSION_MAX_BYTES",
-    "Largest file that can be uploaded in parts with an upload session \
-     (`POST /api/v1/files/upload-sessions`), in bytes (1 to 68719476736). Works whether files are \
-     stored on disk or on S3.",
-)
-.with_default("5368709120");
-
-pub(crate) const SESSION_PART_MAX_BYTES: Setting = Setting::new(
-    "AUTOXIDE_FILES_SESSION_PART_MAX_BYTES",
-    "Largest part of an upload session, in bytes (1 to 268435456). Each part is one request to the \
-     server, so it must also arrive within AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS.",
-)
-.with_default("67108864");
-
-pub(crate) const SESSION_HOURS: Setting = Setting::new(
-    "AUTOXIDE_FILES_SESSION_HOURS",
-    "How long an upload session waits for its next part, in hours (1 to 168); every part received \
-     starts the wait again. Sessions not completed in time are removed with their parts by an \
-     hourly job.",
+pub(crate) const UPLOAD_HOURS: Setting = Setting::new(
+    "AUTOXIDE_FILES_UPLOAD_HOURS",
+    "How long an upload may take from start to completion, in hours (1 to 168). Uploads not \
+     completed in time are removed with what was sent, by an hourly job.",
 )
 .with_default("24");
+
+pub(crate) const UPLOAD_LINK_SECONDS: Setting = Setting::new(
+    "AUTOXIDE_FILES_UPLOAD_LINK_SECONDS",
+    "How long each address to send an upload to stays valid, in seconds (60 to 604800), never past \
+     the end of the upload itself. Fresh addresses: `GET /api/v1/files/uploads/{id}/parts`.",
+)
+.with_default("3600");
+
+pub(crate) const DOWNLOAD_LINK_SECONDS: Setting = Setting::new(
+    "AUTOXIDE_FILES_DOWNLOAD_LINK_SECONDS",
+    "How long an address from `GET /api/v1/files/{id}/download-url` stays valid, in seconds (60 to 86400). \
+     Whoever has the address can download the file until then, without signing in.",
+)
+.with_default("300");
+
+pub(crate) const SHARE_LINK_MAX_DAYS: Setting = Setting::new(
+    "AUTOXIDE_FILES_SHARE_LINK_MAX_DAYS",
+    "Longest a public share link of a file may last, in days (1 to 365). Every share link has an end; asking \
+     for a later one is refused.",
+)
+.with_default("30");
+
+pub(crate) const THUMBNAIL_SIZES: Setting = Setting::new(
+    "AUTOXIDE_FILES_THUMBNAIL_SIZES",
+    "Sizes of the thumbnails made for each uploaded image (JPEG, PNG, WebP, still GIF), as the longest side in \
+     pixels, comma-separated (16 to 4096, at most 8 sizes). An image smaller than a size gets no thumbnail of \
+     that size. `off`: no thumbnails.",
+)
+.with_default("256,1024");
+
+pub(crate) const THUMBNAIL_MAX_PIXELS: Setting = Setting::new(
+    "AUTOXIDE_FILES_THUMBNAIL_MAX_PIXELS",
+    "Largest image (width times height, 1 to 268435456) thumbnails are made for; larger images get none. \
+     Bounds the memory one thumbnail job takes (about 4 bytes per pixel).",
+)
+.with_default("50000000");
 
 pub(crate) const SCAN_CLAMD_ADDRESS: Setting = Setting::new(
     "AUTOXIDE_FILES_SCAN_CLAMD_ADDRESS",
@@ -167,49 +182,106 @@ pub(crate) struct S3Config {
 pub(crate) struct FilesConfig {
     pub backend: Backend,
     pub limits: Limits,
-    pub direct: Direct,
-    pub sessions: Sessions,
+    pub uploads: Uploads,
     /// `None`: không quét virus.
     pub scan: Option<ScanConfig>,
+    /// Link tải xuống ký sẵn và link chia sẻ công khai.
+    pub links: LinkLimits,
+    /// Ảnh thu nhỏ.
+    pub thumbnails: Thumbnails,
 }
 
-/// Upload chia phần nối lại được (`sessions.rs`): chạy trên mọi nơi lưu.
+/// Hạn của link tải xuống ký sẵn (`downloads.rs`) và trần hạn của link chia sẻ (`share.rs`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Sessions {
-    /// Cỡ lớn nhất của cả file.
-    pub max_bytes: u64,
-    /// Cỡ lớn nhất của một phần (một request).
-    pub part_max_bytes: u64,
-    /// Phiên chờ phần kế tiếp chừng này; mỗi phần nhận được tính lại từ đầu.
-    pub ttl: autoxide_kernel::time::Duration,
+pub(crate) struct LinkLimits {
+    pub download_ttl: std::time::Duration,
+    pub share_max: autoxide_kernel::time::Duration,
 }
 
-/// Cỡ lớn nhất của cả file qua upload session: S3 ghi từng khúc 8 MiB, tối đa 10 000 khúc (~78 GiB); 64 GiB chừa
-/// khoảng cách an toàn.
-pub(crate) const SESSION_MAX_LIMIT: u64 = 64 * 1024 * 1024 * 1024;
-/// Cỡ lớn nhất của một phần: một request giữ phần đó trên đường truyền, không giữ trong bộ nhớ.
-pub(crate) const PART_MAX_LIMIT: u64 = 256 * 1024 * 1024;
-
-impl Default for Sessions {
+impl Default for LinkLimits {
     fn default() -> Self {
-        Sessions {
-            max_bytes: 5 * 1024 * 1024 * 1024,
-            part_max_bytes: 64 * 1024 * 1024,
-            ttl: autoxide_kernel::time::Duration::from_hours(24),
+        LinkLimits {
+            download_ttl: std::time::Duration::from_secs(300),
+            share_max: autoxide_kernel::time::Duration::from_hours(30 * 24),
         }
     }
 }
 
-/// Tải thẳng lên S3.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Direct {
-    pub max_bytes: u64,
-    pub ttl: std::time::Duration,
+/// Ảnh thu nhỏ (`variants.rs`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Thumbnails {
+    /// Cạnh dài của từng cỡ, tăng dần, không trùng; rỗng: tắt.
+    pub sizes: Vec<u32>,
+    /// Ảnh lớn hơn chừng này pixel không có ảnh thu nhỏ.
+    pub max_pixels: u64,
 }
 
-impl Default for Direct {
+impl Default for Thumbnails {
     fn default() -> Self {
-        Direct { max_bytes: 5 * 1024 * 1024 * 1024, ttl: std::time::Duration::from_secs(900) }
+        Thumbnails { sizes: vec![256, 1024], max_pixels: 50_000_000 }
+    }
+}
+
+/// Cạnh nhỏ / lớn nhất của một cỡ ảnh thu nhỏ, và số cỡ tối đa.
+const THUMBNAIL_MIN: u32 = 16;
+const THUMBNAIL_MAX: u32 = 4096;
+const THUMBNAIL_SIZES_MAX: usize = 8;
+
+/// Đọc danh sách cỡ ảnh thu nhỏ: `off` (hay rỗng) là tắt.
+fn parse_sizes(raw: &str) -> Result<Vec<u32>, String> {
+    let raw = raw.trim();
+    if raw.is_empty() || raw.eq_ignore_ascii_case("off") {
+        return Ok(Vec::new());
+    }
+    let mut sizes = raw
+        .split(',')
+        .map(|item| {
+            item.trim()
+                .parse::<u32>()
+                .ok()
+                .filter(|size| (THUMBNAIL_MIN..=THUMBNAIL_MAX).contains(size))
+                .ok_or_else(|| {
+                    format!(
+                        "`{}` is not a size from {THUMBNAIL_MIN} to {THUMBNAIL_MAX}; give sizes like `256,1024`, \
+                         or `off`",
+                        item.trim()
+                    )
+                })
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    sizes.sort_unstable();
+    sizes.dedup();
+    if sizes.len() > THUMBNAIL_SIZES_MAX {
+        return Err(format!("at most {THUMBNAIL_SIZES_MAX} sizes"));
+    }
+    Ok(sizes)
+}
+
+/// Lượt tải lên (`uploads.rs`): chạy giống nhau trên mọi nơi lưu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Uploads {
+    /// Cỡ phần, cũng là ngưỡng: file tới cỡ này gửi bằng một PUT.
+    pub part_bytes: u64,
+    /// Lượt phải hoàn tất trong chừng này kể từ lúc bắt đầu.
+    pub ttl: autoxide_kernel::time::Duration,
+    /// Hạn của mỗi đích tải (không quá hạn của lượt).
+    pub link_ttl: std::time::Duration,
+}
+
+/// Cỡ lớn nhất của một file: S3 nhận tối đa 10 000 phần; 64 GiB vẫn để phần nhỏ (~6,4 MiB) nên còn gửi lại được.
+pub(crate) const MAX_FILE_LIMIT: u64 = 64 * 1024 * 1024 * 1024;
+/// Cỡ lớn nhất của một phần, cũng là cỡ lớn nhất của một PUT lên S3 (5 GiB).
+pub(crate) const PART_MAX_LIMIT: u64 = 5 * 1024 * 1024 * 1024;
+/// Phần nhỏ nhất S3 nhận (trừ phần cuối).
+pub(crate) const S3_MIN_PART: u64 = 5 * 1024 * 1024;
+
+impl Default for Uploads {
+    fn default() -> Self {
+        Uploads {
+            part_bytes: 8 * 1024 * 1024,
+            ttl: autoxide_kernel::time::Duration::from_hours(24),
+            link_ttl: std::time::Duration::from_secs(3600),
+        }
     }
 }
 
@@ -271,7 +343,7 @@ impl FilesConfig {
         let secret_access_key =
             reader.optional_with(&AWS_SECRET_ACCESS_KEY, |raw| Ok(raw.to_owned()));
         let max_bytes =
-            reader.get_with(&MAX_BYTES, |raw| parse_in_range(raw, 1u64, 5 * 1024 * 1024 * 1024));
+            reader.get_with(&MAX_BYTES, |raw| parse_in_range(raw, 1u64, MAX_FILE_LIMIT));
         let allowed_types = reader.optional_with(&ALLOWED_TYPES, |raw| {
             raw.split(',')
                 .map(str::trim)
@@ -294,16 +366,11 @@ impl FilesConfig {
                 "must be a two-letter country code (ISO 3166-1 alpha-2), like `VN`".to_owned()
             })
         });
-        let direct_max = reader.get_with(&DIRECT_MAX_BYTES, |raw| {
-            parse_in_range(raw, 1u64, autoxide_kernel::unstable::upload::MAX_SINGLE_PUT_BYTES)
-        });
-        let direct_seconds =
-            reader.get_with(&DIRECT_UPLOAD_SECONDS, |raw| parse_in_range(raw, 60u64, 3600));
-        let session_max =
-            reader.get_with(&SESSION_MAX_BYTES, |raw| parse_in_range(raw, 1u64, SESSION_MAX_LIMIT));
-        let part_max = reader
-            .get_with(&SESSION_PART_MAX_BYTES, |raw| parse_in_range(raw, 1u64, PART_MAX_LIMIT));
-        let session_hours = reader.get_with(&SESSION_HOURS, |raw| parse_in_range(raw, 1i64, 168));
+        let part_bytes =
+            reader.get_with(&UPLOAD_PART_BYTES, |raw| parse_in_range(raw, 1u64, PART_MAX_LIMIT));
+        let upload_hours = reader.get_with(&UPLOAD_HOURS, |raw| parse_in_range(raw, 1i64, 168));
+        let link_seconds =
+            reader.get_with(&UPLOAD_LINK_SECONDS, |raw| parse_in_range(raw, 60u64, 7 * 24 * 3600));
         let scan_address = reader.optional_with(&SCAN_CLAMD_ADDRESS, |raw| {
             let address = raw.trim();
             // `host:port`, cổng là số: lỗi gõ (thiếu cổng, dán cả `tcp://`) lộ ra lúc khởi động.
@@ -318,14 +385,27 @@ impl FilesConfig {
         });
         let scan_seconds =
             reader.get_with(&SCAN_TIMEOUT_SECONDS, |raw| parse_in_range(raw, 1u64, 6 * 3600));
-        let sessions = Sessions {
-            max_bytes: session_max?,
-            part_max_bytes: part_max?,
-            ttl: autoxide_kernel::time::Duration::from_hours(session_hours?),
-        };
+        let download_seconds =
+            reader.get_with(&DOWNLOAD_LINK_SECONDS, |raw| parse_in_range(raw, 60u64, 24 * 3600));
+        let share_days =
+            reader.get_with(&SHARE_LINK_MAX_DAYS, |raw| parse_in_range(raw, 1i64, 365));
+        let thumbnail_sizes = reader.get_with(&THUMBNAIL_SIZES, parse_sizes);
+        let max_pixels =
+            reader.get_with(&THUMBNAIL_MAX_PIXELS, |raw| parse_in_range(raw, 1u64, 16384 * 16384));
         let (dir, bucket, prefix, region, endpoint) = (dir?, bucket?, prefix?, region?, endpoint?);
-        let direct =
-            Direct { max_bytes: direct_max?, ttl: std::time::Duration::from_secs(direct_seconds?) };
+        let part_bytes = part_bytes?;
+        // S3 nhận phần (trừ phần cuối) từ 5 MiB: nhỏ hơn thì tải nhiều phần hỏng lúc hoàn tất, nên báo ngay lúc khởi động.
+        if bucket.is_some() && part_bytes < S3_MIN_PART {
+            return reader.reject(
+                &UPLOAD_PART_BYTES,
+                format!("must be at least {S3_MIN_PART} when files are stored on S3"),
+            );
+        }
+        let uploads = Uploads {
+            part_bytes,
+            ttl: autoxide_kernel::time::Duration::from_hours(upload_hours?),
+            link_ttl: std::time::Duration::from_secs(link_seconds?),
+        };
         let limits = Limits { max_bytes: max_bytes?, allowed_types: allowed_types? };
         let (access_key_id, secret_access_key, country) =
             (access_key_id?, secret_access_key?, country?);
@@ -345,7 +425,12 @@ impl FilesConfig {
         };
         let scan_timeout = std::time::Duration::from_secs(scan_seconds?);
         let scan = scan_address?.map(|address| ScanConfig { address, timeout: scan_timeout });
-        Ok(FilesConfig { backend, limits, direct, sessions, scan })
+        let links = LinkLimits {
+            download_ttl: std::time::Duration::from_secs(download_seconds?),
+            share_max: autoxide_kernel::time::Duration::from_hours(share_days? * 24),
+        };
+        let thumbnails = Thumbnails { sizes: thumbnail_sizes?, max_pixels: max_pixels? };
+        Ok(FilesConfig { backend, limits, uploads, scan, links, thumbnails })
     }
 }
 
@@ -366,26 +451,34 @@ mod tests {
         let config = read(&[]).unwrap();
 
         assert_eq!(config.backend, Backend::Local { dir: PathBuf::from("data/files") });
-        assert_eq!(config.limits, Limits { max_bytes: 26_214_400, allowed_types: None });
+        assert_eq!(config.limits, Limits { max_bytes: 5_368_709_120, allowed_types: None });
         assert!(config.limits.allows("application/x-anything"));
-        assert_eq!(config.sessions, Sessions::default());
+        assert_eq!(config.uploads, Uploads::default());
         assert_eq!(config.scan, None);
-        assert!(read(&[("AUTOXIDE_FILES_SESSION_HOURS", "0")]).is_err());
-        assert!(read(&[("AUTOXIDE_FILES_SESSION_PART_MAX_BYTES", "268435457")]).is_err());
+        assert!(read(&[("AUTOXIDE_FILES_UPLOAD_HOURS", "0")]).is_err());
+        assert!(read(&[("AUTOXIDE_FILES_UPLOAD_PART_BYTES", "5368709121")]).is_err());
+        assert!(read(&[("AUTOXIDE_FILES_UPLOAD_LINK_SECONDS", "59")]).is_err());
         let custom = read(&[
-            ("AUTOXIDE_FILES_SESSION_MAX_BYTES", "100"),
-            ("AUTOXIDE_FILES_SESSION_PART_MAX_BYTES", "10"),
-            ("AUTOXIDE_FILES_SESSION_HOURS", "2"),
+            ("AUTOXIDE_FILES_UPLOAD_PART_BYTES", "10"),
+            ("AUTOXIDE_FILES_UPLOAD_HOURS", "2"),
+            ("AUTOXIDE_FILES_UPLOAD_LINK_SECONDS", "600"),
         ])
         .unwrap();
         assert_eq!(
-            custom.sessions,
-            Sessions {
-                max_bytes: 100,
-                part_max_bytes: 10,
-                ttl: autoxide_kernel::time::Duration::from_hours(2)
+            custom.uploads,
+            Uploads {
+                part_bytes: 10,
+                ttl: autoxide_kernel::time::Duration::from_hours(2),
+                link_ttl: std::time::Duration::from_secs(600),
             }
         );
+        // S3 không nhận phần dưới 5 MiB.
+        let small = read(&[
+            ("AUTOXIDE_FILES_S3_BUCKET", "b"),
+            ("AUTOXIDE_FILES_UPLOAD_PART_BYTES", "1048576"),
+        ])
+        .unwrap_err();
+        assert!(small.contains("AUTOXIDE_FILES_UPLOAD_PART_BYTES"), "{small}");
     }
 
     #[test]

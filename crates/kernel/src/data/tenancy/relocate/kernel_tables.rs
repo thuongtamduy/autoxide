@@ -36,6 +36,14 @@ pub(crate) fn kernel_relocation() -> Relocation {
         )
         .ephemeral(&[
             "kernel_user_flags",
+            // Ghi đè feature flag là thử nghiệm của riêng khách: khách tách ra bắt đầu không có, khách gộp vào bỏ.
+            "kernel_tenant_flags",
+            // Lượt nhập hàng loạt là việc tạm của khách nguồn (file xoá khi lượt xong, lượt xoá sau hạn lưu): không đi
+            // theo nhánh. Lượt đang chạy khi gộp: khách nguồn mất dòng lượt, job của nó thấy không còn lượt thì dừng —
+            // dòng đã ghi (của module đích) đi theo chính sách của module; nhập lại phần còn thiếu ở khách nhận.
+            "kernel_imports",
+            "kernel_import_chunks",
+            "kernel_import_errors",
             "kernel_approval_requests",
             "kernel_connection_status",
             "kernel_request_log",
