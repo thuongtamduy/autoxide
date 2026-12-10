@@ -41,7 +41,6 @@ mod tests;
 pub use handler::{ImportBatch, ImportContext, ImportHandler, ImportRow};
 pub(crate) use handler::{Erased, erase};
 pub(crate) use service::{IMPORT_CANCELLED, IMPORT_CREATED, IMPORT_FINISHED, IMPORTS_MANAGE};
-pub(crate) use clean::CLEAN_REASON;
 pub(crate) use wiring::{ImportSettings, Wiring};
 
 /// The type of the values of a column; the kernel checks it before the importer sees the row.

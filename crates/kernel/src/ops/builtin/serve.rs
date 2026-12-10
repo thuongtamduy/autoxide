@@ -325,7 +325,6 @@ impl KernelModule {
         }
         schedules.extend(self.sandboxes.schedules(multi));
         schedules.extend(self.plans.schedules(multi));
-        schedules.extend(self.imports.schedules());
         schedules
     }
 }

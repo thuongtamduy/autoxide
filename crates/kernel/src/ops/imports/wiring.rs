@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use crate::config::{ConfigReader, Invalid, Setting};
 use crate::error::Error;
-use crate::job::{JobRegistration, Schedule};
+use crate::job::JobRegistration;
 use crate::module::StartContext;
 use crate::privacy::{DataCategory, Keep, RetentionPolicy};
 
@@ -142,9 +142,5 @@ impl Wiring {
                 Arc::new(CleanImports { retention: self.retention() }),
             ),
         ]
-    }
-
-    pub(crate) fn schedules(&self) -> Vec<Schedule> {
-        if self.service.is_none() { Vec::new() } else { vec![super::clean::schedule()] }
     }
 }

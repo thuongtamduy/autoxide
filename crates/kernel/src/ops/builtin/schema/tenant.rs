@@ -346,9 +346,9 @@ fn imports(plan: &mut Plan) {
     plan.create_index(
         Index::new("kernel_imports_creator_idx").on("kernel_imports", ["tenant_id", "created_by", "id"]),
     );
-    // Job dọn hằng ngày quét mọi khách tìm lượt quá hạn lưu.
+    // Job dọn của khách tìm lượt quá hạn lưu.
     plan.create_index(
-        Index::new("kernel_imports_updated_sweep_idx").on("kernel_imports", ["updated_at", "id"]),
+        Index::new("kernel_imports_updated_idx").on("kernel_imports", ["tenant_id", "updated_at", "id"]),
     );
     // `kernel_import_chunks`: File của lượt nhập, cắt thành khối; xoá khi lượt kết thúc.
     plan.create_table(

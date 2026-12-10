@@ -331,10 +331,9 @@ impl Module for KernelModule {
         .tenant_settings([crate::tenancy::PUBLIC_URL, crate::tenancy::sandbox::WEBHOOK_URLS])
         .navigation(navigation())
         // Nhập hàng loạt: file nhận thẳng trong thân request tới `AUTOXIDE_IMPORT_MAX_BYTES`; lượt và lỗi dòng giữ
-        // `AUTOXIDE_IMPORT_RETENTION_DAYS` ngày; job dọn hằng ngày quét mọi khách của một database.
+        // `AUTOXIDE_IMPORT_RETENTION_DAYS` ngày (job dọn theo từng khách, tự hoãn mỗi ngày).
         .body_limits(self.imports.body_limits())
         .retention(self.imports.retention_policies())
-        .cross_tenant([crate::ops::imports::CLEAN_REASON])
         // Lịch phụ thuộc tên miền riêng và kho file: manifest được đọc lại sau `start`.
         .schedules(self.schedules())
     }

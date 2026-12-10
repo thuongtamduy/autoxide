@@ -495,6 +495,9 @@ impl ImportService {
             ..EnqueueOptions::default().unique_key(format!("import:{}", row.id))
         };
         self.jobs.enqueue(&transaction, tenant, &job, options).await?;
+        // Job dọn lượt cũ của khách (một job mỗi khách, tự hoãn mỗi ngày): xếp với lượt đầu tiên.
+        let clean = super::clean::CleanTenantImports::default();
+        self.jobs.enqueue(&transaction, tenant, &clean, super::clean::options()).await?;
         let event = ImportCreated {
             import_id: row.id,
             importer: row.importer.clone(),
