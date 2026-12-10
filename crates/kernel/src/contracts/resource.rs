@@ -100,7 +100,7 @@ pub struct Resource {
     pub locale: Option<String>,
     /// Users who "own" the object (e.g. the author), to notify them when needed.
     pub owner_user_ids: Vec<Uuid>,
-    /// Representative image (ID in the `media` library), when there is one. The asker checks itself whether the image is public.
+    /// Representative image (ID of a file in `files`), when there is one. The asker checks itself whether the image is public.
     pub image: Option<Uuid>,
 }
 

@@ -24,9 +24,9 @@ use crate::storage::Storage;
 /// ```
 /// use autoxide_kernel::tenancy::CrossTenant;
 ///
-/// /// The nightly job that expires unpaid orders of every tenant.
-/// const EXPIRE_UNPAID: CrossTenant =
-///     CrossTenant::new("orders.expire_unpaid", "Expire unpaid orders of every tenant.");
+/// /// The nightly job that empties the notes trash of every tenant.
+/// const PURGE_TRASH: CrossTenant =
+///     CrossTenant::new("notes.purge_trash", "Empty the notes trash of every tenant.");
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct CrossTenant {
@@ -371,7 +371,7 @@ mod tests {
     #[test]
     fn ly_do_phai_mang_ten_module_co_cau_va_khong_trung() {
         assert!(reason_problems("notes", &[GOOD]).is_empty());
-        let wrong = CrossTenant::new("orders.sweep", "x");
+        let wrong = CrossTenant::new("other.sweep", "x");
         assert_eq!(reason_problems("notes", &[wrong]).len(), 1);
         let bare = CrossTenant::new("notes", "x");
         assert_eq!(reason_problems("notes", &[bare]).len(), 1);

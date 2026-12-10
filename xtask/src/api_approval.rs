@@ -51,17 +51,13 @@ const RISKY_OPERATIONS: &[(&str, &str)] = &[
     // đăng nhập làm được — miễn trong xtask/approval-allow.txt; giữ ở đây để bỏ chặn phiên thì gate đòi duyệt).
     ("post", "/api/v1/auth/oidc-providers"),
     ("patch", "/api/v1/auth/oidc-providers/{id}"),
-    // Bút toán tay vào sổ cái.
-    ("post", "/api/v1/ledger/entries"),
-    // Duyệt chênh lệch tiền mặt của ca thu ngân.
-    ("post", "/api/v1/orders/pos/shifts/{id}/approve"),
 ];
 
 /// Đoạn cuối đường dẫn của lệnh ghi (không phải `DELETE`) bị coi là rủi ro: chạm tiền, xoá hay không hoàn tác được.
 const RISKY: &[&str] = &[
     "adjust",
     "adjustments",
-    // Bước duyệt của quy trình (đổi giá, KYC, tham gia khuyến mãi, lượt chạy tự động, API key): agent duyệt thay người
+    // Bước duyệt của quy trình (thành viên chờ duyệt, lượt chạy tự động, API key): agent duyệt thay người
     // là bỏ qua chính bước kiểm của người.
     "approve",
     "cancel",

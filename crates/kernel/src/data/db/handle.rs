@@ -253,7 +253,7 @@ impl<A: Access> Tx<A> {
     /// Locks by name until the transaction ends, when there is no stable row to lock (Postgres advisory lock;
     /// SQLite: a write transaction already holds the whole database). On a tenant handle the name is prefixed
     /// with the tenant, so two tenants never wait on each other. Prefix `key` with the module
-    /// (`catalog.similar:<…>`).
+    /// (`notes.rename:<…>`).
     pub async fn lock_key(&self, key: &str) -> Result<(), Error> {
         let key = match self.access.tenant() {
             Some(tenant) => format!("{tenant}:{key}"),

@@ -305,8 +305,8 @@ mod tests {
         let vars = HashMap::from([("step0".to_owned(), json!({"body": {"id": "x1", "n": 3}}))]);
         assert_eq!(fill(&json!("{{step0/body/n}}"), &vars).unwrap(), json!(3));
         assert_eq!(
-            fill_str("/menus/{{step0/body/id}}?n={{step0/body/n}}", &vars).unwrap(),
-            "/menus/x1?n=3"
+            fill_str("/notes/{{step0/body/id}}?n={{step0/body/n}}", &vars).unwrap(),
+            "/notes/x1?n=3"
         );
         assert!(fill(&json!("{{step1/body}}"), &vars).is_err());
     }

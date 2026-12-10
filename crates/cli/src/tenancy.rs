@@ -97,7 +97,7 @@ mod tests {
 
     const ENTITY: &str = r#"
 #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-#[sea_orm(table_name = "shop_item")]
+#[sea_orm(table_name = "notes_item")]
 pub struct Model {
     #[sea_orm(primary_key, auto_increment = false)]
     pub id: Uuid,
@@ -107,13 +107,13 @@ pub struct Model {
 
     #[test]
     fn entity_thieu_tenant_id_bi_chan_tru_khi_duoc_mien() {
-        let found = check_source("shop/src/entity.rs", ENTITY, &[]);
+        let found = check_source("notes/src/entity.rs", ENTITY, &[]);
         assert_eq!(found.len(), 1);
-        assert_eq!(found[0].location, "shop/src/entity.rs:3");
+        assert_eq!(found[0].location, "notes/src/entity.rs:3");
         let with =
             ENTITY.replace("pub title: String,", "pub tenant_id: Uuid,\n    pub title: String,");
         assert!(check_source("f", &with, &[]).is_empty());
-        assert!(check_source("f", ENTITY, &["shop_item".to_owned()]).is_empty());
+        assert!(check_source("f", ENTITY, &["notes_item".to_owned()]).is_empty());
     }
 
     #[test]

@@ -81,7 +81,7 @@ fn span_duoc_gui_toi_collector_va_noi_vao_trace_cua_ben_goi() {
     // Số đo ghi vào meter đi tới `/v1/metrics` (cầu nối từ macro `metrics` có test riêng trong `src`).
     telemetry::otlp_meter()
         .unwrap()
-        .u64_counter("orders_created_total")
+        .u64_counter("notes_created_total")
         .build()
         .add(2, &[opentelemetry::KeyValue::new("channel", "web")]);
 
@@ -101,8 +101,8 @@ fn span_duoc_gui_toi_collector_va_noi_vao_trace_cua_ben_goi() {
         use tracing_opentelemetry::OpenTelemetrySpanExt;
         let span = tracing::info_span!(
             "checkout",
-            "http.route" = "/api/v1/orders",
-            "otel.name" = "POST /api/v1/orders",
+            "http.route" = "/api/v1/notes",
+            "otel.name" = "POST /api/v1/notes",
         );
         span.set_parent(remote).unwrap();
         let _inside = span.enter();
@@ -123,7 +123,7 @@ fn span_duoc_gui_toi_collector_va_noi_vao_trace_cua_ben_goi() {
     assert!(contains(&log_bodies, b"order_count"));
     // Số đo: tên, nhãn, tên dịch vụ.
     let metric_bodies: Vec<u8> = metrics.lock().unwrap().concat();
-    assert!(contains(&metric_bodies, b"orders_created_total"), "collector received no metric");
+    assert!(contains(&metric_bodies, b"notes_created_total"), "collector received no metric");
     assert!(contains(&metric_bodies, b"channel"));
     assert!(contains(&metric_bodies, b"autoxide-test"));
 
@@ -133,10 +133,10 @@ fn span_duoc_gui_toi_collector_va_noi_vao_trace_cua_ben_goi() {
     // Thân là protobuf nhị phân; tên span, tên dịch vụ và thuộc tính nằm nguyên
     // dạng chữ bên trong.
     // Tên span theo semantic conventions (`otel.name`) và phiên bản dịch vụ.
-    assert!(contains(&all, b"POST /api/v1/orders"));
+    assert!(contains(&all, b"POST /api/v1/notes"));
     assert!(contains(&all, b"service.version"));
     assert!(contains(&all, b"autoxide-test"));
-    assert!(contains(&all, b"/api/v1/orders"));
+    assert!(contains(&all, b"/api/v1/notes"));
     // Span mang trace id của bên gọi (16 byte nhị phân).
     let trace_bytes: Vec<u8> = (0..16)
         .map(|index| u8::from_str_radix(&trace_id[index * 2..index * 2 + 2], 16).unwrap())

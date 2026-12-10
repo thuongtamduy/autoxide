@@ -1,8 +1,8 @@
 # Writing a provider adapter
 
-An adapter connects Autoxide to one outside service: an SMS provider, a push service, a payment
-gateway, a carrier. The kernel publishes the contracts for SMS and push (`SmsSender`, `WebPushSender`,
-`MobilePushSender`) and mail (`Mailer`); a contract for anything else (payments, shipping…) is published
+An adapter connects Autoxide to one outside service: an SMS provider, a push service, a
+storage service, a partner API. The kernel publishes the contracts for SMS and push (`SmsSender`, `WebPushSender`,
+`MobilePushSender`) and mail (`Mailer`); a contract for anything else (a partner API of your product) is published
 by a module of your own. The core ships no adapter for SMS or push, so you write the ones your product
 needs, in your own repository ([writing a module](writing-a-module.md)). This guide is for developers who add one. Every
 adapter is built the same way, so that a tenant sets up any of them with the same API.
@@ -90,15 +90,15 @@ use autoxide_kernel::provider::{Target, http_client, send};
 
 let client = http_client(Duration::from_secs(15), Target::Fixed)?;
 let request = client
-    .post(format!("{}/v1/orders", self.base_url))
+    .post(format!("{}/v1/messages", self.base_url))
     .bearer_auth(key.as_str())
     .header("content-type", "application/json")
     .body(serde_json::to_vec(&body).map_err(Error::internal)?);
-let reply = send(request, "acme", "create_order")
+let reply = send(request, "acme", "send_message")
     .await
-    .map_err(|_| payment::provider_unavailable())?;
+    .map_err(|_| errors::provider_unavailable())?;
 if !reply.is_success() {
-    return Err(payment::provider_rejected("…the partner's documented error code…"));
+    return Err(errors::provider_rejected("…the partner's documented error code…"));
 }
 ```
 
@@ -107,9 +107,8 @@ counts calls in `kernel_provider_calls_total`. The provider's own address is not
 declare it as an operator setting (`AUTOXIDE_<NAME>_API_URL`, with the provider's production address
 as the default) so tests and sandboxes can point it elsewhere.
 
-Send the id Autoxide gives you (`payment_id`, `document_id`, `reference`…) as the provider's own
-idempotency or merchant reference, so a retried call does not create a second payment, parcel,
-message or invoice.
+Send the id Autoxide gives you (`message_id`, `reference`…) as the provider's own idempotency
+reference, so a retried call does not send a second message or create a second record.
 
 Register a `ConnectionProbe` (`context.contribute::<dyn ConnectionProbe>(…)`) that makes one cheap authenticated call, so
 the tenant can test the account from the settings page. Report each use with
@@ -128,19 +127,19 @@ use autoxide_kernel::provider::{WebhookAck, WebhookEndpoint, constant_time_eq, h
 // In `Module::start`: the tenant then finds its address in `GET /api/v1/kernel/connections/webhooks`.
 accounts.register_webhook(WebhookEndpoint::new(
     "acme.connection.api",
-    "/api/v1/payments/webhooks/acme",
+    "/api/v1/messaging/webhooks/acme",
     "Paste into Acme dashboard > Webhooks > Endpoint URL.",
 ));
 
 // In the trait:
 async fn verify_signed(&self, tenant: TenantId, headers: &Headers, body: &[u8])
-    -> Result<GatewayNotification, Error> {
+    -> Result<DeliveryReport, Error> {
     let tenant = self.accounts.tenant(tenant).await?;
     let secret = self.accounts.require(&tenant, &WEBHOOK_SECRET).await?;
     let wanted = hex(&hmac_sha256(secret.as_str().as_bytes(), body)); // on the RAW body
     let given = headers.get("x-acme-signature").unwrap_or("");
     if !constant_time_eq(wanted.as_bytes(), given.as_bytes()) {
-        return Err(payment::signature_invalid());
+        return Err(errors::signature_invalid());
     }
     // …only now read the body…
 }
@@ -157,7 +156,7 @@ fn webhook_ack(&self) -> Option<WebhookAck> {
   connected safely; do not accept unauthenticated notifications.
 
 The module that uses the contract owns the receiving route, of the shape
-`POST /api/v1/<module>/webhooks/{provider}/{hook}` (in the example above, a `payments` module of your
+`POST /api/v1/<module>/webhooks/{provider}/{hook}` (in the example above, a `messaging` module of your
 own), and resolves the tenant with `ProviderAccounts::resolve_webhook`.
 
 ### The webhook address in a request
@@ -183,7 +182,7 @@ reaches a real adapter at all: the kernel gives it the simulated partners.
 use autoxide_testkit::{FakeProviderServer, TestApp, TestDatabase};
 
 let server = FakeProviderServer::start().await.unwrap();
-server.reply("POST", "/v1/orders", 200, json!({"id": "A1"}));
+server.reply("POST", "/v1/messages", 200, json!({"id": "A1"}));
 let app = TestApp::builder(test)
     .setting("AUTOXIDE_ACME_API_URL", server.url())
     .tenant("one")

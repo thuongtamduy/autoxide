@@ -1,9 +1,9 @@
 # Viết một bộ nối nhà cung cấp
 
-Bộ nối (adapter) nối Autoxide với một dịch vụ bên ngoài: nhà cung cấp SMS, dịch vụ thông báo đẩy, cổng
-thanh toán, hãng vận chuyển. Hướng dẫn này dành cho người phát triển thêm một bộ nối. Kernel công bố hợp đồng
+Bộ nối (adapter) nối Autoxide với một dịch vụ bên ngoài: nhà cung cấp SMS, dịch vụ thông báo đẩy, dịch
+vụ lưu trữ, API của một đối tác. Hướng dẫn này dành cho người phát triển thêm một bộ nối. Kernel công bố hợp đồng
 cho SMS và thông báo đẩy (`SmsSender`, `WebPushSender`, `MobilePushSender`) và mail (`Mailer`); hợp đồng cho
-thứ khác (thanh toán, vận chuyển…) do module của bạn công bố. Core không kèm bộ nối nào cho SMS hay thông báo
+thứ khác (API đối tác của sản phẩm bạn) do module của bạn công bố. Core không kèm bộ nối nào cho SMS hay thông báo
 đẩy, nên bạn tự viết bộ nối sản phẩm của bạn cần, ở repo riêng ([viết module](writing-a-module.vi.md)).
 Mọi bộ nối dựng cùng một cách, để khách cài bộ nối nào cũng bằng cùng một API.
 
@@ -88,15 +88,15 @@ use autoxide_kernel::provider::{Target, http_client, send};
 
 let client = http_client(Duration::from_secs(15), Target::Fixed)?;
 let request = client
-    .post(format!("{}/v1/orders", self.base_url))
+    .post(format!("{}/v1/messages", self.base_url))
     .bearer_auth(key.as_str())
     .header("content-type", "application/json")
     .body(serde_json::to_vec(&body).map_err(Error::internal)?);
-let reply = send(request, "acme", "create_order")
+let reply = send(request, "acme", "send_message")
     .await
-    .map_err(|_| payment::provider_unavailable())?;
+    .map_err(|_| errors::provider_unavailable())?;
 if !reply.is_success() {
-    return Err(payment::provider_rejected("…the partner's documented error code…"));
+    return Err(errors::provider_rejected("…the partner's documented error code…"));
 }
 ```
 
@@ -105,8 +105,8 @@ if !reply.is_success() {
 khách: khai nó là cấu hình của người vận hành (`AUTOXIDE_<TÊN>_API_URL`, mặc định là địa chỉ production
 của nhà cung cấp) để test và sandbox trỏ đi chỗ khác được.
 
-Gửi ID Autoxide đưa (`payment_id`, `document_id`, `reference`…) làm mã chống trùng hay mã của merchant ở
-nhà cung cấp, để gọi lại không tạo thêm một thanh toán, một kiện hàng, một tin nhắn hay một hoá đơn.
+Gửi ID Autoxide đưa (`message_id`, `reference`…) làm mã chống trùng ở nhà cung cấp, để gọi lại
+không gửi thêm một tin nhắn hay tạo thêm một bản ghi.
 
 Đăng ký một `ConnectionProbe` (`context.contribute::<dyn ConnectionProbe>(…)`) gọi một lời gọi rẻ có xác thực, để khách thử
 tài khoản từ trang cài đặt. Báo mỗi lần dùng bằng `context.kernel::<ConnectionStatus>()?.record(…)`; câu báo không
@@ -124,19 +124,19 @@ use autoxide_kernel::provider::{WebhookAck, WebhookEndpoint, constant_time_eq, h
 // In `Module::start`: the tenant then finds its address in `GET /api/v1/kernel/connections/webhooks`.
 accounts.register_webhook(WebhookEndpoint::new(
     "acme.connection.api",
-    "/api/v1/payments/webhooks/acme",
+    "/api/v1/messaging/webhooks/acme",
     "Paste into Acme dashboard > Webhooks > Endpoint URL.",
 ));
 
 // In the trait:
 async fn verify_signed(&self, tenant: TenantId, headers: &Headers, body: &[u8])
-    -> Result<GatewayNotification, Error> {
+    -> Result<DeliveryReport, Error> {
     let tenant = self.accounts.tenant(tenant).await?;
     let secret = self.accounts.require(&tenant, &WEBHOOK_SECRET).await?;
     let wanted = hex(&hmac_sha256(secret.as_str().as_bytes(), body)); // on the RAW body
     let given = headers.get("x-acme-signature").unwrap_or("");
     if !constant_time_eq(wanted.as_bytes(), given.as_bytes()) {
-        return Err(payment::signature_invalid());
+        return Err(errors::signature_invalid());
     }
     // …only now read the body…
 }
@@ -153,7 +153,7 @@ fn webhook_ack(&self) -> Option<WebhookAck> {
   được; không nhận thông báo không xác thực.
 
 Module dùng hợp đồng giữ route nhận, dạng `POST /api/v1/<module>/webhooks/{provider}/{hook}` (ở ví dụ
-trên là một module `payments` của bạn), và tìm khách bằng `ProviderAccounts::resolve_webhook`.
+trên là một module `messaging` của bạn), và tìm khách bằng `ProviderAccounts::resolve_webhook`.
 
 ### Địa chỉ webhook trong request
 
@@ -177,7 +177,7 @@ nó các đối tác giả lập.
 use autoxide_testkit::{FakeProviderServer, TestApp, TestDatabase};
 
 let server = FakeProviderServer::start().await.unwrap();
-server.reply("POST", "/v1/orders", 200, json!({"id": "A1"}));
+server.reply("POST", "/v1/messages", 200, json!({"id": "A1"}));
 let app = TestApp::builder(test)
     .setting("AUTOXIDE_ACME_API_URL", server.url())
     .tenant("one")

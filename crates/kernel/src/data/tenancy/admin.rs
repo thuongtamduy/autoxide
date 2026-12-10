@@ -139,10 +139,13 @@ pub fn require_platform(principal: &Principal) -> Result<(), Error> {
 
 mod list;
 mod placement_list;
+mod provision;
 #[cfg(test)]
 mod provision_tests;
 mod rest;
 pub(crate) mod view;
+pub(crate) use provision::PROVISION_LEASE;
+use provision::PROVISION_RENEW;
 pub(crate) use rest::{routes, tools};
 use view::describe;
 pub(super) use view::describe_placement;
@@ -251,24 +254,6 @@ fn now() -> Timestamp {
     Timestamp::now()
 }
 
-/// How long a provisioning stamp (`updated_at` of a `provisioning` tenant) keeps an erasure away: longer than any
-/// seeding; a provisioning that stopped can be erased once it has passed.
-pub(crate) const PROVISION_LEASE: std::time::Duration = std::time::Duration::from_secs(600);
-
-/// How often a provisioning renews its stamp while seeding: well under [`PROVISION_LEASE`], so a live provisioning
-/// never looks stopped however long its seeding takes.
-const PROVISION_RENEW: std::time::Duration = std::time::Duration::from_secs(120);
-
-/// What renewing a provisioning lease found.
-enum Renewed {
-    /// Still provisioning: stamped again.
-    Held,
-    /// Provisioned meanwhile (another provisioning finished).
-    Active,
-    /// Set aside or otherwise no longer provisioning: the refusal.
-    Refused(Error),
-}
-
 pub(super) fn is_slug(slug: &str) -> bool {
     (1..=63).contains(&slug.len())
         && !slug.starts_with('-')
@@ -354,104 +339,6 @@ impl TenantAdmin {
             .one()
             .await?
             .ok_or_else(|| errors::tenant_not_found(&id.to_string()))
-    }
-
-    /// Stamps `updated_at` of tenant `row` while it is still `provisioning` and unchanged since `row` was read: the
-    /// provisioning lease an erasure respects ([`PROVISION_LEASE`]). Changed meanwhile (set aside to be erased):
-    /// the refusal of [`Self::provisioned`] for its current status.
-    async fn hold_provisioning(&self, row: &TenantRow) -> Result<TenantRow, Error> {
-        let at = now();
-        let tx = plane(self.control()).begin_write().await?;
-        let held = tx
-            .update::<TenantRow>()
-            .set(TenantRow::UPDATED_AT, at)
-            .filter(TenantRow::ID.eq(row.id))
-            .filter(TenantRow::STATUS.eq(TenantStatus::Provisioning.as_str().to_owned()))
-            .filter(TenantRow::UPDATED_AT.eq(row.updated_at))
-            .exec()
-            .await?;
-        tx.commit().await?;
-        if held == 0 {
-            let now = self.latest(row.id).await?;
-            if now.status == TenantStatus::Provisioning.as_str() {
-                // Một lượt dựng khác vừa đóng dấu cùng lúc: lượt này không bắt đầu (lượt bắt đầu sau lúc đó vẫn có thể
-                // chạy chồng — gieo chạy lại an toàn).
-                return Err(errors::tenant_status_locked(
-                    &now.status,
-                    TenantStatus::Active.as_str(),
-                ));
-            }
-            self.provisioned(now).await?;
-            return Err(Error::internal("tenant provisioned meanwhile"));
-        }
-        Ok(TenantRow { updated_at: at, ..row.clone() })
-    }
-
-    /// Runs `work` while renewing the provisioning stamp of tenant `id` every `provision_renew`: an erasure waits for
-    /// a live provisioning however long it takes. A renewal that finds the tenant set aside (to be erased) stops
-    /// `work` and returns the refusal of [`Self::provisioned`]; one that fails for another reason (database busy) is
-    /// retried at the next tick — the lease lasts several ticks.
-    //
-    // `select!` chạy song song cả hai: `work` vẫn được chạy tiếp trong lúc lần làm mới chờ kết nối ghi (SQLite chỉ có
-    // một kết nối ghi — dừng `work` lúc nó đang giữ transaction thì lần làm mới chờ mãi). `work` xong thì trả kết quả;
-    // lần làm mới thấy khách bị bỏ dở thì bỏ (drop) `work` — huỷ nó, transaction đang mở của nó tự rollback.
-    async fn renewing<T>(
-        &self,
-        id: Uuid,
-        work: impl Future<Output = Result<T, Error>>,
-    ) -> Result<T, Error> {
-        let renew = async {
-            loop {
-                tokio::time::sleep(self.provision_renew).await;
-                match self.renew_provisioning(id).await {
-                    Ok(Renewed::Held) => {}
-                    // Lượt dựng khác vừa xong: không còn gì để giữ; chờ `work` xong (gieo chạy lại an toàn).
-                    Ok(Renewed::Active) => std::future::pending::<()>().await,
-                    Ok(Renewed::Refused(error)) => return Err::<T, Error>(error),
-                    Err(error) => {
-                        tracing::warn!(tenant_id = %id, code = error.code(), "renewing a provisioning lease failed; retrying");
-                    }
-                }
-            }
-        };
-        tokio::select! {
-            done = work => done,
-            failed = renew => failed,
-        }
-    }
-
-    /// Stamps `updated_at` of tenant `id` again while it is still `provisioning` (whoever stamped it last: a `PATCH`
-    /// of its name, or another provisioning of it, does not stop this one — seeding is safe to run again).
-    async fn renew_provisioning(&self, id: Uuid) -> Result<Renewed, Error> {
-        let tx = plane(self.control()).begin_write().await?;
-        let held = tx
-            .update::<TenantRow>()
-            .set(TenantRow::UPDATED_AT, now())
-            .filter(TenantRow::ID.eq(id))
-            .filter(TenantRow::STATUS.eq(TenantStatus::Provisioning.as_str().to_owned()))
-            .exec()
-            .await?;
-        tx.commit().await?;
-        if held > 0 {
-            return Ok(Renewed::Held);
-        }
-        Ok(match self.provisioned(self.latest(id).await?).await {
-            Ok(_) => Renewed::Active,
-            Err(refused) => Renewed::Refused(refused),
-        })
-    }
-
-    /// `None`: tenant `row` is still provisioning. An active tenant is already provisioned (returned as is); any other
-    /// status is refused (deleted / merged: final; suspended, maintenance…: set aside, never activated by provisioning).
-    async fn provisioned(&self, row: TenantRow) -> Result<Option<Tenant>, Error> {
-        match TenantStatus::parse(&row.status) {
-            Some(TenantStatus::Provisioning) => Ok(None),
-            Some(TenantStatus::Active) => Ok(Some(self.describe(row).await?)),
-            Some(TenantStatus::Deleted | TenantStatus::Merged) => {
-                Err(errors::tenant_status_final(&row.status))
-            }
-            _ => Err(errors::tenant_status_locked(&row.status, TenantStatus::Active.as_str())),
-        }
     }
 
     async fn find(&self, id: Uuid) -> Result<TenantRow, Error> {
@@ -559,96 +446,6 @@ impl TenantAdmin {
         self.provision_id(actor, id).await
     }
 
-    /// Reprovisions tenant `id_or_slug` that is `provisioning` (safe to rerun; an `active` tenant is seeded again
-    /// and stays active). Any other status is refused: `tenant_status_final` (deleted, merged) or `tenant_status_locked`.
-    pub async fn provision(&self, actor: Actor, id_or_slug: &str) -> Result<Tenant, Error> {
-        let row = match id_or_slug.parse::<Uuid>() {
-            Ok(id) => self.latest(id).await?,
-            Err(_) => self.find_slug(id_or_slug).await?,
-        };
-        self.provision_id(actor, row.id).await
-    }
-
-    async fn provision_id(&self, actor: Actor, id: Uuid) -> Result<Tenant, Error> {
-        let tenant_id = TenantId::from_uuid(id);
-        self.registry.invalidate(tenant_id);
-        // Chỉ khách đang dựng hay đã dựng xong mới gieo dữ liệu: khách đã xoá / đã gộp / bị
-        // bỏ dở (tạm khoá để xoá hẳn) thì dòng mới của nó không còn ai xoá. Đọc bản vừa commit (quyết định một lần ghi).
-        // Khách đã dựng xong (`active`) thì gieo lại được (seed chạy lại an toàn), như trước.
-        let before = self.latest(id).await?;
-        self.provisioned(before.clone()).await?;
-        // Khách đang dựng: giữ "lease" (đóng dấu `updated_at`, làm mới định kỳ trong lúc gieo) — xoá hẳn không bỏ
-        // dở khách có dấu mới (`PROVISION_LEASE`), và lượt dựng không chạy tiếp khi khách đã bị bỏ dở.
-        let provisioning = before.status == TenantStatus::Provisioning.as_str();
-        if provisioning {
-            self.hold_provisioning(&before).await?;
-        }
-        let context = self.registry.tenant(tenant_id).await?;
-        let seeding = self.seeds.seed_tenant(&self.registry, &context, |_, error| error);
-        if provisioning {
-            self.renewing(id, seeding).await?;
-        } else {
-            seeding.await?;
-        }
-        let row = self.latest(id).await?;
-        let row = match self.provisioned(row.clone()).await? {
-            Some(done) => return Ok(done),
-            None => row,
-        };
-        // Gieo xong: đóng dấu lại trước khi tạo khoá (có thể gọi nhà cung cấp khoá qua mạng).
-        let row = self.hold_provisioning(&row).await?;
-        // Có kho khoá thì khách mới có tenant key ngay (không phải chạy lại `autoxide keys init`), trước khi phục vụ.
-        // Gọi ngoài transaction ghi; chạy lại `provision` an toàn (không bao giờ thay khoá đã ghi nhận).
-        if let Some(keys) = self.data_keys()
-            && keys.store().is_some()
-        {
-            keys.init_tenant(context.database(), tenant_id).await?;
-        }
-        let row = TenantRow {
-            status: TenantStatus::Active.as_str().to_owned(),
-            updated_at: now(),
-            ..row
-        };
-        let tx = plane(self.control()).begin_write().await?;
-        // Chỉ khi khách vẫn `provisioning`: bị tạm khoá rồi xoá hẳn trong lúc tạo khoá thì không ghi đè thành `active`.
-        let activated = tx
-            .update::<TenantRow>()
-            .set(TenantRow::STATUS, row.status.clone())
-            .set(TenantRow::UPDATED_AT, row.updated_at)
-            .filter(TenantRow::ID.eq(id))
-            .filter(TenantRow::STATUS.eq(TenantStatus::Provisioning.as_str().to_owned()))
-            .exec()
-            .await?;
-        tx.commit().await?;
-        self.registry.invalidate(tenant_id);
-        if activated == 0 {
-            // Trạng thái đổi giữa chừng (khách bị bỏ dở để xoá hẳn): báo lỗi, không coi là đã dựng xong.
-            let now = self.latest(id).await?;
-            return match self.provisioned(now).await? {
-                Some(done) => Ok(done),
-                None => Err(Error::internal("tenant still provisioning after activation")),
-            };
-        }
-        let tenant = self.describe(row).await?;
-        let context = self.registry.tenant(tenant_id).await?;
-        let event = TenantCreated(TenantChanged {
-            before: None,
-            after: Some(tenant.clone()),
-            reason: None,
-        });
-        self.outbox
-            .record(
-                &crate::db::Raw::of(context.database().write()),
-                &context,
-                actor,
-                Some(subject(id)),
-                &event,
-            )
-            .await?;
-        tracing::info!(tenant_id = %id, "tenant provisioned");
-        Ok(tenant)
-    }
-
     /// Changes the name, status (`active` / `suspended`) or read-only flag of tenant `id`.
     pub async fn update(
         &self,
@@ -657,11 +454,13 @@ impl TenantAdmin {
         changes: TenantChanges,
         expected: Option<Timestamp>,
     ) -> Result<Tenant, Error> {
-        let row = self.find(id).await?;
-        // Trạng thái cuối: dữ liệu đã xoá hay đã sang khách nhận khi gộp — mở lại thì khách "sống" mà không có dữ
-        // liệu (hay hai khách cùng giữ một dữ liệu); đổi tên, chỉ đọc cũng không còn nghĩa.
+        // Bản vừa commit (không phải bản sao có thể trễ): trạng thái đọc ở đây quyết định có được ghi không.
+        let row = self.latest(id).await?;
+        // Trạng thái cuối: dữ liệu đã xoá, đã sang khách nhận khi gộp, hay khách dựng dở đã bị bỏ để xoá hẳn — mở lại
+        // thì khách "sống" mà không có dữ liệu (hay hai khách cùng giữ một dữ liệu); đổi tên, chỉ đọc cũng không còn
+        // nghĩa.
         let current = TenantStatus::parse(&row.status);
-        if matches!(current, Some(TenantStatus::Deleted | TenantStatus::Merged)) {
+        if current.is_some_and(TenantStatus::is_final) {
             return Err(errors::tenant_status_final(&row.status));
         }
         if expected.is_some_and(|expected| expected != row.updated_at) {
@@ -730,19 +529,33 @@ impl TenantAdmin {
         if let Some(read_only) = changes.read_only {
             update = update.set(TenantRow::READ_ONLY, read_only);
         }
-        // Đúng phiên bản đã đọc (ghi trong điều kiện `UPDATE`): hai người sửa cùng lúc không đè nhau.
-        let updated = update
+        // Đúng bản đã đọc (ghi trong điều kiện `UPDATE`): hai người sửa cùng lúc không đè nhau (`before` của event là
+        // đúng bản bị ghi đè), và khách vừa bị gộp / xoá / bỏ dở giữa lúc đọc và lúc ghi không bị mở lại. So các trường
+        // lệnh này đổi được cùng trạng thái (đổi placement, khách cha đi kèm trạng thái `moving` / `maintenance`), không
+        // so `updated_at`: lượt dựng làm mới lease chỉ đổi `updated_at` — một lần sửa tên lúc khách đang dựng không
+        // được thua nó. Có `If-Match` thì so cả `updated_at` (người gọi đòi đúng phiên bản đó).
+        let mut update = update
             .filter(TenantRow::ID.eq(id))
-            .filter(TenantRow::UPDATED_AT.eq(before.updated_at))
-            .exec()
-            .await?;
+            .filter(TenantRow::STATUS.eq(row.status.clone()))
+            .filter(TenantRow::NAME.eq(row.name.clone()))
+            .filter(TenantRow::READ_ONLY.eq(row.read_only));
+        if expected.is_some() {
+            update = update.filter(TenantRow::UPDATED_AT.eq(row.updated_at));
+        }
+        let updated = update.exec().await?;
         tx.commit().await?;
         if updated == 0 {
+            // Thua cuộc đua: khách vừa thành trạng thái cuối (gộp, xoá hẳn, bỏ dở) thì nói rõ, không chỉ "đã đổi".
+            let now = self.latest(id).await?;
+            if TenantStatus::parse(&now.status).is_some_and(TenantStatus::is_final) {
+                return Err(errors::tenant_status_final(&now.status));
+            }
             return Err(crate::version::changed());
         }
         let tenant_id = TenantId::from_uuid(id);
         self.registry.invalidate(tenant_id);
-        let after = self.get(&id.to_string()).await?;
+        // Bản vừa commit (không phải bản sao có thể trễ): kết quả và `after` của event là bản vừa ghi.
+        let after = self.describe(self.latest(id).await?).await?;
         let context = self.registry.tenant(tenant_id).await?;
         let event = TenantUpdated(TenantChanged {
             before: Some(before),

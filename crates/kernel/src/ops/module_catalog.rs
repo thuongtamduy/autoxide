@@ -334,7 +334,7 @@ pub(crate) struct ModuleTool {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 pub(crate) struct ModuleResource {
     /// Full URI, `autoxide://<module>/<path>`.
-    #[schema(example = "autoxide://content/guide")]
+    #[schema(example = "autoxide://notes/guide")]
     uri: String,
     name: String,
     description: String,
@@ -349,7 +349,7 @@ pub(crate) struct ModuleResource {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 pub(crate) struct ModulePrompt {
     /// Full prompt name, `<module>.<prompt>`.
-    #[schema(example = "content.draft_post")]
+    #[schema(example = "notes.summarize_note")]
     name: String,
     description: String,
     arguments: Vec<ModulePromptArgument>,

@@ -6646,7 +6646,7 @@ type Mutation {
 		"""
 		id: String!,
 		"""
-		Name of the setting, `<module>.<key>`, e.g. `comments.max_links`.
+		Name of the setting, `<module>.<key>`, e.g. `mail.connection.smtp.url`.
 		"""
 		name: String!,
 		"""
@@ -6678,7 +6678,7 @@ type Mutation {
 	Requires `kernel.plans.manage` and an account of the platform tenant. Replaces the tenant's plan and its own
 	levels (`limits`, replacing the plan's for the keys listed), then counts what the tenant already uses. Takes
 	effect at once on this server, on the others within `AUTOXIDE_TENANCY_CACHE_SECONDS`. The platform tenant
-	cannot be put on a plan.
+	cannot be put on a plan, nor a tenant that is deleted, merged into another or set aside to be deleted.
 	
 	REST: `PUT /api/v1/kernel/tenants/{id}/plan`. Permission: `kernel.plans.manage`.
 	"""
@@ -8204,7 +8204,7 @@ type NavGroupView {
 	"""
 	icon: String
 	"""
-	Stable key, e.g. `content`.
+	Stable key, e.g. `settings`.
 	"""
 	id: String
 	items: [NavItemView]
@@ -11740,8 +11740,8 @@ type Query {
 	No sign-in needed. Values the server's operator set (or the defaults), by module: languages,
 	path prefixes, upload limits, the public address… — so an interface does not guess the
 	server's defaults. When the request names a tenant (its domain, the `Autoxide-Tenant` header
-	or a credential), values that tenant set for itself replace the server's (e.g. the languages
-	of `content` and of `media` alt texts, see `GET /api/v1/kernel/settings`).
+	or a credential), values that tenant set for itself replace the server's (e.g. a default
+	language, see `GET /api/v1/kernel/settings`).
 	
 	REST: `GET /api/v1/kernel/client-config`.
 	"""
@@ -12028,7 +12028,7 @@ type Query {
 	List the webhook addresses of this tenant.
 	
 	Requires `kernel.settings.manage`. One line per webhook an installed partner connection
-	receives (bank transactions, payment results, delivery updates…), by path (`order=desc`
+	receives (delivery reports, status updates…), by path (`order=desc`
 	reverses it); paged with `limit` / `cursor`. Each address is this tenant's own: paste it into
 	the partner's settings page. The partner's notifications are still checked with this tenant's
 	secret (signature or API key) before anything is stored.
@@ -12374,7 +12374,7 @@ type Query {
 		count: Boolean
 	): PlanConnection
 	"""
-	List the types of record that menus and embeds can point to.
+	List the types of record that links and embeds can point to.
 	
 	Any signed-in user; only the types of modules whose `<module>.read` you hold across the whole
 	tenant (the types whose activity you can open). To find records of
@@ -12452,7 +12452,7 @@ type Query {
 		id: String!,
 		"""
 		Only settings of this group, e.g. `connection` (connections to partner services: mail
-		server, AI provider…). Omit for every setting; a group no setting is in gives an empty
+		server, SMS gateway…). Omit for every setting; a group no setting is in gives an empty
 		list.
 		"""
 		group: String,
@@ -12661,7 +12661,7 @@ type Query {
 	kernel_list_tenant_settings(
 		"""
 		Only settings of this group, e.g. `connection` (connections to partner services: mail
-		server, AI provider…). Omit for every setting; a group no setting is in gives an empty
+		server, SMS gateway…). Omit for every setting; a group no setting is in gives an empty
 		list.
 		"""
 		group: String,
@@ -16435,7 +16435,7 @@ type TenantSettingState {
 	description: String
 	"""
 	Group of the setting, to filter the list by (`?group=`); `connection`: a connection to a
-	partner service (mail server, AI provider, payment gateway…). `null`: no group.
+	partner service (mail server, SMS gateway, storage service…). `null`: no group.
 	"""
 	group: String
 	"""
@@ -17386,7 +17386,7 @@ Where a piece of work is done.
 type WorkTarget {
 	record_id: String
 	"""
-	Screen id of the navigation, e.g. `marketing.comments`.
+	Screen id of the navigation, e.g. `settings.audit`.
 	"""
 	screen: String
 }

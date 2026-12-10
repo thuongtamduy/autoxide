@@ -188,7 +188,7 @@ enum Command {
     /// List or run the maintenance tasks that modules declare.
     ///
     /// `autoxide task` lists every task with its arguments; `autoxide task <module>.<task>
-    /// [name=value …]` runs one, e.g. `autoxide task media.refresh_variants dry_run=true`.
+    /// [name=value …]` runs one, e.g. `autoxide task address.import path=./units`.
     /// Runs with the rights of whoever operates the server. Exits with status 64 when the task
     /// or an argument is wrong, 1 when the task fails. Run `autoxide migrate up` first.
     Task(commands::task::Arguments),

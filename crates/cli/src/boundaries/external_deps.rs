@@ -105,7 +105,7 @@ mod tests {
             ("autoxide-kernel", DepKind::Normal),
             ("serde", DepKind::Normal),
             ("autoxide-testkit", DepKind::Dev),
-            ("autoxide-orders", DepKind::Normal),
+            ("autoxide-notes", DepKind::Normal),
         ]);
         assert!(clean.is_empty(), "{clean:?}");
     }

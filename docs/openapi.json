@@ -367,7 +367,7 @@
         "properties": {
           "action": {
             "description": "The event, `<module>.<what_happened>`.",
-            "example": "content.entry_published",
+            "example": "notes.note_created",
             "type": "string",
             "x-autoxide-untrusted": true
           },
@@ -2250,7 +2250,7 @@
         "description": "Two permissions one person should not hold together.",
         "properties": {
           "first": {
-            "example": "purchasing.suppliers.manage",
+            "example": "auth.api_keys.manage",
             "type": "string",
             "x-autoxide-untrusted": true
           },
@@ -2260,7 +2260,7 @@
             "x-autoxide-untrusted": true
           },
           "second": {
-            "example": "payments.approve",
+            "example": "auth.api_keys.approve",
             "type": "string",
             "x-autoxide-untrusted": true
           }
@@ -2309,7 +2309,7 @@
         "properties": {
           "connection": {
             "description": "The connection, `<module>.connection.<kind>`.",
-            "example": "sepay.connection.bank",
+            "example": "mail.connection.smtp",
             "type": "string",
             "x-autoxide-untrusted": true
           },
@@ -2320,7 +2320,7 @@
           },
           "path": {
             "description": "Path of the address; its last part identifies this tenant and cannot be guessed.",
-            "example": "/api/v1/payments/bank-feeds/acme/Zk3v…",
+            "example": "/api/v1/mail/delivery-reports/acme/Zk3v…",
             "type": "string",
             "x-autoxide-untrusted": true
           },
@@ -4210,7 +4210,7 @@
         "properties": {
           "data": {
             "additionalProperties": {},
-            "description": "Settings of the server an interface needs, by module (`kernel`, `content`, `media`…): only\nvalues safe to show anyone. A module without such settings is absent.",
+            "description": "Settings of the server an interface needs, by module (`kernel`, `auth`, `files`…): only\nvalues safe to show anyone. A module without such settings is absent.",
             "propertyNames": {
               "type": "string"
             },
@@ -9736,7 +9736,7 @@
                 "x-autoxide-untrusted": true
               },
               "group": {
-                "description": "Group of the setting, to filter the list by (`?group=`); `connection`: a connection to a\npartner service (mail server, AI provider, payment gateway…). `null`: no group.",
+                "description": "Group of the setting, to filter the list by (`?group=`); `connection`: a connection to a\npartner service (mail server, SMS gateway, storage service…). `null`: no group.",
                 "example": "connection",
                 "type": [
                   "string",
@@ -11389,7 +11389,7 @@
           },
           "successor": {
             "description": "The event that replaces it.",
-            "example": "orders.order_placed_v2",
+            "example": "notes.note_created_v2",
             "type": "string",
             "x-autoxide-untrusted": true
           }
@@ -14046,7 +14046,7 @@
           },
           "name": {
             "description": "Full prompt name, `<module>.<prompt>`.",
-            "example": "content.draft_post",
+            "example": "notes.summarize_note",
             "type": "string",
             "x-autoxide-untrusted": true
           },
@@ -14172,7 +14172,7 @@
           },
           "uri": {
             "description": "Full URI, `autoxide://<module>/<path>`.",
-            "example": "autoxide://content/guide",
+            "example": "autoxide://notes/guide",
             "type": "string",
             "x-autoxide-untrusted": true
           }
@@ -14402,8 +14402,8 @@
             "x-autoxide-untrusted": true
           },
           "id": {
-            "description": "Stable key, e.g. `content`.",
-            "example": "content",
+            "description": "Stable key, e.g. `settings`.",
+            "example": "settings",
             "type": "string",
             "x-autoxide-untrusted": true
           },
@@ -16711,7 +16711,7 @@
               "properties": {
                 "action": {
                   "description": "The event, `<module>.<what_happened>`.",
-                  "example": "content.entry_published",
+                  "example": "notes.note_created",
                   "type": "string",
                   "x-autoxide-untrusted": true
                 },
@@ -17664,7 +17664,7 @@
               "properties": {
                 "connection": {
                   "description": "The connection, `<module>.connection.<kind>`.",
-                  "example": "sepay.connection.bank",
+                  "example": "mail.connection.smtp",
                   "type": "string",
                   "x-autoxide-untrusted": true
                 },
@@ -17675,7 +17675,7 @@
                 },
                 "path": {
                   "description": "Path of the address; its last part identifies this tenant and cannot be guessed.",
-                  "example": "/api/v1/payments/bank-feeds/acme/Zk3v…",
+                  "example": "/api/v1/mail/delivery-reports/acme/Zk3v…",
                   "type": "string",
                   "x-autoxide-untrusted": true
                 },
@@ -22862,7 +22862,7 @@
                   "x-autoxide-untrusted": true
                 },
                 "group": {
-                  "description": "Group of the setting, to filter the list by (`?group=`); `connection`: a connection to a\npartner service (mail server, AI provider, payment gateway…). `null`: no group.",
+                  "description": "Group of the setting, to filter the list by (`?group=`); `connection`: a connection to a\npartner service (mail server, SMS gateway, storage service…). `null`: no group.",
                   "example": "connection",
                   "type": [
                     "string",
@@ -28380,7 +28380,7 @@
             "x-autoxide-untrusted": true
           },
           "group": {
-            "description": "Group of the setting, to filter the list by (`?group=`); `connection`: a connection to a\npartner service (mail server, AI provider, payment gateway…). `null`: no group.",
+            "description": "Group of the setting, to filter the list by (`?group=`); `connection`: a connection to a\npartner service (mail server, SMS gateway, storage service…). `null`: no group.",
             "example": "connection",
             "type": [
               "string",
@@ -29760,7 +29760,7 @@
             "$ref": "#/components/schemas/WebhookEventData"
           },
           "sandbox": {
-            "description": "`true` when the event comes from a sandbox (test data, e.g. simulated payments): never act on it as real.\nPart of the signed body, unlike the `Autoxide-Sandbox` header, so trust this field.",
+            "description": "`true` when the event comes from a sandbox (test data, e.g. a trial run): never act on it as real.\nPart of the signed body, unlike the `Autoxide-Sandbox` header, so trust this field.",
             "type": "boolean"
           },
           "timestamp": {
@@ -29862,7 +29862,7 @@
           },
           "key": {
             "description": "Stable key, `<source>:<record id>`.",
-            "example": "comments.pending:0190a1b2-…",
+            "example": "auth.scim_unmapped_groups:0190a1b2-…",
             "type": "string",
             "x-autoxide-untrusted": true
           },
@@ -29870,7 +29870,7 @@
             "$ref": "#/components/schemas/Severity"
           },
           "source": {
-            "example": "comments.pending",
+            "example": "auth.scim_unmapped_groups",
             "type": "string",
             "x-autoxide-untrusted": true
           },
@@ -29901,7 +29901,7 @@
             "x-autoxide-untrusted": true
           },
           "screen": {
-            "description": "Screen id of the navigation, e.g. `marketing.comments`.",
+            "description": "Screen id of the navigation, e.g. `settings.audit`.",
             "type": "string",
             "x-autoxide-untrusted": true
           }
@@ -52938,7 +52938,7 @@
     },
     "/api/v1/kernel/client-config": {
       "get": {
-        "description": "No sign-in needed. Values the server's operator set (or the defaults), by module: languages,\npath prefixes, upload limits, the public address… — so an interface does not guess the\nserver's defaults. When the request names a tenant (its domain, the `Autoxide-Tenant` header\nor a credential), values that tenant set for itself replace the server's (e.g. the languages\nof `content` and of `media` alt texts, see `GET /api/v1/kernel/settings`).",
+        "description": "No sign-in needed. Values the server's operator set (or the defaults), by module: languages,\npath prefixes, upload limits, the public address… — so an interface does not guess the\nserver's defaults. When the request names a tenant (its domain, the `Autoxide-Tenant` header\nor a credential), values that tenant set for itself replace the server's (e.g. a default\nlanguage, see `GET /api/v1/kernel/settings`).",
         "operationId": "kernel_get_client_config",
         "parameters": [
           {
@@ -53020,7 +53020,7 @@
     },
     "/api/v1/kernel/connections/webhooks": {
       "get": {
-        "description": "Requires `kernel.settings.manage`. One line per webhook an installed partner connection\nreceives (bank transactions, payment results, delivery updates…), by path (`order=desc`\nreverses it); paged with `limit` / `cursor`. Each address is this tenant's own: paste it into\nthe partner's settings page. The partner's notifications are still checked with this tenant's\nsecret (signature or API key) before anything is stored.",
+        "description": "Requires `kernel.settings.manage`. One line per webhook an installed partner connection\nreceives (delivery reports, status updates…), by path (`order=desc`\nreverses it); paged with `limit` / `cursor`. Each address is this tenant's own: paste it into\nthe partner's settings page. The partner's notifications are still checked with this tenant's\nsecret (signature or API key) before anything is stored.",
         "operationId": "kernel_list_connection_webhooks",
         "parameters": [
           {
@@ -54039,7 +54039,7 @@
     },
     "/api/v1/kernel/events/stream": {
       "get": {
-        "description": "Requires sign-in, and for each event the permission its module declares (see\n`stream_permission` in `GET /api/v1/kernel/modules`): the same permission as reading the record\nover REST. Only events of your tenant are sent; with a permission narrower than the whole\ntenant you receive only the events you caused yourself. Events marked `stream_audience` also\nreach, without the permission, the users they name (e.g. the end user and the assigned agent of\na conversation). Events marked `stream_recipient` (e.g. `notifications.inbox_received`) need no\npermission and reach only the person they are for: you receive your own, never anyone else's.\nOnly events a module declares streamable are sent — never raw table changes.\n\nEach event is one frame: `id: <event id>`, `event: <event name>`, `data: {\"id\", \"name\",\n\"occurred_at\", \"subject\", \"actor_kind\", \"payload\"}`. A `: ping` comment comes every 15 s.\nDelivery is **at least once**: after a reconnect you may receive an event again — skip ids you\nalready have. Reconnect with the `Last-Event-ID` header (browsers' `EventSource` does it for\nyou) or `last_event_id` to receive what you missed; events are kept 7 days, and when the id is\nolder the stream sends `event: reset` first — reload your data over REST. The server closes a\nstream after 30 minutes and when it shuts down; reconnect the same way. Every\n`AUTOXIDE_EVENTS_RECHECK_SECONDS` (10 s by default) the server checks your credentials and\npermissions again: when your token was revoked or your account locked, or you may receive none\nof the named events any more, it closes the stream (reconnecting then answers 401 or 403);\nwhen your permissions narrowed, it stops sending what you may no longer see. Disabled unless the\nserver sets `AUTOXIDE_EVENTS_STREAM=true`.",
+        "description": "Requires sign-in, and for each event the permission its module declares (see\n`stream_permission` in `GET /api/v1/kernel/modules`): the same permission as reading the record\nover REST. Only events of your tenant are sent; with a permission narrower than the whole\ntenant you receive only the events you caused yourself, and through an API key bound to an\norganization unit only events about a unit of its branch. Events marked `stream_audience` also\nreach, without the permission, the users they name (e.g. the end user and the assigned agent of\na conversation). Events marked `stream_recipient` (e.g. `notifications.inbox_received`) need no\npermission and reach only the person they are for: you receive your own, never anyone else's.\nOnly events a module declares streamable are sent — never raw table changes.\n\nEach event is one frame: `id: <event id>`, `event: <event name>`, `data: {\"id\", \"name\",\n\"occurred_at\", \"subject\", \"actor_kind\", \"payload\"}`. A `: ping` comment comes every 15 s.\nDelivery is **at least once**: after a reconnect you may receive an event again — skip ids you\nalready have. Reconnect with the `Last-Event-ID` header (browsers' `EventSource` does it for\nyou) or `last_event_id` to receive what you missed; events are kept 7 days, and when the id is\nolder — or is not an event you may see — the stream sends `event: reset` first: reload your\ndata over REST. The server closes a stream after 30 minutes and when it shuts down; reconnect\nthe same way. Every `AUTOXIDE_EVENTS_RECHECK_SECONDS` (10 s by default) the server checks your\ncredentials and permissions again: when your token was revoked or your account locked, or you\nmay receive none of the named events any more, it closes the stream (reconnecting then answers\n401 or 403) without sending what was still waiting; when your permissions narrowed, it stops\nsending what you may no longer see. When the server itself cannot check (database trouble), it\nkeeps your last permissions through at most two failed checks in a row and closes the stream at\nthe third. Disabled unless the server sets `AUTOXIDE_EVENTS_STREAM=true`.",
         "operationId": "kernel_stream_events",
         "parameters": [
           {
@@ -54145,7 +54145,7 @@
                 }
               }
             },
-            "description": "Too many streams are open (per user, per tenant or on this server); code `kernel.stream_too_many`.",
+            "description": "Too many streams are open (for you or this API key, for your tenant, or on this server — end users and staff have separate limits); code `kernel.stream_too_many`.",
             "headers": {
               "RateLimit": {
                 "$ref": "#/components/headers/RateLimit"
@@ -57906,7 +57906,7 @@
             "apiKey": []
           }
         ],
-        "summary": "List the types of record that menus and embeds can point to.",
+        "summary": "List the types of record that links and embeds can point to.",
         "tags": [
           "kernel"
         ],
@@ -58696,7 +58696,7 @@
         "operationId": "kernel_list_tenant_settings",
         "parameters": [
           {
-            "description": "Only settings of this group, e.g. `connection` (connections to partner services: mail\nserver, AI provider…). Omit for every setting; a group no setting is in gives an empty\nlist.",
+            "description": "Only settings of this group, e.g. `connection` (connections to partner services: mail\nserver, SMS gateway…). Omit for every setting; a group no setting is in gives an empty\nlist.",
             "example": "connection",
             "in": "query",
             "name": "group",
@@ -60701,7 +60701,7 @@
                 }
               }
             },
-            "description": "The tenant cannot change now: it is being moved (`tenant_moving`); it is deleted or merged into another tenant, a final status (`tenant_status_final`); or its status is driven by provisioning or a split / merge (`tenant_status_locked`)."
+            "description": "The tenant cannot change now: it is being moved (`tenant_moving`); it is deleted, merged into another tenant or set aside to be deleted (`abandoned`), a final status (`tenant_status_final`); or its status is driven by provisioning or a split / merge (`tenant_status_locked`)."
           },
           "412": {
             "content": {
@@ -60711,7 +60711,7 @@
                 }
               }
             },
-            "description": "`If-Match` does not match: the record changed since you read it; code `precondition_failed`."
+            "description": "`If-Match` does not match, or another change of the tenant was saved while this one was being made; code `precondition_failed`. Read the tenant again and retry."
           },
           "422": {
             "content": {
@@ -62107,7 +62107,7 @@
         ]
       },
       "put": {
-        "description": "Requires `kernel.plans.manage` and an account of the platform tenant. Replaces the tenant's plan and its own\nlevels (`limits`, replacing the plan's for the keys listed), then counts what the tenant already uses. Takes\neffect at once on this server, on the others within `AUTOXIDE_TENANCY_CACHE_SECONDS`. The platform tenant\ncannot be put on a plan.",
+        "description": "Requires `kernel.plans.manage` and an account of the platform tenant. Replaces the tenant's plan and its own\nlevels (`limits`, replacing the plan's for the keys listed), then counts what the tenant already uses. Takes\neffect at once on this server, on the others within `AUTOXIDE_TENANCY_CACHE_SECONDS`. The platform tenant\ncannot be put on a plan, nor a tenant that is deleted, merged into another or set aside to be deleted.",
         "operationId": "kernel_set_tenant_plan",
         "parameters": [
           {
@@ -62204,7 +62204,17 @@
                 }
               }
             },
-            "description": "The tenant is the platform tenant; code `plan_platform_tenant`."
+            "description": "The tenant is the platform tenant (`plan_platform_tenant`), or it was set aside to be deleted (`tenant_status_final`: a tenant whose provisioning never finished)."
+          },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The tenant's status changed while it was being put on the plan; code `precondition_failed`. Call again."
           },
           "422": {
             "content": {
@@ -62536,7 +62546,7 @@
             }
           },
           {
-            "description": "Only settings of this group, e.g. `connection` (connections to partner services: mail\nserver, AI provider…). Omit for every setting; a group no setting is in gives an empty\nlist.",
+            "description": "Only settings of this group, e.g. `connection` (connections to partner services: mail\nserver, SMS gateway…). Omit for every setting; a group no setting is in gives an empty\nlist.",
             "example": "connection",
             "in": "query",
             "name": "group",
@@ -62830,7 +62840,7 @@
             }
           },
           {
-            "description": "Name of the setting, `<module>.<key>`, e.g. `comments.max_links`.",
+            "description": "Name of the setting, `<module>.<key>`, e.g. `mail.connection.smtp.url`.",
             "in": "path",
             "name": "name",
             "required": true,
@@ -66914,7 +66924,7 @@
                 }
               }
             },
-            "description": "Unknown kind (`notifications.kind_unknown`), unknown user (`notifications.recipient_unknown`), or an invalid value (every problem in `errors`)."
+            "description": "Unknown kind (`notifications.kind_unknown`), unknown user (`notifications.recipient_unknown`), a kind the server sends by itself (`automatic` on `kind`), or an invalid value (every problem in `errors`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -77359,7 +77369,7 @@
             }
           },
           {
-            "description": "`true` when the event comes from a sandbox (test data, e.g. simulated payments); absent otherwise. Not signed: the signed body's `sandbox` field says the same and is the one to trust.",
+            "description": "`true` when the event comes from a sandbox (test data, e.g. a trial run); absent otherwise. Not signed: the signed body's `sandbox` field says the same and is the one to trust.",
             "in": "header",
             "name": "Autoxide-Sandbox",
             "required": false,

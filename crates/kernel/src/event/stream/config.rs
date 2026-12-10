@@ -25,16 +25,32 @@ pub(crate) const MAX_CONNECTIONS: Setting = Setting::new(
 )
 .with_default("1000");
 
+pub(crate) const END_USER_PERCENT: Setting = Setting::new(
+    "AUTOXIDE_EVENTS_STREAM_END_USER_PERCENT",
+    "Share (percent, 0 to 90) of `AUTOXIDE_EVENTS_STREAM_MAX_CONNECTIONS` that end users' streams \
+     may take on one server; the rest stays free for staff. `0`: end users cannot open streams.",
+)
+.with_default("60");
+
 pub(crate) const MAX_PER_TENANT: Setting = Setting::new(
     "AUTOXIDE_EVENTS_STREAM_MAX_PER_TENANT",
-    "Most event streams one server keeps open for one tenant (1 to 100000); more are answered \
-     with 429.",
+    "Most event streams of staff one server keeps open for one tenant (1 to 100000); more are \
+     answered with 429. End users have their own limit \
+     (`AUTOXIDE_EVENTS_STREAM_MAX_END_USERS_PER_TENANT`) and never take these.",
 )
 .with_default("200");
 
+pub(crate) const MAX_END_USERS_PER_TENANT: Setting = Setting::new(
+    "AUTOXIDE_EVENTS_STREAM_MAX_END_USERS_PER_TENANT",
+    "Most event streams of end users one server keeps open for one tenant (0 to 100000); more are \
+     answered with 429.",
+)
+.with_default("100");
+
 pub(crate) const MAX_PER_USER: Setting = Setting::new(
     "AUTOXIDE_EVENTS_STREAM_MAX_PER_USER",
-    "Most event streams one server keeps open for one user (1 to 1000); more are answered with 429.",
+    "Most event streams one server keeps open for one person's sign-in sessions together, and \
+     as many again for all their API keys together (1 to 1000); more are answered with 429.",
 )
 .with_default("5");
 
@@ -57,9 +73,14 @@ pub(crate) struct StreamConfig {
     pub enabled: bool,
     pub poll: Duration,
     pub max_connections: usize,
+    /// Percent of `max_connections` end users' streams may take.
+    pub end_user_percent: usize,
+    /// Streams of staff per tenant.
     pub max_per_tenant: usize,
+    pub max_end_users_per_tenant: usize,
+    /// Streams per person (sign-in sessions together), and as many again for their API keys together.
     pub max_per_user: usize,
-    /// Open streams (SSE and WebSocket) re-evaluate credentials and permissions every this interval.
+    /// Open streams re-evaluate credentials and permissions every this interval.
     pub recheck: Duration,
 }
 
@@ -69,7 +90,9 @@ impl Default for StreamConfig {
             enabled: false,
             poll: Duration::from_millis(1000),
             max_connections: 1000,
+            end_user_percent: 60,
             max_per_tenant: 200,
+            max_end_users_per_tenant: 100,
             max_per_user: 5,
             recheck: Duration::from_secs(10),
         }
@@ -81,16 +104,28 @@ impl StreamConfig {
         let enabled = reader.get_with(&STREAM, parse_bool);
         let poll = reader.get_with(&POLL_MS, |raw| parse_in_range(raw, 100u64, 60_000));
         let total = reader.get_with(&MAX_CONNECTIONS, |raw| parse_in_range(raw, 1usize, 100_000));
+        let percent = reader.get_with(&END_USER_PERCENT, |raw| parse_in_range(raw, 0usize, 90));
         let tenant = reader.get_with(&MAX_PER_TENANT, |raw| parse_in_range(raw, 1usize, 100_000));
+        let end_users =
+            reader.get_with(&MAX_END_USERS_PER_TENANT, |raw| parse_in_range(raw, 0usize, 100_000));
         let user = reader.get_with(&MAX_PER_USER, |raw| parse_in_range(raw, 1usize, 1000));
         let recheck = reader.get_with(&RECHECK_SECONDS, |raw| parse_in_range(raw, 1u64, 3600));
         Ok(StreamConfig {
             enabled: enabled?,
             poll: Duration::from_millis(poll?),
             max_connections: total?,
+            end_user_percent: percent?,
             max_per_tenant: tenant?,
+            max_end_users_per_tenant: end_users?,
             max_per_user: user?,
             recheck: Duration::from_secs(recheck?),
         })
+    }
+}
+
+impl StreamConfig {
+    /// Most streams of end users on one server: their share of `max_connections`, rounded down.
+    pub(crate) fn end_user_connections(&self) -> usize {
+        self.max_connections * self.end_user_percent / 100
     }
 }

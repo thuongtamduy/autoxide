@@ -254,3 +254,41 @@ async fn sse_xet_lai_loi_may_chu_giu_stream_co_tran() {
     .await
     .unwrap();
 }
+
+/// Client chậm (chưa đọc): khung đã nằm trong bộ đệm trước lần xét lại vẫn đi qua bộ lọc mới — gỡ quyền thì khung bí
+/// mật đang chờ bị bỏ, khung còn được xem vẫn tới.
+#[tokio::test]
+async fn sse_khung_dang_cho_theo_bo_loc_moi() {
+    TestDatabase::run(async |test| {
+        let server = server(test).await;
+        let mut stream = server.open("ada").await;
+        // Không đọc: poller (100 ms) phát, kết nối xếp khung vào bộ đệm.
+        server.record(&SecretCreated { title: "queued secret".into() }).await;
+        server.record(&NoteCreated { title: "queued plain".into() }).await;
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        server.tokens.set("ada", &["notes.read"]);
+        tokio::time::sleep(Duration::from_millis(2500)).await;
+        let (names, closed) = read(&mut stream, Duration::from_millis(1000)).await;
+        assert_eq!((names, closed), (vec!["notes.note_created".to_owned()], false));
+    })
+    .await
+    .unwrap();
+}
+
+/// Client chậm, token bị thu hồi: khung đang chờ trong bộ đệm không được gửi, stream đóng.
+#[tokio::test]
+async fn sse_thu_hoi_thi_khong_gui_khung_dang_cho() {
+    TestDatabase::run(async |test| {
+        let server = server(test).await;
+        let mut stream = server.open("ada").await;
+        server.record(&NoteCreated { title: "queued".into() }).await;
+        server.record(&SecretCreated { title: "queued secret".into() }).await;
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        server.tokens.0.lock().unwrap().remove("ada");
+        tokio::time::sleep(Duration::from_millis(2500)).await;
+        let (names, closed) = read(&mut stream, Duration::from_secs(3)).await;
+        assert_eq!((names, closed), (Vec::<String>::new(), true));
+    })
+    .await
+    .unwrap();
+}

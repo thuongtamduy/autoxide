@@ -36,8 +36,8 @@ pub(crate) struct NavigationView {
 /// One group of the side bar.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub(crate) struct NavGroupView {
-    /// Stable key, e.g. `content`.
-    #[schema(example = "content")]
+    /// Stable key, e.g. `settings`.
+    #[schema(example = "settings")]
     pub id: String,
     /// Label in the language of `Accept-Language`.
     pub label: String,

@@ -3935,8 +3935,8 @@ class Operations:
         No sign-in needed. Values the server's operator set (or the defaults), by module: languages,
         path prefixes, upload limits, the public address… — so an interface does not guess the
         server's defaults. When the request names a tenant (its domain, the `Autoxide-Tenant` header
-        or a credential), values that tenant set for itself replace the server's (e.g. the languages
-        of `content` and of `media` alt texts, see `GET /api/v1/kernel/settings`).
+        or a credential), values that tenant set for itself replace the server's (e.g. a default
+        language, see `GET /api/v1/kernel/settings`).
         """
         return cast(
             'dict[str, Any]',
@@ -4209,7 +4209,7 @@ class Operations:
         """`GET /api/v1/kernel/connections/webhooks`: List the webhook addresses of this tenant.
 
         Requires `kernel.settings.manage`. One line per webhook an installed partner connection
-        receives (bank transactions, payment results, delivery updates…), by path (`order=desc`
+        receives (delivery reports, status updates…), by path (`order=desc`
         reverses it); paged with `limit` / `cursor`. Each address is this tenant's own: paste it into
         the partner's settings page. The partner's notifications are still checked with this tenant's
         secret (signature or API key) before anything is stored.
@@ -4437,7 +4437,7 @@ class Operations:
         order: Literal["asc", "desc"] | None = None,
         count: bool | None = None,
     ) -> Page_RecordType:
-        """`GET /api/v1/kernel/records/types`: List the types of record that menus and embeds can point to.
+        """`GET /api/v1/kernel/records/types`: List the types of record that links and embeds can point to.
 
         Any signed-in user; only the types of modules whose `<module>.read` you hold across the whole
         tenant (the types whose activity you can open). To find records of
@@ -4911,7 +4911,7 @@ class Operations:
         Requires `kernel.plans.manage` and an account of the platform tenant. Replaces the tenant's plan and its own
         levels (`limits`, replacing the plan's for the keys listed), then counts what the tenant already uses. Takes
         effect at once on this server, on the others within `AUTOXIDE_TENANCY_CACHE_SECONDS`. The platform tenant
-        cannot be put on a plan.
+        cannot be put on a plan, nor a tenant that is deleted, merged into another or set aside to be deleted.
         """
         return cast(
             'TenantPlanStatus',
@@ -4968,7 +4968,8 @@ class Operations:
         Requires sign-in, and for each event the permission its module declares (see
         `stream_permission` in `GET /api/v1/kernel/modules`): the same permission as reading the record
         over REST. Only events of your tenant are sent; with a permission narrower than the whole
-        tenant you receive only the events you caused yourself. Events marked `stream_audience` also
+        tenant you receive only the events you caused yourself, and through an API key bound to an
+        organization unit only events about a unit of its branch. Events marked `stream_audience` also
         reach, without the permission, the users they name (e.g. the end user and the assigned agent of
         a conversation). Events marked `stream_recipient` (e.g. `notifications.inbox_received`) need no
         permission and reach only the person they are for: you receive your own, never anyone else's.
@@ -4979,13 +4980,15 @@ class Operations:
         Delivery is **at least once**: after a reconnect you may receive an event again — skip ids you
         already have. Reconnect with the `Last-Event-ID` header (browsers' `EventSource` does it for
         you) or `last_event_id` to receive what you missed; events are kept 7 days, and when the id is
-        older the stream sends `event: reset` first — reload your data over REST. The server closes a
-        stream after 30 minutes and when it shuts down; reconnect the same way. Every
-        `AUTOXIDE_EVENTS_RECHECK_SECONDS` (10 s by default) the server checks your credentials and
-        permissions again: when your token was revoked or your account locked, or you may receive none
-        of the named events any more, it closes the stream (reconnecting then answers 401 or 403);
-        when your permissions narrowed, it stops sending what you may no longer see. Disabled unless the
-        server sets `AUTOXIDE_EVENTS_STREAM=true`.
+        older — or is not an event you may see — the stream sends `event: reset` first: reload your
+        data over REST. The server closes a stream after 30 minutes and when it shuts down; reconnect
+        the same way. Every `AUTOXIDE_EVENTS_RECHECK_SECONDS` (10 s by default) the server checks your
+        credentials and permissions again: when your token was revoked or your account locked, or you
+        may receive none of the named events any more, it closes the stream (reconnecting then answers
+        401 or 403) without sending what was still waiting; when your permissions narrowed, it stops
+        sending what you may no longer see. When the server itself cannot check (database trouble), it
+        keeps your last permissions through at most two failed checks in a row and closes the stream at
+        the third. Disabled unless the server sets `AUTOXIDE_EVENTS_STREAM=true`.
         """
         return cast(
             'str',

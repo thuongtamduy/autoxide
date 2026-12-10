@@ -2,7 +2,7 @@
 //!
 //! [`StartContext::require`](super::StartContext::require) only sees modules registered earlier. When two
 //! modules need each other against the registration order (e.g. `auth` is registered first but needs a
-//! trait published by `orders`), the earlier module holds a [`Later<T>`]: the kernel fills it after EVERY
+//! trait published by `notifications`), the earlier module holds a [`Later<T>`]: the kernel fills it after EVERY
 //! module has started, before serving requests or running jobs. Read it only while serving, not during
 //! `start`.
 

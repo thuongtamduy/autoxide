@@ -56,7 +56,13 @@ case "${1:-}" in
       echo true
       exit 0
     fi
-    fork="$(git merge-base "$base" HEAD)"
+    # Không có tổ tiên chung (vd ref `origin/main` cục bộ còn từ trước khi lịch sử được làm lại): báo rõ và coi như
+    # có đổi Rust, thay vì để `set -e` thoát im lặng.
+    if ! fork="$(git merge-base "$base" HEAD)"; then
+      echo "rust-changed: no merge base between '$base' and HEAD (run 'git fetch origin main'), assuming Rust changed" >&2
+      echo true
+      exit 0
+    fi
     # Không có ref thứ hai: so với cây làm việc, nên tính cả thay đổi chưa commit. `--no-renames`: file đổi tên
     # tính cả tên cũ lẫn tên mới.
     files="$(git diff --name-only --no-renames "$fork"; git ls-files --others --exclude-standard)"

@@ -52,6 +52,13 @@ impl NotificationsService {
         if self.kinds.get(&notification.kind).is_none() {
             return Err(kind_unknown(&notification.kind));
         }
+        if crate::registry::is_automatic(&notification.kind) {
+            return Err(Error::validation(vec![FieldError::new(
+                "kind",
+                "automatic",
+                "is sent by the server itself when the event happens; it cannot be sent by hand",
+            )]));
+        }
         self.notify(tenant, notification).await
     }
 

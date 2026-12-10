@@ -26,8 +26,8 @@ nói cách đặt tên, mô tả, đăng và liệt kê một module để ngư�
 
 ## File manifest của module (`autoxide-module.toml`)
 
-Một file đề xuất để mô tả module cho người và công cụ. Nó là **siêu dữ liệu khai báo**: mã Rust vẫn là nguồn đúng, và một lệnh
-kiểm trong CLI (`autoxide check`, dự kiến) sẽ so file với mã. Trước đó file do người và danh sách cộng đồng đọc.
+Một file đề xuất để mô tả module cho người và công cụ. Nó là **siêu dữ liệu khai báo**: mã Rust vẫn là nguồn đúng, và
+`cargo autoxide check` kiểm các luật module của core trên mã nhưng không đọc file này, nên file do người và danh sách cộng đồng đọc.
 
 ```toml
 # autoxide-module.toml — ở gốc repo của module

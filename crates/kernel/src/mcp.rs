@@ -350,8 +350,8 @@ impl Tool {
         self
     }
 
-    /// The tool reaches people or systems outside this server: sends an email or a message, calls a payment or
-    /// shipping provider, fetches a URL (a hint for MCP clients). Without it the tool only works on
+    /// The tool reaches people or systems outside this server: sends an email or a message, calls a partner
+    /// service, fetches a URL (a hint for MCP clients). Without it the tool only works on
     /// this server's own data.
     pub fn open_world(mut self) -> Self {
         self.open_world = true;

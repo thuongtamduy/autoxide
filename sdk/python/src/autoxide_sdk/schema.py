@@ -1641,7 +1641,7 @@ class Data_CeremonyResponse(TypedDict):
 class Data_ClientConfigResponse(TypedDict):
     """Envelope of a single result."""
 
-    #: Settings of the server an interface needs, by module (`kernel`, `content`, `media`…): only
+    #: Settings of the server an interface needs, by module (`kernel`, `auth`, `files`…): only
     #: values safe to show anyone. A module without such settings is absent.
     data: dict[str, Any]
 
@@ -4049,7 +4049,7 @@ class NavGroupView(TypedDict):
     #: Neutral icon name (`home`, `cart`, `file`…); interfaces map it to their own icons.
     icon: str
 
-    #: Stable key, e.g. `content`.
+    #: Stable key, e.g. `settings`.
     id: str
 
     items: list[NavItemView]
@@ -7509,7 +7509,7 @@ class TenantSettingState(TypedDict):
     description: str
 
     #: Group of the setting, to filter the list by (`?group=`); `connection`: a connection to a
-    #: partner service (mail server, AI provider, payment gateway…). `null`: no group.
+    #: partner service (mail server, SMS gateway, storage service…). `null`: no group.
     group: NotRequired[str | None]
 
     #: Whether this tenant has set it; otherwise the server-wide configuration applies.
@@ -8111,7 +8111,7 @@ class WebhookEvent(TypedDict):
 
     data: WebhookEventData
 
-    #: `true` when the event comes from a sandbox (test data, e.g. simulated payments): never act on it as real.
+    #: `true` when the event comes from a sandbox (test data, e.g. a trial run): never act on it as real.
     #: Part of the signed body, unlike the `Autoxide-Sandbox` header, so trust this field.
     sandbox: bool
 
@@ -8175,7 +8175,7 @@ class WorkTarget(TypedDict):
 
     record_id: str
 
-    #: Screen id of the navigation, e.g. `marketing.comments`.
+    #: Screen id of the navigation, e.g. `settings.audit`.
     screen: str
 
 

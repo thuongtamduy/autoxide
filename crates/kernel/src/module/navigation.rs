@@ -31,7 +31,7 @@ impl Space {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct NavGroup {
-    /// `sales`, `content`... - declared by the module, stable (the UI uses it as a key).
+    /// `settings`, `organization`... - declared by the module, stable (the UI uses it as a key).
     pub id: &'static str,
     /// The English label (translated through the module's `text:`).
     pub label: &'static str,

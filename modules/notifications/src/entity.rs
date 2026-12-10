@@ -211,6 +211,8 @@ pub(crate) struct OwnEvent {
     pub id: Uuid,
     pub tenant_id: TenantKey,
     pub name: String,
+    /// The `recipient` of an event declared `to_recipient`, copied by the outbox (indexed with `tenant_id`).
+    pub recipient_user_id: Option<Uuid>,
     pub payload: String,
 }
 

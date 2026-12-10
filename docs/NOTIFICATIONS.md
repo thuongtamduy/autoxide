@@ -139,6 +139,30 @@ MCP tools: `notifications.list_kinds`, `notifications.send_notification`, `notif
 `notifications.get_template_schema`,
 `notifications.preview_template`, `notifications.update_template_draft`.
 
+## Built-in notifications
+
+The module listens to events of the other official modules and sends these by itself, in the tenant of the event
+only. An event delivered twice never sends a second notification.
+
+| Event | Kind | Who gets it | Channels |
+|---|---|---|---|
+| `kernel.job_finished` | `notifications.job_finished` | the person who asked for the job | in-app |
+| `auth.emergency_sign_in` | `notifications.emergency_sign_in` | every admin of the tenant | in-app, email |
+| `auth.password_changed` | `notifications.password_changed` | the account owner (skipped when the account is deleted) | email |
+| `auth.support_access_requested` | `notifications.support_access_requested` | every admin of the tenant (once per request) | in-app, email |
+| `privacy.request_deadline` | `notifications.privacy_request_due_soon` / `_overdue` | every admin of the tenant | in-app, email |
+| `privacy.breach_deadline` | `notifications.privacy_breach_due_soon` / `_overdue` | every admin of the tenant | in-app, email |
+
+All but `job_finished` are in the `security` category: they cannot be turned off, are not limited per hour and
+are never held by quiet hours, so a legal deadline or an access request is not missed. The password mail carries no
+token or password. "Every admin" means the active users holding the `admin` role (every permission), so they hold
+the `privacy.*` and `auth.support_access.approve` permissions; a person who holds only those permissions, without
+being an admin, does not get them yet.
+
+These kinds, `notifications.digest` and `notifications.platform_security_notice` are sent by the server only:
+`POST /messages` and the MCP tool refuse them (422, error `automatic` on `kind`), so a person allowed to send
+notifications cannot fake a "your password was changed" email with a link of their own.
+
 ## Templates written by the tenant
 
 A tenant can write its own template for each kind, channel and language, in the syntax of the shared

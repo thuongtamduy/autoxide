@@ -27,6 +27,7 @@ mod http_templates;
 mod inbox;
 mod kernel_events;
 mod layout;
+mod listeners;
 mod me;
 mod messages;
 mod migration;
@@ -116,6 +117,16 @@ impl Module for NotificationsModule {
         kinds.declare(registry::JOB_FINISHED)?;
         kinds.declare(registry::EMERGENCY_SIGN_IN)?;
         kinds.declare(registry::DIGEST)?;
+        for kind in [
+            registry::PASSWORD_CHANGED,
+            registry::PRIVACY_REQUEST_DUE_SOON,
+            registry::PRIVACY_REQUEST_OVERDUE,
+            registry::PRIVACY_BREACH_DUE_SOON,
+            registry::PRIVACY_BREACH_OVERDUE,
+            registry::SUPPORT_ACCESS_REQUESTED,
+        ] {
+            kinds.declare(kind)?;
+        }
         let throttle = Throttle::new(
             "notifications",
             self.config.per_recipient_per_hour,
@@ -194,6 +205,29 @@ impl Module for NotificationsModule {
                 Arc::new(kernel_events::EmergencySignInListener(service.clone())),
             ))?;
         }
+        // Mật khẩu đổi (module `auth`): mail bảo mật tới chính chủ tài khoản.
+        if context.events().contains(listeners::PASSWORD_CHANGED) {
+            context.subscribe(Subscription::new(
+                listeners::PASSWORD_CHANGED,
+                Arc::new(listeners::PasswordChangedListener(service.clone())),
+            ))?;
+        }
+        // Nhân sự nền tảng xin vào dữ liệu của khách (module `auth`): báo người duyệt được.
+        if context.events().contains(listeners::SUPPORT_ACCESS_REQUESTED) {
+            context.subscribe(Subscription::new(
+                listeners::SUPPORT_ACCESS_REQUESTED,
+                Arc::new(listeners::SupportRequestListener(service.clone())),
+            ))?;
+        }
+        // Hạn luật định của yêu cầu chủ thể dữ liệu / báo vi phạm (module `privacy`): nhắc người quản trị.
+        for name in [listeners::REQUEST_DEADLINE, listeners::BREACH_DEADLINE] {
+            if context.events().contains(name) {
+                context.subscribe(Subscription::new(
+                    name,
+                    Arc::new(listeners::PrivacyDeadlineListener(service.clone())),
+                ))?;
+            }
+        }
         // Tài khoản bị xoá (module `auth`): xoá dữ liệu của người đó.
         if context.events().contains(autoxide_kernel::privacy::USER_DELETED) {
             context.subscribe(Subscription::new(
@@ -201,6 +235,9 @@ impl Module for NotificationsModule {
                 Arc::new(privacy::UserDeletedListener),
             ))?;
         }
+        // Test gọi thẳng listener (giao lại cùng một event) cần chính service của module.
+        #[cfg(test)]
+        context.provide::<NotificationsService>(service.clone())?;
         context.provide::<dyn api::Notifier>(Arc::new(provider::Provider(service)))
     }
 

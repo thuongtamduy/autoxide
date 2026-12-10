@@ -158,12 +158,14 @@ pub(crate) fn tenant_moving() -> Error {
     )
 }
 
-/// The tenant is deleted for good or merged into another tenant: nothing about it changes any more.
+/// The tenant is deleted for good, merged into another tenant, or set aside to be deleted (`abandoned`): nothing about
+/// it changes any more.
 pub(crate) fn tenant_status_final(status: &str) -> Error {
     Error::conflict(
         "tenant_status_final",
-        "The tenant is `{status}`: that status is final (its data is deleted or now belongs to another \
-         tenant), so the tenant cannot be changed or reopened. Create a new tenant instead.",
+        "The tenant is `{status}`: that status is final (its data is deleted, now belongs to another \
+         tenant, or the tenant was set aside to be deleted), so the tenant cannot be changed, reopened or put \
+         on a plan. Create a new tenant instead.",
     )
     .with_param("status", status)
 }

@@ -150,7 +150,7 @@ pub(crate) struct ActivityResponse {
     /// Id of the audit entry.
     id: Uuid,
     /// The event, `<module>.<what_happened>`.
-    #[schema(example = "content.entry_published")]
+    #[schema(example = "notes.note_created")]
     action: String,
     /// What happened, as a sentence in the language of `Accept-Language`.
     #[schema(example = "Ada published “Đường đến Đà Lạt”")]

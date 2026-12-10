@@ -356,7 +356,8 @@ impl PlanService {
     /// without a plan are then unlimited).
     pub(crate) async fn delete_plan(&self, actor: Actor, id_or_code: &str) -> Result<Uuid, Error> {
         let plan = self.get_plan(id_or_code).await?;
-        // Khách đã xoá / đã gộp còn dòng gán gói này (gộp khách để lại dòng): gỡ trước, chúng không còn "dùng" gói.
+        // Khách đã xoá / đã gộp / bỏ dở còn dòng gán gói này (gộp khách để lại dòng): gỡ trước, chúng không còn "dùng"
+        // gói.
         self.forget_gone(Some(plan.id)).await?;
         let plane = self.plane();
         let tx = plane.begin_write().await?;
@@ -384,7 +385,8 @@ impl PlanService {
         Ok(plan.id)
     }
 
-    /// Tenant `id_or_slug`, which must exist and be neither deleted nor merged into another tenant.
+    /// Tenant `id_or_slug`, which must exist and be neither deleted nor merged into another tenant (an `abandoned`
+    /// tenant is found: its plan can be read and taken off, [`Self::assign`] refuses it).
     pub(crate) async fn tenant(&self, id_or_slug: &str) -> Result<TenantId, Error> {
         let plane = self.plane();
         let read = plane.read();
@@ -442,6 +444,27 @@ impl PlanService {
         // Cùng khoá toàn cục với tạo / sửa / xoá gói: `lock_key` của handle khách gắn tiền tố khách, hai bên sẽ không
         // chờ nhau trên Postgres (gán vào gói đang bị xoá).
         crate::rows::lock_key(&tx.transaction, LOCK).await?;
+        // Khách còn nhận gói: đọc lại trong transaction (bản đọc lúc tìm khách có thể trễ). Khách đã xoá, đã gộp hay
+        // dựng dở bị bỏ (chỉ còn chờ xoá hẳn) không nhận gói: dòng gán gói của nó giữ gói "còn khách dùng".
+        let found = tx.find::<TenantRow>().filter(TenantRow::ID.eq(tenant.as_uuid())).one().await?;
+        let status = still_live(found.as_ref(), tenant)?;
+        // Khoá dòng khách tới hết transaction bằng một UPDATE giữ nguyên giá trị, lọc đúng trạng thái vừa đọc: lượt gộp,
+        // xoá hẳn hay bỏ dở (không lấy khoá `kernel.plans`) commit chen giữa thì UPDATE không khớp dòng nào (Postgres
+        // kiểm lại điều kiện trên bản mới nhất) → từ chối; đến sau thì chờ lần gán này commit. SQLite: transaction ghi
+        // đã giữ cả database.
+        let held = tx
+            .update::<TenantRow>()
+            .set(TenantRow::STATUS, status.clone())
+            .filter(TenantRow::ID.eq(tenant.as_uuid()))
+            .filter(TenantRow::STATUS.eq(status))
+            .exec()
+            .await?;
+        if held == 0 {
+            let now =
+                tx.find::<TenantRow>().filter(TenantRow::ID.eq(tenant.as_uuid())).one().await?;
+            still_live(now.as_ref(), tenant)?;
+            return Err(crate::version::changed());
+        }
         // Gói còn đó (lần xoá gói giữ cùng khoá): không bao giờ gán vào gói vừa bị xoá.
         if !tx.find::<PlanRow>().filter(PlanRow::ID.eq(plan.id)).exists().await? {
             return Err(plan_not_found(&input.plan));
@@ -529,6 +552,23 @@ impl PlanService {
         self.outbox
             .record(&crate::db::Raw::of(transaction), &platform, actor, Some(subject), event)
             .await
+    }
+}
+
+/// The status of tenant row `row` when it can still be put on a plan; refused when the tenant is gone (deleted or
+/// merged: `tenant_not_found`) or set aside to be deleted (`tenant_status_final`).
+fn still_live(row: Option<&TenantRow>, tenant: TenantId) -> Result<String, Error> {
+    let Some(row) = row else {
+        return Err(crate::tenancy::errors::tenant_not_found(&tenant.to_string()));
+    };
+    match TenantStatus::parse(&row.status) {
+        Some(TenantStatus::Deleted | TenantStatus::Merged) => {
+            Err(crate::tenancy::errors::tenant_not_found(&tenant.to_string()))
+        }
+        Some(found) if found.is_final() => {
+            Err(crate::tenancy::errors::tenant_status_final(&row.status))
+        }
+        _ => Ok(row.status.clone()),
     }
 }
 

@@ -20,7 +20,7 @@ pub(crate) struct WebhookEvent<'a> {
     kind: &'a str,
     /// When the event happened (UTC, RFC 3339).
     timestamp: Timestamp,
-    /// `true` when the event comes from a sandbox (test data, e.g. simulated payments): never act on it as real.
+    /// `true` when the event comes from a sandbox (test data, e.g. a trial run): never act on it as real.
     /// Part of the signed body, unlike the `Autoxide-Sandbox` header, so trust this field.
     sandbox: bool,
     data: WebhookEventData<'a>,
@@ -98,7 +98,7 @@ pub(crate) fn webhook() -> Webhook {
     )
     .optional_header(
         "Autoxide-Sandbox",
-        "`true` when the event comes from a sandbox (test data, e.g. simulated payments); absent otherwise. Not signed: \
+        "`true` when the event comes from a sandbox (test data, e.g. a trial run); absent otherwise. Not signed: \
          the signed body's `sandbox` field says the same and is the one to trust.",
     )
 }

@@ -76,7 +76,7 @@ written later in batches. Every list runs the same number of statements at 5 and
 | `POST /auth/login` | 15 | 0 |
 | `POST /auth/refresh` | 5 | 0 |
 | `GET /auth/me` (access token) | 3 | 1 |
-| `GET /auth/me` (API key) | 5 | 1 |
+| `GET /auth/me` (API key) | 4 (5 before 10/12/2026) | 1 |
 | `GET /auth/users`, `/organizations/units` (5 or 50 rows) | 3 | 1 |
 | `GET /webhooks` (5 or 50 rows) | 4 | 1 |
 | `GET /notifications/me/inbox`, `/audit` (5 or 50 rows) | 2 | 1 |
@@ -125,6 +125,8 @@ list and query are unchanged (tests on both databases).
 | `webhooks`: index `(tenant_id, endpoint_id, created_at)` for each endpoint's latest delivery | `GET /webhooks?limit=50`, 64 connections: req/s · CPU ms/req | 341–411 → **609–743** · 9.5–8.0 → 4.8–5.6 | 1 423–1 501 → 1 591 · 1.03–1.09 → 1.07 |
 | A page of a shareable list (`scope_on`) runs "own records" through its index and "shared with me" from the list of shares through the primary key, then merges (`Cond::either`, `db/split.rs`) | `cargo bench -p autoxide-notes`, list (page of 50, ~2 000 notes), 2 rounds: ops/s · p50 | 346–352 → **996–1 056** · 2.7 → 0.9 ms | 433–883 → **970–1 172** · 1.1–2.2 → 0.8–1.0 ms |
 | `OrgTree::insert` locks the root and reads the parent in one statement | `POST /organizations/units`: statements (`LOADTEST_ONLY=queries`) | — | 16.1 → 15.1 (`kernel_org_units` read 5 → 4 times) |
+| (10/12/2026) After `OrgTree::lock` the module checks the target with `require_write_at_unlocked`: every command that changes the tree or a writable flag locks the root first, so it already waits for this transaction; the shared re-lock of the root added a statement and nothing else | `POST /organizations/units` (tenant-wide admin): statements, `modules/organizations/src/tests/statements.rs` | 11 → **10** (`kernel_org_units` read 4 → 3 times) | 11 → **10** |
+| (10/12/2026) An API key and its permissions are read in one statement (`LEFT JOIN`) | `GET /auth/me` with an API key: statements, `modules/auth/src/me_statements_tests.rs` | 5 → **4** (access token: 3) | 5 → **4** |
 
 The PostgreSQL `GET /webhooks` "after" has one round only: the machine restarted during the second, and the machine it
 came back on was about half as fast, so that round is not comparable. Other paths of the load test (`GET /audit`,
@@ -167,10 +169,7 @@ Measured on 09/12/2026, ordered by impact. Each one names where the fix belongs.
    themselves: an index-only scan, no delivery body read). The cost still grows with delivery history, which is kept 30
    days. Fix direction if it matters: one "latest" lookup per endpoint (`MAX(created_at)` per endpoint is an index seek on
    both databases) or a `last_delivery_id` kept on the endpoint.
-4. **Smaller:** `POST /organizations/units` still reads `kernel_org_units` four times: the module locks the root, then
-   `require_write_at` locks the root again (shared) and reads the unit's ancestors — kept as two statements on purpose: the
-   ancestors must be read after waiting for the root lock, or a unit just moved under a frozen one would be missed;
-   `GET /auth/me` with an API key runs 5 statements against 3 with an access token; GraphQL costs ~0.9 ms more CPU than the
+4. **Smaller:** GraphQL costs ~0.9 ms more CPU than the
    same REST list on PostgreSQL (the inner call authenticates again, by design); sign-in runs 15 statements, six of them for
    the two throttle counters — negligible next to Argon2id.
 

@@ -38,12 +38,7 @@ async fn cai_dat_ke_thua_theo_cay() {
             .collect();
         assert_eq!(
             keys,
-            [
-                "organizations.currency",
-                "organizations.language",
-                "organizations.languages",
-                "organizations.timezone"
-            ]
+            ["organizations.currency", "organizations.language", "organizations.timezone"]
         );
         // Mỗi cài đặt nói dạng giá trị (JSON Schema) để giao diện dựng ô nhập đúng loại.
         let types: Vec<&str> = catalog["data"]
@@ -52,7 +47,7 @@ async fn cai_dat_ke_thua_theo_cay() {
             .iter()
             .map(|s| s["schema"]["type"].as_str().unwrap())
             .collect();
-        assert_eq!(types, ["string", "string", "array", "string"]);
+        assert_eq!(types, ["string", "string", "string"]);
         assert_eq!(catalog["data"][1]["schema"]["enum"], json!(["en", "vi"]));
 
         // Chưa ai đặt: mặc định, không có nút nguồn.

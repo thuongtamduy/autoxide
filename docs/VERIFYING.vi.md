@@ -22,8 +22,7 @@ Thay `X.Y.Z` dưới đây bằng phiên bản bạn cài (vd `1.0.0` hay `1.0.0
 | Văn bản giấy phép crate bên thứ ba `THIRD-PARTY-LICENSES.html` | có                                | qua `SHA256SUMS`               |
 | `SHA256SUMS` (mã băm của các file trên)                       | —                                 | `SHA256SUMS.sigstore.json` (bundle Sigstore) |
 
-Binary Linux, `SHA256SUMS` và chữ ký cosign có từ các bản sau 0.18.0, binary macOS và Windows từ bản 0.20.0 (xem
-bên dưới). Bản cũ hơn chỉ có chứng thực của image.
+Binary Linux, macOS và Windows, `SHA256SUMS` và chữ ký cosign có ở mọi bản phát hành (xem bên dưới).
 
 Bạn cần [GitHub CLI](https://cli.github.com/) (`gh` 2.49 trở lên) hoặc
 [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) (3.0 trở lên). Một trong hai là đủ.

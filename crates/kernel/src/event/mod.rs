@@ -213,6 +213,12 @@ impl EventInfo {
     /// people with `reader` - the same permission as reading the record through REST, because the payload
     /// contains the record's data. Not streamed by default: only events a module explicitly declares go out
     /// (there is no "per-table realtime").
+    ///
+    /// Who receives it: holders of `reader` across the whole tenant receive every such event; holders limited to a
+    /// unit or branch receive only the events they caused; an API key bound to a unit receives only events about a
+    /// node of its branch, so declare the event [`about_unit`](Self::about_unit) for such keys to receive it at all.
+    /// The stream knows nothing of record sharing or per-record visibility: do not declare streamable an event whose
+    /// record REST also filters by sharing or visibility beyond `reader`.
     pub const fn streamable(mut self, reader: crate::access::Permission) -> Self {
         self.stream = Some(reader);
         self
@@ -255,7 +261,7 @@ impl EventInfo {
     /// the same or another module. A deprecated event keeps being published, with the same payload, until the
     /// next major release; it is marked in `docs/events.json` and in `GET /api/v1/webhooks/events`, so receivers
     /// move to the successor. Changing the name or the payload of an event is done this way: publish the new shape
-    /// under a new name (e.g. `orders.order_placed_v2`) and deprecate the old one.
+    /// under a new name (e.g. `notes.note_created_v2`) and deprecate the old one.
     pub const fn deprecated(mut self, since: &'static str, successor: &'static str) -> Self {
         self.deprecated = Some((since, successor));
         self
@@ -393,7 +399,7 @@ pub struct Actor {
     pub user_id: Option<Uuid>,
     /// The API key, when the user acts through a key.
     pub api_key_id: Option<Uuid>,
-    /// An anonymous stranger who is not logged in (form submission, newsletter signup, a visitor's comment)
+    /// An anonymous stranger who is not logged in (a sign-up, a contact request, a consent given on a public page)
     /// — different from the system, even though neither has a `user_id`.
     pub public: bool,
     /// The path through which the actor entered the tenant: directly, delegated from a parent
@@ -551,12 +557,17 @@ impl Delivered {
         if self.about_unit == Some(false) {
             return None;
         }
-        ["/org_id", "/after/org_id", "/before/org_id"]
-            .iter()
-            .find_map(|pointer| self.payload.pointer(pointer).and_then(serde_json::Value::as_str))
-            .and_then(|raw| raw.parse::<Uuid>().ok())
-            .map(crate::tenancy::OrgId::from_uuid)
+        unit_of(&self.payload).map(crate::tenancy::OrgId::from_uuid)
     }
+}
+
+/// The organization node a payload states, read the one uniform way: the top-level `org_id`, else `after.org_id`,
+/// else `before.org_id`. Only meaningful for an event declared [`EventInfo::about_unit`].
+pub(crate) fn unit_of(payload: &serde_json::Value) -> Option<Uuid> {
+    ["/org_id", "/after/org_id", "/before/org_id"]
+        .iter()
+        .find_map(|pointer| payload.pointer(pointer).and_then(serde_json::Value::as_str))
+        .and_then(|raw| raw.parse::<Uuid>().ok())
 }
 
 /// An event receiver. When it returns an error (or panics, or runs too long) the event is delivered again
@@ -587,7 +598,7 @@ impl Subscription {
     /// Like [`new`](Self::new), but for events of a module that MAY NOT be installed:
     /// when no module declares `event` the registry only logs at `info`
     /// level instead of failing startup. Used when a module registered earlier listens to a module registered
-    /// later (e.g. `catalog` listens to `inventory.cost_changed`).
+    /// later (e.g. `notifications` listens to `notes.note_created`).
     pub fn optional(event: &'static str, handler: Arc<dyn EventHandler>) -> Self {
         Subscription { event, handler, optional: true }
     }

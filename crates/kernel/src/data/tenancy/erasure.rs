@@ -326,23 +326,10 @@ impl TenantAdmin {
         // Handle control-plane bọc transaction này: bia mộ qua lớp `db`, phần còn lại dùng transaction bên trong.
         let tx = plane(control).begin_write().await?;
         let transaction = &tx.transaction;
-        // Cùng các dòng gói và sổ lượng dùng của khách (gói đã gán không còn bị coi là "còn khách dùng").
-        for table in [
-            "kernel_tenant_domains",
-            "kernel_tenant_exports",
-            "kernel_tenant_plans",
-            "kernel_usage",
-            "kernel_usage_holds",
-            "kernel_usage_records",
-        ] {
-            let delete = Query::delete()
-                .from_table(Alias::new(table))
-                .and_where(Expr::col(Alias::new("tenant_id")).eq(row.id))
-                .to_owned();
-            transaction.execute(&delete).await?;
-        }
-        // Bia mộ chỉ khi khách vẫn `suspended`: ai đó mở lại khách trong lúc xoá file / huỷ khoá thì không ghi đè thành
-        // `deleted` (khách mở lại phải thấy rõ dữ liệu đã mất qua lỗi này); khoá lại rồi gọi xoá lần nữa để làm nốt.
+        // Bia mộ TRƯỚC: khoá dòng khách trước mọi dòng khác, cùng thứ tự với lần gán gói (không deadlock trên Postgres);
+        // lần gán gói đến sau chờ rồi thấy `deleted`, không để lại dòng gói. Bia mộ chỉ khi khách vẫn `suspended`: ai đó
+        // mở lại khách trong lúc xoá file / huỷ khoá thì không ghi đè thành `deleted` (khách mở lại phải thấy rõ dữ liệu
+        // đã mất qua lỗi này); khoá lại rồi gọi xoá lần nữa để làm nốt.
         let tombstoned = tx
             .update::<TenantRow>()
             .set(TenantRow::STATUS, TenantStatus::Deleted.as_str().to_owned())
@@ -359,7 +346,23 @@ impl TenantAdmin {
                 "tenant left `suspended` while it was being erased; its data is deleted: suspend it and erase it \
                  again to finish"
             );
+            // Transaction chưa commit: rollback khi `tx` bị bỏ.
             return Err(tenant_not_suspended());
+        }
+        // Cùng các dòng gói và sổ lượng dùng của khách (gói đã gán không còn bị coi là "còn khách dùng").
+        for table in [
+            "kernel_tenant_domains",
+            "kernel_tenant_exports",
+            "kernel_tenant_plans",
+            "kernel_usage",
+            "kernel_usage_holds",
+            "kernel_usage_records",
+        ] {
+            let delete = Query::delete()
+                .from_table(Alias::new(table))
+                .and_where(Expr::col(Alias::new("tenant_id")).eq(row.id))
+                .to_owned();
+            transaction.execute(&delete).await?;
         }
         let event = TenantDeleted {
             tenant_id: tenant_id.as_uuid(),
