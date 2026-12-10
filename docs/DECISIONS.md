@@ -755,7 +755,7 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 - Binary `autoxide` dùng jemalloc (`tikv-jemallocator`, `#[global_allocator]` trong `crates/app/src/main.rs`; không có cho Windows MSVC); kernel và module không chọn bộ cấp phát — binary của người viết module tự chọn. Vì bộ cấp phát glibc tranh lock giữa các thread: đo `auth/me` 64 kết nối, SQLite 2 175 → 4 519 request/s, Postgres 1 983 → 3 698 (`docs/BENCHMARKS.md`).
 - Không gộp các lớp middleware `from_fn` hay bớt span tracing khi chưa đo được lợi: cả chồng lớp chung + máy chủ HTTP + span chỉ ~0,1 ms CPU mỗi request (`/health/live`), log `info` so với `warn` chênh trong nhiễu.
 - Khi dừng: `/health/ready` 503 trong `AUTOXIDE_HTTP_DRAIN_SECONDS` (mặc định 0) rồi graceful shutdown.
-- Cam kết ở `docs/COMPATIBILITY.md`: PostgreSQL 16 trở lên còn được hãng bảo trì, SQLite ≥ 3.45, amd64 + arm64, Linux / macOS / Windows; CI Postgres 16 mọi PR, 16, 18 và 19 mỗi lần push `main` và mỗi đêm (`postgres-nightly.yml`, đỏ thì tự mở issue); `compose.yml` dùng 19.
+- Cam kết ở `docs/COMPATIBILITY.md`: PostgreSQL 16 trở lên còn được hãng bảo trì, SQLite ≥ 3.45, amd64 + arm64, Linux / macOS / Windows; CI Postgres 16 mọi PR, 16, 18 và 19 mỗi lần push `main` và mỗi đêm (`ci.yml`, đỏ thì tự mở issue); `compose.yml` dùng 19.
 - SQLite build với `SQLITE_ENABLE_QPSG` (`.cargo/config.toml`), có test chặn build thiếu cờ; kết nối ghi chạy `PRAGMA optimize` lúc mở và đóng. Vì thiếu chúng SQLite biên dịch lại câu và chọn sai index.
 - Lệnh quản trị của module khai qua `StartContext::task`, chạy `autoxide task <module>.<lệnh> tên=giá_trị` (mã thoát 0 / 64 / 1 / 2), chỉ gọi service.
 
@@ -801,10 +801,12 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 - Các mảnh `./gate.sh --pr`, `--only lint|build|sqlite|postgres|example`, `--archive`, `--shard k/n` cộng lại đúng bằng gate đầy đủ.
 
 ### CI (GitHub Actions)
-- CI chạy ở PR và push `main` (push `develop` không chạy) (chủ dự án).
-- PR thường chạy bản nhanh (`scripts/ci-full-run.sh` quyết): lint, build test, test SQLite và Postgres, SDK TypeScript, workflows, secrets, DCO, giấy phép, REUSE, luật cảnh báo; bỏ semver, test nâng cấp, dựng image, MCP OAuth, `stable-signatures`, MSRV, ví dụ module ngoài (chủ dự án).
-- Chạy đủ khi push `main`, chạy tay, tag, PR phát hành (đổi `version`) hay PR mang nhãn `full-ci`; thay đổi chạm migration, dạng dữ liệu hay phụ thuộc thì gắn `full-ci` (chủ dự án).
-- Chạy tay (`workflow_dispatch` của `ci.yml`) mặc định chỉ test trên SQLite (input `databases` = `sqlite`; `all` thêm PostgreSQL 16, 18, 19); phiên điều phối dùng nó kiểm `develop` sau mỗi lần gộp. PostgreSQL chạy đủ ở PR lô `claude/batch-*` (nhãn `full-ci`) và push `main`; lỗi chỉ-Postgres lộ ở PR lô và sửa trên `develop`. Chỉ dời lúc kiểm Postgres, không bỏ yêu cầu chạy trên cả hai database. Lần chạy SQLite nói rõ trong tên job (`gate (SQLite only, NO PostgreSQL)`, `ci-ok (SQLite only, NO PostgreSQL)`); xanh ở đó không thay xanh của PR lô (chủ dự án, 09/12/2026).
+- CI ba mức (`ci.yml`; `scripts/ci-full-run.sh` quyết bản nhanh hay đủ) (chủ dự án, 10/12/2026):
+  1. Push `develop`: lint (fmt, clippy, `xtask check`, cargo-deny, gitleaks…) và MỌI test trên SQLite, cộng các job rẻ (SDK TypeScript, workflows, secrets, giấy phép, REUSE); không PostgreSQL, không dựng image, không ví dụ module ngoài, không test nâng cấp / MCP OAuth / `stable-signatures` / MSRV. Push mới huỷ lần cũ. Tên job nói rõ `gate (SQLite only, NO PostgreSQL)`, `ci-ok (SQLite only, NO PostgreSQL)`.
+  2. Pull request (PR lô vào `main`): như mức 1 cộng PostgreSQL 16 đủ shard, DCO, semver khi đổi API công khai hay PR phát hành; không PostgreSQL 18/19, không dựng image, không ví dụ module ngoài. Check `ci-ok` (ruleset của `main` bắt) giữ tên.
+  3. Push `main`, mỗi đêm (`schedule` của `ci.yml`, đỏ thì tự mở issue) và chạy tay `databases` = `all`: đầy đủ — PostgreSQL 16, 18, 19, dựng image, ví dụ module ngoài, test nâng cấp, MCP OAuth, MSRV. Push `main` giữ đủ để `auto-release` dùng CI xanh của đúng commit; phát hành (`release.yml`) chạy gate đầy đủ riêng.
+- Bỏ nhãn `full-ci` (cách đơn giản nhất: PR luôn mức 2; muốn kiểm đủ trên một nhánh thì chạy tay `databases` = `all`). Lỗi chỉ ở mức 3 (Postgres 18/19, image, ví dụ module ngoài) lộ sau khi gộp `main` hay trong đêm, sửa trên `develop`.
+- Chạy tay (`workflow_dispatch`) mặc định chỉ SQLite (`databases` = `sqlite`). Chỉ dời lúc kiểm Postgres, không bỏ yêu cầu chạy trên cả hai database.
 - PR chỉ test crate bị sửa + crate phụ thuộc (`cargo xtask test-filter`, không doc-test) trên SQLite và PostgreSQL 16; push `main` chạy mọi test trên SQLite, PostgreSQL 16 và 18 kèm doc-test.
 - Build test một lần thành archive nextest (`--only build`), shard chỉ tải về chạy (`--partition count:k/n`); gate đầy đủ chia SQLite 4 + Postgres 6 (+6 bản 18); PR tính số shard theo test được chọn (tối đa SQLite 4, Postgres 8); không test nào được chọn thì bỏ job `tests`; danh sách test lạ thì đỏ (fail-closed).
 - Archive CI build thư viện ngoài `opt-level = 0` (`GATE_DEPS_OPT_LEVEL`) vì build ngắn hơn bù được test chậm hơn; job `build tests` dùng sccache (fail-open khi cache hỏng) và mold.
@@ -813,8 +815,8 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 - Check gộp (`gate (PostgreSQL …)`, `ci-ok`) chạy `always()`; bị huỷ vì đã có commit mới thì thoát 0 kèm notice, còn lại vẫn đỏ.
 - Bài diễn tập khôi phục (`restore_drill*`) ở PR chỉ chạy khi PR chạm sao lưu / khôi phục / lưu file / migration / file build chung; push `main` luôn chạy.
 - CodeQL chạy ở PR; bỏ qua code chỉ dùng cho test (`paths-ignore`: `crates/app/src/e2e`, `crates/testkit`, `tests/`, `tests.rs`, `*_tests.rs`), module test viết ngay trong file code (`#[cfg(test)] mod … {}`) không lọc được theo đường dẫn nên `scripts/codeql-drop-test-results.py` bỏ chúng khỏi SARIF của `rust` trước `upload-sarif` (chỉ bỏ khi chắc chắn nằm trong khối test, không chắc thì giữ; cùng `category` nên khoá cấu hình không đổi). PR không chạm Rust tải SARIF rỗng cho `/language:rust` thay vì quét (chủ dự án).
-- Workflow theo lịch (`property.yml`, `audit.yml`, `postgres-nightly.yml`) đỏ thì tự mở issue, xanh lại thì đóng.
-- Cache `rust-cache` chỉ `main` ghi; `concurrency.cancel-in-progress` chỉ cho PR.
+- Workflow theo lịch (`property.yml`, `audit.yml`, lần chạy đêm của `ci.yml`) đỏ thì tự mở issue, xanh lại thì đóng.
+- Cache `rust-cache` chỉ `main` ghi; `concurrency.cancel-in-progress` cho PR và `develop`.
 - Mọi `uses:` ghim SHA kèm comment phiên bản; công cụ cài qua `taiki-e/install-action` ghi phiên bản; image nền ghim digest; mọi workflow `permissions: contents: read`, `persist-credentials: false`, giá trị ngữ cảnh vào `run:` qua `env:`, không `pull_request_target`; job `workflows` chạy zizmor + actionlint.
 - Dependabot: cargo, npm, github-actions, docker, docker-compose; mỗi loại một nhóm; cooldown 7 ngày (trừ security updates); bỏ qua `p256` ≥ 0.14 tới khi `webauthn_rp` nâng theo (chủ dự án).
 - Workflow chỉ chạy khi repo công khai (`if: !github.event.repository.private`), vì runner repo riêng tư tính phí.

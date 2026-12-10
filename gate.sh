@@ -41,8 +41,8 @@
 #                       phần của mọi test (`cargo xtask … --shard`); n phần cộng lại đúng bằng mọi
 #                       test, doc-test chạy ở phần 1. CI chạy mỗi phần trên một máy.
 #
-# CI trên GitHub (.github/workflows/ci.yml): pull request chạy `--pr`, push lên main chạy gate đầy
-# đủ, mỗi lần tách thành nhiều job: `--only lint`, `--only build` (archive test), rồi
+# CI trên GitHub (.github/workflows/ci.yml): pull request chạy `--pr`; push develop (chỉ SQLite), push main và mỗi đêm
+# chạy gate đầy đủ, mỗi lần tách thành nhiều job: `--only lint`, `--only build` (archive test), rồi
 # `--only sqlite|postgres --archive … --shard k/n` chạy song song;
 # gate trên máy vẫn là định nghĩa "xong", CI là lưới thứ hai.
 #
