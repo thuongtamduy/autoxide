@@ -257,8 +257,7 @@ export type ApiKeyResponse = {
   permissions: string[];
   /**
    * A few characters of the key, to recognize it: `axk1_…` and the first 8 characters of the
-   * key's random part (after the tenant part). Keys created in older versions (`axk_…`) show
-   * their first 12 characters.
+   * key's random part (after the tenant part).
    */
   prefix: string;
   /**
@@ -1070,8 +1069,7 @@ export type CreatedApiKeyResponse = ApiKeyResponse & {
   /**
    * The key. Send it as `Authorization: Bearer <key>`; no other header is needed: the key
    * names its tenant. Store it now: it cannot be shown again. Shape: `axk1_`, the tenant ID
-   * (32 lowercase hex digits), `_`, then a random part. Keys created in older versions start
-   * with `axk_` and keep working.
+   * (32 lowercase hex digits), `_`, then a random part.
    */
   key: string;
 };
@@ -1303,8 +1301,7 @@ export type Data_ApiKeyResponse = {
     permissions: string[];
     /**
      * A few characters of the key, to recognize it: `axk1_…` and the first 8 characters of the
-     * key's random part (after the tenant part). Keys created in older versions (`axk_…`) show
-     * their first 12 characters.
+     * key's random part (after the tenant part).
      */
     prefix: string;
     /**
@@ -1612,8 +1609,7 @@ export type Data_CreatedApiKeyResponse = {
     /**
      * The key. Send it as `Authorization: Bearer <key>`; no other header is needed: the key
      * names its tenant. Store it now: it cannot be shown again. Shape: `axk1_`, the tenant ID
-     * (32 lowercase hex digits), `_`, then a random part. Keys created in older versions start
-     * with `axk_` and keep working.
+     * (32 lowercase hex digits), `_`, then a random part.
      */
     key: string;
   };
@@ -5978,8 +5974,7 @@ export type Page_ApiKeyResponse = {
     permissions: string[];
     /**
      * A few characters of the key, to recognize it: `axk1_…` and the first 8 characters of the
-     * key's random part (after the tenant part). Keys created in older versions (`axk_…`) show
-     * their first 12 characters.
+     * key's random part (after the tenant part).
      */
     prefix: string;
     /**

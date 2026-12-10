@@ -346,8 +346,8 @@ async fn email_trung_o_hai_khach_dang_nhap_dung_khach() {
 }
 
 /// API key của khách `b` (database riêng) mang ID khách: dùng không header vẫn đọc dữ liệu của
-/// `b`; ghép ID của `a` với phần ngẫu nhiên của key → 401; key dạng cũ `axk_…` vẫn chạy cho khách
-/// mặc định.
+/// `b`; ghép ID của `a` với phần ngẫu nhiên của key → 401; chuỗi dạng cũ `axk_…` (không mang khách)
+/// không được nhận, kể cả khi bản băm của nó có trong bảng key của khách mặc định.
 #[tokio::test]
 async fn api_key_dinh_tuyen_dung_database() {
     TestDatabase::run(async |test| {
@@ -388,7 +388,7 @@ async fn api_key_dinh_tuyen_dung_database() {
             assert_eq!(body["code"], "auth.invalid_api_key");
         }
 
-        // Key cấp trước khi có đa khách: `axk_<ngẫu nhiên>`, bản băm của cả chuỗi, ở khách mặc định.
+        // Dạng cũ `axk_<ngẫu nhiên>` (không mang khách), bản băm của cả chuỗi ở khách mặc định: bị từ chối.
         let default = app.default_tenant();
         let user =
             services.users.create(&default, Actor::system(), new_user("old@example.com", PASSWORD));
@@ -407,8 +407,7 @@ async fn api_key_dinh_tuyen_dung_database() {
         write.commit().await.unwrap();
         assert_eq!(changed, 1);
         let (status, body) = me(&app, &legacy, None).await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        assert_eq!(body["data"]["id"], json!(old.id));
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
     })
     .await
     .unwrap();

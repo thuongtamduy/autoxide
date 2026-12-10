@@ -798,7 +798,7 @@
             "type": "array"
           },
           "prefix": {
-            "description": "A few characters of the key, to recognize it: `axk1_…` and the first 8 characters of the\nkey's random part (after the tenant part). Keys created in older versions (`axk_…`) show\ntheir first 12 characters.",
+            "description": "A few characters of the key, to recognize it: `axk1_…` and the first 8 characters of the\nkey's random part (after the tenant part).",
             "example": "axk1_…3q9ZbXcV",
             "type": "string",
             "x-autoxide-untrusted": true
@@ -2860,7 +2860,7 @@
           {
             "properties": {
               "key": {
-                "description": "The key. Send it as `Authorization: Bearer <key>`; no other header is needed: the key\nnames its tenant. Store it now: it cannot be shown again. Shape: `axk1_`, the tenant ID\n(32 lowercase hex digits), `_`, then a random part. Keys created in older versions start\nwith `axk_` and keep working.",
+                "description": "The key. Send it as `Authorization: Bearer <key>`; no other header is needed: the key\nnames its tenant. Store it now: it cannot be shown again. Shape: `axk1_`, the tenant ID\n(32 lowercase hex digits), `_`, then a random part.",
                 "example": "axk1_0193c5c0d2f87b2a9e4f6a1b2c3d4e5f_3q9ZbXcV…",
                 "type": "string",
                 "x-autoxide-untrusted": true
@@ -3477,7 +3477,7 @@
                 "type": "array"
               },
               "prefix": {
-                "description": "A few characters of the key, to recognize it: `axk1_…` and the first 8 characters of the\nkey's random part (after the tenant part). Keys created in older versions (`axk_…`) show\ntheir first 12 characters.",
+                "description": "A few characters of the key, to recognize it: `axk1_…` and the first 8 characters of the\nkey's random part (after the tenant part).",
                 "example": "axk1_…3q9ZbXcV",
                 "type": "string",
                 "x-autoxide-untrusted": true
@@ -4323,7 +4323,7 @@
               {
                 "properties": {
                   "key": {
-                    "description": "The key. Send it as `Authorization: Bearer <key>`; no other header is needed: the key\nnames its tenant. Store it now: it cannot be shown again. Shape: `axk1_`, the tenant ID\n(32 lowercase hex digits), `_`, then a random part. Keys created in older versions start\nwith `axk_` and keep working.",
+                    "description": "The key. Send it as `Authorization: Bearer <key>`; no other header is needed: the key\nnames its tenant. Store it now: it cannot be shown again. Shape: `axk1_`, the tenant ID\n(32 lowercase hex digits), `_`, then a random part.",
                     "example": "axk1_0193c5c0d2f87b2a9e4f6a1b2c3d4e5f_3q9ZbXcV…",
                     "type": "string",
                     "x-autoxide-untrusted": true
@@ -16926,7 +16926,7 @@
                   "type": "array"
                 },
                 "prefix": {
-                  "description": "A few characters of the key, to recognize it: `axk1_…` and the first 8 characters of the\nkey's random part (after the tenant part). Keys created in older versions (`axk_…`) show\ntheir first 12 characters.",
+                  "description": "A few characters of the key, to recognize it: `axk1_…` and the first 8 characters of the\nkey's random part (after the tenant part).",
                   "example": "axk1_…3q9ZbXcV",
                   "type": "string",
                   "x-autoxide-untrusted": true

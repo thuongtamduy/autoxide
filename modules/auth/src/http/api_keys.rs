@@ -151,8 +151,7 @@ pub(crate) struct ApiKeyResponse {
     #[schema(example = "nightly report agent")]
     name: String,
     /// A few characters of the key, to recognize it: `axk1_…` and the first 8 characters of the
-    /// key's random part (after the tenant part). Keys created in older versions (`axk_…`) show
-    /// their first 12 characters.
+    /// key's random part (after the tenant part).
     #[schema(example = "axk1_…3q9ZbXcV")]
     prefix: String,
     /// Permissions the key may use, sorted by name. The key never has more than its
@@ -248,8 +247,7 @@ async fn approve_api_key(
 pub(crate) struct CreatedApiKeyResponse {
     /// The key. Send it as `Authorization: Bearer <key>`; no other header is needed: the key
     /// names its tenant. Store it now: it cannot be shown again. Shape: `axk1_`, the tenant ID
-    /// (32 lowercase hex digits), `_`, then a random part. Keys created in older versions start
-    /// with `axk_` and keep working.
+    /// (32 lowercase hex digits), `_`, then a random part.
     #[schema(example = "axk1_0193c5c0d2f87b2a9e4f6a1b2c3d4e5f_3q9ZbXcV…")]
     key: String,
     #[serde(flatten)]

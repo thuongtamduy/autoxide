@@ -21,7 +21,6 @@ use crate::role::RoleService;
 use crate::token;
 use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, TenantId, root_of};
-use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use uuid::fmt::Simple;
 
 /// Mọi API key bắt đầu bằng chuỗi này: nhìn là biết đây là API key (không phải access
@@ -29,11 +28,8 @@ use uuid::fmt::Simple;
 ///
 /// Dạng key: `axk1_<ID khách: 32 chữ hex thường>_<phần ngẫu nhiên>` — khách đọc
 /// được theo độ dài cố định để chọn database TRƯỚC khi tra bản băm (phần ngẫu nhiên là base64url,
-/// có thể chứa `_`, nên không tách theo `_`). Key cấp trước khi có đa khách có dạng `axk_<phần ngẫu nhiên>`
-/// ([`LEGACY_API_KEY_PREFIX`]) và thuộc khách mặc định.
+/// có thể chứa `_`, nên không tách theo `_`).
 pub(crate) const API_KEY_PREFIX: &str = "axk1_";
-/// Tiền tố của key cấp trước khi có đa khách (không mang khách).
-pub(crate) const LEGACY_API_KEY_PREFIX: &str = "axk_";
 
 /// Số byte ngẫu nhiên của một key: 256 bit.
 const KEY_BYTES: usize = 32;
@@ -789,7 +785,7 @@ fn tenant_hex(tenant: TenantId) -> Simple {
 }
 
 /// Khách ghi trong chuỗi `token` nếu nó là API key: `Ok(None)` khi không phải API key (vd access
-/// token); key cũ `axk_…` thuộc khách mặc định; key `axk1_…` sai dạng → `auth.invalid_api_key`.
+/// token); key `axk1_…` sai dạng → `auth.invalid_api_key`.
 pub(crate) fn tenant_of(token: &str) -> Result<Option<TenantId>, Error> {
     if let Some(rest) = token.strip_prefix(API_KEY_PREFIX) {
         // Độ dài cố định: 32 chữ hex, `_`, rồi phần ngẫu nhiên (không rỗng).
@@ -803,7 +799,7 @@ pub(crate) fn tenant_of(token: &str) -> Result<Option<TenantId>, Error> {
         let id = Uuid::try_parse(hex).map_err(|_| invalid_api_key())?;
         return Ok(Some(TenantId::from_uuid(id)));
     }
-    Ok(token.starts_with(LEGACY_API_KEY_PREFIX).then_some(DEFAULT_TENANT))
+    Ok(None)
 }
 
 pub(crate) fn invalid_api_key() -> Error {

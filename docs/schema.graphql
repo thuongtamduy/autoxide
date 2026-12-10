@@ -476,8 +476,7 @@ type ApiKeyResponse {
 	permissions: [String]
 	"""
 	A few characters of the key, to recognize it: `axk1_…` and the first 8 characters of the
-	key's random part (after the tenant part). Keys created in older versions (`axk_…`) show
-	their first 12 characters.
+	key's random part (after the tenant part).
 	"""
 	prefix: String
 	"""

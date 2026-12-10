@@ -2,15 +2,15 @@
 //!
 //! Header `Authorization: Bearer <token>` mang một trong hai thứ:
 //!
-//! - **API key** (bắt đầu bằng `axk1_`, key cũ `axk_`): quyền = permission của key ∩ quyền hiện
+//! - **API key** (bắt đầu bằng `axk1_`): quyền = permission của key ∩ quyền hiện
 //!   tại của chủ key;
 //! - **access token** của phiên đăng nhập: quyền = permission các role của người dùng.
 //!
 //! **Khách lấy từ chính credential:** access token mang claim `tid`, API key mang
-//! ID khách trong chuỗi (`axk1_<ID khách>_…`); credential cấp trước khi có đa khách (không mang khách)
-//! thuộc khách mặc định. Bộ xác thực tìm khách đó qua sổ database rồi mới tra người dùng / bản băm
-//! của key ở database của khách — không cần header `Autoxide-Tenant` hay tên miền. Kernel so khách
-//! của credential với header / tên miền của request (`tenant_mismatch`, nhân sự nền tảng).
+//! ID khách trong chuỗi (`axk1_<ID khách>_…`). Bộ xác thực tìm khách đó qua sổ database rồi mới tra
+//! người dùng / bản băm của key ở database của khách — không cần header `Autoxide-Tenant` hay tên
+//! miền. Kernel so khách của credential với header / tên miền của request (`tenant_mismatch`, nhân
+//! sự nền tảng).
 
 use std::sync::Arc;
 

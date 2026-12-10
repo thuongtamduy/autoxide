@@ -10,15 +10,15 @@ use crate::role::RoleInput;
 use crate::testing::Services;
 use crate::user::UserChanges;
 
-/// Khách đọc theo độ dài cố định: phần ngẫu nhiên có `_` vẫn đúng; key cũ thuộc khách mặc
-/// định; access token không phải key; `axk1_` sai dạng là key sai.
+/// Khách đọc theo độ dài cố định: phần ngẫu nhiên có `_` vẫn đúng; access token và chuỗi dạng
+/// cũ `axk_…` (không mang khách) không phải key; `axk1_` sai dạng là key sai.
 #[test]
 fn doc_khach_trong_key() {
     let id = Uuid::now_v7();
     let hex = id.simple();
     let key = format!("axk1_{hex}_ab_cd-ef");
     assert_eq!(tenant_of(&key).unwrap(), Some(TenantId::from_uuid(id)));
-    assert_eq!(tenant_of("axk_abc").unwrap(), Some(DEFAULT_TENANT));
+    assert_eq!(tenant_of("axk_abc").unwrap(), None);
     assert_eq!(tenant_of("eyJhbGciOiJIUzI1NiJ9.e30.sig").unwrap(), None);
     let upper = format!("axk1_{}_x", hex.to_string().to_uppercase());
     let short = format!("axk1_{}_x", &hex.to_string()[..31]);
