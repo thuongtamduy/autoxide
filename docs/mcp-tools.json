@@ -2163,7 +2163,7 @@
             "description": "Two permissions one person should not hold together.",
             "properties": {
               "first": {
-                "example": "purchasing.suppliers.manage",
+                "example": "auth.api_keys.manage",
                 "type": "string"
               },
               "reason": {
@@ -2171,7 +2171,7 @@
                 "type": "string"
               },
               "second": {
-                "example": "notes.write",
+                "example": "auth.api_keys.approve",
                 "type": "string"
               }
             },
@@ -2447,7 +2447,7 @@
             "description": "Two permissions one person should not hold together.",
             "properties": {
               "first": {
-                "example": "purchasing.suppliers.manage",
+                "example": "auth.api_keys.manage",
                 "type": "string"
               },
               "reason": {
@@ -2455,7 +2455,7 @@
                 "type": "string"
               },
               "second": {
-                "example": "notes.write",
+                "example": "auth.api_keys.approve",
                 "type": "string"
               }
             },
@@ -2649,7 +2649,7 @@
             "description": "Two permissions one person should not hold together.",
             "properties": {
               "first": {
-                "example": "purchasing.suppliers.manage",
+                "example": "auth.api_keys.manage",
                 "type": "string"
               },
               "reason": {
@@ -2657,7 +2657,7 @@
                 "type": "string"
               },
               "second": {
-                "example": "notes.write",
+                "example": "auth.api_keys.approve",
                 "type": "string"
               }
             },
@@ -4021,7 +4021,7 @@
             "description": "Two permissions one person should not hold together.",
             "properties": {
               "first": {
-                "example": "purchasing.suppliers.manage",
+                "example": "auth.api_keys.manage",
                 "type": "string"
               },
               "reason": {
@@ -4029,7 +4029,7 @@
                 "type": "string"
               },
               "second": {
-                "example": "notes.write",
+                "example": "auth.api_keys.approve",
                 "type": "string"
               }
             },
@@ -4512,7 +4512,7 @@
             "description": "Two permissions one person should not hold together.",
             "properties": {
               "first": {
-                "example": "purchasing.suppliers.manage",
+                "example": "auth.api_keys.manage",
                 "type": "string"
               },
               "reason": {
@@ -4520,7 +4520,7 @@
                 "type": "string"
               },
               "second": {
-                "example": "notes.write",
+                "example": "auth.api_keys.approve",
                 "type": "string"
               }
             },
@@ -5250,7 +5250,7 @@
             "description": "Two permissions one person should not hold together.",
             "properties": {
               "first": {
-                "example": "purchasing.suppliers.manage",
+                "example": "auth.api_keys.manage",
                 "type": "string"
               },
               "reason": {
@@ -5258,7 +5258,7 @@
                 "type": "string"
               },
               "second": {
-                "example": "notes.write",
+                "example": "auth.api_keys.approve",
                 "type": "string"
               }
             },
@@ -5492,7 +5492,7 @@
             "description": "Two permissions one person should not hold together.",
             "properties": {
               "first": {
-                "example": "purchasing.suppliers.manage",
+                "example": "auth.api_keys.manage",
                 "type": "string"
               },
               "reason": {
@@ -5500,7 +5500,7 @@
                 "type": "string"
               },
               "second": {
-                "example": "notes.write",
+                "example": "auth.api_keys.approve",
                 "type": "string"
               }
             },
