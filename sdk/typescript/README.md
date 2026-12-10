@@ -32,21 +32,21 @@ import { AutoxideError, createClient } from "./autoxide/src/index"; // the folde
 const api = createClient({ baseUrl: "https://api.example.com", token: "axk_…", language: "en" });
 
 // Path and query parameters, bodies and results are typed from the API contract.
-const menu = await api.get("/api/v1/menus/public/{key}", { path: { key: "main" }, query: { locale: "en" } });
+const role = await api.get("/api/v1/auth/roles/{id}", { path: { id: "0190…" } });
 
 // Writes can be retried safely with an idempotency key.
-await api.post("/api/v1/menus", {
-  body: { key: "footer", items: [{ label: "Contact", url: "mailto:hello@example.com" }] },
+await api.post("/api/v1/auth/roles", {
+  body: { name: "editor", grants: [{ permission: "notes.read", scope: "tenant" }] },
   idempotencyKey: crypto.randomUUID(),
 });
 
 // Every item of a list, page after page.
-for await (const item of api.paginate("/api/v1/menus")) console.log(item.key);
+for await (const item of api.paginate("/api/v1/auth/roles")) console.log(item.name);
 
 try {
-  await api.delete("/api/v1/menus/{id}", { path: { id: "…" } });
+  await api.delete("/api/v1/auth/roles/{id}", { path: { id: "…" } });
 } catch (error) {
-  if (error instanceof AutoxideError && error.code === "menus.menu_not_found") {
+  if (error instanceof AutoxideError && error.code === "auth.role_builtin") {
     // Branch on `code`; show `detail`; `errors` lists invalid fields; `retryAfter` for 429 / 503.
   }
 }

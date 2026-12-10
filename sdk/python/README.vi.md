@@ -36,23 +36,23 @@ from autoxide_sdk import AutoxideError, Client
 api = Client("https://api.example.com", token="axk_…", language="vi")
 
 # Tham số, thân request và kết quả có kiểu theo hợp đồng API (`TypedDict`: lúc chạy là dict thường).
-menu = api.menus_get_public_menu("main", locale="vi")
-print([item["label"] for item in menu["items"]])
+role = api.auth_get_role("0190…")
+print(role["name"], [grant["permission"] for grant in role["grants"]])
 
 # Lệnh ghi gửi lại an toàn nhờ idempotency key.
-api.menus_create_menu(
-    body={"key": "footer", "items": [{"label": "Liên hệ", "url": "mailto:hello@example.com"}]},
+api.auth_create_role(
+    body={"name": "editor", "grants": [{"permission": "notes.read", "scope": "tenant"}]},
     idempotency_key=str(uuid.uuid4()),
 )
 
 # Mọi phần tử của một danh sách, hết trang này sang trang khác.
-for summary in api.paginate(api.menus_list_menus, limit=50):
-    print(summary["key"])
+for summary in api.paginate(api.auth_list_roles, limit=50):
+    print(summary["name"])
 
 try:
-    api.menus_delete_menu("…")
+    api.auth_delete_role("…")
 except AutoxideError as error:
-    if error.code == "menus.menu_not_found":
+    if error.code == "auth.role_builtin":
         ...  # Rẽ nhánh theo `code`; hiện `detail`; `errors` liệt kê trường sai; `retry_after` cho 429 / 503.
 ```
 
@@ -60,7 +60,7 @@ except AutoxideError as error:
 - Câu trả lời dạng chữ (CSV, lịch) cho `str`; file cho `bytes`. Thân request `bytes` được gửi nguyên.
 - `token` có thể là hàm, để đọc access token mới cho mỗi request.
 - Một client dùng chung được giữa các thread. Client chạy đồng bộ; trong `asyncio` thì gọi bằng
-  `await asyncio.to_thread(api.menus_get_menu, menu_id)`.
+  `await asyncio.to_thread(api.auth_get_role, role_id)`.
 - `transport=` thay cách gửi request (mặc định `urllib`, `timeout=30` giây): thêm retry hay proxy, hoặc trả lời
   bằng bản giả trong test.
 

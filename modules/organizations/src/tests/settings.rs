@@ -41,7 +41,6 @@ async fn cai_dat_ke_thua_theo_cay() {
             [
                 "organizations.currency",
                 "organizations.language",
-                "organizations.languages",
                 "organizations.timezone"
             ]
         );
@@ -52,7 +51,7 @@ async fn cai_dat_ke_thua_theo_cay() {
             .iter()
             .map(|s| s["schema"]["type"].as_str().unwrap())
             .collect();
-        assert_eq!(types, ["string", "string", "array", "string"]);
+        assert_eq!(types, ["string", "string", "string"]);
         assert_eq!(catalog["data"][1]["schema"]["enum"], json!(["en", "vi"]));
 
         // Chưa ai đặt: mặc định, không có nút nguồn.

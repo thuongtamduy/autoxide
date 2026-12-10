@@ -131,7 +131,7 @@ pub(crate) struct RoleResponse {
 pub(crate) struct ConflictResponse {
     #[schema(example = "purchasing.suppliers.manage")]
     first: String,
-    #[schema(example = "payments.approve")]
+    #[schema(example = "notes.write")]
     second: String,
     /// Why one person should not hold both, in the language of `Accept-Language`.
     reason: String,

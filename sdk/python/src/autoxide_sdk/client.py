@@ -173,7 +173,7 @@ class Client(Operations):
         """Every item of a list, page after page, following `pagination.next_cursor`.
 
         `operation` is a list method of this client, followed by its arguments:
-        `client.paginate(client.menus_list_menus, limit=50)`.
+        `client.paginate(client.auth_list_roles, limit=50)`.
         """
         page = operation(*args, **kwargs)
         while True:

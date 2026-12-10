@@ -36,23 +36,23 @@ from autoxide_sdk import AutoxideError, Client
 api = Client("https://api.example.com", token="axk_…", language="en")
 
 # Parameters, bodies and results are typed from the API contract (`TypedDict`s: plain dicts at run time).
-menu = api.menus_get_public_menu("main", locale="en")
-print([item["label"] for item in menu["items"]])
+role = api.auth_get_role("0190…")
+print(role["name"], [grant["permission"] for grant in role["grants"]])
 
 # Writes can be retried safely with an idempotency key.
-api.menus_create_menu(
-    body={"key": "footer", "items": [{"label": "Contact", "url": "mailto:hello@example.com"}]},
+api.auth_create_role(
+    body={"name": "editor", "grants": [{"permission": "notes.read", "scope": "tenant"}]},
     idempotency_key=str(uuid.uuid4()),
 )
 
 # Every item of a list, page after page.
-for summary in api.paginate(api.menus_list_menus, limit=50):
-    print(summary["key"])
+for summary in api.paginate(api.auth_list_roles, limit=50):
+    print(summary["name"])
 
 try:
-    api.menus_delete_menu("…")
+    api.auth_delete_role("…")
 except AutoxideError as error:
-    if error.code == "menus.menu_not_found":
+    if error.code == "auth.role_builtin":
         ...  # Branch on `code`; show `detail`; `errors` lists invalid fields; `retry_after` for 429 / 503.
 ```
 
@@ -60,7 +60,7 @@ except AutoxideError as error:
 - Text answers (CSV, calendars) give `str`; files give `bytes`. A `bytes` body is sent as it is.
 - `token` may be a function, to read a fresh access token for each request.
 - A client is safe to share between threads. It is synchronous; from `asyncio`, call it with
-  `await asyncio.to_thread(api.menus_get_menu, menu_id)`.
+  `await asyncio.to_thread(api.auth_get_role, role_id)`.
 - `transport=` replaces how requests are sent (the default is `urllib`, `timeout=30` seconds): add retries or a
   proxy, or answer from a fake in tests.
 
