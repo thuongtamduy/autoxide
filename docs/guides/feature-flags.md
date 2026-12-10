@@ -45,7 +45,7 @@ Each item is `{"key": "notes.stats", "enabled": true}`; the list is paged like e
 
 ## See the flags of your tenant
 
-`kernel.flags.manage` lists every declared flag with its description, the declared default, the platform-wide
+`kernel.flags.read` lists every declared flag with its description, the declared default, the platform-wide
 state (`enabled`, `rollout_percent`) and your tenant's override (`tenant_override`, `null` when none):
 
 <!-- example: list-flags -->

@@ -16,10 +16,16 @@ use crate::response::{Data, Problem};
 use crate::tenancy::TenantContext;
 use crate::tenancy::admin::require_platform;
 
-/// See the feature flags and turn them on or off for your own tenant.
+/// See the feature flags and your tenant's overrides.
+pub(crate) const FLAGS_READ: Permission = Permission::new(
+    "kernel.flags.read",
+    "See the feature flags of the installed modules, their platform-wide rollout and your tenant's overrides.",
+);
+
+/// Turn feature flags on or off for your own tenant.
 pub(crate) const FLAGS_MANAGE: Permission = Permission::new(
     "kernel.flags.manage",
-    "See the feature flags of the installed modules and turn them on or off for your tenant.",
+    "Turn the feature flags of the installed modules on or off for your tenant.",
 );
 
 /// Set the platform-wide default and rollout percentage of a feature flag (platform staff only).
@@ -31,19 +37,19 @@ pub(crate) const FLAGS_ROLLOUT: Permission = Permission::new(
 
 /// List the feature flags.
 ///
-/// Requires `kernel.flags.manage`. Every flag the installed modules declare, by key, with its platform-wide
+/// Requires `kernel.flags.read`. Every flag the installed modules declare, by key, with its platform-wide
 /// default and rollout percentage and your tenant's override.
 #[utoipa::path(
     get,
     path = "/flags",
-    extensions(("x-permissions" = json!(["kernel.flags.manage"]))),
+    extensions(("x-permissions" = json!(["kernel.flags.read"]))),
     operation_id = "list_feature_flags",
     security(("bearer" = [])),
     params(PageQuery),
     responses(
         (status = 200, description = "One page of feature flags, by key.", body = Page<FlagView>),
         (status = 401, description = "Not signed in; code `unauthorized` or the code of the authentication module.", body = Problem),
-        (status = 403, description = "Missing permission `kernel.flags.manage`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `kernel.flags.read`; code `permission_denied`.", body = Problem),
         (status = 422, description = "A paging parameter is invalid; see `errors`.", body = Problem),
     )
 )]
@@ -53,7 +59,7 @@ async fn list_feature_flags(
     principal: Principal,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<FlagView>, Error> {
-    principal.require(&FLAGS_MANAGE)?;
+    principal.require(&FLAGS_READ)?;
     service.list(&tenant, &PageRequest::try_from(page)?).await
 }
 

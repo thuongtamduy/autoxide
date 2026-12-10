@@ -45,10 +45,15 @@ async fn app(test: &TestDatabase) -> (TestApp, FeatureFlags) {
         .module(Lab { flags: flags.clone(), declared: vec![BETA, LEGACY] })
         .tenant("acme")
         .tenant("beta")
-        .user(PLATFORM, 1, &["kernel.flags.rollout", "kernel.flags.manage"])
-        .user_in("acme", "acme-admin", 2, &["kernel.flags.manage", "kernel.flags.rollout"])
+        .user(PLATFORM, 1, &["kernel.flags.rollout", "kernel.flags.manage", "kernel.flags.read"])
+        .user_in(
+            "acme",
+            "acme-admin",
+            2,
+            &["kernel.flags.manage", "kernel.flags.read", "kernel.flags.rollout"],
+        )
         .user_in("acme", "acme-user", 3, &[])
-        .user_in("beta", "beta-admin", 4, &["kernel.flags.manage"])
+        .user_in("beta", "beta-admin", 4, &["kernel.flags.manage", "kernel.flags.read"])
         .user_in("beta", "beta-user", 5, &[])
         .build()
         .await

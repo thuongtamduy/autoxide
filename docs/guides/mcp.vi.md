@@ -160,7 +160,7 @@ Tool của phiên bản này, theo module (`docs/mcp-tools.json` có đủ schem
 | `kernel.list_approvals` | — | read-only |
 | `kernel.list_connection_webhooks` | `kernel.settings.manage` | read-only |
 | `kernel.list_domains` | `kernel.domains.manage` | read-only |
-| `kernel.list_feature_flags` | `kernel.flags.manage` | read-only |
+| `kernel.list_feature_flags` | `kernel.flags.read` | read-only |
 | `kernel.list_modules` | `kernel.modules.read` | read-only |
 | `kernel.list_my_feature_flags` | — | read-only |
 | `kernel.list_plans` | `kernel.plans.read` | read-only |

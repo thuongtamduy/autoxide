@@ -277,6 +277,7 @@ impl Module for KernelModule {
             crate::entitlement::plans::PLANS_READ,
             crate::entitlement::plans::PLANS_MANAGE,
             crate::entitlement::plans::USAGE_READ,
+            crate::ops::flags::FLAGS_READ,
             crate::ops::flags::FLAGS_MANAGE,
             crate::ops::flags::FLAGS_ROLLOUT,
         ])

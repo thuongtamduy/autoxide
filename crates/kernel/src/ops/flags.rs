@@ -38,7 +38,7 @@ mod tools;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use rest::{FLAGS_MANAGE, FLAGS_ROLLOUT, me_routes, routes};
+pub(crate) use rest::{FLAGS_MANAGE, FLAGS_READ, FLAGS_ROLLOUT, me_routes, routes};
 pub(crate) use store::{FLAG_CHANGED, FlagService, TENANT_FLAG_CHANGED};
 pub(crate) use tools::all as tools;
 

@@ -7,7 +7,7 @@ use serde::Deserialize;
 use utoipa::ToSchema;
 
 use super::store::RolloutInput;
-use super::{FLAGS_MANAGE, FLAGS_ROLLOUT, FlagService};
+use super::{FLAGS_MANAGE, FLAGS_READ, FLAGS_ROLLOUT, FlagService};
 use crate::access::Principal;
 use crate::http::Validate;
 use crate::mcp::{PageInput, Tool};
@@ -62,12 +62,12 @@ pub(crate) fn all(service: Arc<FlagService>) -> Vec<Tool> {
             move |tenant: TenantContext, principal: Principal, input: PageInput| {
                 let list = list.clone();
                 async move {
-                    principal.require(&FLAGS_MANAGE)?;
+                    principal.require(&FLAGS_READ)?;
                     list.list(&tenant, &input.page()?).await
                 }
             },
         )
-        .requires(FLAGS_MANAGE)
+        .requires(FLAGS_READ)
         .read_only(),
         Tool::new(
             "set_feature_flag_rollout",

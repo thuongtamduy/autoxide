@@ -491,6 +491,7 @@ async fn module_thay_danh_muc_permission_cua_moi_module() {
                 "kernel.devtools.read",
                 "kernel.domains.manage",
                 "kernel.flags.manage",
+                "kernel.flags.read",
                 "kernel.flags.rollout",
                 "kernel.jobs.manage",
                 "kernel.jobs.read",

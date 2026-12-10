@@ -44,7 +44,7 @@ Mỗi mục có dạng `{"key": "notes.stats", "enabled": true}`; danh sách chi
 
 ## Xem flag của khách mình
 
-`kernel.flags.manage` liệt kê mọi flag đã khai kèm mô tả, mặc định đã khai, trạng thái toàn hệ thống (`enabled`,
+`kernel.flags.read` liệt kê mọi flag đã khai kèm mô tả, mặc định đã khai, trạng thái toàn hệ thống (`enabled`,
 `rollout_percent`) và ghi đè của khách bạn (`tenant_override`, `null` khi không có):
 
 <!-- example: list-flags -->
