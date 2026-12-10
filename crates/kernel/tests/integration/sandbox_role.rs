@@ -135,7 +135,7 @@ async fn khach_goc_tro_toi_khach_khac_thi_khong_tao_sandbox() {
     .unwrap();
 }
 
-/// Xoá hẳn sandbox còn đang dựng (job `kernel.sandbox_copy` chưa chạy): sandbox bị bỏ dở (`suspended`) ngay, xoá bị từ
+/// Xoá hẳn sandbox còn đang dựng (job `kernel.sandbox_copy` chưa chạy): sandbox bị bỏ dở (`abandoned`) ngay, xoá bị từ
 /// chối 409 `tenant_erase_provisioning` tới khi job xong; job thấy sandbox bị bỏ dở thì dừng (không dựng, không sao gì
 /// vào nó); xoá lần nữa thì xong. Lượt dựng không kích hoạt khách đã bị bỏ dở.
 #[tokio::test]
@@ -158,7 +158,7 @@ async fn xoa_sandbox_dang_dung_cho_job_dung_roi_xoa() {
 
         let refused = admin.erase(Actor::system(), &id, "Not needed").await.unwrap_err();
         assert_eq!(refused.code(), "tenant_erase_provisioning");
-        assert_eq!(admin.get(&id).await.unwrap().status, "suspended");
+        assert_eq!(admin.get(&id).await.unwrap().status, "abandoned");
         let locked = admin.provision(Actor::system(), &id).await.unwrap_err();
         assert_eq!(locked.code(), "tenant_status_locked");
 
@@ -169,7 +169,7 @@ async fn xoa_sandbox_dang_dung_cho_job_dung_roi_xoa() {
                 break;
             }
         }
-        assert_eq!(admin.get(&id).await.unwrap().status, "suspended");
+        assert_eq!(admin.get(&id).await.unwrap().status, "abandoned");
         admin.erase(Actor::system(), &id, "Not needed").await.unwrap();
         assert_eq!(admin.get(&id).await.unwrap().status, "deleted");
     })
