@@ -123,4 +123,4 @@ hay `X.Y`, nên bạn chỉ nhận bản thử khi gọi đúng tên. Không ch�
 ## Khi kiểm thất bại
 
 Không chạy file hay image đó. Tải lại từ trang phát hành; vẫn thất bại thì báo riêng theo
-[`SECURITY.md`](../SECURITY.vi.md).
+[`SECURITY.md`](../.github/SECURITY.vi.md).

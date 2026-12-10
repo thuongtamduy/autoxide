@@ -7539,6 +7539,10 @@
                 "format": "uuid",
                 "type": "string"
               },
+              "inherited": {
+                "description": "The notice in use was published by a tenant that was merged into this one: publish your own notice version\nbefore asking for consent.",
+                "type": "boolean"
+              },
               "key": {
                 "description": "Stable key other modules ask consent by, unique in the tenant.",
                 "example": "marketing.email",
@@ -7565,6 +7569,7 @@
               "name",
               "description",
               "active",
+              "inherited",
               "notice",
               "created_at",
               "updated_at"
@@ -20086,6 +20091,10 @@
                   "format": "uuid",
                   "type": "string"
                 },
+                "inherited": {
+                  "description": "The notice in use was published by a tenant that was merged into this one: publish your own notice version\nbefore asking for consent.",
+                  "type": "boolean"
+                },
                 "key": {
                   "description": "Stable key other modules ask consent by, unique in the tenant.",
                   "example": "marketing.email",
@@ -20112,6 +20121,7 @@
                 "name",
                 "description",
                 "active",
+                "inherited",
                 "notice",
                 "created_at",
                 "updated_at"
@@ -23293,6 +23303,10 @@
             "format": "uuid",
             "type": "string"
           },
+          "inherited": {
+            "description": "The notice in use was published by a tenant that was merged into this one: publish your own notice version\nbefore asking for consent.",
+            "type": "boolean"
+          },
           "key": {
             "description": "Stable key other modules ask consent by, unique in the tenant.",
             "example": "marketing.email",
@@ -23319,6 +23333,7 @@
           "name",
           "description",
           "active",
+          "inherited",
           "notice",
           "created_at",
           "updated_at"
@@ -27667,6 +27682,14 @@
             ]
           },
           "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "key": {
+            "description": "A new key, 1 to 100 lowercase letters, digits, `_` or `.`: to resolve two purposes with the same key before\nmerging tenants (change it at the tenant being merged). Only for a purpose turned off (or turned off in the same\nrequest). Modules that ask by the old key get `privacy.purpose_not_found` afterwards.",
             "type": [
               "string",
               "null"
@@ -69153,7 +69176,7 @@
                 }
               }
             },
-            "description": "The notice changed since you read it (`privacy.notice_outdated`: read the new version), or the purpose is turned off (`privacy.purpose_inactive`)."
+            "description": "The notice changed since you read it (`privacy.notice_outdated`: read the new version), the purpose is turned off (`privacy.purpose_inactive`), or its notice comes from a merged tenant (`privacy.notice_of_other_controller`)."
           },
           "422": {
             "content": {
@@ -69955,6 +69978,16 @@
             },
             "description": "No purpose with this id; code `privacy.purpose_not_found`."
           },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Another purpose has this key (`privacy.purpose_key_taken`), or the purpose is on while its key changes (`privacy.purpose_active`)."
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -69980,7 +70013,7 @@
             "apiKey": []
           }
         ],
-        "summary": "Rename, describe, or turn a purpose on or off.",
+        "summary": "Rename, re-key, describe, or turn a purpose on or off.",
         "tags": [
           "privacy"
         ],

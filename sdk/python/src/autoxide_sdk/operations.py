@@ -6589,7 +6589,7 @@ class Operations:
         body: UpdatePurposeRequest,
         idempotency_key: str | None = None,
     ) -> PurposeResponse:
-        """`PATCH /api/v1/privacy/purposes/{id}`: Rename, describe, or turn a purpose on or off.
+        """`PATCH /api/v1/privacy/purposes/{id}`: Rename, re-key, describe, or turn a purpose on or off.
 
         Requires `privacy.purposes.manage` for the whole tenant. A purpose turned off takes no new consent; withdrawing
         still works.

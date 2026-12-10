@@ -388,7 +388,7 @@ jobs:
           {
             if [ "$PRERELEASE" = true ]; then
               echo "> **Release candidate** of ${version%%-*}, for testing before the final release: do not use it in"
-              echo "> production. Report problems as issues (security problems: SECURITY.md)."
+              echo "> production. Report problems as issues (security problems: .github/SECURITY.md)."
               echo
             fi
             awk -v section="## [$version]" '
@@ -406,7 +406,7 @@ jobs:
               # Giữ dòng cảnh báo bản thử: bản thử đầu của một major có mục changelog dài hơn giới hạn, nên chắc chắn rơi vào nhánh này.
               if [ "$PRERELEASE" = true ]; then
                 echo "> **Release candidate** of ${version%%-*}, for testing before the final release: do not use it in"
-                echo "> production. Report problems as issues (security problems: SECURITY.md)."
+                echo "> production. Report problems as issues (security problems: .github/SECURITY.md)."
                 echo
               fi
               echo "Docker image: \`ghcr.io/${GITHUB_REPOSITORY,,}:$version\` (linux/amd64, linux/arm64)."

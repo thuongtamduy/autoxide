@@ -18,7 +18,7 @@ that others can find it and know it will work. How to write one: [`docs/MODULE_G
   (`autoxide-shipping-ghn`, not `autoxide-best`). If a name is already taken by a module with the same job, consider
   contributing to it.
 - A name with the `autoxide-` prefix says "this module plugs into Autoxide". It does not say "made or endorsed by the
-  Autoxide project": see [`TRADEMARK.md`](../TRADEMARK.md).
+  Autoxide project": see [`TRADEMARK.md`](TRADEMARK.md).
 
 ## Discoverability
 
@@ -105,4 +105,4 @@ The list is not an endorsement.
 Official modules are the foundation modules in `modules/` of this repository, maintained by the Autoxide maintainers,
 held to the full gate and labelled by contract tier (stable or experimental). Business modules are community modules:
 maintained by their authors in their own repositories, with no promise from the Autoxide project. A foundation that
-many business modules need can be proposed for the core with an [RFC](../GOVERNANCE.md#proposing-a-change-the-rfc-process).
+many business modules need can be proposed for the core with an [RFC](../.github/GOVERNANCE.md#proposing-a-change-the-rfc-process).

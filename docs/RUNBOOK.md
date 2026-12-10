@@ -238,4 +238,4 @@ in Alertmanager.
 
 Within a week write a short review: what happened and when, how it was found, what was done, what it cost, and what
 changes so it does not happen again (an alert, a check, a step added to this page). Fix the runbook where reality differed
-from it. A vulnerability in Autoxide itself goes through [`SECURITY.md`](../SECURITY.md), not a public issue.
+from it. A vulnerability in Autoxide itself goes through [`SECURITY.md`](../.github/SECURITY.md), not a public issue.

@@ -76,6 +76,16 @@ with `individual` / `public`); a notification cannot be dated before detection n
 only once the required notifications are recorded. Breach records
 are kept when a tenant is deleted (Article 29 asks for five years after the incident is resolved).
 
+## Splitting and merging tenants
+
+When a branch is split into its own tenant, every privacy record stays with the source tenant: the new tenant is
+another controller, so it declares its own purposes and asks for consent again. When a tenant is merged into
+another, its purposes, notices, consent history, requests and breaches move to the receiving tenant (open
+deadlines keep their reminders); its current consents do not — consent given to one controller is not consent to
+another. An imported purpose shows `inherited: true` and takes no new consent until the receiving tenant publishes
+its own notice version. If both tenants declared the same purpose `key`, the merge plan reports it: at the tenant
+being merged, turn the purpose off and change its key with `PATCH /purposes/{id}` first.
+
 ## Reminders
 
 The hourly job `privacy.remind` records `privacy.request_deadline` and `privacy.breach_deadline` events before a

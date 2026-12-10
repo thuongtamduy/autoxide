@@ -610,15 +610,6 @@
         "tags": [
           "notes"
         ],
-        "x-autoxide-filters": [
-          {
-            "description": "`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.",
-            "kind": "boolean",
-            "name": "count",
-            "operator": "eq"
-          }
-        ],
-        "x-autoxide-list": "notes.list_notes",
         "x-permissions": [
           "notes.read"
         ]
@@ -841,8 +832,6 @@
         "tags": [
           "notes"
         ],
-        "x-autoxide-filters": [],
-        "x-autoxide-list": "notes.list_note_changes",
         "x-permissions": [
           "notes.read"
         ]
@@ -972,15 +961,6 @@
         "tags": [
           "notes"
         ],
-        "x-autoxide-filters": [
-          {
-            "description": "`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.",
-            "kind": "boolean",
-            "name": "count",
-            "operator": "eq"
-          }
-        ],
-        "x-autoxide-list": "notes.list_trashed_notes",
         "x-permissions": [
           "notes.read"
         ]

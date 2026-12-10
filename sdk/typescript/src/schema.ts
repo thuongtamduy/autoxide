@@ -2691,6 +2691,11 @@ export type Data_PurposeResponse = {
     created_at: string;
     description: string;
     id: string;
+    /**
+     * The notice in use was published by a tenant that was merged into this one: publish your own notice version
+     * before asking for consent.
+     */
+    inherited: boolean;
     /** Stable key other modules ask consent by, unique in the tenant. */
     key: string;
     name: string;
@@ -6884,6 +6889,11 @@ export type Page_PurposeResponse = {
     created_at: string;
     description: string;
     id: string;
+    /**
+     * The notice in use was published by a tenant that was merged into this one: publish your own notice version
+     * before asking for consent.
+     */
+    inherited: boolean;
     /** Stable key other modules ask consent by, unique in the tenant. */
     key: string;
     name: string;
@@ -7953,6 +7963,11 @@ export type PurposeResponse = {
   created_at: string;
   description: string;
   id: string;
+  /**
+   * The notice in use was published by a tenant that was merged into this one: publish your own notice version
+   * before asking for consent.
+   */
+  inherited: boolean;
   /** Stable key other modules ask consent by, unique in the tenant. */
   key: string;
   name: string;
@@ -9583,6 +9598,12 @@ export type UpdatePurposeRequest = {
   /** `false`: take no new consent. */
   active?: boolean | null;
   description?: string | null;
+  /**
+   * A new key, 1 to 100 lowercase letters, digits, `_` or `.`: to resolve two purposes with the same key before
+   * merging tenants (change it at the tenant being merged). Only for a purpose turned off (or turned off in the same
+   * request). Modules that ask by the old key get `privacy.purpose_not_found` afterwards.
+   */
+  key?: string | null;
   name?: string | null;
 };
 
@@ -14995,7 +15016,7 @@ export interface paths {
         default: Problem;
       };
     };
-    /** Rename, describe, or turn a purpose on or off. */
+    /** Rename, re-key, describe, or turn a purpose on or off. */
     patch: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       requestBody: UpdatePurposeRequest;
@@ -15004,6 +15025,7 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         422: Problem;
         429: Problem;
         default: Problem;

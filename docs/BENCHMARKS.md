@@ -96,7 +96,7 @@ written later in batches. Every list runs the same number of statements at 5 and
 | concurrent write (16 tasks) | 1 035 | 14.0 / 21.6 | 1 939 | 7.8 / 11.9 |
 
 SQLite has one writer, so concurrent writes queue (throughput does not grow with tasks); PostgreSQL writes concurrently
-about twice as fast — the reason a production server with many writers should use PostgreSQL (`STACK.md`). The list
+about twice as fast — the reason a production server with many writers should use PostgreSQL (`docs/STACK.md`). The list
 is slower than in earlier measurements because of record sharing; it is about three times faster after the fix (see
 "Fixes of 09/12/2026").
 

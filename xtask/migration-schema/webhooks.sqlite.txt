@@ -12,7 +12,7 @@
     column duration_ms integer NULL
     column error varchar(500) NULL
     UNIQUE index (auto) (id)
-    index webhooks_attempt_delivery_idx (delivery_id, tenant_id, id)
+    index webhooks_attempt_delivery_sweep_idx (delivery_id, tenant_id, id)
     index webhooks_attempt_sweep_idx (attempted_at)
     FOREIGN KEY (delivery_id) REFERENCES webhooks_delivery(id) ON DELETE CASCADE
 + table webhooks_delivery

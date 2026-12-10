@@ -22,7 +22,7 @@ trap cleanup EXIT
 
 now() { python3 -I -c 'import time; print(time.time())'; }
 t0="$(now)"
-curl -fsSLO "https://raw.githubusercontent.com/$repo/v$version/compose.quickstart.yml"
+curl -fsSLO "https://raw.githubusercontent.com/$repo/v$version/deploy/compose.quickstart.yml"
 t_download="$(now)"
 printf 'AUTOXIDE_AUTH_TOKEN_SECRET=%s\nAUTOXIDE_SECRET_KEY=%s\nAUTOXIDE_IMAGE=ghcr.io/%s:%s\n' \
   "$(openssl rand -base64 48 | tr -d '\n')" "$(openssl rand -base64 48 | tr -d '\n')" "${repo,,}" "$version" > .env
