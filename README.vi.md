@@ -104,7 +104,8 @@ sách module cần permission `kernel.modules.read` (quản trị viên có sẵ
 
 Đọc một bản ghi trả phiên bản của nó trong header `ETag`. Gửi lại giá trị đó trong `If-Match` khi sửa
 bản ghi, để hai người không ghi đè lên nhau: phiên bản cũ nhận `412`, và endpoint bắt buộc header này
-trả `428` khi thiếu.
+trả `428` khi thiếu. (Endpoint sửa đơn vị trong ví dụ dưới coi header này là tuỳ chọn; endpoint nào bắt buộc
+thì mô tả của nó nói rõ.)
 
 ```bash
 # Đọc một đơn vị tổ chức và giữ header ETag (một số trong ngoặc kép, như "1763700000000000")

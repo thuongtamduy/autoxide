@@ -56,7 +56,7 @@ curl -sS $API/api/v1/auth/roles -H "Authorization: Bearer $TOKEN" -H "Idempotenc
 curl -sS "$API/api/v1/auth/roles" -H "Authorization: Bearer $TOKEN"
 ```
 
-The new role shows up in the list, next to the built-in ones; give it to a user with
+The new role shows up in the list, next to the built-in `admin` role; give it to a user with
 `PUT /api/v1/auth/users/{id}/roles`. Every endpoint, with its fields and the permission it needs, is in the API
 reference at `/api/docs`. The server holds no business module: the modules of your product are yours to write
 (section 3). The sample module `notes` (a teaching example for module authors) is not part of the release files or
@@ -115,7 +115,7 @@ release page), then create and test the module. The command needs Rust 1.99 or n
 ```bash
 cargo install --git https://github.com/thuongtamduy/autoxide --tag vX.Y.Z autoxide-cli
 cargo autoxide new bookmarks     # module `bookmarks`, a server `acme` that runs it, tests, CI, README, AGENTS.md
-cd bookmarks && ./check.sh       # format, lints, every test on SQLite (the first build takes 10–25 minutes on a 4-core machine: an outside module recompiles the whole core)
+cd bookmarks && ./check.sh       # format, lints, every test on SQLite (the first build takes roughly 5–25 minutes on a 4-core machine: an outside module recompiles the whole core)
 cargo autoxide check             # the rules of the core, with how to fix each finding
 ```
 

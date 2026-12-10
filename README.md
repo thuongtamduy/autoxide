@@ -109,7 +109,8 @@ has it).
 
 Reading one record returns its version in the `ETag` header. Send it back in `If-Match` when you
 change the record, so two people never overwrite each other: a stale version gets `412`, and
-endpoints that require the header answer `428` without it.
+endpoints that require the header answer `428` without it. (The unit endpoint in the example below takes
+the header as optional; an endpoint that requires it says so in its description.)
 
 ```bash
 # Read an organization unit and keep its ETag header (a quoted number, such as "1763700000000000")
