@@ -22,7 +22,7 @@ impl OrgDirectory for OrgService {
         let row =
             tenant.db().read().find::<UnitRow>().filter(UnitRow::ID.eq(id.as_uuid())).one().await?;
         // Khách mặc định của bản cài một khách không qua bước tạo khách (seed) nên nút gốc có thể
-        // chưa có: module khác hỏi nút gốc (vd `ledger` mở sổ) thì tạo, như `root()`.
+        // chưa có: module khác hỏi nút gốc thì tạo, như `root()`.
         if row.is_none() && id == root_of(tenant.id()) {
             return Ok(Some(to_unit(&self.ensure_root(tenant).await?)));
         }

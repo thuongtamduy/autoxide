@@ -46,7 +46,7 @@ fn read_json(path: &str) -> Value {
     serde_json::from_str(&std::fs::read_to_string(repo_file(path)).unwrap()).unwrap()
 }
 
-/// `/api/v1/menus/{{step0/body/data/id}}?x=1` khớp mẫu `/api/v1/menus/{id}` của OpenAPI.
+/// `/api/v1/notes/{{step0/body/data/id}}?x=1` khớp mẫu `/api/v1/notes/{id}` của OpenAPI.
 fn path_matches(template: &str, path: &str) -> bool {
     // Chỗ giữ `{{step0/body/id}}` có `/` bên trong: thay bằng một đoạn bất kỳ trước khi tách.
     let mut filled = String::new();

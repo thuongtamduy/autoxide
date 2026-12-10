@@ -102,8 +102,8 @@ pub(crate) fn tools(service: Arc<SettingsService>) -> Vec<Tool> {
             "list_settings",
             "List the settings of the current tenant: every setting the installed modules take \
              per tenant, whether it is set, and its value unless it is secret. `group: \
-             \"connection\"` lists only the connections to partner services (mail server, AI \
-             provider…).",
+             \"connection\"` lists only the connections to partner services (mail server, SMS \
+             gateway…).",
             move |tenant: TenantContext, _principal: Principal, filter: ListSettings| {
                 let service = service.clone();
                 async move {

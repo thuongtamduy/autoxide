@@ -549,12 +549,24 @@ impl ApiKeyService {
     ) -> Result<Principal, Error> {
         let now = now();
         let read = tenant.db().read();
-        let row = read
+        // Key và permission của nó trong MỘT câu (đường nóng của mọi request bằng API key): mỗi dòng là dòng key kèm
+        // một permission (LEFT JOIN: key không có permission nào vẫn ra một dòng, cột permission NULL). Trước đây là
+        // hai câu — trên Postgres mỗi câu thêm một vòng mạng. Số dòng ≤ số permission tối đa của một key.
+        let rows = read
             .find::<KeyRow>()
             .filter(KeyRow::KEY_HASH.eq(token::sha256(secret)))
-            .one()
-            .await?
-            .ok_or_else(invalid_api_key)?;
+            .left_join(KeyRow::ID.eq_col(KeyPermissionRow::API_KEY_ID))
+            .with((KeyPermissionRow::PERMISSION.left_joined(),))
+            .all()
+            .await?;
+        let Some((row, _)) = rows.first() else {
+            return Err(invalid_api_key());
+        };
+        let row = row.clone();
+        // `key_hash` duy nhất trong một khách (index `auth_api_key_hash_unique`, `(tenant_id, key_hash)`) và câu đã
+        // lọc theo khách: mọi dòng là của cùng một key.
+        let granted: Vec<String> =
+            rows.into_iter().filter_map(|(_, (permission,))| permission).collect();
         if row.status == super::approval::PENDING {
             return Err(super::approval::pending());
         }
@@ -573,14 +585,6 @@ impl ApiKeyService {
         if !user.is_active() {
             return Err(crate::user::user_disabled());
         }
-        let granted: Vec<String> = read
-            .find::<KeyPermissionRow>()
-            .filter(KeyPermissionRow::API_KEY_ID.eq(row.id))
-            .all()
-            .await?
-            .into_iter()
-            .map(|row| row.permission)
-            .collect();
         // Quyền của key = permission của key ∩ quyền hiện tại của chủ key, giữ nguyên nút và độ
         // sâu của chủ key; key gắn nút thì thêm hàng rào ở nút đó.
         let mut principal = owner

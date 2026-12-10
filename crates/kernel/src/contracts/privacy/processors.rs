@@ -1,5 +1,5 @@
 //! Data processors: the parties outside the installation that receive a tenant's personal data while the server
-//! serves it — the AI provider, the mail server, file storage, a shipping or e-invoice partner, the tenant's webhook
+//! serves it — the mail server, file storage, an SMS gateway, a partner service of a module, the tenant's webhook
 //! endpoints. Laws on personal data ask the data controller (the tenant) to know them and the country they are in;
 //! sending data to a party in another country is a cross-border transfer (Vietnam: Personal Data Protection Law
 //! 91/2025/QH15 Article 20, Decree 356/2025/ND-CP Article 17).

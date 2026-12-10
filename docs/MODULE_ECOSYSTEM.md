@@ -31,8 +31,8 @@ that others can find it and know it will work. How to write one: [`docs/MODULE_G
 ## The module manifest (`autoxide-module.toml`)
 
 A proposed file that describes a module for people and tools. It is **declarative metadata**: the Rust code stays the
-source of truth, and a check in the CLI (`autoxide check`, planned) will compare the file with the code. Until then the
-file is read by humans and by the community list.
+source of truth. `cargo autoxide check` checks the module rules of the core against the code but does not read this
+file, so the file is read by humans and by the community list.
 
 ```toml
 # autoxide-module.toml — at the root of the module repository

@@ -1,4 +1,4 @@
-//! Email addresses submitted by outsiders (forms, comments, newsletter sign-ups, ...): normalization and shape
+//! Email addresses submitted by outsiders (sign-ups, contact requests, invitations, ...): normalization and shape
 //! checking, one way for every module.
 //!
 //! The rules are sufficient rather than the full RFC 5322: enough to block junk text and to be sure mail can

@@ -22,8 +22,7 @@ Replace `X.Y.Z` below with the version you install (for example `1.0.0` or `1.0.
 | License texts of third-party crates `THIRD-PARTY-LICENSES.html` | yes                     | through `SHA256SUMS`                     |
 | `SHA256SUMS` (checksums of the files above)                   | —                       | `SHA256SUMS.sigstore.json` (Sigstore bundle) |
 
-Linux binaries, `SHA256SUMS` and the cosign signatures are attached to releases after 0.18.0, macOS and Windows
-binaries from 0.20.0 (see below). Older releases have the image attestations only.
+Linux, macOS and Windows binaries, `SHA256SUMS` and the cosign signatures are attached to every release (see below).
 
 You need either the [GitHub CLI](https://cli.github.com/) (`gh` 2.49 or newer) or
 [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) (3.0 or newer). Either one is enough.

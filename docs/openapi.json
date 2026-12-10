@@ -367,7 +367,7 @@
         "properties": {
           "action": {
             "description": "The event, `<module>.<what_happened>`.",
-            "example": "content.entry_published",
+            "example": "notes.note_created",
             "type": "string",
             "x-autoxide-untrusted": true
           },
@@ -2260,7 +2260,7 @@
             "x-autoxide-untrusted": true
           },
           "second": {
-            "example": "payments.approve",
+            "example": "notes.write",
             "type": "string",
             "x-autoxide-untrusted": true
           }
@@ -2309,7 +2309,7 @@
         "properties": {
           "connection": {
             "description": "The connection, `<module>.connection.<kind>`.",
-            "example": "sepay.connection.bank",
+            "example": "mail.connection.smtp",
             "type": "string",
             "x-autoxide-untrusted": true
           },
@@ -2320,7 +2320,7 @@
           },
           "path": {
             "description": "Path of the address; its last part identifies this tenant and cannot be guessed.",
-            "example": "/api/v1/payments/bank-feeds/acme/Zk3v…",
+            "example": "/api/v1/mail/delivery-reports/acme/Zk3v…",
             "type": "string",
             "x-autoxide-untrusted": true
           },
@@ -4210,7 +4210,7 @@
         "properties": {
           "data": {
             "additionalProperties": {},
-            "description": "Settings of the server an interface needs, by module (`kernel`, `content`, `media`…): only\nvalues safe to show anyone. A module without such settings is absent.",
+            "description": "Settings of the server an interface needs, by module (`kernel`, `auth`, `files`…): only\nvalues safe to show anyone. A module without such settings is absent.",
             "propertyNames": {
               "type": "string"
             },
@@ -9736,7 +9736,7 @@
                 "x-autoxide-untrusted": true
               },
               "group": {
-                "description": "Group of the setting, to filter the list by (`?group=`); `connection`: a connection to a\npartner service (mail server, AI provider, payment gateway…). `null`: no group.",
+                "description": "Group of the setting, to filter the list by (`?group=`); `connection`: a connection to a\npartner service (mail server, SMS gateway, storage service…). `null`: no group.",
                 "example": "connection",
                 "type": [
                   "string",
@@ -11389,7 +11389,7 @@
           },
           "successor": {
             "description": "The event that replaces it.",
-            "example": "orders.order_placed_v2",
+            "example": "notes.note_created_v2",
             "type": "string",
             "x-autoxide-untrusted": true
           }
@@ -14046,7 +14046,7 @@
           },
           "name": {
             "description": "Full prompt name, `<module>.<prompt>`.",
-            "example": "content.draft_post",
+            "example": "notes.summarize_note",
             "type": "string",
             "x-autoxide-untrusted": true
           },
@@ -14172,7 +14172,7 @@
           },
           "uri": {
             "description": "Full URI, `autoxide://<module>/<path>`.",
-            "example": "autoxide://content/guide",
+            "example": "autoxide://notes/guide",
             "type": "string",
             "x-autoxide-untrusted": true
           }
@@ -14402,8 +14402,8 @@
             "x-autoxide-untrusted": true
           },
           "id": {
-            "description": "Stable key, e.g. `content`.",
-            "example": "content",
+            "description": "Stable key, e.g. `settings`.",
+            "example": "settings",
             "type": "string",
             "x-autoxide-untrusted": true
           },
@@ -16711,7 +16711,7 @@
               "properties": {
                 "action": {
                   "description": "The event, `<module>.<what_happened>`.",
-                  "example": "content.entry_published",
+                  "example": "notes.note_created",
                   "type": "string",
                   "x-autoxide-untrusted": true
                 },
@@ -17664,7 +17664,7 @@
               "properties": {
                 "connection": {
                   "description": "The connection, `<module>.connection.<kind>`.",
-                  "example": "sepay.connection.bank",
+                  "example": "mail.connection.smtp",
                   "type": "string",
                   "x-autoxide-untrusted": true
                 },
@@ -17675,7 +17675,7 @@
                 },
                 "path": {
                   "description": "Path of the address; its last part identifies this tenant and cannot be guessed.",
-                  "example": "/api/v1/payments/bank-feeds/acme/Zk3v…",
+                  "example": "/api/v1/mail/delivery-reports/acme/Zk3v…",
                   "type": "string",
                   "x-autoxide-untrusted": true
                 },
@@ -22862,7 +22862,7 @@
                   "x-autoxide-untrusted": true
                 },
                 "group": {
-                  "description": "Group of the setting, to filter the list by (`?group=`); `connection`: a connection to a\npartner service (mail server, AI provider, payment gateway…). `null`: no group.",
+                  "description": "Group of the setting, to filter the list by (`?group=`); `connection`: a connection to a\npartner service (mail server, SMS gateway, storage service…). `null`: no group.",
                   "example": "connection",
                   "type": [
                     "string",
@@ -28380,7 +28380,7 @@
             "x-autoxide-untrusted": true
           },
           "group": {
-            "description": "Group of the setting, to filter the list by (`?group=`); `connection`: a connection to a\npartner service (mail server, AI provider, payment gateway…). `null`: no group.",
+            "description": "Group of the setting, to filter the list by (`?group=`); `connection`: a connection to a\npartner service (mail server, SMS gateway, storage service…). `null`: no group.",
             "example": "connection",
             "type": [
               "string",
@@ -29760,7 +29760,7 @@
             "$ref": "#/components/schemas/WebhookEventData"
           },
           "sandbox": {
-            "description": "`true` when the event comes from a sandbox (test data, e.g. simulated payments): never act on it as real.\nPart of the signed body, unlike the `Autoxide-Sandbox` header, so trust this field.",
+            "description": "`true` when the event comes from a sandbox (test data, e.g. a trial run): never act on it as real.\nPart of the signed body, unlike the `Autoxide-Sandbox` header, so trust this field.",
             "type": "boolean"
           },
           "timestamp": {
@@ -29862,7 +29862,7 @@
           },
           "key": {
             "description": "Stable key, `<source>:<record id>`.",
-            "example": "comments.pending:0190a1b2-…",
+            "example": "auth.scim_unmapped_groups:0190a1b2-…",
             "type": "string",
             "x-autoxide-untrusted": true
           },
@@ -29870,7 +29870,7 @@
             "$ref": "#/components/schemas/Severity"
           },
           "source": {
-            "example": "comments.pending",
+            "example": "auth.scim_unmapped_groups",
             "type": "string",
             "x-autoxide-untrusted": true
           },
@@ -29901,7 +29901,7 @@
             "x-autoxide-untrusted": true
           },
           "screen": {
-            "description": "Screen id of the navigation, e.g. `marketing.comments`.",
+            "description": "Screen id of the navigation, e.g. `settings.audit`.",
             "type": "string",
             "x-autoxide-untrusted": true
           }
@@ -52938,7 +52938,7 @@
     },
     "/api/v1/kernel/client-config": {
       "get": {
-        "description": "No sign-in needed. Values the server's operator set (or the defaults), by module: languages,\npath prefixes, upload limits, the public address… — so an interface does not guess the\nserver's defaults. When the request names a tenant (its domain, the `Autoxide-Tenant` header\nor a credential), values that tenant set for itself replace the server's (e.g. the languages\nof `content` and of `media` alt texts, see `GET /api/v1/kernel/settings`).",
+        "description": "No sign-in needed. Values the server's operator set (or the defaults), by module: languages,\npath prefixes, upload limits, the public address… — so an interface does not guess the\nserver's defaults. When the request names a tenant (its domain, the `Autoxide-Tenant` header\nor a credential), values that tenant set for itself replace the server's (e.g. a default\nlanguage, see `GET /api/v1/kernel/settings`).",
         "operationId": "kernel_get_client_config",
         "parameters": [
           {
@@ -53020,7 +53020,7 @@
     },
     "/api/v1/kernel/connections/webhooks": {
       "get": {
-        "description": "Requires `kernel.settings.manage`. One line per webhook an installed partner connection\nreceives (bank transactions, payment results, delivery updates…), by path (`order=desc`\nreverses it); paged with `limit` / `cursor`. Each address is this tenant's own: paste it into\nthe partner's settings page. The partner's notifications are still checked with this tenant's\nsecret (signature or API key) before anything is stored.",
+        "description": "Requires `kernel.settings.manage`. One line per webhook an installed partner connection\nreceives (delivery reports, status updates…), by path (`order=desc`\nreverses it); paged with `limit` / `cursor`. Each address is this tenant's own: paste it into\nthe partner's settings page. The partner's notifications are still checked with this tenant's\nsecret (signature or API key) before anything is stored.",
         "operationId": "kernel_list_connection_webhooks",
         "parameters": [
           {
@@ -57906,7 +57906,7 @@
             "apiKey": []
           }
         ],
-        "summary": "List the types of record that menus and embeds can point to.",
+        "summary": "List the types of record that links and embeds can point to.",
         "tags": [
           "kernel"
         ],
@@ -58696,7 +58696,7 @@
         "operationId": "kernel_list_tenant_settings",
         "parameters": [
           {
-            "description": "Only settings of this group, e.g. `connection` (connections to partner services: mail\nserver, AI provider…). Omit for every setting; a group no setting is in gives an empty\nlist.",
+            "description": "Only settings of this group, e.g. `connection` (connections to partner services: mail\nserver, SMS gateway…). Omit for every setting; a group no setting is in gives an empty\nlist.",
             "example": "connection",
             "in": "query",
             "name": "group",
@@ -62536,7 +62536,7 @@
             }
           },
           {
-            "description": "Only settings of this group, e.g. `connection` (connections to partner services: mail\nserver, AI provider…). Omit for every setting; a group no setting is in gives an empty\nlist.",
+            "description": "Only settings of this group, e.g. `connection` (connections to partner services: mail\nserver, SMS gateway…). Omit for every setting; a group no setting is in gives an empty\nlist.",
             "example": "connection",
             "in": "query",
             "name": "group",
@@ -62830,7 +62830,7 @@
             }
           },
           {
-            "description": "Name of the setting, `<module>.<key>`, e.g. `comments.max_links`.",
+            "description": "Name of the setting, `<module>.<key>`, e.g. `mail.connection.smtp.url`.",
             "in": "path",
             "name": "name",
             "required": true,
@@ -77359,7 +77359,7 @@
             }
           },
           {
-            "description": "`true` when the event comes from a sandbox (test data, e.g. simulated payments); absent otherwise. Not signed: the signed body's `sandbox` field says the same and is the one to trust.",
+            "description": "`true` when the event comes from a sandbox (test data, e.g. a trial run); absent otherwise. Not signed: the signed body's `sandbox` field says the same and is the one to trust.",
             "in": "header",
             "name": "Autoxide-Sandbox",
             "required": false,

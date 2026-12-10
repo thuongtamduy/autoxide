@@ -64,7 +64,7 @@ pub(crate) struct EventDeprecation {
     #[schema(example = "2027-01-15")]
     since: String,
     /// The event that replaces it.
-    #[schema(example = "orders.order_placed_v2")]
+    #[schema(example = "notes.note_created_v2")]
     successor: String,
 }
 

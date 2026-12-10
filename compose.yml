@@ -1,24 +1,24 @@
-# Autoxide + PostgreSQL bằng Docker Compose. Xem docs/DEPLOY.md.
+# Autoxide + PostgreSQL with Docker Compose. See docs/DEPLOY.md.
 #
-# Đặt secret trong file `.env` cạnh file này (không commit), ví dụ:
+# Put the secrets in a `.env` file next to this one (never commit it), for example:
 #   POSTGRES_PASSWORD=<openssl rand -hex 24>
 #   AUTOXIDE_AUTH_TOKEN_SECRET=<openssl rand -base64 48>
 #   AUTOXIDE_SECRET_KEY=<openssl rand -base64 48>
-# rồi chạy:  docker compose up -d --build
+# then run:  docker compose up -d --build
 
 x-autoxide: &autoxide
   build: .
-  # Dùng image đã phát hành thay vì tự build: đặt AUTOXIDE_IMAGE (vd
-  # ghcr.io/<owner>/autoxide:0.1) rồi chạy `docker compose up -d --no-build`.
+  # To use a released image instead of building: set AUTOXIDE_IMAGE (for example
+  # ghcr.io/thuongtamduy/autoxide:0.0.1), then run `docker compose up -d --no-build`.
   image: ${AUTOXIDE_IMAGE:-autoxide:local}
   environment:
     DATABASE_URL: postgres://autoxide:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/autoxide
     AUTOXIDE_AUTH_TOKEN_SECRET: ${AUTOXIDE_AUTH_TOKEN_SECRET:?set AUTOXIDE_AUTH_TOKEN_SECRET in .env}
-    # Bắt buộc ở bản chạy thật: thiếu thì khoá gốc nằm trong database, bản sao lưu database mở được
-    # mọi secret đã mã hoá. (Bản chạy thử `compose.quickstart.yml` không bắt buộc.)
+    # Required for a real deployment: without it the root key lives in the database, so a copy of the database opens
+    # every encrypted secret. (The trial setup `compose.quickstart.yml` does not require it.)
     AUTOXIDE_SECRET_KEY: ${AUTOXIDE_SECRET_KEY:?set AUTOXIDE_SECRET_KEY in .env}
-    # Module nào chạy (docs/MODULES.md): mẫu này bật mọi module chính thức; module thử nghiệm (của bạn) phải nêu
-    # tên, vd `official,my_module` trong .env. Bản cài từ 0.17 trở về trước: xem mục nâng cấp.
+    # Which modules run (docs/MODULES.md): this file turns on every official module; your own modules must be named,
+    # for example `official,my_module` in .env.
     AUTOXIDE_MODULES: ${AUTOXIDE_MODULES:-official}
     AUTOXIDE_MAIL_SMTP_URL: ${AUTOXIDE_MAIL_SMTP_URL:-}
     AUTOXIDE_MAIL_FROM: ${AUTOXIDE_MAIL_FROM:-Autoxide <noreply@localhost>}
@@ -27,16 +27,16 @@ x-autoxide: &autoxide
 
 services:
   postgres:
-    # Bản khuyến nghị: mới nhất được hỗ trợ, để bản cài mới được vá lâu nhất (PostgreSQL 19: tới 11/2031).
-    # 16 và 18 vẫn được hỗ trợ, CI test cả ba. Đang chạy bằng bản 18: chuyển dữ liệu trước khi đổi (docs/DEPLOY.md).
+    # Recommended: the newest supported version, so a new install is patched the longest (PostgreSQL 19: until 11/2031).
+    # 16 and 18 are still supported and CI tests all three. Running on 18 already: move the data before switching (docs/DEPLOY.md).
     image: postgres:19-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f
     environment:
       POSTGRES_USER: autoxide
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: autoxide
     volumes:
-      # Từ bản 18, image đặt dữ liệu ở /var/lib/postgresql/<bản>/docker: gắn volume vào thư
-      # mục cha để lần nâng bản chính sau (pg_upgrade) thấy được cả dữ liệu cũ lẫn mới.
+      # Since version 18 the image keeps data in /var/lib/postgresql/<version>/docker: mount the volume on the
+      # parent folder so a later major upgrade (pg_upgrade) sees both the old and the new data.
       - postgres:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U autoxide -d autoxide"]
@@ -45,18 +45,19 @@ services:
       retries: 20
     restart: unless-stopped
 
-  # Nâng cấp một bước (`autoxide upgrade`, docs/DEPLOY.md "Upgrading with one command") rồi thoát; máy chủ chỉ
-  # khởi động khi bước này xong. Kiểm bản đang cài nâng được không, sao lưu database còn migration chờ vào volume
-  # `backups`, migrate database chính rồi mọi database riêng của khách, kiểm lại, in đường lui. Không có gì chờ
-  # (khởi động lại thường ngày) thì không làm gì. Hỏng thì máy chủ không khởi động: `docker compose logs upgrade`.
+  # One-step upgrade (`autoxide upgrade`, docs/DEPLOY.md "Upgrading with one command"), then exit; the server only
+  # starts once this step is done. It checks the installed release can be upgraded, backs up a database with pending
+  # migrations into the `backups` volume, migrates the main database and then every tenant database, checks again and
+  # prints the way back. With nothing pending (an ordinary restart) it does nothing. If it fails the server does not
+  # start: `docker compose logs upgrade`.
   upgrade:
     <<: *autoxide
     command: ["upgrade"]
     volumes:
       - data:/var/lib/autoxide/data
-      # Bản sao lưu trước khi nâng (`backups/upgrade-<từ>-to-<đến>-<giờ>` ở thư mục làm việc của image).
+      # The backup made before upgrading (`backups/upgrade-<from>-to-<to>-<time>` in the image's working directory).
       - backups:/var/lib/autoxide/backups
-    # Chạy một lần rồi thoát: không có máy chủ để hỏi (HEALTHCHECK của image chỉ dành cho `serve`).
+    # Runs once and exits: there is no server to ask (the image's HEALTHCHECK is for `serve` only).
     healthcheck:
       disable: true
     depends_on:
@@ -67,8 +68,8 @@ services:
   app:
     <<: *autoxide
     command: ["serve"]
-    # Hỏi chính binary (image không có shell hay curl): 200 ở /health/ready khi database trả lời. Cùng lệnh với HEALTHCHECK của
-    # image; khai ở đây để người đọc thấy và chỉnh được.
+    # Asks the binary itself (the image has no shell or curl): 200 at /health/ready when the database answers. Same command
+    # as the image's HEALTHCHECK; declared here so you can see and change it.
     healthcheck:
       test: ["CMD", "autoxide", "healthcheck"]
       interval: 30s
@@ -76,15 +77,15 @@ services:
       start_period: 60s
       retries: 3
     ports:
-      # Chỉ mở trên máy này; đặt reverse proxy (TLS) phía trước khi ra internet.
+      # Open on this machine only; put a reverse proxy (TLS) in front when exposing it to the internet.
       - "127.0.0.1:8080:8080"
     depends_on:
       upgrade:
         condition: service_completed_successfully
     restart: unless-stopped
-    # Docker mặc định chỉ chờ 10 giây rồi giết tiến trình; cho đủ khoảng rút
-    # (AUTOXIDE_HTTP_DRAIN_SECONDS) + AUTOXIDE_HTTP_SHUTDOWN_SECONDS + 10 giây cho việc nền
-    # (mặc định 0 + 30 + 10), cộng một ít dư.
+    # Docker waits only 10 seconds by default before killing the process; allow the drain period
+    # (AUTOXIDE_HTTP_DRAIN_SECONDS) + AUTOXIDE_HTTP_SHUTDOWN_SECONDS + 10 seconds for background work
+    # (default 0 + 30 + 10), plus a little spare.
     stop_grace_period: 45s
 
 volumes:

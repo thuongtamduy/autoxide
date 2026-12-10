@@ -287,7 +287,7 @@ impl Worker {
     /// stopped run counts, like a run of a process that died). On a database error it logs and retries.
     ///
     /// Each module runs at most `concurrency` jobs at once (summed over all databases), independently of each
-    /// other: one slow job (an AI call, a webhook to a slow server) holds only its own slot - another
+    /// other: one slow job (a call to a slow partner API, a webhook to a slow server) holds only its own slot - another
     /// module's job (password reset mail) is still accepted as soon as a slot is free.
     pub async fn run(self, shutdown: impl Future<Output = ()>, cut_off: impl Future<Output = ()>) {
         tokio::pin!(shutdown);

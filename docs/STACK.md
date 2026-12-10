@@ -1,6 +1,6 @@
 # Autoxide — Stack
 
-Autoxide là một **lõi backend viết bằng Rust**: core và 10 module nền; module nghiệp vụ
+Autoxide là một **lõi backend viết bằng Rust**: core và 11 module nền; module nghiệp vụ
 do người dùng tự viết ở repo riêng rồi cắm vào. Dự án do AI agent quyết định và thực hiện xuyên suốt (luật cho agent:
 [`CLAUDE.md`](../CLAUDE.md)).
 

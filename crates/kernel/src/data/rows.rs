@@ -81,7 +81,7 @@ pub async fn lock_one_shared<E: EntityTrait, C: ConnectionTrait>(
 /// (`BEGIN IMMEDIATE`) already holds the write permission on the whole database. `transaction` must be a
 /// WRITE transaction (outside a transaction, the Postgres lock is released right after the statement). A
 /// transaction that holds several locks always takes them in the same order (e.g. ascending name) to avoid
-/// deadlock. Prefix the name with the module (`catalog.similar:<…>`).
+/// deadlock. Prefix the name with the module (`notes.rename:<…>`).
 pub async fn lock_key<C: ConnectionTrait>(transaction: &C, key: &str) -> Result<(), DbErr> {
     let backend = transaction.get_database_backend();
     if backend != DbBackend::Postgres {

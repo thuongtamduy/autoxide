@@ -1,5 +1,5 @@
 //! Shared foundation for connectors to real providers: one way
-//! to build every payment, shipping, SMS and e-invoice connector…
+//! to build every connector a module writes (SMS gateway, mail service, partner API…)
 //!
 //! - **A provider account belongs to each tenant.** A connector declares each account field as a
 //!   per-tenant setting in the `connection` group (`<module>.connection.<kind>.<field>`, secret fields
@@ -69,7 +69,7 @@ pub struct WebhookEndpoint {
 
 impl WebhookEndpoint {
     /// Webhook of connection `connection` (`<module>.connection.<kind>`) to `path` — the full path
-    /// of the receiving route, WITHOUT the trailing identifier (e.g. `/api/v1/payments/bank-feeds/acme`);
+    /// of the receiving route, WITHOUT the trailing identifier (e.g. `/api/v1/mail/delivery-reports/acme`);
     /// `description` (English) tells the tenant where to paste the URL at the provider.
     pub const fn new(
         connection: &'static str,
@@ -88,7 +88,7 @@ impl WebhookEndpoint {
     }
 }
 
-/// The response the provider expects once the webhook is received (e.g. SePay needs `{"success": true}`).
+/// The response the provider expects once the webhook is received (e.g. some want `{"success": true}`).
 /// A connector returns it through the trait's `webhook_ack`; if not declared, the receiving module returns
 /// the standard envelope.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -426,8 +426,8 @@ pub fn http_client(timeout: Duration, target: Target) -> Result<reqwest::Client,
 /// cannot exhaust the server's memory with a huge answer.
 pub(crate) const MAX_RESPONSE_BYTES: crate::config::Setting = crate::config::Setting::new(
     "AUTOXIDE_PROVIDER_MAX_RESPONSE_BYTES",
-    "Largest response body, in bytes, read from an outside provider (AI, payment, shipping, SMS, \
-     e-invoice). A larger answer is dropped and the call fails as if the provider were unreachable, \
+    "Largest response body, in bytes, read from an outside provider (SMS gateway, partner API of a \
+     module). A larger answer is dropped and the call fails as if the provider were unreachable, \
      so a broken or hostile provider cannot fill the server's memory. Raise it only if a provider \
      legitimately answers more (for example large embedding batches).",
 )
@@ -515,7 +515,7 @@ impl ProviderReply {
 pub struct Unreachable;
 
 /// Sends `request` to provider `provider` (the connector's stable name) for task `purpose` (a fixed label,
-/// e.g. `create_payment`). Logs (no URL with parameters, no headers, no body — only the purpose and HTTP
+/// e.g. `send_message`). Logs (no URL with parameters, no headers, no body — only the purpose and HTTP
 /// status) and records the metric `kernel_provider_calls_total`. A status outside 2xx is still `Ok`: the
 /// connector reads the error itself according to the provider's documentation.
 pub async fn send(
@@ -636,12 +636,12 @@ pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub(crate) struct ConnectionWebhook {
     /// The connection, `<module>.connection.<kind>`.
-    #[schema(example = "sepay.connection.bank")]
+    #[schema(example = "mail.connection.smtp")]
     connection: String,
     /// Where to paste the address at the partner.
     description: String,
     /// Path of the address; its last part identifies this tenant and cannot be guessed.
-    #[schema(example = "/api/v1/payments/bank-feeds/acme/Zk3v…")]
+    #[schema(example = "/api/v1/mail/delivery-reports/acme/Zk3v…")]
     path: String,
     /// Full address, when the server has `AUTOXIDE_HTTP_PUBLIC_URL`; otherwise put the server's
     /// public address in front of `path`.
@@ -651,7 +651,7 @@ pub(crate) struct ConnectionWebhook {
 /// List the webhook addresses of this tenant.
 ///
 /// Requires `kernel.settings.manage`. One line per webhook an installed partner connection
-/// receives (bank transactions, payment results, delivery updates…), by path (`order=desc`
+/// receives (delivery reports, status updates…), by path (`order=desc`
 /// reverses it); paged with `limit` / `cursor`. Each address is this tenant's own: paste it into
 /// the partner's settings page. The partner's notifications are still checked with this tenant's
 /// secret (signature or API key) before anything is stored.
@@ -703,7 +703,7 @@ pub(crate) fn tools(accounts: ProviderAccounts) -> Vec<Tool> {
         Tool::new(
             "list_connection_webhooks",
             "List the webhook addresses of the current tenant: one per webhook an installed \
-             partner connection receives (bank transactions, payment results, delivery \
+             partner connection receives (delivery reports, status \
              updates…), to paste into the partner's settings page.",
             move |tenant: TenantContext, _principal: Principal, input: ListConnectionWebhooks| {
                 let accounts = accounts.clone();

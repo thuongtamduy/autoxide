@@ -305,15 +305,15 @@ async fn nhieu_module_cung_gop_mot_trait() {
         let db = connect(database).await;
         let seen = Arc::new(Mutex::new(Vec::new()));
         let mut modules = Modules::new(vec![
-            Box::new(Contributor("vnpay", 1)),
-            Box::new(Contributor("momo", 1)),
+            Box::new(Contributor("alpha", 1)),
+            Box::new(Contributor("beta", 1)),
             Box::new(Reader(Arc::clone(&seen))),
         ])
         .unwrap();
         modules.start(&db).unwrap();
-        assert_eq!(*seen.lock().unwrap(), ["vnpay-1", "momo-1"]);
+        assert_eq!(*seen.lock().unwrap(), ["alpha-1", "beta-1"]);
 
-        let mut twice = Modules::new(vec![Box::new(Contributor("vnpay", 2))]).unwrap();
+        let mut twice = Modules::new(vec![Box::new(Contributor("alpha", 2))]).unwrap();
         let error = twice.start(&db).unwrap_err().to_string();
         assert!(error.contains("contributes"), "{error}");
     })

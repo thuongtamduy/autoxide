@@ -1,5 +1,5 @@
 //! The API's public URL (`AUTOXIDE_HTTP_PUBLIC_URL`): needed for absolute links that point back to the
-//! API and that the recipient opens from elsewhere — e.g. the newsletter's `List-Unsubscribe` header (RFC
+//! API and that the recipient opens from elsewhere — e.g. the `List-Unsubscribe` header of a mail (RFC
 //! 8058 requires an absolute `https` URL). Modules obtain it with `context.require::<PublicUrl>()`.
 
 use crate::config::{ConfigReader, Invalid, Setting};
@@ -9,7 +9,7 @@ pub(crate) const PUBLIC_URL: Setting = Setting::new(
     "AUTOXIDE_HTTP_PUBLIC_URL",
     "Address at which the internet reaches this API, without a trailing slash, e.g. \
      `https://api.example.com`. Needed for absolute links back to the API, such as the \
-     one-click unsubscribe link in newsletters; features that need it say so when it is unset.",
+     one-click unsubscribe link in mails; features that need it say so when it is unset.",
 )
 .stable()
 .with_example("https://api.example.com");

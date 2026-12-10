@@ -62,8 +62,8 @@
 //! ```compile_fail
 //! # use autoxide_kernel::db::{Record, TenantKey};
 //! #[derive(Record)]
-//! #[record(table = "orders_order", scope = tenant)]
-//! struct Order { id: uuid::Uuid, tenant_id: TenantKey }
+//! #[record(table = "notes_note", scope = tenant)]
+//! struct Note { id: uuid::Uuid, tenant_id: TenantKey }
 //! ```
 //!
 //! ```compile_fail
@@ -92,8 +92,8 @@
 //! #[record(table = "kernel_doc_note", scope = tenant)]
 //! struct Note { id: uuid::Uuid, tenant_id: TenantKey }
 //! #[derive(Record)]
-//! #[record(table = "kernel_order", scope = tenant)]
-//! struct Order { id: uuid::Uuid, tenant_id: TenantKey }
+//! #[record(table = "kernel_doc_entry", scope = tenant)]
+//! struct Entry { id: uuid::Uuid, tenant_id: TenantKey }
 //! ```
 //!
 //! A nullable `id` column (`Option<Uuid>`: a column added to an old table, which SQLite cannot make NOT NULL) has
