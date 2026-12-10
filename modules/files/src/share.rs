@@ -51,6 +51,12 @@ pub(crate) struct NewShareLink {
     pub max_downloads: Option<u64>,
 }
 
+/// Một lần tải bằng link chia sẻ: thứ gửi (`None`: 304), và link có nhận `Range` không.
+pub(crate) struct SharedDownload {
+    pub download: Option<Download>,
+    pub ranges: bool,
+}
+
 /// Link vừa tạo: dòng và token thô (chỉ có lúc này).
 pub(crate) struct CreatedShareLink {
     pub link: ShareLinkRow,
@@ -203,14 +209,16 @@ impl FileService {
         Ok(())
     }
 
-    /// Tải bằng link chia sẻ: `raw` là phần thô của token (đã bỏ tiền tố khách) ở khách `tenant`.
+    /// Tải bằng link chia sẻ: `raw` là phần thô của token (đã bỏ tiền tố khách) ở khách `tenant`. `head`: request
+    /// `HEAD` — chỉ header, không tính lượt, không mở nội dung.
     pub(crate) async fn download_shared(
         &self,
         tenant: &TenantContext,
         raw: &str,
         range: &RangeRequest,
+        head: bool,
         unchanged: impl FnOnce(&str) -> bool,
-    ) -> Result<Option<Download>, Error> {
+    ) -> Result<SharedDownload, Error> {
         let hash = sha256(raw);
         let link = tenant
             .db()
@@ -233,17 +241,20 @@ impl FileService {
             .ok_or_else(share_link_not_found)?;
         crate::scan::ensure_downloadable(&file)?;
         // Link giới hạn lượt: mỗi request là một lượt cả file (không để tải hết file bằng nhiều đoạn mà chỉ tính một).
+        let ranges = link.max_downloads.is_none();
         let whole = RangeRequest::default();
-        let range = if link.max_downloads.is_some() { &whole } else { range };
+        let range = if ranges { range } else { &whole };
         let Some(prepared) = self.prepare(tenant, file, None, range, unchanged).await? else {
             // 304: không gửi nội dung, không tính lượt.
-            return Ok(None);
+            return Ok(SharedDownload { download: None, ranges });
         };
-        // 416 cũng không gửi nội dung.
-        if prepared.wanted != crate::range::Wanted::Unsatisfiable {
-            self.count_download(tenant, &link, at).await?;
+        // `HEAD` và 416 không gửi nội dung: không tính lượt.
+        if head || prepared.wanted == crate::range::Wanted::Unsatisfiable {
+            return Ok(SharedDownload { download: Some(prepared), ranges });
         }
-        self.open(tenant, prepared).await.map(Some)
+        self.count_download(tenant, &link, at).await?;
+        let download = self.open(tenant, prepared).await?;
+        Ok(SharedDownload { download: Some(download), ranges })
     }
 
     /// Ghi một lượt tải của `link` (nếu link còn dùng được ngay lúc ghi) cùng event audit.

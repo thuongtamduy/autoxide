@@ -13,7 +13,7 @@ use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::unstable::http::StreamedDownload;
+use autoxide_kernel::unstable::http::{NoStore, StreamedDownload};
 use autoxide_kernel::unstable::tenancy::{OptionalTenant, TenantDirectory};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -77,6 +77,7 @@ pub(crate) fn reply(
     download: Option<Download>,
     matched: Option<String>,
     cache_control: &'static str,
+    ranges: bool,
 ) -> Result<StreamedDownload, Error> {
     let Some(download) = download else {
         // Client đã có đúng bản này: lớp `not_modified` của kernel cũng trả 304 như vầy.
@@ -88,24 +89,24 @@ pub(crate) fn reply(
     };
     let served = download.served;
     let size = served.size;
-    let content = match (download.wanted, download.content) {
-        (Wanted::Unsatisfiable, _) | (_, None) => {
-            let error = Error::new(
-                autoxide_kernel::error::ErrorKind::RangeNotSatisfiable,
-                "files.range_not_satisfiable",
-                "The requested range is outside the content, which is {size} bytes long.",
-            )
-            .with_param("size", size);
-            return Ok(StreamedDownload::range_not_satisfiable(error, size));
-        }
-        (_, Some(content)) => content,
-    };
+    if download.wanted == Wanted::Unsatisfiable {
+        let error = Error::new(
+            autoxide_kernel::error::ErrorKind::RangeNotSatisfiable,
+            "files.range_not_satisfiable",
+            "The requested range is outside the content, which is {size} bytes long.",
+        )
+        .with_param("size", size);
+        return Ok(StreamedDownload::range_not_satisfiable(error, size));
+    }
     // `nosniff` và CSP có `sandbox` do lớp header bảo mật chung của kernel đặt: trình duyệt không đoán loại khác loại
-    // đã khai, file HTML tải lên không chạy được script.
-    let reply = StreamedDownload::new(content, served.content_type, served.name)
-        .accept_ranges()
-        .etag(served.etag)
-        .cache_control(cache_control);
+    // đã khai, file HTML tải lên không chạy được script. Không có nội dung (`HEAD`): chỉ header.
+    let reply = match download.content {
+        Some(content) => StreamedDownload::new(content, served.content_type, served.name),
+        None => StreamedDownload::headers_only(served.content_type, served.name),
+    };
+    let reply = reply.etag(served.etag).cache_control(cache_control);
+    // Link chia sẻ giới hạn lượt không nhận `Range`: không mời client tải tiếp từng đoạn.
+    let reply = if ranges { reply.accept_ranges() } else { reply };
     Ok(match download.wanted {
         Wanted::Part { start, end } => reply.length(end - start).range(start, end, size),
         _ => reply.length(size),
@@ -265,7 +266,7 @@ async fn download_file(
     let unchanged = none_match(&request_headers, &mut matched);
     let download =
         service.download(&tenant, &principal, id, query.variant, &range, unchanged).await?;
-    reply(download, matched, "private, no-cache")
+    reply(download, matched, "private, no-cache", true)
 }
 
 /// Get an address to download a file from without signing in.
@@ -295,9 +296,10 @@ async fn get_download_url(
     principal: Principal,
     Path(id): Path<Uuid>,
     Query(query): Query<ContentQuery>,
-) -> Result<Data<DownloadUrlResponse>, Error> {
+) -> Result<NoStore<Data<DownloadUrlResponse>>, Error> {
     let link = service.download_url(&tenant, &principal, id, query.variant).await?;
-    Ok(Data { data: DownloadUrlResponse { url: link.url, expires_at: link.expires_at } })
+    // Địa chỉ mang quyền tải: không cache, lớp idempotency không giữ lại.
+    Ok(NoStore(Data { data: DownloadUrlResponse { url: link.url, expires_at: link.expires_at } }))
 }
 
 /// Download a file through a download address.
@@ -338,7 +340,7 @@ async fn download_by_link(
     let download =
         public.service.download_by_link(&tenant, id, query.variant, raw, &range, unchanged).await?;
     // Ai có link cũng tải được: bản trong cache dùng chung (proxy) không được giữ.
-    reply(download, matched, "private, no-cache")
+    reply(download, matched, "private, no-cache", true)
 }
 
 /// Move a file to the trash.

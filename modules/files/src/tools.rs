@@ -130,7 +130,9 @@ pub(crate) fn all(service: &Arc<FileService>) -> Vec<Tool> {
         )
         .requires(FILES_UPLOAD)
         .or_requires(FILES_MANAGE)
-        .read_only(),
+        .read_only()
+        // Địa chỉ mang quyền tải: không cache.
+        .returns_secret(),
         Tool::new(
             "delete_file",
             "Move a file to the trash; restore it with `restore_file` until the daily purge deletes it for good \

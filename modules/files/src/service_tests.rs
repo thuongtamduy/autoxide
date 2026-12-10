@@ -322,3 +322,111 @@ async fn job_don_thung_rac_xoa_file_qua_han_ca_noi_dung() {
     .await
     .unwrap();
 }
+
+fn png(width: u32, height: u32) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    image::ImageBuffer::from_fn(width, height, |x, y| image::Rgb([x as u8, y as u8, 3]))
+        .write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png)
+        .unwrap();
+    bytes
+}
+
+/// Xoá tài khoản: link người đó tạo (cả trên file của người khác), link của người khác trên file của người đó, ảnh thu
+/// nhỏ (dòng và nội dung) đều mất; file và link của người khác thì còn. Bản xuất có link người đó tạo.
+#[tokio::test]
+async fn xoa_tai_khoan_xoa_link_va_anh_thu_nho() {
+    TestDatabase::run(async |test| {
+        let (files, database) =
+            service(test, Limits { max_bytes: 1 << 20, allowed_types: None }).await;
+        let tenant = autoxide_kernel::tenancy::TenantContext::default_on(database.clone());
+        let sharer = |id: Uuid| {
+            Principal::new(
+                id,
+                ["files.upload".to_owned(), "files.share".to_owned(), "files.manage".to_owned()],
+            )
+        };
+        let (ada, bob) = (sharer(Uuid::now_v7()), sharer(Uuid::now_v7()));
+        let image = upload(&files, &tenant, &ada, "a.png", "image/png", &png(600, 400)).await;
+        let theirs = upload(&files, &tenant, &bob, "b.txt", "text/plain", b"bob").await;
+        files.make_variants(&tenant, image.id).await.unwrap();
+        let variants =
+            tenant.db().read_latest().find::<crate::entity::VariantRow>().all().await.unwrap();
+        assert_eq!(variants.len(), 1, "one size (256) below the 600 px side");
+        let link = |expires_at| crate::share::NewShareLink { expires_at, max_downloads: None };
+        let later = Timestamp::now() + autoxide_kernel::time::Duration::from_hours(1);
+        // `ada` chia sẻ file của `bob`; `bob` chia sẻ file của `ada`; `bob` chia sẻ file của mình.
+        files.create_share_link(&tenant, &ada, theirs.id, link(later)).await.unwrap();
+        files.create_share_link(&tenant, &bob, image.id, link(later)).await.unwrap();
+        let kept = files.create_share_link(&tenant, &bob, theirs.id, link(later)).await.unwrap();
+
+        let exported = files.export(&tenant, ada.user_id()).await.unwrap();
+        assert_eq!(exported["share_links"].as_array().unwrap().len(), 1);
+        assert_eq!(exported["share_links"][0]["file_id"], json!(theirs.id));
+
+        let deleted = Delivered::new(
+            tenant.clone(),
+            "auth",
+            autoxide_kernel::privacy::USER_DELETED.to_owned(),
+            json!({"before": {"id": ada.user_id()}}),
+        );
+        files.handle(&deleted).await.unwrap();
+        let links =
+            tenant.db().read_latest().find::<crate::entity::ShareLinkRow>().all().await.unwrap();
+        assert_eq!(links.iter().map(|row| row.id).collect::<Vec<_>>(), [kept.link.id]);
+        assert!(
+            tenant
+                .db()
+                .read_latest()
+                .find::<crate::entity::VariantRow>()
+                .all()
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        for variant in &variants {
+            assert!(files.store(&tenant).get(&variant.storage_key()).await.unwrap().is_none());
+        }
+        assert!(files.get(&tenant, &bob, theirs.id).await.is_ok());
+        assert_eq!(
+            files.export(&tenant, ada.user_id()).await.unwrap(),
+            json!({"files": [], "uploads": [], "share_links": []})
+        );
+    })
+    .await
+    .unwrap();
+}
+
+/// Job dọn mồ côi: ảnh thu nhỏ của file còn dòng (cả trong thùng rác) được giữ; của file đã mất thì bị xoá.
+#[tokio::test]
+async fn don_mo_coi_giu_anh_thu_nho_cua_file_con_dong() {
+    TestDatabase::run(async |test| {
+        let (files, database) =
+            service(test, Limits { max_bytes: 1 << 20, allowed_types: None }).await;
+        let tenant = autoxide_kernel::tenancy::TenantContext::default_on(database.clone());
+        let ada = Principal::new(Uuid::now_v7(), ["files.upload".to_owned()]);
+        let image = upload(&files, &tenant, &ada, "a.png", "image/png", &png(600, 400)).await;
+        files.make_variants(&tenant, image.id).await.unwrap();
+        files.delete(&tenant, &ada, image.id).await.unwrap();
+        let variant = tenant
+            .db()
+            .read_latest()
+            .find::<crate::entity::VariantRow>()
+            .one()
+            .await
+            .unwrap()
+            .unwrap();
+        // Ảnh của một file không còn (ID cũ hơn 24 giờ).
+        let gone = Uuid::new_v7(uuid::Timestamp::from_unix(uuid::NoContext, 1_000_000_000, 0));
+        let orphan = format!("files-variants/{gone}/256-{}", Uuid::now_v7());
+        let stream = futures_util::stream::iter([Ok(Bytes::from_static(b"x"))]);
+        files.storage.put(&orphan, Box::pin(stream)).await.unwrap();
+        let later = Timestamp::now() + autoxide_kernel::time::Duration::from_hours(25);
+        let registry =
+            autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone());
+        assert_eq!(files.clean_orphans(&registry, later).await.unwrap(), 1);
+        assert!(files.storage.get(&orphan).await.unwrap().is_none());
+        assert!(files.storage.get(&variant.storage_key()).await.unwrap().is_some());
+    })
+    .await
+    .unwrap();
+}

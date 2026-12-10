@@ -29,7 +29,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
-use crate::entity::{FileRow, ShareLinkRow, VariantRow, variant_key};
+use crate::entity::{FileRow, ShareLinkRow, VariantRow};
 use crate::service::{FileService, STORAGE_LIMIT, now};
 
 /// Job dựng ảnh thu nhỏ của một file.
@@ -51,10 +51,14 @@ impl Job for MakeVariantsJob {
     const KIND: &'static str = MAKE_VARIANTS;
 }
 
-/// Mã giữ chỗ hạn mức của ảnh thu nhỏ cỡ `size` của file `file`.
-pub(crate) fn variant_reference(file: Uuid, size: i64) -> String {
-    format!("files.variant:{file}:{size}")
+/// Mã giữ chỗ hạn mức của ảnh thu nhỏ `variant` (mỗi dòng một mã: hai job chồng nhau không giữ chung một chỗ).
+pub(crate) fn variant_reference(variant: &VariantRow) -> String {
+    format!("files.variant:{}", variant.id)
 }
+
+/// Số lần dựng ảnh thu nhỏ chạy cùng lúc trong một tiến trình: timeout không dừng được luồng đang giải mã (nó chạy
+/// tiếp tới xong), nên giới hạn số luồng để nhiều ảnh nặng cùng lúc không chiếm hết CPU / bộ nhớ.
+static RENDERING: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
 
 /// Tên gửi khi tải ảnh thu nhỏ: tên file gốc bỏ đuôi, thêm cỡ và đuôi của loại ảnh (`anh-256.jpg`).
 pub(crate) fn variant_name(name: &str, variant: &VariantRow) -> String {
@@ -120,7 +124,13 @@ impl FileService {
         let chunks: Vec<bytes::Bytes> = stored.content.try_collect().await?;
         let source = chunks.concat();
         let max_pixels = self.thumbnails.max_pixels;
-        let work = tokio::task::spawn_blocking(move || render::render(&source, &sizes, max_pixels));
+        let permit = RENDERING.acquire().await.map_err(Error::internal)?;
+        // Giấy phép đi theo luồng giải mã: giữ tới khi luồng xong thật, kể cả khi ta đã thôi chờ vì quá hạn.
+        let work = tokio::task::spawn_blocking(move || {
+            let made = render::render(&source, &sizes, max_pixels);
+            drop(permit);
+            made
+        });
         let made = match tokio::time::timeout(RENDER_TIMEOUT, work).await {
             Ok(Ok(Ok(made))) => made,
             Ok(Ok(Err(reason))) => {
@@ -144,18 +154,6 @@ impl FileService {
         for rendered in made {
             let size = i64::from(rendered.size);
             let bytes = i64::try_from(rendered.bytes.len()).map_err(Error::internal)?;
-            // Hạn mức: giữ chỗ từng ảnh; hết chỗ thì bỏ các ảnh còn lại.
-            let reference = variant_reference(id, size);
-            if let Err(error) =
-                self.entitlements.reserve(tenant.id(), &STORAGE_LIMIT, bytes, &reference).await
-            {
-                if error.code() == "limit_exceeded" {
-                    tracing::info!(file_id = %id, size, "no storage quota left for a thumbnail");
-                    break;
-                }
-                self.drop_made(tenant, &kept).await;
-                return Err(error);
-            }
             let row = VariantRow {
                 tenant_id: TenantKey::new(tenant.id()),
                 id: Uuid::now_v7(),
@@ -168,6 +166,18 @@ impl FileService {
                 sha256: crate::uploads::hex(&Sha256::digest(&rendered.bytes)),
                 created_at: now(),
             };
+            // Hạn mức: giữ chỗ từng ảnh; hết chỗ thì bỏ các ảnh còn lại.
+            let reference = variant_reference(&row);
+            if let Err(error) =
+                self.entitlements.reserve(tenant.id(), &STORAGE_LIMIT, bytes, &reference).await
+            {
+                if error.code() == "limit_exceeded" {
+                    tracing::info!(file_id = %id, size, "no storage quota left for a thumbnail");
+                    break;
+                }
+                self.drop_made(tenant, &kept).await;
+                return Err(error);
+            }
             let content = futures_util::stream::iter([Ok(bytes::Bytes::from(rendered.bytes))]);
             if let Err(error) = store.put(&row.storage_key(), Box::pin(content)).await {
                 self.entitlements.release(tenant.id(), &STORAGE_LIMIT, &reference).await.ok();
@@ -179,12 +189,19 @@ impl FileService {
         if kept.is_empty() {
             return Ok(());
         }
-        if let Err(error) = self.save_variants(tenant, id, &kept).await {
-            self.drop_made(tenant, &kept).await;
-            return Err(error);
-        }
+        let skipped = match self.save_variants(tenant, id, &kept).await {
+            Ok(skipped) => skipped,
+            Err(error) => {
+                self.drop_made(tenant, &kept).await;
+                return Err(error);
+            }
+        };
+        // Cỡ một job khác vừa lưu trước: bỏ bản của ta (nội dung ở khoá riêng của dòng ta, không đụng bản kia).
+        let (kept, skipped): (Vec<VariantRow>, Vec<VariantRow>) =
+            kept.into_iter().partition(|row| !skipped.contains(&row.id));
+        self.drop_made(tenant, &skipped).await;
         for row in &kept {
-            let reference = variant_reference(id, row.size);
+            let reference = variant_reference(row);
             if let Err(error) =
                 self.entitlements.confirm(tenant.id(), &STORAGE_LIMIT, &reference).await
             {
@@ -199,13 +216,14 @@ impl FileService {
     }
 
     /// Lưu dòng ảnh thu nhỏ, chỉ khi file còn dòng (khoá dòng file: lệnh xoá vĩnh viễn chạy song song hoặc chờ
-    /// transaction này rồi xoá luôn ảnh thu nhỏ, hoặc đã xoá xong và ta không lưu gì).
+    /// transaction này rồi xoá luôn ảnh thu nhỏ, hoặc đã xoá xong và ta không lưu gì). Cỡ đã có dòng (một job khác
+    /// lưu trước — khoá dòng file xếp hai job nối nhau) thì không lưu: trả ID các dòng bị bỏ.
     async fn save_variants(
         &self,
         tenant: &TenantContext,
         id: Uuid,
         rows: &[VariantRow],
-    ) -> Result<(), Error> {
+    ) -> Result<Vec<Uuid>, Error> {
         let transaction = tenant.db().begin_write().await?;
         let file = transaction
             .find::<FileRow>()
@@ -218,10 +236,22 @@ impl FileService {
             transaction.rollback().await?;
             return Err(crate::service::file_not_found(id));
         }
+        let existing: Vec<(i64,)> = transaction
+            .find::<VariantRow>()
+            .filter(VariantRow::FILE_ID.eq(id))
+            .select((VariantRow::SIZE,))
+            .all()
+            .await?;
+        let mut skipped = Vec::new();
         for row in rows {
+            if existing.iter().any(|(size,)| *size == row.size) {
+                skipped.push(row.id);
+                continue;
+            }
             transaction.insert(row.clone()).exec().await?;
         }
-        transaction.commit().await
+        transaction.commit().await?;
+        Ok(skipped)
     }
 
     /// Bỏ các ảnh vừa dựng mà không lưu được dòng: nội dung và chỗ giữ hạn mức.
@@ -234,13 +264,13 @@ impl FileService {
     pub(crate) async fn forget_variants(&self, tenant: &TenantContext, rows: &[VariantRow]) {
         let store = self.store(tenant);
         for row in rows {
-            let reference = variant_reference(row.file_id, row.size);
+            let reference = variant_reference(row);
             if let Err(error) =
                 self.entitlements.release(tenant.id(), &STORAGE_LIMIT, &reference).await
             {
                 tracing::warn!(file_id = %row.file_id, error = %error, "cannot release a thumbnail's quota");
             }
-            if let Err(error) = store.delete(&variant_key(row.file_id, row.size)).await {
+            if let Err(error) = store.delete(&row.storage_key()).await {
                 tracing::warn!(file_id = %row.file_id, error = %error, "thumbnail deleted but its content remains");
             }
         }

@@ -70,12 +70,14 @@ pub(crate) fn render(
     Ok(made)
 }
 
-/// Giới hạn của bộ giải mã: cạnh tối đa, bộ nhớ ~4 byte mỗi pixel (RGBA 8 bit) cộng phần đệm.
+/// Giới hạn của bộ giải mã: cạnh tối đa, bộ nhớ ~4 byte mỗi pixel (RGBA 8 bit) cho ảnh giải mã và bản xoay, cộng
+/// phần đệm.
 fn limits(max_pixels: u64) -> Limits {
     let mut limits = Limits::default();
     limits.max_image_width = Some(MAX_SIDE);
     limits.max_image_height = Some(MAX_SIDE);
-    limits.max_alloc = Some(max_pixels.saturating_mul(4).saturating_add(64 * 1024 * 1024));
+    // Gấp đôi: xoay theo EXIF cấp phát thêm một bản ảnh cỡ như vậy, nằm ngoài giới hạn của bộ giải mã.
+    limits.max_alloc = Some(max_pixels.saturating_mul(8).saturating_add(64 * 1024 * 1024));
     limits
 }
 

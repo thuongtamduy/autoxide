@@ -14,7 +14,7 @@ use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
-use autoxide_kernel::unstable::http::StreamedDownload;
+use autoxide_kernel::unstable::http::{IsHead, NoStore, StreamedDownload};
 use autoxide_kernel::unstable::tenancy::OptionalTenant;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -133,12 +133,13 @@ async fn create_share_link(
     principal: Principal,
     Path(id): Path<Uuid>,
     ValidJson(request): ValidJson<CreateShareLinkRequest>,
-) -> Result<Created<ShareLinkResponse>, Error> {
+) -> Result<NoStore<Created<ShareLinkResponse>>, Error> {
     let input =
         NewShareLink { expires_at: request.expires_at, max_downloads: request.max_downloads };
     let created = public.service.create_share_link(&tenant, &principal, id, input).await?;
     let response = ShareLinkResponse::of(created.link, Some(created.url));
-    Ok(Created::new(format!("/files/{id}/share-links"), response))
+    // Câu trả lời mang token thô (chỉ lần này): không cache, lớp idempotency không lưu lại (database chỉ giữ băm).
+    Ok(NoStore(Created::new(format!("/files/{id}/share-links"), response)))
 }
 
 /// List the share links of a file.
@@ -229,6 +230,7 @@ async fn download_shared(
     State(public): State<Arc<Public>>,
     OptionalTenant(request): OptionalTenant,
     Path(token): Path<String>,
+    IsHead(head): IsHead,
     request_headers: Headers,
 ) -> Result<StreamedDownload, Error> {
     let resolved =
@@ -243,9 +245,9 @@ async fn download_shared(
     let range = RangeRequest::from_headers(&request_headers);
     let mut matched = None;
     let unchanged = crate::http::none_match(&request_headers, &mut matched);
-    let download = public.service.download_shared(&tenant, raw, &range, unchanged).await?;
+    let shared = public.service.download_shared(&tenant, raw, &range, head, unchanged).await?;
     // Người nhận link không đăng nhập: cache dùng chung (proxy) không được giữ (lượt tải phải tới máy chủ để được đếm).
-    crate::http::reply(download, matched, "private, no-store")
+    crate::http::reply(shared.download, matched, "private, no-store", shared.ranges)
 }
 
 /// The file whose share links to list.
@@ -307,7 +309,9 @@ pub(crate) fn tools(service: &Arc<FileService>) -> Vec<Tool> {
                 }
             },
         )
-        .requires(FILES_SHARE),
+        .requires(FILES_SHARE)
+        // Kết quả mang token thô: không lưu ở lớp idempotency, không cache.
+        .returns_secret(),
         Tool::new(
             "list_share_links",
             "List the share links of a file (dead ones too), newest first, with their status and download \

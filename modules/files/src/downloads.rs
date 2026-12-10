@@ -201,8 +201,10 @@ impl FileService {
         crate::scan::ensure_downloadable(&file)?;
         let served = self.served(tenant, &file, variant).await?;
         let ttl = self.link_limits.download_ttl;
+        // Nơi lưu không gửi được `nosniff` / CSP như máy chủ: loại có thể chạy trong trình duyệt (HTML, SVG, XML…) đi
+        // dưới loại trung tính, chỉ loại an toàn (ảnh raster, PDF, âm thanh, video, chữ thường) giữ loại thật.
         let headers = DownloadHeaders::new(
-            served.content_type.clone(),
+            storage_safe_type(&served.content_type),
             content_disposition(Disposition::Attachment, &served.name),
         );
         if let Some(link) = self.store(tenant).presign_download(&served.key, &headers, ttl).await? {
@@ -262,6 +264,23 @@ impl FileService {
         mac.update(&message(id, variant, expires));
         Ok(mac.finalize().into_bytes().into())
     }
+}
+
+/// Loại gửi kèm link tải thẳng từ nơi lưu: loại thật nếu trình duyệt không chạy được nó, không thì
+/// `application/octet-stream`.
+fn storage_safe_type(content_type: &str) -> String {
+    let safe = matches!(
+        content_type,
+        "image/png"
+            | "image/jpeg"
+            | "image/gif"
+            | "image/webp"
+            | "image/avif"
+            | "application/pdf"
+            | "text/plain"
+    ) || content_type.starts_with("audio/")
+        || content_type.starts_with("video/");
+    if safe { content_type.to_owned() } else { "application/octet-stream".to_owned() }
 }
 
 /// Thứ được ký: file, cỡ ảnh thu nhỏ (0: file gốc), hạn — ngăn bằng byte 0.

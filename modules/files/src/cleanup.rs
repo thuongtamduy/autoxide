@@ -37,7 +37,7 @@ const BATCH: usize = 200;
 const PREFIX: &str = "files/";
 /// Nội dung tạm của lượt tải lên (`uploads.rs`): phần gửi về máy chủ, object tạm trên S3.
 const PARTS_PREFIX: &str = "files-parts/";
-/// Ảnh thu nhỏ (`variants.rs`): `files-variants/<file>/<cỡ>`, mồ côi khi file không còn dòng.
+/// Ảnh thu nhỏ (`variants.rs`): `files-variants/<file>/<cỡ>-<id>`, mồ côi khi file không còn dòng.
 const VARIANTS_PREFIX: &str = "files-variants/";
 
 /// Một khoá có thể mồ côi: nội dung file `files/<id>`, hay phần `files-parts/<lượt>/<id phần>`.
@@ -86,8 +86,10 @@ fn parse_key(key: &str) -> Option<(TenantId, Candidate)> {
         return Some((tenant, Candidate::File(Uuid::parse_str(id).ok()?)));
     }
     if let Some(rest) = own.strip_prefix(VARIANTS_PREFIX) {
-        let (file, size) = rest.split_once('/')?;
-        size.parse::<u32>().ok()?;
+        let (file, name) = rest.split_once('/')?;
+        if name.is_empty() {
+            return None;
+        }
         return Some((tenant, Candidate::Variant(Uuid::parse_str(file).ok()?)));
     }
     let (upload, part) = own.strip_prefix(PARTS_PREFIX)?.split_once('/')?;

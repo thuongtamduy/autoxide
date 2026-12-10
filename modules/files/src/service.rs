@@ -533,13 +533,24 @@ async fn erase_deleted_user(
             store.delete(&file.storage_key()).await?;
         }
         let transaction = tenant.db().begin_write().await?;
-        crate::variants::drop_dependents(&transaction, &ids).await?;
+        let dropped = crate::variants::drop_dependents(&transaction, &ids).await?;
         transaction.delete::<FileRow>().filter(FileRow::ID.is_in(ids)).exec().await?;
         transaction.commit().await?;
+        // Ảnh thu nhỏ một job vừa lưu giữa lần đọc trên và transaction này: xoá nội dung sau commit (lỗi chỉ ghi log —
+        // dòng đã mất, job dọn mồ côi xoá sau). Trả hạn mức của mọi ảnh đã xoá; lỗi chỉ ghi log (bộ đếm đối soát sửa).
+        for variant in dropped.iter().filter(|row| !variants.iter().any(|seen| seen.id == row.id)) {
+            if let Err(error) = store.delete(&variant.storage_key()).await {
+                tracing::warn!(file_id = %variant.file_id, error = %error, "thumbnail deleted but its content remains");
+            }
+        }
         if let Some(entitlements) = entitlements {
-            for variant in &variants {
-                let reference = crate::variants::variant_reference(variant.file_id, variant.size);
-                entitlements.release(tenant.id(), &STORAGE_LIMIT, &reference).await?;
+            for variant in &dropped {
+                let reference = crate::variants::variant_reference(variant);
+                if let Err(error) =
+                    entitlements.release(tenant.id(), &STORAGE_LIMIT, &reference).await
+                {
+                    tracing::warn!(file_id = %variant.file_id, error = %error, "cannot release a thumbnail's quota");
+                }
             }
         }
         removed += files.len() as u64;

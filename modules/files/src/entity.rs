@@ -161,7 +161,7 @@ pub(crate) struct ShareLinkRow {
     pub revoked_by: Option<Uuid>,
 }
 
-/// Một ảnh thu nhỏ của file ảnh (`variants.rs`), nội dung ở [`variant_key`]`(file_id, size)`, cùng nơi lưu với file
+/// Một ảnh thu nhỏ của file ảnh (`variants.rs`), nội dung ở [`VariantRow::storage_key`], cùng nơi lưu với file
 /// gốc. Khoá chính (`tenant_id`, `id`); mỗi file một ảnh mỗi cỡ.
 #[derive(Record, Clone, Debug, PartialEq, Eq)]
 #[record(table = "files_variants", scope = tenant)]
@@ -182,8 +182,10 @@ pub(crate) struct VariantRow {
 }
 
 impl VariantRow {
+    /// Khoá nội dung: `files-variants/<file>/<cỡ>-<id dòng>` — mỗi dòng một khoá, nên một job dựng trùng cỡ không ghi
+    /// đè hay xoá nội dung của dòng đã lưu.
     pub(crate) fn storage_key(&self) -> String {
-        variant_key(self.file_id, self.size)
+        format!("{}{}-{}", variants_prefix(self.file_id), self.size, self.id)
     }
 }
 
@@ -191,9 +193,4 @@ impl VariantRow {
 /// trên ổ đĩa): job dọn mồ côi đối chiếu thư mục này với file còn dòng.
 pub(crate) fn variants_prefix(file: Uuid) -> String {
     format!("files-variants/{file}/")
-}
-
-/// Khoá nội dung ảnh thu nhỏ cỡ `size` của file `file`.
-pub(crate) fn variant_key(file: Uuid, size: i64) -> String {
-    format!("{}{size}", variants_prefix(file))
 }

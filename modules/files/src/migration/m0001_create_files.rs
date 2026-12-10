@@ -181,9 +181,14 @@ fn create_tables(plan: &mut Plan) {
             .column(schema::timestamp_with_time_zone("created_at"))
             .primary_key(["tenant_id", "id"]),
     );
-    // Mỗi file một ảnh mỗi cỡ; cũng là index của danh sách ảnh thu nhỏ của một file theo cỡ (rồi ID).
+    // Mỗi file một ảnh mỗi cỡ.
     plan.create_index(
-        Index::unique("files_variants_file_idx")
+        Index::unique("files_variants_size_idx")
+            .on("files_variants", ["tenant_id", "file_id", "size"]),
+    );
+    // Danh sách ảnh thu nhỏ của một file theo cỡ rồi ID (phân trang keyset).
+    plan.create_index(
+        Index::new("files_variants_file_idx")
             .on("files_variants", ["tenant_id", "file_id", "size", "id"]),
     );
 }
