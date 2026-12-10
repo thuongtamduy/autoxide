@@ -30,6 +30,7 @@ pub(crate) fn routes(service: Arc<NoteService>) -> Routes {
         list_note_changes,
         list_trashed_notes,
         get_note,
+        get_note_stats,
         update_note,
         delete_note,
         restore_note,
@@ -221,6 +222,43 @@ async fn get_note(
     principal.require(&NOTES_READ)?;
     let note = service.get(&tenant, &principal, id).await?;
     Ok(Tagged { version: note.updated_at, data: note.into() })
+}
+
+/// Word and character counts of a note.
+///
+/// Experimental, behind the feature flag `notes.stats`: while it is off for you the endpoint answers 404
+/// `feature_flag_off`, as if it did not exist (see `GET /api/v1/me/feature-flags`). Requires `notes.read` covering the
+/// note.
+#[endpoint(
+    get,
+    path = "/{id}/stats",
+    permission = "notes.read",
+    params(("id" = Uuid, Path, description = "Id of the note.")),
+    responses(
+        (status = 200, description = "The counts.", body = Data<NoteStatsResponse>),
+        (status = 404, description = "The feature flag `notes.stats` is off for you (`feature_flag_off`), or no note with this id in your scope (`notes.note_not_found`).", body = Problem),
+    )
+)]
+async fn get_note_stats(
+    State(service): State<Arc<NoteService>>,
+    tenant: TenantContext,
+    principal: Principal,
+    Path(id): Path<Uuid>,
+) -> Result<Data<NoteStatsResponse>, Error> {
+    principal.require(&NOTES_READ)?;
+    let stats = service.stats(&tenant, &principal, id).await?;
+    Ok(Data { data: NoteStatsResponse { words: stats.words, characters: stats.characters } })
+}
+
+/// Counts of a note's title and text together.
+#[derive(Debug, Serialize, Deserialize, Schema)]
+pub(crate) struct NoteStatsResponse {
+    /// Words, split on whitespace.
+    #[schema(example = 4)]
+    words: u64,
+    /// Characters (Unicode scalar values).
+    #[schema(example = 31)]
+    characters: u64,
 }
 
 /// Change the title or text of a note.

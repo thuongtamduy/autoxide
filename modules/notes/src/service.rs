@@ -23,6 +23,7 @@ use autoxide_kernel::privacy::{PersonalData, deleted_user};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::access::{ShareTarget, Shares};
+use autoxide_kernel::unstable::flags::{FeatureFlags, Flag};
 use autoxide_kernel::unstable::sync::{ChangesQuery, SyncChange, SyncLog, SyncResource};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -59,6 +60,23 @@ pub(crate) struct NoteService {
     sync: SyncLog,
     /// Thùng rác của kernel: hạn giữ (`AUTOXIDE_TRASH_RETENTION_DAYS`) và job dọn.
     trash: Trash,
+    /// Feature flag của kernel: hỏi flag `notes.stats` đã bật cho người gọi chưa.
+    flags: FeatureFlags,
+}
+
+/// Feature flag mẫu: endpoint thử nghiệm `GET /api/v1/notes/{id}/stats` chỉ trả lời khi flag bật cho người gọi
+/// (khách tự bật, hay nhân sự nền tảng mở dần theo phần trăm người dùng). Khác hạn mức `NOTES_LIMIT` (gói bán):
+/// flag là thử nghiệm tạm thời, xong thì gỡ flag và giữ (hay bỏ) tính năng.
+pub(crate) const NOTE_STATS: Flag = Flag::new(
+    "notes.stats",
+    "Experimental: word and character counts of a note at `GET /api/v1/notes/{id}/stats`.",
+);
+
+/// Số đếm của một ghi chú (endpoint thử nghiệm sau flag `notes.stats`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct NoteStats {
+    pub words: u64,
+    pub characters: u64,
 }
 
 /// Ghi chú đồng bộ được với app ngoại tuyến: danh sách ở `/api/v1/notes`.
@@ -81,7 +99,33 @@ impl NoteService {
         sync: SyncLog,
         trash: Trash,
     ) -> Self {
-        NoteService { outbox, entitlements, sync, trash }
+        NoteService { outbox, entitlements, sync, trash, flags: FeatureFlags::default() }
+    }
+
+    /// Gắn feature flag của kernel (từ `context.kernel()` trong `start`). Service dựng tay trong test không gắn thì
+    /// endpoint thử nghiệm báo lỗi nội bộ, phần còn lại chạy như thường.
+    pub(crate) fn with_flags(mut self, flags: FeatureFlags) -> Self {
+        self.flags = flags;
+        self
+    }
+
+    /// Số từ và ký tự của ghi chú `id`. Flag `notes.stats` tắt cho người gọi thì 404 `feature_flag_off`, như thể
+    /// endpoint chưa có; ghi chú ngoài phạm vi `notes.read` báo như không có.
+    pub(crate) async fn stats(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        id: Uuid,
+    ) -> Result<NoteStats, Error> {
+        // Hỏi flag TRƯỚC khi đọc ghi chú: flag tắt thì không lộ ghi chú có hay không. Đọc từ cache của kernel, không
+        // tốn query ở đường nóng.
+        self.flags.require(&NOTE_STATS, principal).await?;
+        let note = self.get(tenant, principal, id).await?;
+        let text = format!("{} {}", note.title, note.body);
+        let words = u64::try_from(text.split_whitespace().count()).unwrap_or(u64::MAX);
+        let characters =
+            u64::try_from(note.title.chars().count() + note.body.chars().count()).unwrap_or(u64::MAX);
+        Ok(NoteStats { words, characters })
     }
 
     /// Thùng rác (hạn giữ, cho danh sách thùng rác).

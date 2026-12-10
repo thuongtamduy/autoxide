@@ -394,5 +394,7 @@
   "text:Create, extend and delete sandboxes of your tenant (test copies with its configuration, no personal data).": "Tạo, gia hạn, xoá bản thử của khách (bản sao mang cấu hình, không có dữ liệu cá nhân).",
   "text:See the sandboxes (test copies) of your tenant and, inside a sandbox, the messages it held back.": "Xem các bản thử của khách và, trong bản thử, các thư bị giữ lại.",
   "currency_unknown": "`{code}` không phải mã tiền tệ ISO 4217 đang lưu hành; hãy dùng mã ba chữ cái như `USD`, `EUR` hay `VND`.",
-  "field:must be `<record kind>:<id>`, e.g. `notes.note:0190…`": "phải có dạng `<loại bản ghi>:<id>`, vd `notes.note:0190…`"
+  "field:must be `<record kind>:<id>`, e.g. `notes.note:0190…`": "phải có dạng `<loại bản ghi>:<id>`, vd `notes.note:0190…`",
+  "feature_flag_off": "Tính năng này chưa mở cho bạn (feature flag `{flag}` đang tắt).",
+  "feature_flag_not_found": "Không module nào đang cài khai feature flag `{key}`."
 }

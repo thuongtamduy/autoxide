@@ -46,6 +46,8 @@ A code that is not listed comes from a module outside this repository: see that 
 | <a id="db.query_timeout"></a>`db.query_timeout` | [503](#status-503) | The query ran longer than its time limit. | Câu truy vấn chạy quá thời gian cho phép nên đã bị dừng. Hãy thu hẹp điều kiện rồi thử lại. |
 | <a id="db.tenant_key_missing"></a>`db.tenant_key_missing` | [503](#status-503) | The key of tenant {tenant} is missing from the key store, or the key store holds another key. Restore the key store from its backup; a new key is never created in its place. | Khoá của khách {tenant} không có trong kho khoá, hoặc kho khoá đang giữ một khoá khác. Hãy khôi phục kho khoá từ bản sao lưu; hệ thống không bao giờ tạo khoá mới thay vào. |
 | <a id="db.unique_violation"></a>`db.unique_violation` | [409](#status-409) | A record with the same unique value already exists. | Đã có một bản ghi trùng giá trị phải là duy nhất. |
+| <a id="feature_flag_not_found"></a>`feature_flag_not_found` | [404](#status-404) | No feature flag `{key}` is declared by an installed module. | Không module nào đang cài khai feature flag `{key}`. |
+| <a id="feature_flag_off"></a>`feature_flag_off` | [404](#status-404) | This feature is not available to you yet (feature flag `{flag}` is off). | Tính năng này chưa mở cho bạn (feature flag `{flag}` đang tắt). |
 | <a id="feature_not_enabled"></a>`feature_not_enabled` | [403](#status-403) | Your current plan does not include the feature `{feature}`. | Gói hiện tại của bạn chưa có tính năng `{feature}`. |
 | <a id="forbidden"></a>`forbidden` | [403](#status-403) | — | Bạn không có quyền làm việc này. |
 | <a id="gateway_timeout"></a>`gateway_timeout` | [504](#status-504) | — | Máy chủ phía sau không trả lời kịp. Hãy thử lại sau. |

@@ -156,6 +156,8 @@ pub struct StartContext<'a> {
     cross_tenant: Vec<crate::tenancy::CrossTenant>,
     org_settings: &'a crate::tenancy::OrgSettingCatalog,
     entitlements: &'a crate::entitlement::EntitlementsHandle,
+    /// Feature flags of every module (`Manifest::flags`); the kernel module attaches the service at its start.
+    flags: &'a crate::ops::flags::FeatureFlags,
     counters:
         &'a mut std::collections::BTreeMap<&'static str, Arc<dyn crate::entitlement::UsageCounter>>,
     sync_keep: SignedDuration,
@@ -205,6 +207,11 @@ impl StartContext<'_> {
     /// limit".
     pub(crate) fn entitlements(&self) -> crate::entitlement::EntitlementsHandle {
         self.entitlements.clone()
+    }
+
+    /// Feature flags: ask whether a declared flag is on for a caller (`context.kernel::<FeatureFlags>()`).
+    pub(crate) fn flags(&self) -> crate::ops::flags::FeatureFlags {
+        self.flags.clone()
     }
 
     /// Registers a real counter for the quota `limit` of this module (the reconciliation job fixes any
