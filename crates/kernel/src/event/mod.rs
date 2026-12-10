@@ -62,6 +62,9 @@ pub struct EventInfo {
     payload: Option<PayloadType>,
     /// The payload carries personal data: reading it also needs this permission (`<module>.read_personal`).
     personal: Option<crate::access::Permission>,
+    /// Meant for one person only (the payload's `recipient`): streamed to them alone, never handed to subscribers
+    /// of every event.
+    recipient: bool,
 }
 
 // Kiểu payload của một event, giữ dạng con trỏ hàm vì `EventInfo` là hằng (`const`) dựng lúc biên dịch: chưa gọi được
@@ -121,6 +124,7 @@ impl EventInfo {
             deprecated: None,
             payload: None,
             personal: None,
+            recipient: false,
         }
     }
 
@@ -265,6 +269,31 @@ impl EventInfo {
     /// Event khai [`to_audience`](Self::to_audience).
     pub fn has_audience(&self) -> bool {
         self.audience
+    }
+
+    /// The event is meant for one person only - routine news of their own, such as a notification arriving in
+    /// their inbox or one they marked read - not an audit fact. The payload's `recipient` field (a user id) names
+    /// that person; [`Outbox::record`] refuses a payload without it.
+    ///
+    /// - The real-time stream (`GET /api/v1/kernel/events/stream`) pushes it to the recipient alone, in their own
+    ///   tenant, with no permission needed beyond being signed in as them: nobody else receives it, whatever
+    ///   permissions they hold. The `recipient` field is removed from the payload sent. Reconnecting with
+    ///   `Last-Event-ID` backfills what they missed, like any streamed event.
+    /// - It is never handed to subscribers of every event ([`Subscription::ALL`]: the audit log, webhooks), so
+    ///   it is not audited and never leaves the server; a module that needs it subscribes to it by name.
+    ///
+    /// Do not combine it with [`streamable`](Self::streamable), [`to_audience`](Self::to_audience),
+    /// [`activity`](Self::activity) or [`personal`](Self::personal): the catalog refuses such an event. Keep the
+    /// payload to ids and states (the client reads the content over REST): it stays in the module's event
+    /// table for the stream's backfill window.
+    pub const fn to_recipient(mut self) -> Self {
+        self.recipient = true;
+        self
+    }
+
+    /// Whether the event is declared [`to_recipient`](Self::to_recipient).
+    pub fn is_for_recipient(&self) -> bool {
+        self.recipient
     }
 
     /// Permission to receive the event through the stream, when the event declares
@@ -571,10 +600,6 @@ impl Subscription {
     pub fn is_optional(&self) -> bool {
         self.optional
     }
-
-    fn matches(&self, name: &str) -> bool {
-        self.event == Self::ALL || self.event == name
-    }
 }
 
 impl std::fmt::Debug for Subscription {
@@ -614,6 +639,28 @@ mod tests {
                 EventInfo::new("notes.Created", "Upper case."),
                 EventInfo::new("notes.done", " "),
                 EventInfo::new("notes.done", "Twice."),
+            ],
+        )])
+        .unwrap_err();
+        assert_eq!(problems.len(), 4, "{problems:#?}");
+    }
+
+    #[test]
+    fn event_chi_toi_nguoi_nhan_khong_kem_cach_nhan_khac() {
+        const READ: crate::access::Permission = crate::access::Permission::new("notes.read", "Read.");
+        let mine = EventInfo::new("notes.for_you", "Mine.").to_recipient();
+        assert!(mine.is_for_recipient());
+        let catalog = EventCatalog::new(vec![("notes", vec![mine])]).unwrap();
+        assert_eq!(catalog.for_recipient().len(), 1);
+        assert_eq!(&*catalog.recipient_events("notes"), ["notes.for_you"]);
+
+        let problems = EventCatalog::new(vec![(
+            "notes",
+            vec![
+                EventInfo::new("notes.a", "A.").to_recipient().streamable(READ),
+                EventInfo::new("notes.b", "B.").to_recipient().streamable(READ).to_audience(),
+                EventInfo::new("notes.c", "C.").to_recipient().activity("{actor}", READ),
+                EventInfo::new("notes.d", "D.").to_recipient().personal(READ),
             ],
         )])
         .unwrap_err();

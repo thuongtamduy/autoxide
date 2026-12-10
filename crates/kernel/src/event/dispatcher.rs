@@ -75,6 +75,8 @@ pub struct Dispatcher {
     entitlements: crate::entitlement::EntitlementsHandle,
     /// Names of the events declared `about_unit`: only they carry an organization node ([`Delivered::org_id`]).
     unit_events: std::collections::HashSet<&'static str>,
+    /// Names of the events declared `to_recipient`: never handed to subscribers of every event.
+    recipient_events: std::collections::HashSet<&'static str>,
 }
 
 impl Dispatcher {
@@ -92,6 +94,7 @@ impl Dispatcher {
             last_cleanup: std::sync::Mutex::new(None),
             entitlements: crate::entitlement::EntitlementsHandle::default(),
             unit_events: std::collections::HashSet::new(),
+            recipient_events: std::collections::HashSet::new(),
         }
     }
 
@@ -111,6 +114,24 @@ impl Dispatcher {
     ) -> Self {
         self.unit_events = names.into_iter().collect();
         self
+    }
+
+    /// The events declared `to_recipient` (from the catalog): subscriptions to every event
+    /// ([`Subscription::ALL`]: the audit log, webhooks) do not receive them.
+    pub(crate) fn with_recipient_events(
+        mut self,
+        names: impl IntoIterator<Item = &'static str>,
+    ) -> Self {
+        self.recipient_events = names.into_iter().collect();
+        self
+    }
+
+    /// Whether `subscription` receives the event `name`: by its name, or as a subscription to every event - except
+    /// an event meant for its recipient alone (`EventInfo::to_recipient`), which is not audited and never leaves
+    /// the server through a webhook.
+    fn receives(&self, subscription: &Subscription, name: &str) -> bool {
+        subscription.event == name
+            || (subscription.event == Subscription::ALL && !self.recipient_events.contains(name))
     }
 
     /// Whether a subscriber in module `subscriber` may receive an event of tenant `tenant`: the module is
@@ -421,7 +442,7 @@ impl Dispatcher {
     fn subscribers_of(&self, name: &str) -> Vec<&'static str> {
         let mut found: Vec<&'static str> = Vec::new();
         for (subscriber, subscription) in &self.subscriptions {
-            if subscription.matches(name) && !found.contains(subscriber) {
+            if self.receives(subscription, name) && !found.contains(subscriber) {
                 found.push(subscriber);
             }
         }
@@ -437,7 +458,7 @@ impl Dispatcher {
             return Ok(());
         }
         for (module, subscription) in &self.subscriptions {
-            if *module != subscriber || !subscription.matches(&event.name) {
+            if *module != subscriber || !self.receives(subscription, &event.name) {
                 continue;
             }
             let handled = AssertUnwindSafe(subscription.handler.handle(event)).catch_unwind();

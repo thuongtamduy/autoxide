@@ -1,6 +1,7 @@
 //! Thông báo trên chương trình thật: thông báo của nền tảng tới quản trị viên
 //! mọi khách (quản trị viên thật của `auth`), module khác báo quản trị viên của một khách nêu bằng ID qua
-//! `Notifier`, xoá tài khoản thì xoá hộp thư. Chạy trên cả SQLite và Postgres.
+//! `Notifier`, xoá tài khoản thì xoá hộp thư, hộp thư realtime qua luồng SSE (chỉ người nhận, đúng khách, nối lại bù
+//! tin lỡ, không vào audit). Chạy trên cả SQLite và Postgres.
 
 use autoxide_auth::api::{Accounts, NewAccount};
 use autoxide_kernel::tenancy::TenantContext;
@@ -206,6 +207,170 @@ async fn xoa_tai_khoan_thi_xoa_hop_thu_va_tuy_chon() {
         assert!(status.is_success(), "{status} {body}");
         settle(&app).await;
         assert!(inbox(&platform).await.is_empty());
+    })
+    .await
+    .unwrap();
+}
+
+/// Luồng SSE `GET /api/v1/kernel/events/stream` đang mở, đọc dần từng khung.
+struct Stream {
+    body: axum::body::BodyDataStream,
+    buffer: String,
+}
+
+impl Stream {
+    async fn open(app: &TestApp, token: &str, last: Option<&str>) -> Stream {
+        use tower::ServiceExt as _;
+        let mut request =
+            axum::http::Request::get("/api/v1/kernel/events/stream?names=notifications.*")
+                .header("authorization", format!("Bearer {token}"));
+        if let Some(last) = last {
+            request = request.header("last-event-id", last);
+        }
+        let request = request.body(axum::body::Body::empty()).unwrap();
+        let response = app.router().into_axum().oneshot(request).await.unwrap();
+        assert_eq!(response.status().as_u16(), 200, "stream of {token}");
+        autoxide_testkit::record_response(
+            app.openapi(),
+            "GET",
+            "/api/v1/kernel/events/stream",
+            200,
+        );
+        Stream { body: response.into_body().into_data_stream(), buffer: String::new() }
+    }
+
+    /// (id, tên event, payload) của khung event kế tiếp; `None` khi quá `wait`.
+    async fn next(&mut self, wait: std::time::Duration) -> Option<(String, String, Value)> {
+        use futures_util::StreamExt as _;
+        let deadline = tokio::time::Instant::now() + wait;
+        loop {
+            if let Some(end) = self.buffer.find("\n\n") {
+                let block: String = self.buffer.drain(..end + 2).collect();
+                let field = |name: &str| {
+                    block.lines().find_map(|line| line.strip_prefix(name)).map(str::to_owned)
+                };
+                if let (Some(id), Some(event), Some(data)) =
+                    (field("id: "), field("event: "), field("data: "))
+                {
+                    let data: Value = serde_json::from_str(&data).unwrap();
+                    return Some((id, event, data["payload"].clone()));
+                }
+                continue;
+            }
+            let chunk = tokio::time::timeout_at(deadline, self.body.next()).await.ok()??.ok()?;
+            self.buffer.push_str(&String::from_utf8_lossy(&chunk));
+        }
+    }
+}
+
+const WAIT: std::time::Duration = std::time::Duration::from_millis(1500);
+
+/// Hộp thư realtime: tin vào hộp thư và đổi trạng thái đọc tới ngay luồng SSE của chính người nhận — không tới người
+/// khác cùng khách (kể cả người có mọi quyền), không tới khách khác; payload chỉ ID và trạng thái; gọi lại không đổi gì
+/// thì không phát; nối lại bằng `Last-Event-ID` bù đúng tin của mình; event hộp thư không vào audit.
+#[tokio::test]
+async fn hop_thu_realtime_chi_toi_nguoi_nhan() {
+    TestDatabase::run(async |test| {
+        let dir = std::env::temp_dir().join(format!("autoxide-realtime-{}", Uuid::now_v7()));
+        let mut builder = TestApp::builder(test)
+            .setting("AUTOXIDE_MAIL_FILE_DIR", &dir.display().to_string())
+            .setting("AUTOXIDE_EVENTS_STREAM", "true")
+            .setting("AUTOXIDE_EVENTS_STREAM_POLL_MS", "100")
+            .tenant("acme")
+            .user("boss", 0xb055, &["audit.read", "notifications.messages.read"]);
+        for module in crate::modules::all() {
+            builder = builder.boxed_module(module);
+        }
+        let app = builder.build().await.unwrap();
+        let platform = app.default_tenant();
+        let acme = app.tenant("acme").await.unwrap();
+        let alice = account(&app, &platform, "alice@example.com", false).await;
+        let carol = account(&app, &acme, "carol@acme.example", false).await;
+        app.users().set("alice", autoxide_kernel::access::Principal::new(alice, Vec::<String>::new()));
+        app.users().set(
+            "carol",
+            autoxide_kernel::access::Principal::new(carol, Vec::<String>::new()).in_tenant(acme.id()),
+        );
+        let notifier = app.api::<dyn Notifier>().unwrap();
+        notifier.declare(LIMIT_REACHED).unwrap();
+        let notice = |user: Uuid, key: &str| {
+            Notification::new(LIMIT_REACHED.key(), Recipient::User(user), json!({}), key)
+        };
+
+        let mut alice_stream = Stream::open(&app, "alice", None).await;
+        let mut boss_stream = Stream::open(&app, "boss", None).await;
+        let mut carol_stream = Stream::open(&app, "carol", None).await;
+        notifier.notify(DEFAULT_TENANT, notice(alice, "a-1")).await.unwrap();
+        notifier.notify(acme.id(), notice(carol, "c-1")).await.unwrap();
+        // Cùng ID người dùng của alice nhưng ở khách khác: không tới alice ở khách này.
+        notifier.notify(acme.id(), notice(alice, "a-elsewhere")).await.ok();
+        settle(&app).await;
+
+        let (first_id, name, payload) = alice_stream.next(WAIT * 2).await.expect("alice's notification");
+        assert_eq!(name, "notifications.inbox_received");
+        let (_, inbox) = call(&app, Method::GET, "/notifications/me/inbox", "alice", None).await;
+        let item = inbox["data"][0]["id"].as_str().unwrap().to_owned();
+        assert_eq!(
+            payload,
+            json!({"id": item, "kind": "e2e.limit_reached", "category": "transactional", "reason": "activity"}),
+            "only ids and states: no recipient, title or text"
+        );
+        assert!(alice_stream.next(WAIT).await.is_none());
+        let (_, name, _) = carol_stream.next(WAIT).await.expect("carol's notification");
+        assert_eq!(name, "notifications.inbox_received");
+        assert!(carol_stream.next(WAIT).await.is_none());
+        assert!(boss_stream.next(WAIT).await.is_none(), "someone else's notification");
+
+        // Đánh dấu đã đọc: tới ngay; gọi lại không đổi gì thì không phát.
+        let uri = format!("/notifications/me/inbox/{item}");
+        let (status, _) = call(&app, Method::PATCH, &uri, "alice", Some(json!({"read": true}))).await;
+        assert_eq!(status, StatusCode::OK);
+        let (_, name, payload) = alice_stream.next(WAIT * 2).await.expect("the read state");
+        assert_eq!(name, "notifications.inbox_updated");
+        assert_eq!(payload, json!({"id": item, "read": true, "done": false, "saved": false}));
+        call(&app, Method::PATCH, &uri, "alice", Some(json!({"read": true}))).await;
+        call(&app, Method::POST, "/notifications/me/inbox/read-all", "alice", None).await;
+        assert!(alice_stream.next(WAIT).await.is_none());
+        // Người khác đổi tin của alice: 404, không event.
+        let (status, _) = call(&app, Method::PATCH, &uri, "boss", Some(json!({"read": false}))).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert!(alice_stream.next(WAIT).await.is_none());
+
+        // Mất kết nối: tin tới trong lúc vắng được bù khi nối lại từ event cuối đã nhận.
+        drop(alice_stream);
+        notifier.notify(DEFAULT_TENANT, notice(alice, "a-2")).await.unwrap();
+        settle(&app).await;
+        let mut again = Stream::open(&app, "alice", Some(&first_id)).await;
+        let names: Vec<String> = {
+            let mut names = Vec::new();
+            while let Some((_, name, _)) = again.next(WAIT * 2).await {
+                names.push(name);
+            }
+            names
+        };
+        assert_eq!(names, ["notifications.inbox_updated", "notifications.inbox_received"]);
+
+        // Không vào audit: việc thường xuyên, không phải sự kiện kiểm toán.
+        let connection = platform.database().read();
+        let rows = connection
+            .query_all_raw(autoxide_kernel::database::statement(
+                connection.get_database_backend(),
+                "SELECT module, action FROM audit_entry",
+                [],
+            ))
+            .await
+            .unwrap();
+        let actions: Vec<String> = rows
+            .iter()
+            .map(|row| {
+                let module: String = row.try_get("", "module").unwrap();
+                let action: String = row.try_get("", "action").unwrap();
+                format!("{module} {action}")
+            })
+            .collect();
+        // Audit có ghi (tạo tài khoản…), nhưng không có dòng nào của hộp thư.
+        assert!(!actions.is_empty());
+        assert!(!actions.iter().any(|action| action.contains("inbox")), "{actions:?}");
     })
     .await
     .unwrap();

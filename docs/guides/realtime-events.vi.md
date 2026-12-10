@@ -15,7 +15,7 @@ curl -sS "$API/api/v1/auth/login" \
 
 ## Event nào stream được
 
-Sổ module ghi `stream_permission` của từng event; event không có trường này không được stream. Module làm một event stream được khi khai nó, bằng `EventInfo::new(…).streamable(<permission>)`. Các module nền đi kèm core không khai event nào như vậy: event bạn stream là event của module của chính bạn (ví dụ dưới đây dùng `notes.note_created`, một event của module mẫu `notes`).
+Sổ module ghi `stream_permission` của từng event; event không có trường này không được stream. Module làm một event stream được khi khai nó, bằng `EventInfo::new(…).streamable(<permission>)`. Event đánh dấu `stream_recipient` chỉ dành cho một người và không cần permission (xem [Ai thấy gì](#ai-thấy-gì)): module `notifications` phát `notifications.inbox_received`, `notifications.inbox_updated` và `notifications.inbox_all_read` để ứng dụng hiện ngay thông báo mới hay số chưa đọc. Ngoài các event đó, các module nền đi kèm core không khai event stream được nào: event khác bạn stream là event của module của chính bạn (ví dụ dưới đây dùng `notes.note_created`, một event của module mẫu `notes`).
 
 <!-- example: streamable-events -->
 ```bash
@@ -48,6 +48,7 @@ Cứ 15 giây có một dòng chú thích `: ping` để proxy giữ kết nối
 - Chỉ event của khách của bạn.
 - Với mỗi event, permission ghi ở `stream_permission`. Nêu đích danh một event bạn không được xem thì nhận `403 permission_denied`; với `module.*` những event đó bị bỏ ra.
 - Với permission hẹp hơn cả khách (role ở một nút tổ chức), bạn chỉ nhận event do chính mình gây ra: event chưa mang nút của nó.
+- Event đánh dấu `stream_recipient` (module khai bằng `EventInfo::to_recipient()`) chỉ tới đúng người nhận, trong khách của người đó, không cần permission: bạn nhận tin của mình và không bao giờ nhận tin của người khác, dù bạn hay họ có quyền gì. Event chỉ mang ID và trạng thái, không mang nội dung: nhận `notifications.inbox_received` thì đọc thông báo bằng `GET /api/v1/notifications/me/inbox`. Event này không ghi vào audit log và không bao giờ đi webhook.
 
 ## Nối lại không mất event
 

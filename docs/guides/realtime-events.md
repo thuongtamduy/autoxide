@@ -15,7 +15,7 @@ curl -sS "$API/api/v1/auth/login" \
 
 ## Which events stream
 
-The module catalog lists each event with its `stream_permission`; events without it are not streamed. A module makes an event streamable when it declares it, with `EventInfo::new(…).streamable(<permission>)`. The foundation modules shipped with the core declare none: the events you stream are those of your own modules (the examples below use `notes.note_created`, an event of the sample module `notes`).
+The module catalog lists each event with its `stream_permission`; events without it are not streamed. A module makes an event streamable when it declares it, with `EventInfo::new(…).streamable(<permission>)`. Events marked `stream_recipient` are meant for one person and need no permission (see [Who sees what](#who-sees-what)): the `notifications` module sends `notifications.inbox_received`, `notifications.inbox_updated` and `notifications.inbox_all_read` so an app shows a new notification or an unread count at once. Apart from these, the foundation modules shipped with the core declare no streamable event: the others you stream are those of your own modules (the examples below use `notes.note_created`, an event of the sample module `notes`).
 
 <!-- example: streamable-events -->
 ```bash
@@ -48,6 +48,7 @@ A `: ping` comment comes every 15 seconds so proxies keep the connection open.
 - Only events of your tenant.
 - For each event, the permission in `stream_permission`. Naming an event you may not see answers `403 permission_denied`; with `module.*` such events are left out.
 - With a permission narrower than the whole tenant (a role at one organization unit), you receive only the events you caused yourself: events do not yet carry their unit.
+- Events marked `stream_recipient` (a module declares them with `EventInfo::to_recipient()`) reach only the person they are for, in their own tenant, without any permission: you receive your own and never anyone else's, whatever permissions you or they hold. They carry ids and states, not content: on `notifications.inbox_received`, read the notification with `GET /api/v1/notifications/me/inbox`. They are not written to the audit log and never go to webhooks.
 
 ## Reconnect without losing events
 
