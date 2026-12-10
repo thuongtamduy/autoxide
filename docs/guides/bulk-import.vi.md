@@ -65,6 +65,15 @@ curl -sS -X POST "$API/api/v1/kernel/imports?importer=notes.notes&dry_run=true&n
   -H 'Content-Type: text/csv' --data-binary @notes.csv
 ```
 
+File bạn đã tải lên bằng module `files` (`POST /api/v1/files/uploads`, rồi `complete`) được nhập theo id, không gửi
+thân request. File chỉ được đọc khi chính bạn tải xuống được nó (file của bạn, hay có `files.manage`); file chưa quét
+virus xong thì bị từ chối:
+
+```bash
+curl -sS -X POST "$API/api/v1/kernel/imports?importer=notes.notes&file_id=$FILE" \
+  -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)"
+```
+
 Tiêu đề trong file khớp cột cùng tên, không phân biệt hoa thường. Khi file đặt tên cột khác, `mapping` là một object
 JSON từ tiêu đề của bạn sang cột của importer, mã hoá URL: `mapping={"Note title":"title","Text":"body"}`. Mapping
 nêu cột importer không có thì trả `422`.
@@ -117,8 +126,8 @@ Bắt đầu, kết thúc và huỷ lượt nhập ghi các event `kernel.import
 
 ## Từ agent AI (MCP)
 
-Cùng service, cùng cách kiểm: `kernel.list_importers`, `kernel.create_import` (file CSV dạng chữ ở `content`, hay file
-bất kỳ dạng base64 ở `content_base64`, trong giới hạn kích thước request MCP), `kernel.get_import`,
+Cùng service, cùng cách kiểm: `kernel.list_importers`, `kernel.create_import` (file CSV dạng chữ ở `content`, file
+bất kỳ dạng base64 ở `content_base64` trong giới hạn kích thước request MCP, hay file đã tải lên theo `file_id`), `kernel.get_import`,
 `kernel.list_imports`, `kernel.list_import_errors` và `kernel.cancel_import`.
 
 ## Cho module có importer (cho người phát triển)

@@ -41,6 +41,7 @@ pub mod flags {
 pub mod imports {
     pub use crate::ops::imports::{
         ColumnKind, ImportBatch, ImportColumn, ImportContext, ImportHandler, ImportRow, Importer,
+        UploadedFile, UploadedFiles,
     };
 }
 

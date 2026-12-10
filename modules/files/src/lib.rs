@@ -15,6 +15,7 @@ mod doctor;
 mod entity;
 mod events;
 mod http;
+mod import_source;
 mod migration;
 mod permissions;
 mod processors;
@@ -221,6 +222,9 @@ impl Module for FilesModule {
             service.clone(),
         ))?;
         // `Arc<FileService>` tự đổi thành `Arc<dyn Files>`: module khác chỉ thấy trait.
+        context.provide::<dyn autoxide_kernel::unstable::imports::UploadedFiles>(Arc::new(
+            import_source::ImportSource(service.clone()),
+        ))?;
         context.provide::<dyn api::Files>(service)?;
         // Nơi lưu riêng của placement mở bằng cùng cài đặt.
         context.provide::<dyn autoxide_kernel::unstable::storage::StorageOpener>(Arc::new(

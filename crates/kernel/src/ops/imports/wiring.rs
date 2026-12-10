@@ -97,6 +97,8 @@ impl Wiring {
             context.outbox()?,
             self.settings,
             context.entitlements(),
+            // `later`: module `files` (bên cung cấp) đăng ký sau kernel.
+            context.later::<dyn super::UploadedFiles>(),
         );
         self.service = Some(Arc::new(service));
         Ok(())

@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use super::rows::{ChunkRow, ErrorRow, ImportRunRow};
 use super::source::{CHUNK_BYTES, Format};
+pub(crate) use super::views::{ErrorView, ImportView, ImporterView};
 use super::{CatalogImporter, ImportRegistry, ImportSettings};
 use crate::access::{Permission, Principal, PrincipalSnapshot};
 use crate::db::{Queries as _, TenantKey};
@@ -108,163 +109,6 @@ pub(crate) fn subject(id: Uuid) -> Option<String> {
     Some(format!("kernel.import:{id}"))
 }
 
-/// A column an importer reads.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[schema(as = ImporterColumn)]
-pub(crate) struct ColumnView {
-    /// The header of the column in the file (or the target of `mapping`).
-    #[schema(example = "title")]
-    pub name: String,
-    /// `text`, `integer`, `boolean`, `date` (`YYYY-MM-DD`), `timestamp` (RFC 3339) or `uuid`.
-    #[serde(rename = "type")]
-    pub kind: String,
-    /// Every row must have a value.
-    pub required: bool,
-    /// At most this many characters.
-    pub max_length: Option<u32>,
-    pub description: String,
-}
-
-/// An importer you may run: what it imports, the permission it needs, the columns it reads.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[schema(as = Importer)]
-pub(crate) struct ImporterView {
-    /// `<module>.<kind>`.
-    #[schema(example = "notes.notes")]
-    pub key: String,
-    /// The module whose data it imports.
-    pub module: String,
-    pub description: String,
-    /// The permission a person needs to start it.
-    pub permission: String,
-    pub columns: Vec<ColumnView>,
-}
-
-impl From<&CatalogImporter> for ImporterView {
-    fn from(found: &CatalogImporter) -> Self {
-        let importer = &found.importer;
-        ImporterView {
-            key: importer.key().to_owned(),
-            module: found.module.to_owned(),
-            description: importer.description().to_owned(),
-            permission: importer.permission().name().to_owned(),
-            columns: importer
-                .columns()
-                .iter()
-                .map(|column| ColumnView {
-                    name: column.name().to_owned(),
-                    kind: column.kind().as_str().to_owned(),
-                    required: column.is_required(),
-                    max_length: column.limit(),
-                    description: column.description().to_owned(),
-                })
-                .collect(),
-        }
-    }
-}
-
-/// Why a whole import failed.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[schema(as = ImportFailure)]
-pub(crate) struct FailureView {
-    pub code: String,
-    pub message: String,
-}
-
-/// A bulk import: one importer over one file.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[schema(as = Import)]
-pub(crate) struct ImportView {
-    pub id: Uuid,
-    #[schema(example = "notes.notes")]
-    pub importer: String,
-    /// `queued`, `running`, `succeeded` (every row was read; see `rows_failed`), `failed` (see `error`) or
-    /// `cancelled`. `uploading` while the file is still arriving.
-    #[schema(example = "succeeded")]
-    pub status: String,
-    /// Only checks the rows; nothing is written.
-    pub dry_run: bool,
-    /// `csv` or `xlsx`.
-    pub format: String,
-    pub file_name: Option<String>,
-    /// Bytes of the file.
-    pub file_size: i64,
-    /// Header in the file → column of the importer.
-    pub mapping: BTreeMap<String, String>,
-    pub created_by: Uuid,
-    /// Data rows in the file, once counted.
-    pub total_rows: Option<i64>,
-    /// Data rows read so far.
-    pub rows_read: i64,
-    /// Rows that passed every check.
-    pub rows_valid: i64,
-    /// Rows with at least one error (see `GET /kernel/imports/{id}/errors`).
-    pub rows_failed: i64,
-    /// Rows saved (0 for a dry run).
-    pub rows_written: i64,
-    /// Errors kept for download; past the limit (`AUTOXIDE_IMPORT_MAX_ERRORS`) more rows fail than errors are kept.
-    pub errors_stored: i64,
-    /// Why the whole run failed (`status` `failed`).
-    pub error: Option<FailureView>,
-    pub created_at: Timestamp,
-    pub updated_at: Timestamp,
-    pub started_at: Option<Timestamp>,
-    pub finished_at: Option<Timestamp>,
-}
-
-impl From<ImportRunRow> for ImportView {
-    fn from(row: ImportRunRow) -> Self {
-        ImportView {
-            id: row.id,
-            importer: row.importer,
-            status: row.status,
-            dry_run: row.dry_run,
-            format: row.format,
-            file_name: row.file_name,
-            file_size: row.file_size,
-            mapping: serde_json::from_str(&row.mapping).unwrap_or_default(),
-            created_by: row.created_by,
-            total_rows: row.total_rows,
-            rows_read: row.rows_read,
-            rows_valid: row.rows_valid,
-            rows_failed: row.rows_failed,
-            rows_written: row.rows_written,
-            errors_stored: row.errors_stored,
-            error: row
-                .error_code
-                .map(|code| FailureView { code, message: row.error_message.unwrap_or_default() }),
-            created_at: row.created_at,
-            updated_at: row.updated_at,
-            started_at: row.started_at,
-            finished_at: row.finished_at,
-        }
-    }
-}
-
-/// One problem of one row of an imported file.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[schema(as = ImportRowError)]
-pub(crate) struct ErrorView {
-    /// The row in the file (the header is row 1).
-    pub row: i64,
-    /// The column of the importer; `null`: the whole row.
-    pub column: Option<String>,
-    #[schema(example = "required")]
-    pub code: String,
-    pub message: String,
-}
-
-impl From<ErrorRow> for ErrorView {
-    fn from(row: ErrorRow) -> Self {
-        ErrorView {
-            row: row.row_number,
-            column: row.column_name,
-            code: row.code,
-            message: row.message,
-        }
-    }
-}
-
 /// What to import: the importer, whether only to check, the format (found from the file when left out), the file
 /// name, and which header of the file goes to which column.
 #[derive(Debug, Clone, Default)]
@@ -310,6 +154,8 @@ pub(crate) struct ImportService {
     /// The tenants' plans: an importer of a module the plan leaves out, or of a read-only tenant, is refused as the
     /// module's own routes are (the import routes are the kernel's, which no plan turns off).
     entitlements: crate::entitlement::EntitlementsHandle,
+    /// Files users uploaded (module `files`), to import by `file_id`; empty when no module publishes them.
+    uploaded: crate::module::Later<dyn super::UploadedFiles>,
 }
 
 impl std::fmt::Debug for ImportService {
@@ -324,9 +170,37 @@ impl ImportService {
         outbox: Outbox,
         settings: ImportSettings,
         entitlements: crate::entitlement::EntitlementsHandle,
+        uploaded: crate::module::Later<dyn super::UploadedFiles>,
     ) -> Self {
         let jobs = JobQueue::new(crate::builtin::NAME);
-        ImportService { registry, outbox, jobs, settings, entitlements }
+        ImportService { registry, outbox, jobs, settings, entitlements, uploaded }
+    }
+
+    /// Starts an import of file `file_id` the user already uploaded (module `files`), read under that module's
+    /// viewing rule. The importer is checked first, so a refused import reads nothing.
+    pub(crate) async fn create_from_upload(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        mut input: NewImport,
+        file_id: Uuid,
+    ) -> Result<ImportView, Error> {
+        self.importer(tenant, principal, &input.importer, true).await?;
+        let Some(uploads) = self.uploaded.get()? else {
+            return Err(Error::validation(vec![FieldError::new(
+                "file_id",
+                "unavailable",
+                "no installed module keeps uploaded files: send the file as the body instead",
+            )]));
+        };
+        let file = uploads.open_upload(tenant, principal, file_id).await?;
+        if file.size > u64::try_from(self.settings.max_bytes).unwrap_or(u64::MAX) {
+            return Err(too_large(self.settings.max_bytes));
+        }
+        if input.file_name.is_none() {
+            input.file_name = Some(file.name);
+        }
+        self.create(tenant, principal, input, file.content).await
     }
 
     /// Refuses as the plan gate of `module`'s own routes does: the tenant's plan leaves the module out
@@ -476,8 +350,13 @@ impl ImportService {
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
-        let mut incoming =
-            Incoming { content, pending: Vec::new(), received: 0, max: self.settings.max_bytes };
+        let mut incoming = Incoming {
+            content,
+            pending: Vec::new(),
+            received: 0,
+            max: self.settings.max_bytes,
+            ended: false,
+        };
         let first = incoming.piece().await?;
         if first.is_empty() {
             return Err(Error::validation(vec![FieldError::new(
@@ -782,13 +661,18 @@ struct Incoming {
     /// Every byte read so far, refused past `max`.
     received: usize,
     max: usize,
+    /// The stream returned its end: it must not be polled again.
+    ended: bool,
 }
 
 impl Incoming {
     /// The next piece: `CHUNK_BYTES`, or fewer at the end; empty once the file ended.
     async fn piece(&mut self) -> Result<Vec<u8>, Error> {
-        while self.pending.len() < CHUNK_BYTES {
-            let Some(next) = self.content.next().await else { break };
+        while !self.ended && self.pending.len() < CHUNK_BYTES {
+            let Some(next) = self.content.next().await else {
+                self.ended = true;
+                break;
+            };
             let next: Bytes = next?;
             self.received += next.len();
             if self.received > self.max {

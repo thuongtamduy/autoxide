@@ -3456,6 +3456,7 @@ class Operations:
         dry_run: bool | None = None,
         format: str | None = None,
         name: str | None = None,
+        file_id: str | None = None,
         mapping: str | None = None,
         idempotency_key: str | None = None,
     ) -> Import:
@@ -3464,13 +3465,14 @@ class Operations:
         Needs the permission of the importer (each row is then checked as the importer's module checks it, e.g. at the
         row's unit). Send the raw file as the body (not a multipart form): CSV (UTF-8, with or without a BOM, `,` or `;`
         between cells, column names in the first row) or Excel `.xlsx` (the first sheet). At most
-        `AUTOXIDE_IMPORT_MAX_BYTES` bytes and `AUTOXIDE_IMPORT_MAX_ROWS` rows. The import runs in the background: follow it
+        `AUTOXIDE_IMPORT_MAX_BYTES` bytes and `AUTOXIDE_IMPORT_MAX_ROWS` rows. Or name a file you already uploaded with
+        `file_id` and send no body. The import runs in the background: follow it
         with `GET /kernel/imports/{id}`, then read its errors. With `dry_run=true` nothing is written. Retry safely with an
         `Idempotency-Key` header.
         """
         return cast(
             'Import',
-            self._call('post', '/api/v1/kernel/imports', query={'importer': importer, 'dry_run': dry_run, 'format': format, 'name': name, 'mapping': mapping}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/octet-stream'),
+            self._call('post', '/api/v1/kernel/imports', query={'importer': importer, 'dry_run': dry_run, 'format': format, 'name': name, 'file_id': file_id, 'mapping': mapping}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/octet-stream'),
         )
 
     def kernel_create_plan(

@@ -33,6 +33,9 @@ struct CreateImportQuery {
     format: Option<String>,
     /// Name of the file, kept with the import for your reference.
     name: Option<String>,
+    /// Import a file you already uploaded (`POST /api/v1/files/uploads`) instead of the body: its id. Send no body
+    /// then; the file is read only if you may download it.
+    file_id: Option<Uuid>,
     /// JSON object from headers of the file to columns of the importer, e.g. `{"Note title": "title"}`. Without it a
     /// header matches the column of the same name (any letter case).
     mapping: Option<String>,
@@ -111,7 +114,8 @@ async fn download_import_template(
 /// Needs the permission of the importer (each row is then checked as the importer's module checks it, e.g. at the
 /// row's unit). Send the raw file as the body (not a multipart form): CSV (UTF-8, with or without a BOM, `,` or `;`
 /// between cells, column names in the first row) or Excel `.xlsx` (the first sheet). At most
-/// `AUTOXIDE_IMPORT_MAX_BYTES` bytes and `AUTOXIDE_IMPORT_MAX_ROWS` rows. The import runs in the background: follow it
+/// `AUTOXIDE_IMPORT_MAX_BYTES` bytes and `AUTOXIDE_IMPORT_MAX_ROWS` rows. Or name a file you already uploaded with
+/// `file_id` and send no body. The import runs in the background: follow it
 /// with `GET /kernel/imports/{id}`, then read its errors. With `dry_run=true` nothing is written. Retry safely with an
 /// `Idempotency-Key` header.
 #[utoipa::path(
@@ -164,7 +168,10 @@ async fn create_import(
         file_name: query.name,
         mapping: parse_mapping(query.mapping.as_deref())?,
     };
-    let import = service.create(&tenant, &principal, input, content).await?;
+    let import = match query.file_id {
+        Some(file_id) => service.create_from_upload(&tenant, &principal, input, file_id).await?,
+        None => service.create(&tenant, &principal, input, content).await?,
+    };
     Ok(Created::new(format!("/kernel/imports/{}", import.id), import))
 }
 

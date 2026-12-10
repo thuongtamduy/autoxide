@@ -39,6 +39,7 @@ api-approval DELETE /api/v1/notifications/me/push-subscriptions/{id} # đăng k�
 
 # Trạng thái quy trình, không mất dữ liệu (làm lại được) hay là hướng an toàn.
 api-approval POST /api/v1/kernel/tenants/{id}/exports/{export_id}/cancel # dừng một lượt xuất dữ liệu, không mất dữ liệu; xin xuất lại được
+api-approval POST /api/v1/kernel/imports/{id}/cancel # dừng một lượt nhập trước lô kế tiếp: dòng đã ghi giữ nguyên, không mất dữ liệu; nhập lại được
 api-approval DELETE /api/v1/kernel/flags/{key}/tenant # bỏ ghi đè feature flag của khách mình, không mất dữ liệu; đặt lại được
 api-approval POST /api/v1/organizations/units/{id}/move # dời đơn vị, dời lại được
 api-approval POST /api/v1/auth/roles # tạo role mới: chưa ai có nó; gán role mới cần duyệt

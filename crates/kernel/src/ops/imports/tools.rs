@@ -26,12 +26,15 @@ pub(crate) struct CreateImportInput {
     /// `true`: only check the rows and report their errors; nothing is written.
     #[serde(default)]
     dry_run: bool,
-    /// The CSV file as text (column names in the first row). Give this or `content_base64`.
+    /// The CSV file as text (column names in the first row). Give this, `content_base64` or `file_id`.
     #[serde(default)]
     content: Option<String>,
-    /// The file (CSV or `.xlsx`) in base64. Give this or `content`.
+    /// The file (CSV or `.xlsx`) in base64. Give this, `content` or `file_id`.
     #[serde(default)]
     content_base64: Option<String>,
+    /// A file you already uploaded (module `files`), by id. Give this, `content` or `content_base64`.
+    #[serde(default)]
+    file_id: Option<Uuid>,
     /// `csv` or `xlsx`; found from the content when left out.
     #[serde(default)]
     format: Option<String>,
@@ -65,25 +68,36 @@ pub(crate) struct ImportErrorsInput {
     /// Where to continue: the `next_cursor` of the previous page.
     #[serde(default)]
     cursor: Option<String>,
+    /// `true` to also get `pagination.total` (the number of errors kept) on the first page.
+    #[serde(default)]
+    count: Option<bool>,
 }
 
-/// The bytes of the file in `input`.
-fn content(input: &mut CreateImportInput) -> Result<Vec<u8>, Error> {
-    match (input.content.take(), input.content_base64.take()) {
-        (Some(text), None) => Ok(text.into_bytes()),
-        (None, Some(encoded)) => {
-            base64::engine::general_purpose::STANDARD.decode(encoded.trim()).map_err(|_| {
+/// Where the file of `input` is: its bytes, or an uploaded file.
+enum Source {
+    Bytes(Vec<u8>),
+    Upload(Uuid),
+}
+
+/// The file of `input`: exactly one of `content`, `content_base64`, `file_id`.
+fn source(input: &mut CreateImportInput) -> Result<Source, Error> {
+    match (input.content.take(), input.content_base64.take(), input.file_id) {
+        (Some(text), None, None) => Ok(Source::Bytes(text.into_bytes())),
+        (None, Some(encoded), None) => base64::engine::general_purpose::STANDARD
+            .decode(encoded.trim())
+            .map(Source::Bytes)
+            .map_err(|_| {
                 Error::validation(vec![FieldError::new(
                     "content_base64",
                     "base64",
                     "is not valid base64",
                 )])
-            })
-        }
+            }),
+        (None, None, Some(id)) => Ok(Source::Upload(id)),
         _ => Err(Error::validation(vec![FieldError::new(
             "content",
             "one_of",
-            "give the file in exactly one of `content` and `content_base64`",
+            "give the file in exactly one of `content`, `content_base64` and `file_id`",
         )])),
     }
 }
@@ -112,15 +126,13 @@ pub(crate) fn all(service: Arc<ImportService>) -> Vec<Tool> {
         .read_only(),
         Tool::new(
             "create_import",
-            "Start a bulk import of a CSV file (text in `content`) or an .xlsx / CSV file (base64 in \
-             `content_base64`) with an importer; needs the importer's permission. It runs in the background: \
+            "Start a bulk import of a CSV file (text in `content`), an .xlsx / CSV file (base64 in \
+             `content_base64`) or a file you already uploaded (`file_id`) with an importer; needs the importer's permission. It runs in the background: \
              follow it with `get_import`, then `list_import_errors`. With `dry_run` nothing is written.",
             move |tenant: TenantContext, principal: Principal, mut input: CreateImportInput| {
                 let create = create.clone();
                 async move {
-                    let bytes = content(&mut input)?;
-                    let stream: crate::storage::ByteStream =
-                        futures_util::stream::once(async move { Ok(bytes::Bytes::from(bytes)) }).boxed();
+                    let source = source(&mut input)?;
                     let request = NewImport {
                         importer: input.importer,
                         dry_run: input.dry_run,
@@ -128,7 +140,18 @@ pub(crate) fn all(service: Arc<ImportService>) -> Vec<Tool> {
                         file_name: input.file_name,
                         mapping: input.mapping,
                     };
-                    create.create(&tenant, &principal, request, stream).await
+                    match source {
+                        Source::Upload(id) => {
+                            create.create_from_upload(&tenant, &principal, request, id).await
+                        }
+                        Source::Bytes(bytes) => {
+                            let stream: crate::storage::ByteStream = futures_util::stream::once(
+                                async move { Ok(bytes::Bytes::from(bytes)) },
+                            )
+                            .boxed();
+                            create.create(&tenant, &principal, request, stream).await
+                        }
+                    }
                 }
             },
         )
@@ -169,7 +192,9 @@ pub(crate) fn all(service: Arc<ImportService>) -> Vec<Tool> {
             move |tenant: TenantContext, principal: Principal, input: ImportErrorsInput| {
                 let errors = errors.clone();
                 async move {
-                    let page = PageInput::new(input.limit, input.cursor, None).natural_page()?;
+                    let page = PageInput::new(input.limit, input.cursor, None)
+                        .with_count(input.count.unwrap_or(false))
+                        .natural_page()?;
                     errors.errors(&tenant, &principal, input.id, &page).await
                 }
             },

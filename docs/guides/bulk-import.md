@@ -67,6 +67,15 @@ curl -sS -X POST "$API/api/v1/kernel/imports?importer=notes.notes&dry_run=true&n
   -H 'Content-Type: text/csv' --data-binary @notes.csv
 ```
 
+A file you already uploaded with the `files` module (`POST /api/v1/files/uploads`, then `complete`) is imported by
+its id, with no body. It is read only if you may download it yourself (your own file, or `files.manage`), and a file
+not yet cleared by the virus scan is refused:
+
+```bash
+curl -sS -X POST "$API/api/v1/kernel/imports?importer=notes.notes&file_id=$FILE" \
+  -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)"
+```
+
 A header matches the column of the same name, in any letter case. When your file names its columns differently,
 `mapping` is a JSON object from your headers to the importer's columns, URL-encoded:
 `mapping={"Note title":"title","Text":"body"}`. A mapping naming a column the importer does not have answers `422`.
@@ -120,7 +129,8 @@ and `kernel.import_cancelled`, which the audit log keeps.
 ## From an AI agent (MCP)
 
 The same service, the same checks: `kernel.list_importers`, `kernel.create_import` (a CSV file as text in
-`content`, or any file in base64 in `content_base64`, within the MCP request size limit), `kernel.get_import`,
+`content`, any file in base64 in `content_base64` within the MCP request size limit, or an uploaded file by
+`file_id`), `kernel.get_import`,
 `kernel.list_imports`, `kernel.list_import_errors` and `kernel.cancel_import`.
 
 ## Offer an importer in a module (for developers)

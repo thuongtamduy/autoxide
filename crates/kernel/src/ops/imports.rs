@@ -33,6 +33,8 @@ mod run;
 mod service;
 mod source;
 mod tools;
+mod uploaded;
+mod views;
 mod wiring;
 
 #[cfg(test)]
@@ -41,6 +43,7 @@ mod tests;
 pub(crate) use handler::{Erased, erase};
 pub use handler::{ImportBatch, ImportContext, ImportHandler, ImportRow};
 pub(crate) use service::{IMPORT_CANCELLED, IMPORT_CREATED, IMPORT_FINISHED, IMPORTS_MANAGE};
+pub use uploaded::{UploadedFile, UploadedFiles};
 pub(crate) use wiring::{ImportSettings, Wiring};
 
 /// The type of the values of a column; the kernel checks it before the importer sees the row.
@@ -213,6 +216,9 @@ pub(crate) struct CatalogImporter {
     pub importer: Importer,
 }
 
+/// A declared importer and the handler its module registered.
+pub(crate) type Ready = (CatalogImporter, Arc<dyn Erased>);
+
 /// Every declared importer and the handlers the modules registered at start. Cheap to clone.
 ///
 /// Built with the registry of modules; each module adds its handlers at its start (`StartContext::import_handler`),
@@ -270,10 +276,7 @@ impl ImportRegistry {
     }
 
     /// The declared importer `key` and its handler; `None` when no started module serves it.
-    pub(crate) fn get(
-        &self,
-        key: &str,
-    ) -> Result<Option<(CatalogImporter, Arc<dyn Erased>)>, Error> {
+    pub(crate) fn get(&self, key: &str) -> Result<Option<Ready>, Error> {
         if self.inner.released.load(Ordering::SeqCst) {
             return Err(crate::module::stopped());
         }

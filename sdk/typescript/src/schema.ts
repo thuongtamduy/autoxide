@@ -13255,7 +13255,7 @@ export interface paths {
     };
     /** Start a bulk import. */
     post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; query: { importer: string; dry_run?: boolean; format?: string; name?: string; mapping?: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; query: { importer: string; dry_run?: boolean; format?: string; name?: string; file_id?: string; mapping?: string }; };
       requestBody: Blob;
       responses: {
         201: Data_Import;
@@ -13263,6 +13263,7 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         413: Problem;
         422: Problem;
         429: Problem;

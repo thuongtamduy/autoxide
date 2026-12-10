@@ -356,8 +356,8 @@ impl<'a> Run<'a> {
         Ok((reader, columns))
     }
 
-    /// Gói của khách vẫn có module của importer (và khách không chỉ đọc, khi ghi): như job của chính module, lượt bị
-    /// chặn thì hoãn (không tính lượt thử) tới khi gói đổi.
+    /// The tenant's plan still has the importer's module (and the tenant is not read-only, when writing); a blocked
+    /// run is put off without counting an attempt, like a job of the module itself.
     async fn plan_allows(&self) -> Result<(), Stop> {
         let allowed =
             self.service.plan_allows(self.tenant.id(), self.found.module, !self.row.dry_run).await;

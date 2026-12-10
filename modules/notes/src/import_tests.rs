@@ -48,7 +48,7 @@ async fn import(app: &TestApp, who: &str, csv: &str, dry_run: bool) -> Value {
         .unwrap();
     assert_eq!(answer.status_code(), StatusCode::CREATED, "{}", answer.text());
     let id = answer.json()["data"]["id"].as_str().unwrap().to_owned();
-    drain(&app).await;
+    drain(app).await;
     let answer = app.request(Method::GET, &format!("{BASE}/{id}")).token(who).send().await.unwrap();
     assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
     answer.json()["data"].clone()

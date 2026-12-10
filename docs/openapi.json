@@ -53512,7 +53512,7 @@
         "x-permissions": []
       },
       "post": {
-        "description": "Needs the permission of the importer (each row is then checked as the importer's module checks it, e.g. at the\nrow's unit). Send the raw file as the body (not a multipart form): CSV (UTF-8, with or without a BOM, `,` or `;`\nbetween cells, column names in the first row) or Excel `.xlsx` (the first sheet). At most\n`AUTOXIDE_IMPORT_MAX_BYTES` bytes and `AUTOXIDE_IMPORT_MAX_ROWS` rows. The import runs in the background: follow it\nwith `GET /kernel/imports/{id}`, then read its errors. With `dry_run=true` nothing is written. Retry safely with an\n`Idempotency-Key` header.",
+        "description": "Needs the permission of the importer (each row is then checked as the importer's module checks it, e.g. at the\nrow's unit). Send the raw file as the body (not a multipart form): CSV (UTF-8, with or without a BOM, `,` or `;`\nbetween cells, column names in the first row) or Excel `.xlsx` (the first sheet). At most\n`AUTOXIDE_IMPORT_MAX_BYTES` bytes and `AUTOXIDE_IMPORT_MAX_ROWS` rows. Or name a file you already uploaded with\n`file_id` and send no body. The import runs in the background: follow it\nwith `GET /kernel/imports/{id}`, then read its errors. With `dry_run=true` nothing is written. Retry safely with an\n`Idempotency-Key` header.",
         "operationId": "kernel_create_import",
         "parameters": [
           {
@@ -53548,6 +53548,16 @@
             "name": "name",
             "required": false,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Import a file you already uploaded (`POST /api/v1/files/uploads`) instead of the body: its id. Send no body\nthen; the file is read only if you may download it.",
+            "in": "query",
+            "name": "file_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
               "type": "string"
             }
           },
@@ -53649,7 +53659,7 @@
                 }
               }
             },
-            "description": "Missing the permission of the importer; code `permission_denied`."
+            "description": "Missing the permission of the importer (`permission_denied`), the plan of your tenant leaves its module out (`module_not_enabled`), or your tenant is read-only (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -53660,6 +53670,16 @@
               }
             },
             "description": "No installed module offers this importer; code `import_importer_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The import was cancelled while its file was uploading; code `import_cancelled`."
           },
           "413": {
             "content": {
@@ -53876,7 +53896,7 @@
                 }
               }
             },
-            "description": "Missing the permission of the importer; code `permission_denied`."
+            "description": "Missing the permission of the importer (`permission_denied`), the plan of your tenant leaves its module out (`module_not_enabled`), or your tenant is read-only (`tenant_read_only`)."
           },
           "404": {
             "content": {

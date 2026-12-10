@@ -8923,20 +8923,20 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Start a bulk import of a CSV file (text in `content`) or an .xlsx / CSV file (base64 in `content_base64`) with an importer; needs the importer's permission. It runs in the background: follow it with `get_import`, then `list_import_errors`. With `dry_run` nothing is written.",
+      "description": "Start a bulk import of a CSV file (text in `content`), an .xlsx / CSV file (base64 in `content_base64`) or a file you already uploaded (`file_id`) with an importer; needs the importer's permission. It runs in the background: follow it with `get_import`, then `list_import_errors`. With `dry_run` nothing is written.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A file to import and how.",
         "properties": {
           "content": {
-            "description": "The CSV file as text (column names in the first row). Give this or `content_base64`.",
+            "description": "The CSV file as text (column names in the first row). Give this, `content_base64` or `file_id`.",
             "type": [
               "string",
               "null"
             ]
           },
           "content_base64": {
-            "description": "The file (CSV or `.xlsx`) in base64. Give this or `content`.",
+            "description": "The file (CSV or `.xlsx`) in base64. Give this, `content` or `file_id`.",
             "type": [
               "string",
               "null"
@@ -8945,6 +8945,14 @@
           "dry_run": {
             "description": "`true`: only check the rows and report their errors; nothing is written.",
             "type": "boolean"
+          },
+          "file_id": {
+            "description": "A file you already uploaded (module `files`), by id. Give this, `content` or `content_base64`.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "file_name": {
             "description": "Name of the file, kept with the import for reference.",
@@ -12573,6 +12581,13 @@
         "additionalProperties": false,
         "description": "Which import, and which page of its errors.",
         "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` (the number of errors kept) on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "cursor": {
             "description": "Where to continue: the `next_cursor` of the previous page.",
             "type": [

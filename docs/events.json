@@ -6777,6 +6777,7 @@
         "title": "ImportCancelled",
         "type": "object"
       },
+      "recipient": false,
       "scope": null,
       "stability": "official",
       "stream_permission": null
@@ -6823,6 +6824,7 @@
         "title": "ImportCreated",
         "type": "object"
       },
+      "recipient": false,
       "scope": null,
       "stability": "official",
       "stream_permission": null
@@ -6891,6 +6893,7 @@
         "title": "ImportFinished",
         "type": "object"
       },
+      "recipient": false,
       "scope": null,
       "stability": "official",
       "stream_permission": null

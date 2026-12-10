@@ -8,4 +8,7 @@
   tools, audited events `kernel.import_*`. Settings `AUTOXIDE_IMPORT_MAX_BYTES`, `AUTOXIDE_IMPORT_MAX_ROWS`,
   `AUTOXIDE_IMPORT_MAX_ERRORS`, `AUTOXIDE_IMPORT_RETENTION_DAYS`; permission `kernel.imports.manage` to see and
   cancel every import of the tenant. Guide: `docs/guides/bulk-import.md`.
+- Module `files`: a file uploaded through `/api/v1/files/uploads` can be imported by id
+  (`POST /api/v1/kernel/imports?file_id=…`, or `file_id` of the MCP tool `create_import`), read under the module's
+  own download rule; the kernel reads it through the trait `UploadedFiles` that `files` publishes.
 - Module `notes`: the importer `notes.notes` (title, body, unit), as an example for module authors.
