@@ -121,6 +121,18 @@ impl RoleService {
         Ok(found.map(|(user, principal, _)| (user, principal)))
     }
 
+    /// Như [`Self::user_principal`], đọc trên `handle` — transaction ghi của bên gọi, để quyết định dẫn tới lần ghi
+    /// dựa trên đúng trạng thái transaction đó thấy (sau các khoá nó đã lấy).
+    pub(crate) async fn user_principal_on_handle<H: Handle<Access = InTenant>>(
+        &self,
+        handle: &H,
+        tenant: &TenantContext,
+        user_id: Uuid,
+    ) -> Result<Option<(User, Principal)>, Error> {
+        let found = self.user_principal_on(handle, tenant, user_id, None, None, false).await?;
+        Ok(found.map(|(user, principal, _)| (user, principal)))
+    }
+
     async fn user_principal_in(
         &self,
         tenant: &TenantContext,

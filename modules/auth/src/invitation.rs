@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Decision;
 use autoxide_kernel::access::{OrgTarget, Principal, Realm};
-use autoxide_kernel::db::{Col, Queries as _, Record, TenantKey};
+use autoxide_kernel::db::{Col, Queries as _, Record, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::i18n::{Language, Translations};
@@ -485,8 +485,6 @@ impl Invitations {
                 Some(self.users.prepare_new(&tenant, input, Realm::Staff).await?)
             }
         };
-        self.inviter_still_covers(&tenant, &invitation, existing.as_ref().map(|user| user.id))
-            .await?;
         let user_id = match (&new_account, &existing) {
             (Some(prepared), _) => prepared.id(),
             (None, Some(user)) => user.id,
@@ -527,9 +525,11 @@ impl Invitations {
     /// Người mời VẪN được cấp các role của lời mời ở nút của nó (kiểm lại lúc chấp nhận, như lúc
     /// mời): từ lúc mời tới lúc nhận, người mời có thể đã mất quyền, bị khoá, hay role đã được sửa
     /// rộng hơn. Lời mời do lệnh CLI của người vận hành tạo (`invited_by` rỗng) không kiểm. `accepter`: tài khoản
-    /// đang nhận (đã có).
+    /// đang nhận (đã có). Đọc trong `read` — transaction ghi của lần nhận, sau khi đã khoá role toàn quyền: lần sửa role
+    /// hay gỡ quyền người mời chạy song song nối đuôi, không đổi giữa lúc kiểm và lúc ghi.
     async fn inviter_still_covers(
         &self,
+        read: &TenantTx,
         tenant: &TenantContext,
         invitation: &Invitation,
         accepter: Option<Uuid>,
@@ -537,22 +537,19 @@ impl Invitations {
         let Some(inviter) = invitation.invited_by else { return Ok(()) };
         let refused = || invalid().with_reason("inviter_not_allowed");
         // Tự mời mình mà đang có membership có điều kiện: như tự cấp role — đường vòng qua điều kiện.
-        // Dữ liệu dẫn tới lần ghi: người mời và quyền của họ đọc bản vừa commit (bản sao trễ có thể còn quyền vừa bị gỡ,
-        // tài khoản vừa bị khoá).
         if accepter == Some(inviter)
-            && crate::role::conditions::holds_conditions(&tenant.db().read_latest(), inviter)
-                .await?
+            && crate::role::conditions::holds_conditions(read, inviter).await?
         {
             return Err(refused());
         }
-        let Some((user, actor)) = self.roles.latest_user_principal(tenant, inviter, None).await?
+        let Some((user, actor)) =
+            self.roles.user_principal_on_handle(read, tenant, inviter).await?
         else {
             return Err(refused());
         };
         if user.disabled_at.is_some() || user.realm != Realm::Staff {
             return Err(refused());
         }
-        let read = &tenant.db().read();
         let target = OrgTarget::unowned(OrgId::from_uuid(invitation.org_id));
         if actor.check(read, &INVITATIONS_MANAGE, target).await? != Decision::Allow {
             return Err(refused());
@@ -594,6 +591,13 @@ impl Invitations {
         }
         if !roles.is_empty() {
             crate::role::lock_admin_roles(&transaction).await?;
+        }
+        let accepter = new_account.is_none().then_some(user_id);
+        if let Err(error) =
+            self.inviter_still_covers(&transaction, &tenant, invitation, accepter).await
+        {
+            transaction.rollback().await?;
+            return Err(error);
         }
         // Chốt lời mời TRƯỚC, chỉ khi nó còn `pending`: quản trị vừa thu hồi (`revoke` đổi có điều kiện cùng dòng)
         // trong lúc người được mời đang nhận thì bên nhận thấy lời mời đã đóng và không nhận role — không ghi đè

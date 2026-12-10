@@ -641,3 +641,35 @@ async fn doi_mat_khau_chen_giua_tieu_link_va_mo_phien_thi_khong_mo_phien() {
     .await
     .unwrap();
 }
+
+/// Như trên, với tài khoản bật TOTP: mật khẩu đổi sau khi link được tiêu thì không mở lượt chờ mã (bước nhập mã sau đó
+/// chỉ còn kiểm lượt chờ).
+#[tokio::test]
+async fn doi_mat_khau_chen_giua_tieu_link_va_mo_luot_cho_ma_thi_khong_mo() {
+    TestDatabase::run(async |test| {
+        let services = services(test).await;
+        let tenant = &services.tenant;
+        let id = ada(&services).await;
+        enable_totp(&services, id).await;
+        let seen = password_hash(&services, id).await;
+        services
+            .users
+            .write_password(
+                tenant,
+                Actor::user(id),
+                id,
+                "new_password",
+                "a long and unusual passphrase".to_owned(),
+                crate::user::PasswordWrite::Change,
+            )
+            .await
+            .unwrap();
+        let stale = services.sessions.login_with_link(tenant, id, seen, None).await;
+        assert_eq!(stale.unwrap_err().code(), "auth.invalid_credentials");
+        let current = password_hash(&services, id).await;
+        let fresh = services.sessions.login_with_link(tenant, id, current, None).await.unwrap();
+        assert!(matches!(fresh, LoginOutcome::MfaRequired { .. }));
+    })
+    .await
+    .unwrap();
+}

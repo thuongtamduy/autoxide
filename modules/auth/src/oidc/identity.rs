@@ -31,6 +31,22 @@ fn now() -> Timestamp {
     Timestamp::now()
 }
 
+/// Danh tính `subject` ở nhà cung cấp `provider_id` còn liên kết với người dùng `user_id`, đọc trong `transaction`.
+pub(crate) async fn linked_in(
+    transaction: &TenantTx,
+    user_id: Uuid,
+    provider_id: Uuid,
+    subject: &str,
+) -> Result<bool, Error> {
+    transaction
+        .find::<IdentityRow>()
+        .filter(IdentityRow::USER_ID.eq(user_id))
+        .filter(IdentityRow::PROVIDER_ID.eq(provider_id))
+        .filter(IdentityRow::SUBJECT.eq(subject.to_owned()))
+        .exists()
+        .await
+}
+
 /// Danh tính `subject` ở nhà cung cấp `provider_id`.
 pub(crate) async fn find(
     tenant: &TenantContext,

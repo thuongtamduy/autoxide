@@ -226,7 +226,10 @@ impl OidcService {
         }
         let external = self.identify(&tenant, &provider, code, &data).await?;
         let user_id = self.resolve_user(&tenant, &provider, &external).await?;
-        let outcome = self.sessions.login_verified(&tenant, user_id, "oidc", user_agent).await?;
+        let outcome = self
+            .sessions
+            .login_with_identity(&tenant, user_id, provider.id, &external.subject, user_agent)
+            .await?;
         Ok((tenant, outcome))
     }
 
@@ -622,12 +625,18 @@ impl OidcService {
         session: Option<&autoxide_kernel::access::Principal>,
     ) -> Result<Identity, Error> {
         let transaction = tenant.db().begin_write().await?;
-        if let Some(principal) = session
-            && (!crate::session::lock_grant(&transaction, user_id, None).await?
-                || !crate::session::session_live_in(&transaction, principal).await?)
-        {
-            transaction.rollback().await?;
-            return Err(crate::token::session_ended());
+        if let Some(principal) = session {
+            let refused = if !crate::session::lock_grant(&transaction, user_id, None).await? {
+                Some(crate::user::user_disabled())
+            } else if !crate::session::session_live_in(&transaction, principal).await? {
+                Some(crate::token::session_ended())
+            } else {
+                None
+            };
+            if let Some(error) = refused {
+                transaction.rollback().await?;
+                return Err(error);
+            }
         }
         let row = identity::insert(&transaction, tenant, user_id, provider.id, external).await?;
         self.record_link(&transaction, tenant, user_id, provider, &row, reason).await?;

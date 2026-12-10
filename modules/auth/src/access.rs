@@ -111,7 +111,8 @@ impl Authenticator for RequestAuthenticator {
         }
         // Người dùng cuối: chỉ là tài khoản của khách, không permission nào.
         if user.realm == autoxide_kernel::access::Realm::EndUser {
-            return Ok(Principal::end_user(user.id).in_tenant(tenant.id()));
+            // Mang phiên như nhân sự: việc trao cửa vào bền (tự liên kết nhà cung cấp đăng nhập) kiểm phiên còn sống.
+            return Ok(Principal::end_user(user.id).in_tenant(tenant.id()).with_session(session));
         }
         // Gắn phiên: việc trao quyền bền (duyệt client OAuth) kiểm lại trong transaction ghi rằng phiên chưa bị kết
         // thúc (đổi mật khẩu, đăng xuất) giữa lúc xác thực và lúc ghi.

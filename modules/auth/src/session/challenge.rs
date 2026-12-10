@@ -36,8 +36,20 @@ pub(crate) async fn open(
     user_id: Uuid,
     now: Timestamp,
 ) -> Result<String, Error> {
-    let mfa_token = token::random_token(32)?;
     let transaction = tenant.db().begin_write().await?;
+    let mfa_token = open_in(&transaction, tenant, user_id, now).await?;
+    transaction.commit().await?;
+    Ok(mfa_token)
+}
+
+/// Như [`open`], trong `transaction` của bên gọi (đã kiểm điều vừa chứng minh dưới khoá dòng người dùng).
+pub(crate) async fn open_in(
+    transaction: &TenantTx,
+    tenant: &TenantContext,
+    user_id: Uuid,
+    now: Timestamp,
+) -> Result<String, Error> {
+    let mfa_token = token::random_token(32)?;
     transaction
         .insert(ChallengeRow {
             id: Uuid::now_v7(),
@@ -50,7 +62,6 @@ pub(crate) async fn open(
         })
         .exec()
         .await?;
-    transaction.commit().await?;
     Ok(mfa_token)
 }
 
