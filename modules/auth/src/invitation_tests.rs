@@ -409,6 +409,50 @@ async fn nhan_loi_moi_kiem_lai_quyen_nguoi_moi() {
     .unwrap();
 }
 
+/// Như trên với bản sao đọc trễ (`freeze_reads`): quyền người mời đọc trong transaction nhận lời mời, không trên bản
+/// đọc còn thấy role vừa bị gỡ.
+#[tokio::test]
+async fn nhan_loi_moi_kiem_quyen_nguoi_moi_tren_ban_moi_nhat() {
+    TestDatabase::run(async |test| {
+        let services = services(test).await;
+        let tenant = &services.tenant;
+        let reader = role(&services, &["auth.users.read"]).await;
+        let input = RoleInput {
+            denies: Vec::new(),
+            requires_mfa: false,
+            name: "inviter".to_owned(),
+            description: String::new(),
+            permissions: vec!["auth.invitations.manage".to_owned(), "auth.users.read".to_owned()],
+            grants: Vec::new(),
+        };
+        let inviter_role = services.roles.create(tenant, Actor::system(), input).await.unwrap();
+        let input =
+            NewUser { email: "hr@example.com".to_owned(), name: "HR".to_owned(), password: None };
+        let hr = services.users.create(tenant, Actor::system(), input).await.unwrap();
+        let root = autoxide_kernel::tenancy::root_of(tenant.id()).as_uuid();
+        let boss = admin(&services).await;
+        services
+            .roles
+            .set_memberships(tenant, &boss, hr.id, vec![(root, vec![inviter_role.id])])
+            .await
+            .unwrap();
+        let actor = services.roles.principal(tenant, hr.id).await.unwrap();
+        let invitations = invitations(&services);
+        invitations
+            .create(tenant, Some(&actor), invite("late@example.com", reader), Language::En)
+            .await
+            .unwrap();
+        let token = deliver(&services, &invitations).await;
+        test.freeze_reads(&services.database).await.unwrap();
+        services.roles.set_memberships(tenant, &boss, hr.id, Vec::new()).await.unwrap();
+        let refused =
+            invitations.accept(Some(tenant), &token, None, None, Accepter::default()).await;
+        assert_eq!(refused.err().unwrap().code(), "auth.invitation_invalid");
+    })
+    .await
+    .unwrap();
+}
+
 /// Email người được mời là dữ liệu cá nhân — người quản lý lời mời thiếu
 /// `auth.read_personal` thấy bản che (danh sách, thu hồi); tài khoản tạo từ lời mời không đặt tên hiển thị (không che)
 /// bằng email đầy đủ.

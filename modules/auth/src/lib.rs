@@ -18,6 +18,8 @@ mod antispam_tests;
 pub mod api;
 mod api_key;
 #[cfg(test)]
+mod api_key_plan_tests;
+#[cfg(test)]
 mod api_key_scope_tests;
 #[cfg(test)]
 mod background_principal_tests;
