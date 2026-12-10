@@ -129,7 +129,10 @@ async fn download_error(
     who: &Principal,
     id: Uuid,
 ) -> Error {
-    match files.download(tenant, who, id, |_| false).await {
+    match files
+        .download(tenant, who, id, None, &crate::range::RangeRequest::default(), |_| false)
+        .await
+    {
         Ok(_) => panic!("the download must be refused"),
         Err(error) => error,
     }
@@ -152,7 +155,20 @@ async fn khong_co_may_quet_thi_dung_nhu_cu() {
         )
         .await;
         assert_eq!(file.scan_status, "unscanned");
-        assert!(files.download(&tenant, &ada, file.id, |_| false).await.unwrap().is_some());
+        assert!(
+            files
+                .download(
+                    &tenant,
+                    &ada,
+                    file.id,
+                    None,
+                    &crate::range::RangeRequest::default(),
+                    |_| false
+                )
+                .await
+                .unwrap()
+                .is_some()
+        );
         assert_eq!(scan_jobs(&database).await, 0);
         let error = files.rescan(&tenant, &manager(), file.id).await.unwrap_err();
         assert_eq!(error.code(), "files.scan_unavailable");
@@ -191,7 +207,17 @@ async fn quet_sach_roi_moi_tai_duoc() {
             assert_eq!(error.kind(), ErrorKind::Conflict);
         }
         let etag = file.etag();
-        let error = files.download(&tenant, &ada, file.id, |seen| seen == etag).await.err();
+        let error = files
+            .download(
+                &tenant,
+                &ada,
+                file.id,
+                None,
+                &crate::range::RangeRequest::default(),
+                |seen| seen == etag,
+            )
+            .await
+            .err();
         assert_eq!(
             error.map(|error| error.code().to_owned()).as_deref(),
             Some("files.scan_pending")
@@ -201,7 +227,20 @@ async fn quet_sach_roi_moi_tai_duoc() {
         let scanned = status(&files, &tenant, file.id).await;
         assert_eq!((scanned.scan_status.as_str(), scanned.scan_threat), ("clean", None));
         assert!(scanned.scanned_at.is_some());
-        assert!(files.download(&tenant, &ada, file.id, |_| false).await.unwrap().is_some());
+        assert!(
+            files
+                .download(
+                    &tenant,
+                    &ada,
+                    file.id,
+                    None,
+                    &crate::range::RangeRequest::default(),
+                    |_| false
+                )
+                .await
+                .unwrap()
+                .is_some()
+        );
         run(&files, &tenant, file.id).await.unwrap();
         assert_eq!(fake.calls.load(Ordering::SeqCst), 1);
         assert_eq!(infected_events(&database).await, 0);
@@ -384,7 +423,15 @@ async fn luot_nhieu_phan_quet_sau_khi_ghep() {
         assert_eq!(scan_jobs(&database).await, 1);
         assert_eq!(download_error(&files, &tenant, &ada, id).await.code(), "files.scan_pending");
         run(&files, &tenant, id).await.unwrap();
-        assert!(files.download(&tenant, &ada, id, |_| false).await.unwrap().is_some());
+        assert!(
+            files
+                .download(&tenant, &ada, id, None, &crate::range::RangeRequest::default(), |_| {
+                    false
+                })
+                .await
+                .unwrap()
+                .is_some()
+        );
     })
     .await
     .unwrap();
@@ -438,4 +485,52 @@ fn other_tenant(database: &Database) -> TenantContext {
         autoxide_kernel::unstable::tenancy::MAIN_PLACEMENT,
         database.clone(),
     )
+}
+
+async fn variant_jobs(database: &Database) -> i64 {
+    count(database, "SELECT COUNT(*) FROM files_jobs WHERE kind = 'files.make_variants'").await
+}
+
+/// Ảnh chờ quét: chưa dựng ảnh thu nhỏ; quét sạch thì job ảnh thu nhỏ được đẩy cùng lúc ghi kết quả. File bị cách ly
+/// (quét lại ra nhiễm): mọi link chia sẻ của nó bị thu hồi, tải bằng link không được.
+#[tokio::test]
+async fn quet_sach_moi_dung_anh_nhiem_thi_thu_hoi_link() {
+    TestDatabase::run(async |test| {
+        let fake = Fake::new(Mode::Clean);
+        let (files, database) = scanning(test, &fake).await;
+        let tenant = TenantContext::default_on(database.clone());
+        let ada =
+            Principal::new(Uuid::now_v7(), ["files.upload".to_owned(), "files.share".to_owned()]);
+        let mut image = Vec::new();
+        image::ImageBuffer::from_fn(400, 300, |x, _| image::Rgb([x as u8, 1, 2]))
+            .write_to(&mut std::io::Cursor::new(&mut image), image::ImageFormat::Png)
+            .unwrap();
+        let file =
+            crate::testing::upload(&files, &tenant, &ada, "a.png", "image/png", &image).await;
+        assert_eq!(variant_jobs(&database).await, 0);
+        run(&files, &tenant, file.id).await.unwrap();
+        assert_eq!(variant_jobs(&database).await, 1);
+
+        let expires_at = Timestamp::now() + Duration::from_hours(1);
+        let input = crate::share::NewShareLink { expires_at, max_downloads: None };
+        let created = files.create_share_link(&tenant, &ada, file.id, input).await.unwrap();
+        let raw = created.url.rsplit('/').next().unwrap().to_owned();
+        let whole = crate::range::RangeRequest::default();
+        assert!(files.download_shared(&tenant, &raw, &whole, |_| false).await.is_ok());
+
+        files.rescan(&tenant, &manager(), file.id).await.unwrap();
+        fake.set(Mode::Infected);
+        run(&files, &tenant, file.id).await.unwrap();
+        let read = tenant.db().read_latest();
+        let link = read.find::<crate::entity::ShareLinkRow>().one().await.unwrap().unwrap();
+        assert!(link.revoked_at.is_some() && link.revoked_by.is_none(), "{link:?}");
+        let error = files.download_shared(&tenant, &raw, &whole, |_| false).await.err().unwrap();
+        assert_eq!(error.code(), "files.share_link_revoked");
+        // Cũng không tạo link mới được cho file nhiễm.
+        let input = crate::share::NewShareLink { expires_at, max_downloads: None };
+        let refused = files.create_share_link(&tenant, &ada, file.id, input).await.err().unwrap();
+        assert_eq!(refused.code(), "files.infected");
+    })
+    .await
+    .unwrap();
 }

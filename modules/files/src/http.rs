@@ -6,25 +6,124 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::{Headers, NoContent, Path, Query, Routes, Schema, State, endpoint};
+use autoxide_kernel::http::{
+    Headers, NoContent, Params, Path, Query, Routes, Schema, State, endpoint,
+};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::http::StreamedDownload;
-use autoxide_kernel::unstable::tenancy::TenantDirectory;
+use autoxide_kernel::unstable::tenancy::{OptionalTenant, TenantDirectory};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::downloads::Download;
+use crate::range::{RangeRequest, Wanted};
 use crate::service::{FileRecord, FileService};
 use crate::uploads::http::UploadHttp;
 
 pub(crate) fn routes(service: Arc<FileService>, tenants: TenantDirectory) -> Routes {
-    routes![list_files, get_file, delete_file, download_file]
+    let public = Arc::new(Public { service: service.clone(), tenants: tenants.clone() });
+    routes![list_files, get_file, delete_file, download_file, get_download_url]
         .with_state(service.clone())
+        .merge(routes![download_by_link].with_state(public.clone()))
+        .merge(crate::share::http::routes(public))
+        .merge(crate::variants::http::routes(service.clone()))
         .merge(crate::trash::routes(service.clone()))
         .merge(crate::scan::http::routes(service.clone()))
         .merge(crate::uploads::http::routes(Arc::new(UploadHttp { service, tenants })))
+}
+
+/// Thứ handler không đăng nhập (link tải, link chia sẻ) cần: service, và sổ khách để mở khách ghi trong token.
+pub(crate) struct Public {
+    pub service: Arc<FileService>,
+    pub tenants: TenantDirectory,
+}
+
+/// Which content to download.
+#[derive(Debug, Deserialize, Params)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct ContentQuery {
+    /// A thumbnail of an image instead of the file itself: its size (longest side in pixels), one of those listed by
+    /// `GET /api/v1/files/{id}/variants`.
+    #[param(example = 256)]
+    variant: Option<u32>,
+}
+
+/// A download address of a file.
+#[derive(Debug, Deserialize, Params)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct DownloadLinkQuery {
+    /// The thumbnail size the address is for, as given in the address.
+    variant: Option<u32>,
+    /// The token that came with the address; send the URL exactly as given.
+    token: String,
+}
+
+/// An address to download a file from without signing in, for a short time.
+#[derive(Debug, Serialize, Deserialize, Schema)]
+pub(crate) struct DownloadUrlResponse {
+    /// Send `GET` to this URL (with a `Range` header if you want part of the file) before `expires_at`. A signed URL
+    /// of the storage, or of this API; it may be relative to this API (it starts with `/api/v1/`) when the server has
+    /// no public URL set: then send it to the address you call.
+    pub(crate) url: String,
+    /// The URL stops working at this time; ask for a fresh one.
+    pub(crate) expires_at: Timestamp,
+}
+
+/// Câu trả lời của một lần tải xuống: 304, 416, 206 hay 200; mọi câu trả lời có nội dung nhận `Range`.
+pub(crate) fn reply(
+    download: Option<Download>,
+    matched: Option<String>,
+    cache_control: &'static str,
+) -> Result<StreamedDownload, Error> {
+    let Some(download) = download else {
+        // Client đã có đúng bản này: lớp `not_modified` của kernel cũng trả 304 như vầy.
+        let reply = StreamedDownload::not_modified().cache_control(cache_control);
+        return Ok(match matched {
+            Some(etag) => reply.etag(etag),
+            None => reply,
+        });
+    };
+    let served = download.served;
+    let size = served.size;
+    let content = match (download.wanted, download.content) {
+        (Wanted::Unsatisfiable, _) | (_, None) => {
+            let error = Error::new(
+                autoxide_kernel::error::ErrorKind::RangeNotSatisfiable,
+                "files.range_not_satisfiable",
+                "The requested range is outside the content, which is {size} bytes long.",
+            )
+            .with_param("size", size);
+            return Ok(StreamedDownload::range_not_satisfiable(error, size));
+        }
+        (_, Some(content)) => content,
+    };
+    // `nosniff` và CSP có `sandbox` do lớp header bảo mật chung của kernel đặt: trình duyệt không đoán loại khác loại
+    // đã khai, file HTML tải lên không chạy được script.
+    let reply = StreamedDownload::new(content, served.content_type, served.name)
+        .accept_ranges()
+        .etag(served.etag)
+        .cache_control(cache_control);
+    Ok(match download.wanted {
+        Wanted::Part { start, end } => reply.length(end - start).range(start, end, size),
+        _ => reply.length(size),
+    })
+}
+
+/// `If-None-Match` của request: closure cho service (ghi lại ETag khớp để 304 gửi lại đúng nó, RFC 9110 §15.4.5).
+pub(crate) fn none_match<'a>(
+    headers: &'a Headers,
+    matched: &'a mut Option<String>,
+) -> impl FnOnce(&str) -> bool + 'a {
+    move |etag: &str| {
+        let hit = autoxide_kernel::version::none_match(headers, etag);
+        if hit {
+            *matched = Some(etag.to_owned());
+        }
+        hit
+    }
 }
 
 /// An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with
@@ -131,22 +230,26 @@ async fn get_file(
 
 /// Download the content of a file.
 ///
-/// Requires `files.upload` for your own files, `files.manage` for anyone's. The
-/// response carries the file's `Content-Type`, its size as `Content-Length`, and its
-/// name in `Content-Disposition` (always `attachment`). When the server scans uploads for
-/// viruses, only files whose `scan_status` is `clean` (or `unscanned`) can be downloaded.
+/// Requires `files.upload` for your own files, `files.manage` for anyone's. The response carries the file's
+/// `Content-Type`, its size as `Content-Length`, and its name in `Content-Disposition` (always `attachment`). Ask for
+/// part of it with a `Range: bytes=start-end` header (one range; `If-Range` supported): the answer is `206` with
+/// `Content-Range`. `variant` gives a thumbnail of an image instead. When the server scans uploads for viruses, only
+/// files whose `scan_status` is `clean` (or `unscanned`) can be downloaded. To download without this API in between
+/// (straight from S3-compatible storage), get an address with `GET /api/v1/files/{id}/download-url`.
 #[endpoint(
     get,
     path = "/{id}/content",
     permission = ["files.upload", "files.manage"],
     operation_id = "download_file",
-    params(("id" = Uuid, Path, description = "Id of the file.")),
+    params(("id" = Uuid, Path, description = "Id of the file."), ContentQuery),
     responses(
         (status = 200, description = "The content, with the file's own `Content-Type`.", body = Vec<u8>, content_type = "application/octet-stream"),
+        (status = 206, description = "The part asked for with `Range`, described by `Content-Range`.", body = Vec<u8>, content_type = "application/octet-stream"),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `files.upload`; code `permission_denied`.", body = Problem),
-        (status = 404, description = "No file with this id that you may see; code `files.file_not_found`.", body = Problem),
+        (status = 404, description = "No file with this id that you may see (code `files.file_not_found`), or no thumbnail of this size (code `files.variant_not_found`).", body = Problem),
         (status = 409, description = "The file is not cleared by the virus scan: `files.scan_pending` (being scanned, try again shortly), `files.infected` (quarantined) or `files.scan_failed`.", body = Problem),
+        (status = 416, description = "The range is outside the content; code `files.range_not_satisfiable`, `Content-Range: bytes */<size>`.", body = Problem),
     )
 )]
 async fn download_file(
@@ -154,34 +257,88 @@ async fn download_file(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
+    Query(query): Query<ContentQuery>,
     request_headers: Headers,
 ) -> Result<StreamedDownload, Error> {
-    // Closure ghi lại ETag client đã có (mượn `&mut` tới hết `await`) để 304 gửi lại đúng ETag đó
-    // (RFC 9110 §15.4.5).
+    let range = RangeRequest::from_headers(&request_headers);
     let mut matched = None;
-    let unchanged = |etag: &str| {
-        let hit = autoxide_kernel::version::none_match(&request_headers, etag);
-        if hit {
-            matched = Some(etag.to_owned());
-        }
-        hit
-    };
-    let Some(download) = service.download(&tenant, &principal, id, unchanged).await? else {
-        // Client đã có đúng bản này: lớp `not_modified` của kernel cũng trả 304 như vầy.
-        let reply = StreamedDownload::not_modified().cache_control("private, no-cache");
-        return Ok(match matched {
-            Some(etag) => reply.etag(etag),
-            None => reply,
-        });
-    };
-    let file = download.file;
-    // `nosniff` và CSP có `sandbox` do lớp header bảo mật chung của kernel đặt: trình duyệt
-    // không đoán loại khác loại đã khai, file HTML tải lên không chạy được script.
-    let size = u64::try_from(file.size).map_err(Error::internal)?;
-    Ok(StreamedDownload::new(download.content, file.content_type.clone(), file.name.clone())
-        .length(size)
-        .etag(file.etag())
-        .cache_control("private, no-cache"))
+    let unchanged = none_match(&request_headers, &mut matched);
+    let download =
+        service.download(&tenant, &principal, id, query.variant, &range, unchanged).await?;
+    reply(download, matched, "private, no-cache")
+}
+
+/// Get an address to download a file from without signing in.
+///
+/// Same access as `GET /api/v1/files/{id}/content`. The address works for a short time
+/// (`AUTOXIDE_FILES_DOWNLOAD_LINK_SECONDS`, 5 minutes by default) for whoever holds it: use it for a browser download,
+/// an `<img>` or a video player. Where files are kept on S3-compatible storage it is a signed URL of the storage (the
+/// download does not go through this API); on disk it leads to `GET /api/v1/files/{id}/download`. Either way it takes
+/// `Range` and answers with the file's type and name as `attachment`. `variant` gives the address of a thumbnail.
+#[endpoint(
+    get,
+    path = "/{id}/download-url",
+    permission = ["files.upload", "files.manage"],
+    operation_id = "get_download_url",
+    params(("id" = Uuid, Path, description = "Id of the file."), ContentQuery),
+    responses(
+        (status = 200, description = "The address.", body = Data<DownloadUrlResponse>),
+        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
+        (status = 403, description = "Missing permission `files.upload`; code `permission_denied`.", body = Problem),
+        (status = 404, description = "No file with this id that you may see (code `files.file_not_found`), or no thumbnail of this size (code `files.variant_not_found`).", body = Problem),
+        (status = 409, description = "The file is not cleared by the virus scan: `files.scan_pending`, `files.infected` or `files.scan_failed`.", body = Problem),
+    )
+)]
+async fn get_download_url(
+    State(service): State<Arc<FileService>>,
+    tenant: TenantContext,
+    principal: Principal,
+    Path(id): Path<Uuid>,
+    Query(query): Query<ContentQuery>,
+) -> Result<Data<DownloadUrlResponse>, Error> {
+    let link = service.download_url(&tenant, &principal, id, query.variant).await?;
+    Ok(Data { data: DownloadUrlResponse { url: link.url, expires_at: link.expires_at } })
+}
+
+/// Download a file through a download address.
+///
+/// No sign-in: the `token` in the address is the permission, like a presigned S3 URL. Only addresses given by
+/// `GET /api/v1/files/{id}/download-url` lead here (when files are kept on disk); send the URL exactly as given. Takes
+/// `Range` (`206`) like `GET /api/v1/files/{id}/content`.
+#[endpoint(
+    get,
+    path = "/{id}/download",
+    public,
+    operation_id = "download_file_by_link",
+    params(("id" = Uuid, Path, description = "Id of the file."), DownloadLinkQuery),
+    responses(
+        (status = 200, description = "The content, with the file's own `Content-Type`.", body = Vec<u8>, content_type = "application/octet-stream"),
+        (status = 206, description = "The part asked for with `Range`, described by `Content-Range`.", body = Vec<u8>, content_type = "application/octet-stream"),
+        (status = 403, description = "The address is wrong (code `files.download_link_invalid`) or expired (code `files.download_link_expired`): get a fresh one.", body = Problem),
+        (status = 404, description = "The file was deleted (code `files.file_not_found`) or the thumbnail is gone (code `files.variant_not_found`).", body = Problem),
+        (status = 409, description = "The file is not cleared by the virus scan: `files.scan_pending`, `files.infected` or `files.scan_failed`.", body = Problem),
+        (status = 416, description = "The range is outside the content; code `files.range_not_satisfiable`.", body = Problem),
+    )
+)]
+async fn download_by_link(
+    State(public): State<Arc<Public>>,
+    OptionalTenant(request): OptionalTenant,
+    Path(id): Path<Uuid>,
+    Query(query): Query<DownloadLinkQuery>,
+    request_headers: Headers,
+) -> Result<StreamedDownload, Error> {
+    // Khách là khách ghi trong token (link mở từ đâu cũng đúng khách); token sai dạng hay nêu khách không có: như sai.
+    let reason = &crate::downloads::DOWNLOAD_LINK_REASON;
+    let resolved =
+        public.tenants.resolve_link_token(reason, request.as_ref(), &query.token).await?;
+    let (tenant, raw) = resolved.ok_or_else(|| crate::downloads::link_invalid(id))?;
+    let range = RangeRequest::from_headers(&request_headers);
+    let mut matched = None;
+    let unchanged = none_match(&request_headers, &mut matched);
+    let download =
+        public.service.download_by_link(&tenant, id, query.variant, raw, &range, unchanged).await?;
+    // Ai có link cũng tải được: bản trong cache dùng chung (proxy) không được giữ.
+    reply(download, matched, "private, no-cache")
 }
 
 /// Move a file to the trash.

@@ -215,6 +215,8 @@ impl FileService {
             return Ok(());
         }
         if let Some(threat) = threat {
+            // Cách ly: link chia sẻ của file chết cùng lúc.
+            self.revoke_links_of(&transaction, file.id).await?;
             let event = events::FileInfected {
                 file_id: file.id,
                 file: details(file),
@@ -227,6 +229,8 @@ impl FileService {
             metrics::counter!("files_scans_total", "result" => "infected").increment(1);
             return Ok(());
         }
+        // Sạch: tải được từ giờ, dựng ảnh thu nhỏ (cùng transaction: có kết quả thì có job).
+        self.queue_variants(&transaction, tenant, file).await?;
         transaction.commit().await?;
         tracing::info!(file_id = %file.id, "virus scan clean");
         metrics::counter!("files_scans_total", "result" => "clean").increment(1);

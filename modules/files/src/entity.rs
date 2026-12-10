@@ -134,3 +134,66 @@ pub(crate) fn parts_prefix(upload: Uuid) -> String {
 pub(crate) fn part_key(upload: Uuid, id: Uuid) -> String {
     format!("{}{id}", parts_prefix(upload))
 }
+
+/// Một link chia sẻ công khai của một file (`share.rs`): ai có link thì tải được file, không cần đăng nhập, tới khi
+/// hết hạn, hết lượt hay bị thu hồi. Chỉ lưu băm của token (`token_hash`), không bao giờ lưu token thô. Khoá chính
+/// (`tenant_id`, `id`).
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "files_share_links", scope = tenant)]
+pub(crate) struct ShareLinkRow {
+    pub tenant_id: TenantKey,
+    pub id: Uuid,
+    pub file_id: Uuid,
+    /// SHA-256 (base64url, 43 ký tự) của phần thô của token (`secret::sha256`).
+    pub token_hash: String,
+    /// Người tạo link. Chỉ giữ ID, không foreign key sang module `auth`.
+    pub created_by: Uuid,
+    pub created_at: Timestamp,
+    pub expires_at: Timestamp,
+    /// Số lượt tải tối đa; `None`: không giới hạn (tới hạn).
+    pub max_downloads: Option<i64>,
+    /// Số lượt tải đã phục vụ.
+    pub downloads: i64,
+    pub last_download_at: Option<Timestamp>,
+    /// Lúc thu hồi; `None`: chưa. Link cũng bị thu hồi (người làm là hệ thống) khi file vào thùng rác hay bị cách ly.
+    pub revoked_at: Option<Timestamp>,
+    /// Người thu hồi; `None` khi hệ thống thu hồi.
+    pub revoked_by: Option<Uuid>,
+}
+
+/// Một ảnh thu nhỏ của file ảnh (`variants.rs`), nội dung ở [`variant_key`]`(file_id, size)`, cùng nơi lưu với file
+/// gốc. Khoá chính (`tenant_id`, `id`); mỗi file một ảnh mỗi cỡ.
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "files_variants", scope = tenant)]
+pub(crate) struct VariantRow {
+    pub tenant_id: TenantKey,
+    pub id: Uuid,
+    pub file_id: Uuid,
+    /// Cạnh dài tối đa đã xin (cỡ cấu hình), theo pixel; ảnh giữ tỉ lệ nên cạnh dài thật bằng đúng số này.
+    pub size: i64,
+    /// `image/jpeg` (ảnh không trong suốt) hay `image/webp` (có kênh trong suốt).
+    pub content_type: String,
+    pub bytes: i64,
+    pub width: i64,
+    pub height: i64,
+    /// SHA-256 (hex) của nội dung: `ETag` khi tải.
+    pub sha256: String,
+    pub created_at: Timestamp,
+}
+
+impl VariantRow {
+    pub(crate) fn storage_key(&self) -> String {
+        variant_key(self.file_id, self.size)
+    }
+}
+
+/// Thư mục chứa ảnh thu nhỏ của file `file`. Ngoài `files/` (khoá `files/<id>` là một file, không làm thư mục được
+/// trên ổ đĩa): job dọn mồ côi đối chiếu thư mục này với file còn dòng.
+pub(crate) fn variants_prefix(file: Uuid) -> String {
+    format!("files-variants/{file}/")
+}
+
+/// Khoá nội dung ảnh thu nhỏ cỡ `size` của file `file`.
+pub(crate) fn variant_key(file: Uuid, size: i64) -> String {
+    format!("{}{size}", variants_prefix(file))
+}

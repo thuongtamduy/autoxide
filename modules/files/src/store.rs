@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::unstable::storage::{
-    ByteStream, KeyPage, ObjectInfo, PresignedUpload, Storage, StorageLocation, StorageOpener,
-    StoragePlace, StoredFile, UploadConstraints, UploadedPart,
+    ByteStream, DownloadHeaders, KeyPage, ObjectInfo, PresignedDownload, PresignedUpload, Storage,
+    StorageLocation, StorageOpener, StoragePlace, StoredFile, UploadConstraints, UploadedPart,
 };
 
 use self::local::LocalStore;
@@ -253,6 +253,20 @@ impl Storage for ObjectStorage {
         match &self.backend {
             Place::Local(_) => Ok(None),
             Place::S3(s3) => s3.presign_upload(&object, constraints, ttl).await.map(Some),
+        }
+    }
+
+    /// Link tải xuống thẳng: chỉ S3 cấp được; ổ đĩa trả `None` (module `files` cấp link của chính máy chủ).
+    async fn presign_download(
+        &self,
+        key: &str,
+        headers: &DownloadHeaders,
+        ttl: std::time::Duration,
+    ) -> Result<Option<PresignedDownload>, Error> {
+        let object = self.object(key)?;
+        match &self.backend {
+            Place::Local(_) => Ok(None),
+            Place::S3(s3) => s3.presign_download(&object, headers, ttl).await.map(Some),
         }
     }
 

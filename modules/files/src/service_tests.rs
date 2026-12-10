@@ -13,8 +13,8 @@ fn uploader(id: Uuid) -> Principal {
     Principal::new(id, ["files.upload".to_owned()])
 }
 
-async fn content(download: Download) -> Vec<u8> {
-    let chunks: Vec<Bytes> = download.content.try_collect().await.unwrap();
+async fn content(download: crate::downloads::Download) -> Vec<u8> {
+    let chunks: Vec<Bytes> = download.content.unwrap().try_collect().await.unwrap();
     chunks.concat()
 }
 
@@ -44,19 +44,46 @@ async fn tai_len_xem_tai_xuong_va_xoa() {
         let page =
             files.list(&tenant, &ada, &PageRequest::first(10, Default::default())).await.unwrap();
         assert_eq!(page.data, vec![file.clone()]);
-        let download = files.download(&tenant, &ada, file.id, |_| false).await.unwrap().unwrap();
+        let download = files
+            .download(&tenant, &ada, file.id, None, &crate::range::RangeRequest::default(), |_| {
+                false
+            })
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(content(download).await, b"hello");
         // Client đã có đúng bản này: không mở nội dung.
         let etag = file.etag();
-        let known =
-            files.download(&tenant, &ada, file.id, |current| current == etag).await.unwrap();
+        let known = files
+            .download(
+                &tenant,
+                &ada,
+                file.id,
+                None,
+                &crate::range::RangeRequest::default(),
+                |current| current == etag,
+            )
+            .await
+            .unwrap();
         assert!(known.is_none());
 
         // Xoá: vào thùng rác — không xem, không tải được nữa, nội dung còn (khôi phục được).
         files.delete(&tenant, &ada, file.id).await.unwrap();
         let gone = files.get(&tenant, &ada, file.id).await.unwrap_err();
         assert_eq!(gone.code(), "files.file_not_found");
-        assert!(files.download(&tenant, &ada, file.id, |_| false).await.is_err());
+        assert!(
+            files
+                .download(
+                    &tenant,
+                    &ada,
+                    file.id,
+                    None,
+                    &crate::range::RangeRequest::default(),
+                    |_| false
+                )
+                .await
+                .is_err()
+        );
         assert!(files.storage.get(&file.storage_key()).await.unwrap().is_some());
         let first = PageRequest::first(10, Default::default());
         assert!(files.list(&tenant, &ada, &first).await.unwrap().data.is_empty());
@@ -75,7 +102,13 @@ async fn tai_len_xem_tai_xuong_va_xoa() {
         );
         // Khôi phục: tải được lại; file sống thì không xoá vĩnh viễn được.
         files.restore(&tenant, &ada, file.id).await.unwrap();
-        let download = files.download(&tenant, &ada, file.id, |_| false).await.unwrap().unwrap();
+        let download = files
+            .download(&tenant, &ada, file.id, None, &crate::range::RangeRequest::default(), |_| {
+                false
+            })
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(content(download).await, b"hello");
         assert_eq!(
             files.purge(&tenant, &ada, file.id).await.unwrap_err().code(),
@@ -127,7 +160,7 @@ async fn xuat_du_lieu_va_xoa_theo_tai_khoan() {
         files.handle(&deleted).await.unwrap();
         assert_eq!(
             files.export(&tenant, ada.user_id()).await.unwrap(),
-            json!({"files": [], "uploads": []})
+            json!({"files": [], "uploads": [], "share_links": []})
         );
         assert!(files.storage.get(&mine.storage_key()).await.unwrap().is_none());
         assert_eq!(

@@ -26,7 +26,7 @@ use autoxide_kernel::event::{Actor, Change, Delivered, EventHandler, Outbox};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::privacy::{PersonalData, deleted_user};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::unstable::storage::{ByteStream, Storage, TenantStorage};
+use autoxide_kernel::unstable::storage::{Storage, TenantStorage};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -40,12 +40,6 @@ const NAME_MAX_LENGTH: usize = 255;
 
 /// Thông tin của một file.
 pub(crate) type FileRecord = FileRow;
-
-/// Một file đang được tải xuống.
-pub(crate) struct Download {
-    pub file: FileRecord,
-    pub content: ByteStream,
-}
 
 // Service không giữ database: database và nơi lưu là của khách, đi theo `TenantContext`.
 pub(crate) struct FileService {
@@ -64,6 +58,10 @@ pub(crate) struct FileService {
     pub(crate) trash: Trash,
     /// Máy quét virus; `None`: không quét (file mới mang `unscanned`).
     pub(crate) scanning: Option<crate::scan::Scanning>,
+    /// Hạn link tải xuống ký sẵn, trần hạn link chia sẻ.
+    pub(crate) link_limits: crate::config::LinkLimits,
+    /// Ảnh thu nhỏ (cỡ rỗng: tắt).
+    pub(crate) thumbnails: crate::config::Thumbnails,
 }
 
 /// Hạn mức dung lượng lưu file của một khách, theo byte.
@@ -91,6 +89,8 @@ impl FileService {
             jobs: autoxide_kernel::job::JobQueue::new("files"),
             trash: Trash::standalone(),
             scanning: None,
+            link_limits: crate::config::LinkLimits::default(),
+            thumbnails: crate::config::Thumbnails::default(),
         }
     }
 
@@ -136,33 +136,6 @@ impl FileService {
             .await
     }
 
-    /// Thông tin và nội dung của file `id`. `unchanged(etag)` trả `true` (client đã có đúng bản
-    /// này, `If-None-Match`) thì trả `None` mà KHÔNG mở nội dung — với S3, mở là một lần GET tính
-    /// tiền rồi bỏ dở.
-    pub(crate) async fn download(
-        &self,
-        tenant: &TenantContext,
-        principal: &Principal,
-        id: Uuid,
-        unchanged: impl FnOnce(&str) -> bool,
-    ) -> Result<Option<Download>, Error> {
-        // `read_latest()`: quyết định cho tải dựa trên trạng thái quét MỚI NHẤT (bản sao đọc trễ có thể còn `clean` của
-        // trước một lần quét lại ra nhiễm).
-        let file =
-            tenant.db().read_latest().find::<FileRow>().filter(FileRow::ID.eq(id)).one().await?;
-        let file = visible(principal, file, id)?;
-        // Chưa quét sạch thì không ai tải được, kể cả người quản lý (trước cả 304: không xác nhận bản đã có là tốt).
-        crate::scan::ensure_downloadable(&file)?;
-        if unchanged(&file.etag()) {
-            return Ok(None);
-        }
-        let stored = self.store(tenant).get(&file.storage_key()).await?.ok_or_else(|| {
-            // Có dòng mà không có nội dung: nơi lưu bị đổi từ bên ngoài.
-            Error::internal(format!("the content of file {id} is missing from storage"))
-        })?;
-        Ok(Some(Download { file, content: stored.content }))
-    }
-
     /// Đưa file `id` vào thùng rác: không còn tải xuống hay liệt kê được, khôi phục được tới khi xoá vĩnh viễn.
     /// Nội dung và hạn mức giữ nguyên.
     pub(crate) async fn delete(
@@ -182,6 +155,8 @@ impl FileService {
             transaction.rollback().await?;
             return Err(file_not_found(id));
         }
+        // Link chia sẻ chết cùng lúc file vào thùng rác (khôi phục file không làm link sống lại).
+        self.revoke_links_of(&transaction, id).await?;
         let event = events::FileDeleted(Change::deleted(details(&file)));
         self.outbox.record(&transaction, tenant, actor, events::file_subject(id), &event).await?;
         transaction.commit().await?;
@@ -257,9 +232,11 @@ impl FileService {
             transaction.rollback().await?;
             return Err(file_not_found(id));
         }
+        let variants = crate::variants::drop_dependents(&transaction, &[id]).await?;
         let event = events::FilePurged(Change::deleted(details(&file)));
         self.outbox.record(&transaction, tenant, actor, events::file_subject(id), &event).await?;
         transaction.commit().await?;
+        self.forget_variants(tenant, &variants).await;
         self.forget_content(tenant, &file).await
     }
 
@@ -335,15 +312,21 @@ impl crate::api::Files for FileService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<crate::api::OpenedFile, Error> {
-        let download = self.download(tenant, principal, id, |_| false).await?;
-        let Download { file, content } = download.ok_or_else(|| file_not_found(id))?;
-        Ok(crate::api::OpenedFile::new(info(&file), content))
+        let whole = crate::range::RangeRequest::default();
+        let download = self.download(tenant, principal, id, None, &whole, |_| false).await?;
+        let download = download.ok_or_else(|| file_not_found(id))?;
+        let content = download.content.ok_or_else(|| file_not_found(id))?;
+        Ok(crate::api::OpenedFile::new(info(&download.file), content))
     }
 }
 
 /// Người gọi xem được file nếu là chủ (và còn `files.upload`) hoặc có `files.manage`.
 /// Không được xem thì báo "không có" — không để lộ file của người khác có tồn tại.
-fn visible(principal: &Principal, file: Option<FileRecord>, id: Uuid) -> Result<FileRecord, Error> {
+pub(crate) fn visible(
+    principal: &Principal,
+    file: Option<FileRecord>,
+    id: Uuid,
+) -> Result<FileRecord, Error> {
     if !principal.has(&FILES_UPLOAD) && !principal.has(&FILES_MANAGE) {
         principal.require(&FILES_UPLOAD)?;
     }
@@ -466,7 +449,29 @@ async fn export_of_user(tenant: &TenantContext, user_id: Uuid) -> Result<serde_j
         })
         .collect();
     let uploads = crate::uploads::export_uploads(tenant, user_id).await?;
-    Ok(json!({"files": files, "uploads": uploads}))
+    let links = tenant
+        .db()
+        .read()
+        .find::<crate::entity::ShareLinkRow>()
+        .filter(crate::entity::ShareLinkRow::CREATED_BY.eq(user_id))
+        .order_asc(crate::entity::ShareLinkRow::ID)
+        .all()
+        .await?;
+    let links: Vec<serde_json::Value> = links
+        .iter()
+        .map(|link| {
+            json!({
+                "id": link.id,
+                "file_id": link.file_id,
+                "created_at": link.created_at,
+                "expires_at": link.expires_at,
+                "max_downloads": link.max_downloads,
+                "downloads": link.downloads,
+                "revoked_at": link.revoked_at,
+            })
+        })
+        .collect();
+    Ok(json!({"files": files, "uploads": uploads, "share_links": links}))
 }
 
 /// Tài khoản bị xoá thì xoá mọi file của người đó, từng lượt: nội dung trước, dòng sau; xoá nội dung lỗi thì
@@ -513,15 +518,40 @@ async fn erase_deleted_user(
         // Xoá nội dung TRƯỚC, dòng sau: xoá nội dung lỗi thì trả lỗi khi dòng còn nguyên, event được thử lại và
         // lần sau xoá trọn (nội dung đã mất thì `delete` coi là xong). Xoá dòng trước thì lỗi giữa chừng để lại
         // nội dung không còn ai trỏ tới — khi module tắt không có job dọn file mồ côi.
+        let ids: Vec<Uuid> = files.iter().map(|file| file.id).collect();
+        let variants = tenant
+            .db()
+            .read_latest()
+            .find::<crate::entity::VariantRow>()
+            .filter(crate::entity::VariantRow::FILE_ID.is_in(ids.clone()))
+            .all()
+            .await?;
+        for key in variants.iter().map(crate::entity::VariantRow::storage_key) {
+            store.delete(&key).await?;
+        }
         for file in &files {
             store.delete(&file.storage_key()).await?;
         }
-        let ids: Vec<Uuid> = files.iter().map(|file| file.id).collect();
         let transaction = tenant.db().begin_write().await?;
+        crate::variants::drop_dependents(&transaction, &ids).await?;
         transaction.delete::<FileRow>().filter(FileRow::ID.is_in(ids)).exec().await?;
         transaction.commit().await?;
+        if let Some(entitlements) = entitlements {
+            for variant in &variants {
+                let reference = crate::variants::variant_reference(variant.file_id, variant.size);
+                entitlements.release(tenant.id(), &STORAGE_LIMIT, &reference).await?;
+            }
+        }
         removed += files.len() as u64;
     }
+    // Link chia sẻ người đó tạo cho file của người khác: cũng là dữ liệu về họ.
+    let transaction = tenant.db().begin_write().await?;
+    transaction
+        .delete::<crate::entity::ShareLinkRow>()
+        .filter(crate::entity::ShareLinkRow::CREATED_BY.eq(user_id))
+        .exec()
+        .await?;
+    transaction.commit().await?;
     tracing::info!(user_id = %user_id, files = removed, uploads, "files of a deleted user removed");
     Ok(())
 }
@@ -568,8 +598,14 @@ impl autoxide_kernel::unstable::entitlement::UsageCounter for StorageCounter {
             .select((sum(crate::entity::UploadRow::SIZE),))
             .all()
             .await?;
+        // Ảnh thu nhỏ cũng chiếm nơi lưu (`variants.rs`).
+        let variants: Vec<(i64,)> = read
+            .find::<crate::entity::VariantRow>()
+            .select((sum(crate::entity::VariantRow::BYTES),))
+            .all()
+            .await?;
         let total = |rows: &[(i64,)]| rows.first().map_or(0, |(total,)| *total);
-        Ok(total(&totals) + total(&held))
+        Ok(total(&totals) + total(&held) + total(&variants))
     }
 }
 
@@ -599,12 +635,15 @@ impl Purge for FileService {
             .all()
             .await?;
         transaction.purge::<FileRow>().filter(ids).filter(due).exec().await?;
+        let purged: Vec<Uuid> = files.iter().map(|file| file.id).collect();
+        let variants = crate::variants::drop_dependents(&transaction, &purged).await?;
         for file in &files {
             let event = events::FilePurged(Change::deleted(details(file)));
             let subject = events::file_subject(file.id);
             self.outbox.record(&transaction, tenant, Actor::system(), subject, &event).await?;
         }
         transaction.commit().await?;
+        self.forget_variants(tenant, &variants).await;
         // Dòng đã xoá: xử lý hết nội dung của mọi file rồi mới báo lỗi đầu tiên (dừng giữa chừng thì nội dung của các
         // file sau nằm lại tới lượt dọn mồ côi).
         let mut failure = None;

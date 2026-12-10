@@ -37,19 +37,26 @@ const BATCH: usize = 200;
 const PREFIX: &str = "files/";
 /// Nội dung tạm của lượt tải lên (`uploads.rs`): phần gửi về máy chủ, object tạm trên S3.
 const PARTS_PREFIX: &str = "files-parts/";
+/// Ảnh thu nhỏ (`variants.rs`): `files-variants/<file>/<cỡ>`, mồ côi khi file không còn dòng.
+const VARIANTS_PREFIX: &str = "files-variants/";
 
 /// Một khoá có thể mồ côi: nội dung file `files/<id>`, hay phần `files-parts/<lượt>/<id phần>`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Candidate {
     File(Uuid),
-    Part { upload: Uuid, part: Uuid },
+    Part {
+        upload: Uuid,
+        part: Uuid,
+    },
+    /// Ảnh thu nhỏ của file: mang ID của file (lúc tải lên).
+    Variant(Uuid),
 }
 
 impl Candidate {
     /// ID mang thời điểm tạo của nội dung.
     fn created_id(self) -> Uuid {
         match self {
-            Candidate::File(id) | Candidate::Part { part: id, .. } => id,
+            Candidate::File(id) | Candidate::Part { part: id, .. } | Candidate::Variant(id) => id,
         }
     }
 }
@@ -77,6 +84,11 @@ fn parse_key(key: &str) -> Option<(TenantId, Candidate)> {
     };
     if let Some(id) = own.strip_prefix(PREFIX) {
         return Some((tenant, Candidate::File(Uuid::parse_str(id).ok()?)));
+    }
+    if let Some(rest) = own.strip_prefix(VARIANTS_PREFIX) {
+        let (file, size) = rest.split_once('/')?;
+        size.parse::<u32>().ok()?;
+        return Some((tenant, Candidate::Variant(Uuid::parse_str(file).ok()?)));
     }
     let (upload, part) = own.strip_prefix(PARTS_PREFIX)?.split_once('/')?;
     let (upload, part) = (Uuid::parse_str(upload).ok()?, Uuid::parse_str(part).ok()?);
@@ -110,14 +122,13 @@ impl FileService {
         let storage = &store.storage;
         let cutoff = now - Duration::from_hours(GRACE_HOURS);
         let mut keys = storage.keys_with_prefix(PREFIX).await?;
-        keys.extend(
-            storage
-                .keys_with_prefix("tenants/")
-                .await?
-                .into_iter()
-                .filter(|key| key.contains("/files/") || key.contains("/files-parts/")),
-        );
+        keys.extend(storage.keys_with_prefix("tenants/").await?.into_iter().filter(|key| {
+            key.contains("/files/")
+                || key.contains("/files-parts/")
+                || key.contains("/files-variants/")
+        }));
         keys.extend(storage.keys_with_prefix(PARTS_PREFIX).await?);
+        keys.extend(storage.keys_with_prefix(VARIANTS_PREFIX).await?);
         // Theo khách: (khoá, nội dung) đủ cũ.
         let mut by_tenant: std::collections::BTreeMap<TenantId, Vec<(String, Candidate)>> =
             std::collections::BTreeMap::new();
@@ -145,7 +156,9 @@ impl FileService {
                 let ids: Vec<Uuid> = chunk
                     .iter()
                     .map(|(_, candidate)| match candidate {
-                        Candidate::File(id) | Candidate::Part { upload: id, .. } => *id,
+                        Candidate::File(id)
+                        | Candidate::Part { upload: id, .. }
+                        | Candidate::Variant(id) => *id,
                     })
                     .collect();
                 // Thứ tự đọc là bắt buộc: lượt còn sống TRƯỚC, dòng file SAU. Một lượt chỉ đi một chiều, từ sống
@@ -183,6 +196,8 @@ impl FileService {
                     let kept = match candidate {
                         Candidate::File(id) => files.contains(id) || live.contains(id),
                         Candidate::Part { upload, .. } => live.contains(upload),
+                        // File trong thùng rác giữ ảnh thu nhỏ như giữ nội dung.
+                        Candidate::Variant(file) => files.contains(file),
                     };
                     if kept {
                         continue;

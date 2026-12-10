@@ -1,0 +1,351 @@
+//! Link chia sẻ công khai có hạn của một file: ai có link thì tải được file mà không cần đăng nhập.
+//!
+//! - Tạo: cần `files.share` và được xem file (của mình với `files.upload`, của mọi người với `files.manage`); file phải
+//!   tải được (quét sạch / không quét). Hạn bắt buộc, không quá `AUTOXIDE_FILES_SHARE_LINK_MAX_DAYS`; tuỳ chọn số lượt
+//!   tải tối đa.
+//! - Token = 32 byte ngẫu nhiên (base64url) kèm tiền tố khách của kernel (`link_token`): link mở từ đâu cũng tìm ra
+//!   khách. Database chỉ giữ SHA-256 của phần thô (`files_share_links.token_hash`); token thô chỉ trả MỘT lần, lúc tạo.
+//! - Mỗi lượt tải (request gửi nội dung) tăng `downloads` bằng một câu UPDATE có điều kiện (chưa thu hồi, chưa hết
+//!   hạn, còn lượt) — hai request cùng lúc không vượt `max_downloads` — và ghi event `files.share_link_downloaded`
+//!   trong cùng transaction (audit). Link có `max_downloads` thì bỏ qua `Range`: mỗi request là một lượt cả file.
+//! - Link chết khi bị thu hồi, hết hạn, hết lượt; khi file vào thùng rác hay bị cách ly (nhiễm virus) mọi link còn
+//!   sống của nó bị thu hồi trong cùng transaction, và lúc tải còn kiểm lại file còn sống và tải được. Xoá vĩnh viễn
+//!   file thì xoá cả dòng link.
+//! - Tạo / thu hồi / tải đều ghi event (audit log nhận).
+
+use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Expr, Queries as _, TenantKey, TenantTx};
+use autoxide_kernel::error::{Error, ErrorKind, FieldError};
+use autoxide_kernel::event::Actor;
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::secret::{random_token, sha256};
+use autoxide_kernel::tenancy::{CrossTenant, TenantContext};
+use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::tenancy::link_token;
+use uuid::Uuid;
+
+use crate::downloads::Download;
+use crate::entity::{FileRow, ShareLinkRow};
+use crate::events;
+use crate::permissions::FILES_SHARE;
+use crate::range::RangeRequest;
+use crate::service::{FileService, file_not_found, now};
+
+pub(crate) mod http;
+
+/// Link chia sẻ mang khách của nó: người nhận mở từ đâu cũng đúng khách.
+pub(crate) const SHARE_LINK_REASON: CrossTenant = CrossTenant::new(
+    "files.share_link",
+    "A public share link of a file carries its tenant: whoever holds it downloads the file without signing in, \
+     from wherever they open it, until it expires, runs out of downloads or is revoked.",
+);
+
+/// Số byte ngẫu nhiên của token (256 bit).
+const TOKEN_BYTES: usize = 32;
+/// Số lượt tải tối đa lớn nhất một link nhận.
+const MAX_DOWNLOADS_LIMIT: u64 = 1_000_000;
+
+/// Link mới.
+pub(crate) struct NewShareLink {
+    pub expires_at: Timestamp,
+    pub max_downloads: Option<u64>,
+}
+
+/// Link vừa tạo: dòng và token thô (chỉ có lúc này).
+pub(crate) struct CreatedShareLink {
+    pub link: ShareLinkRow,
+    pub url: String,
+}
+
+impl FileService {
+    /// Tạo link chia sẻ file `file_id`.
+    pub(crate) async fn create_share_link(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        file_id: Uuid,
+        input: NewShareLink,
+    ) -> Result<CreatedShareLink, Error> {
+        principal.require(&FILES_SHARE)?;
+        let file = self.get(tenant, principal, file_id).await?;
+        let created_at = now();
+        let mut problems = Vec::new();
+        if input.expires_at <= created_at {
+            problems.push(FieldError::new("expires_at", "invalid", "must be in the future"));
+        } else if input.expires_at > created_at + self.link_limits.share_max {
+            let days = self.link_limits.share_max.as_secs() / (24 * 3600);
+            problems.push(
+                FieldError::new(
+                    "expires_at",
+                    "too_far",
+                    "must be at most {max_days} days from now",
+                )
+                .with_param("max_days", days),
+            );
+        }
+        if input.max_downloads.is_some_and(|max| !(1..=MAX_DOWNLOADS_LIMIT).contains(&max)) {
+            problems.push(
+                FieldError::new("max_downloads", "invalid", "must be 1 to {max}")
+                    .with_param("max", MAX_DOWNLOADS_LIMIT),
+            );
+        }
+        if !problems.is_empty() {
+            return Err(Error::validation(problems));
+        }
+        // File chưa tải được (đang chờ quét, nhiễm, quét hỏng): link không dùng được, báo ngay.
+        crate::scan::ensure_downloadable(&file)?;
+        let raw = random_token(TOKEN_BYTES)?;
+        let link = ShareLinkRow {
+            tenant_id: TenantKey::new(tenant.id()),
+            id: Uuid::now_v7(),
+            file_id,
+            token_hash: sha256(&raw),
+            created_by: principal.user_id(),
+            created_at,
+            expires_at: input.expires_at,
+            max_downloads: input
+                .max_downloads
+                .map(|max| i64::try_from(max).map_err(Error::internal))
+                .transpose()?,
+            downloads: 0,
+            last_download_at: None,
+            revoked_at: None,
+            revoked_by: None,
+        };
+        let actor = Actor::from(principal);
+        let transaction = tenant.db().begin_write().await?;
+        // Khoá dòng file và kiểm lại trong transaction: một lệnh đưa vào thùng rác (thu hồi mọi link của file) chen giữa
+        // thì không để lại link sống của file đã xoá.
+        let locked = transaction
+            .find::<FileRow>()
+            .for_update()
+            .filter(FileRow::ID.eq(file_id))
+            .one()
+            .await?
+            .filter(|locked| crate::scan::ensure_downloadable(locked).is_ok());
+        if locked.is_none() {
+            transaction.rollback().await?;
+            return Err(file_not_found(file_id));
+        }
+        transaction.insert(link.clone()).exec().await?;
+        let event = events::ShareLinkCreated(link_details(&link));
+        let subject = events::file_subject(file_id);
+        self.outbox.record(&transaction, tenant, actor, subject, &event).await?;
+        transaction.commit().await?;
+        tracing::info!(file_id = %file_id, link_id = %link.id, "share link created");
+        let path = format!("/api/v1/files/shared/{}", link_token(tenant, &raw));
+        let url = match self.links.public_url.base() {
+            Ok(base) => format!("{base}{path}"),
+            Err(_) => path,
+        };
+        Ok(CreatedShareLink { link, url })
+    }
+
+    /// Một trang link chia sẻ của file `file_id` (cả link đã chết), mới tạo trước (mặc định). Ai xem được file thì
+    /// xem được link của nó.
+    pub(crate) async fn list_share_links(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        file_id: Uuid,
+        page: &PageRequest,
+    ) -> Result<Page<ShareLinkRow>, Error> {
+        self.get(tenant, principal, file_id).await?;
+        tenant
+            .db()
+            .read()
+            .find::<ShareLinkRow>()
+            .filter(ShareLinkRow::FILE_ID.eq(file_id))
+            .page(ShareLinkRow::ID, page)
+            .await
+    }
+
+    /// Thu hồi link `link_id` của file `file_id`: ai xem được file (chủ file, `files.manage`) thì thu hồi được. Đã thu
+    /// hồi rồi thì thôi (gọi lại an toàn).
+    pub(crate) async fn revoke_share_link(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        file_id: Uuid,
+        link_id: Uuid,
+    ) -> Result<(), Error> {
+        self.get(tenant, principal, file_id).await?;
+        let actor = Actor::from(principal);
+        let transaction = tenant.db().begin_write().await?;
+        let link = transaction
+            .find::<ShareLinkRow>()
+            .filter(ShareLinkRow::ID.eq(link_id))
+            .filter(ShareLinkRow::FILE_ID.eq(file_id))
+            .one()
+            .await?;
+        if link.is_none() {
+            transaction.rollback().await?;
+            return Err(share_link_not_found());
+        }
+        let revoked = transaction
+            .update::<ShareLinkRow>()
+            .set(ShareLinkRow::REVOKED_AT, Some(now()))
+            .set(ShareLinkRow::REVOKED_BY, Some(principal.user_id()))
+            .filter(ShareLinkRow::ID.eq(link_id))
+            .filter(ShareLinkRow::REVOKED_AT.is_null())
+            .returning()
+            .await?;
+        let Some(link) = revoked.into_iter().next() else {
+            transaction.rollback().await?;
+            return Ok(());
+        };
+        let event = events::ShareLinkRevoked(link_details(&link));
+        self.outbox
+            .record(&transaction, tenant, actor, events::file_subject(file_id), &event)
+            .await?;
+        transaction.commit().await?;
+        tracing::info!(file_id = %file_id, link_id = %link_id, "share link revoked");
+        Ok(())
+    }
+
+    /// Tải bằng link chia sẻ: `raw` là phần thô của token (đã bỏ tiền tố khách) ở khách `tenant`.
+    pub(crate) async fn download_shared(
+        &self,
+        tenant: &TenantContext,
+        raw: &str,
+        range: &RangeRequest,
+        unchanged: impl FnOnce(&str) -> bool,
+    ) -> Result<Option<Download>, Error> {
+        let hash = sha256(raw);
+        let link = tenant
+            .db()
+            .read_latest()
+            .find::<ShareLinkRow>()
+            .filter(ShareLinkRow::TOKEN_HASH.eq(hash))
+            .one()
+            .await?
+            .ok_or_else(share_link_not_found)?;
+        let at = now();
+        usable(&link, at)?;
+        // File còn sống (không trong thùng rác) và tải được: kiểm lại dù việc xoá / cách ly đã thu hồi link.
+        let file = tenant
+            .db()
+            .read_latest()
+            .find::<FileRow>()
+            .filter(FileRow::ID.eq(link.file_id))
+            .one()
+            .await?
+            .ok_or_else(share_link_not_found)?;
+        crate::scan::ensure_downloadable(&file)?;
+        // Link giới hạn lượt: mỗi request là một lượt cả file (không để tải hết file bằng nhiều đoạn mà chỉ tính một).
+        let whole = RangeRequest::default();
+        let range = if link.max_downloads.is_some() { &whole } else { range };
+        let Some(prepared) = self.prepare(tenant, file, None, range, unchanged).await? else {
+            // 304: không gửi nội dung, không tính lượt.
+            return Ok(None);
+        };
+        // 416 cũng không gửi nội dung.
+        if prepared.wanted != crate::range::Wanted::Unsatisfiable {
+            self.count_download(tenant, &link, at).await?;
+        }
+        self.open(tenant, prepared).await.map(Some)
+    }
+
+    /// Ghi một lượt tải của `link` (nếu link còn dùng được ngay lúc ghi) cùng event audit.
+    async fn count_download(
+        &self,
+        tenant: &TenantContext,
+        link: &ShareLinkRow,
+        at: Timestamp,
+    ) -> Result<(), Error> {
+        let transaction = tenant.db().begin_write().await?;
+        let mut update = transaction
+            .update::<ShareLinkRow>()
+            .set_expr(ShareLinkRow::DOWNLOADS, ShareLinkRow::DOWNLOADS.expr() + Expr::value(1))
+            .set(ShareLinkRow::LAST_DOWNLOAD_AT, Some(at))
+            .filter(ShareLinkRow::ID.eq(link.id))
+            .filter(ShareLinkRow::REVOKED_AT.is_null())
+            .filter(ShareLinkRow::EXPIRES_AT.gt(at));
+        if let Some(max) = link.max_downloads {
+            update = update.filter(ShareLinkRow::DOWNLOADS.lt(max));
+        }
+        let Some(counted) = update.returning().await?.into_iter().next() else {
+            // Một request khác vừa dùng lượt cuối, hay link vừa bị thu hồi: đọc lại để báo đúng lý do.
+            transaction.rollback().await?;
+            let latest = tenant
+                .db()
+                .read_latest()
+                .find::<ShareLinkRow>()
+                .filter(ShareLinkRow::ID.eq(link.id))
+                .one()
+                .await?
+                .ok_or_else(share_link_not_found)?;
+            usable(&latest, at)?;
+            return Err(share_link_used_up());
+        };
+        let event = events::ShareLinkDownloaded(link_details(&counted));
+        let subject = events::file_subject(link.file_id);
+        self.outbox.record(&transaction, tenant, Actor::public(), subject, &event).await?;
+        transaction.commit().await
+    }
+
+    /// Thu hồi (người làm là hệ thống) mọi link còn sống của file `file_id`, trong `transaction` đưa file vào thùng rác
+    /// hay cách ly nó.
+    pub(crate) async fn revoke_links_of(
+        &self,
+        transaction: &TenantTx,
+        file_id: Uuid,
+    ) -> Result<u64, Error> {
+        transaction
+            .update::<ShareLinkRow>()
+            .set(ShareLinkRow::REVOKED_AT, Some(now()))
+            .filter(ShareLinkRow::FILE_ID.eq(file_id))
+            .filter(ShareLinkRow::REVOKED_AT.is_null())
+            .exec()
+            .await
+    }
+}
+
+/// Link `link` còn dùng được lúc `at` không; không thì lỗi nói rõ vì sao.
+fn usable(link: &ShareLinkRow, at: Timestamp) -> Result<(), Error> {
+    if link.revoked_at.is_some() {
+        return Err(Error::new(
+            ErrorKind::Gone,
+            "files.share_link_revoked",
+            "This share link was revoked; ask whoever shared it for a new one.",
+        ));
+    }
+    if link.expires_at <= at {
+        return Err(Error::new(
+            ErrorKind::Gone,
+            "files.share_link_expired",
+            "This share link has expired; ask whoever shared it for a new one.",
+        ));
+    }
+    if link.max_downloads.is_some_and(|max| link.downloads >= max) {
+        return Err(share_link_used_up());
+    }
+    Ok(())
+}
+
+fn share_link_used_up() -> Error {
+    Error::new(
+        ErrorKind::Gone,
+        "files.share_link_used_up",
+        "This share link has been used as many times as it allows; ask whoever shared it for a new one.",
+    )
+}
+
+/// Token sai, của khách khác, hay link / file không còn: cùng một câu trả lời.
+pub(crate) fn share_link_not_found() -> Error {
+    Error::not_found("files.share_link_not_found", "This share link does not exist.")
+}
+
+pub(crate) fn link_details(link: &ShareLinkRow) -> events::ShareLinkSnapshot {
+    events::ShareLinkSnapshot {
+        link_id: link.id,
+        file_id: link.file_id,
+        created_by: link.created_by,
+        expires_at: link.expires_at,
+        max_downloads: link.max_downloads,
+        downloads: link.downloads,
+    }
+}
+
+#[cfg(test)]
+mod tests;

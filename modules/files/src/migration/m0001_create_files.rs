@@ -22,7 +22,13 @@ impl autoxide_kernel::migration::Migration for Migration {
 
     fn down(&self, plan: &mut Plan) {
         drop_helper_tables(plan, MODULE, HELPERS);
-        for table in ["files_uploads", "files_upload_parts", "files_file"] {
+        for table in [
+            "files_variants",
+            "files_share_links",
+            "files_uploads",
+            "files_upload_parts",
+            "files_file",
+        ] {
             plan.drop_table(table);
         }
     }
@@ -124,5 +130,60 @@ fn create_tables(plan: &mut Plan) {
     // Job dọn quét mọi khách: lượt `pending` / `completing` quá hạn (theo `expires_at` rồi `id`), lượt đã kết thúc cũ.
     plan.create_index(
         Index::new("files_uploads_sweep_idx").on("files_uploads", ["status", "expires_at", "id"]),
+    );
+    plan.create_table(
+        Table::new("files_share_links")
+            .column(schema::uuid("tenant_id"))
+            .column(schema::uuid("id"))
+            // File được chia sẻ (ID của `files_file`, cùng module).
+            .column(schema::uuid("file_id"))
+            // SHA-256 (base64url) của token: không bao giờ lưu token thô.
+            .column(schema::string_len("token_hash", 64))
+            // Người tạo link. Chỉ giữ ID, không foreign key sang module `auth`.
+            .column(schema::uuid("created_by"))
+            .column(schema::timestamp_with_time_zone("created_at"))
+            .column(schema::timestamp_with_time_zone("expires_at"))
+            .column(schema::big_integer_null("max_downloads"))
+            .column(schema::big_integer("downloads"))
+            .column(schema::timestamp_with_time_zone_null("last_download_at"))
+            .column(schema::timestamp_with_time_zone_null("revoked_at"))
+            .column(schema::uuid_null("revoked_by"))
+            .primary_key(["tenant_id", "id"]),
+    );
+    // Tải bằng link: tìm theo băm token trong khách ghi ở token; mỗi token một link.
+    plan.create_index(
+        Index::unique("files_share_links_token_idx")
+            .on("files_share_links", ["tenant_id", "token_hash"]),
+    );
+    // Danh sách link của một file, phân trang theo ID; thu hồi mọi link của file (thùng rác, cách ly, xoá hẳn).
+    plan.create_index(
+        Index::new("files_share_links_file_idx")
+            .on("files_share_links", ["tenant_id", "file_id", "id"]),
+    );
+    // Link một người đã tạo (xoá tài khoản, xuất dữ liệu cá nhân).
+    plan.create_index(
+        Index::new("files_share_links_creator_idx")
+            .on("files_share_links", ["tenant_id", "created_by", "id"]),
+    );
+    plan.create_table(
+        Table::new("files_variants")
+            .column(schema::uuid("tenant_id"))
+            .column(schema::uuid("id"))
+            // File gốc (ID của `files_file`, cùng module).
+            .column(schema::uuid("file_id"))
+            // Cạnh dài tối đa, theo pixel.
+            .column(schema::big_integer("size"))
+            .column(schema::string_len("content_type", 32))
+            .column(schema::big_integer("bytes"))
+            .column(schema::big_integer("width"))
+            .column(schema::big_integer("height"))
+            .column(schema::string_len("sha256", 64))
+            .column(schema::timestamp_with_time_zone("created_at"))
+            .primary_key(["tenant_id", "id"]),
+    );
+    // Mỗi file một ảnh mỗi cỡ; cũng là index của danh sách ảnh thu nhỏ của một file theo cỡ (rồi ID).
+    plan.create_index(
+        Index::unique("files_variants_file_idx")
+            .on("files_variants", ["tenant_id", "file_id", "size", "id"]),
     );
 }
