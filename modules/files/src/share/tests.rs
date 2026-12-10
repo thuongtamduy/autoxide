@@ -67,7 +67,7 @@ async fn event_names(app: &TestApp) -> Vec<String> {
     let tenant = app.tenant("a").await.unwrap();
     let sql = "SELECT name FROM files_events ORDER BY id";
     let database = tenant.database();
-    let rows = autoxide_testkit::all_tenants(&database).read().sql(sql).all::<(String,)>().await;
+    let rows = autoxide_testkit::all_tenants(database).read().sql(sql).all::<(String,)>().await;
     rows.unwrap().into_iter().map(|(name,)| name).collect()
 }
 
