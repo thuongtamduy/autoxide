@@ -136,6 +136,202 @@ async fn privacy_records(app: &TestApp) {
     assert_eq!(answer.status_code(), 200, "{}", answer.text());
 }
 
+/// Các bảng cấp khách của module `privacy`.
+const PRIVACY_TABLES: [&str; 6] = [
+    "privacy_purpose",
+    "privacy_notice",
+    "privacy_consent",
+    "privacy_consent_state",
+    "privacy_request",
+    "privacy_breach",
+];
+
+/// Một dòng ở mỗi bảng `privacy` của khách `tenant` trên `database`, ghi thẳng (khách vừa tách chưa có người dùng thử).
+async fn privacy_rows_at(database: &Database, tenant: Uuid) {
+    let now = Timestamp::now();
+    let (purpose, user) = (Uuid::now_v7(), Uuid::from_u128(2));
+    let rows: [(&str, Vec<&str>, Vec<sea_orm::Value>); 6] = [
+        (
+            "privacy_purpose",
+            vec![
+                "tenant_id",
+                "id",
+                "key",
+                "name",
+                "description",
+                "version",
+                "active",
+                "created_at",
+                "updated_at",
+            ],
+            vec![
+                tenant.into(),
+                purpose.into(),
+                "north.offers".into(),
+                "North offers".into(),
+                "".into(),
+                1.into(),
+                true.into(),
+                now.into(),
+                now.into(),
+            ],
+        ),
+        (
+            "privacy_notice",
+            vec![
+                "tenant_id",
+                "id",
+                "purpose_id",
+                "version",
+                "text",
+                "data_kinds",
+                "sensitive",
+                "created_at",
+            ],
+            vec![
+                tenant.into(),
+                Uuid::now_v7().into(),
+                purpose.into(),
+                1.into(),
+                "North sends offers.".into(),
+                "email".into(),
+                false.into(),
+                now.into(),
+            ],
+        ),
+        (
+            "privacy_consent",
+            vec![
+                "tenant_id",
+                "id",
+                "user_id",
+                "purpose_id",
+                "notice_version",
+                "granted",
+                "channel",
+                "recorded_at",
+            ],
+            vec![
+                tenant.into(),
+                Uuid::now_v7().into(),
+                user.into(),
+                purpose.into(),
+                1.into(),
+                true.into(),
+                "web".into(),
+                now.into(),
+            ],
+        ),
+        (
+            "privacy_consent_state",
+            vec![
+                "tenant_id",
+                "id",
+                "user_id",
+                "purpose_id",
+                "granted",
+                "notice_version",
+                "channel",
+                "updated_at",
+            ],
+            vec![
+                tenant.into(),
+                Uuid::now_v7().into(),
+                user.into(),
+                purpose.into(),
+                true.into(),
+                1.into(),
+                "web".into(),
+                now.into(),
+            ],
+        ),
+        (
+            "privacy_request",
+            vec![
+                "tenant_id",
+                "id",
+                "user_id",
+                "kind",
+                "status",
+                "details",
+                "channel",
+                "received_at",
+                "respond_by",
+                "due_at",
+                "third_parties",
+                "extension_days",
+                "rule_version",
+                "updated_at",
+            ],
+            vec![
+                tenant.into(),
+                Uuid::now_v7().into(),
+                user.into(),
+                "access".into(),
+                "received".into(),
+                "".into(),
+                "self".into(),
+                now.into(),
+                now.into(),
+                now.into(),
+                false.into(),
+                0.into(),
+                "2026-01-01".into(),
+                now.into(),
+            ],
+        ),
+        (
+            "privacy_breach",
+            vec![
+                "tenant_id",
+                "id",
+                "title",
+                "description",
+                "severity",
+                "data_kinds",
+                "sensitive",
+                "special_data",
+                "detected_at",
+                "consequences",
+                "measures",
+                "contact",
+                "status",
+                "authority_due_at",
+                "rule_version",
+                "created_at",
+                "updated_at",
+            ],
+            vec![
+                tenant.into(),
+                Uuid::now_v7().into(),
+                "Lost phone".into(),
+                "A phone was lost.".into(),
+                "low".into(),
+                "".into(),
+                false.into(),
+                false.into(),
+                now.into(),
+                "".into(),
+                "".into(),
+                "dpo@example.com".into(),
+                "open".into(),
+                now.into(),
+                "2026-01-01".into(),
+                now.into(),
+                now.into(),
+            ],
+        ),
+    ];
+    for (table, columns, values) in rows {
+        let insert = Query::insert()
+            .into_table(Alias::new(table))
+            .columns(columns.into_iter().map(Alias::new))
+            .values_panic(values.into_iter().map(Into::into))
+            .to_owned();
+        database.write().execute(&insert).await.unwrap();
+    }
+}
+
 /// Múi giờ `zone` riêng cho nút `org` của khách `slug` (qua REST, như người dùng thật): một dòng của [`SETTINGS`].
 async fn set_time_zone(app: &TestApp, slug: &str, org: Uuid, zone: &str) {
     let answer = app
@@ -332,23 +528,17 @@ async fn split_and_merge_with_every_module() {
         assert_eq!(count(&main, "notes_note", ("tenant_id", root)).await, 1);
         assert_eq!(count(&spare, "notes_changes", ("tenant_id", north)).await, 2 + 1);
         assert_eq!(count(&main, "notes_changes", ("tenant_id", root)).await, 1 + 1);
-        // `privacy`: mục đích và thông báo (cấu hình) được chép sang khách mới; sổ đồng ý, yêu cầu, sự cố (hồ sơ của bên
-        // kiểm soát đã nhận) và trạng thái đồng ý ở lại khách nguồn — khách mới phải tự xin đồng ý.
-        for (table, moved_rows) in [
-            ("privacy_purpose", 1),
-            ("privacy_notice", 1),
-            ("privacy_consent", 0),
-            ("privacy_consent_state", 0),
-            ("privacy_request", 0),
-            ("privacy_breach", 0),
-        ] {
+        // `privacy`: mọi bảng ở lại khách nguồn — khách mới (bên kiểm soát khác) tự khai mục đích, tự xin đồng ý.
+        for table in PRIVACY_TABLES {
             assert_eq!(
                 count(&spare, table, ("tenant_id", north)).await,
-                moved_rows,
+                0,
                 "{table} at the new tenant"
             );
             assert_eq!(count(&main, table, ("tenant_id", root)).await, 1, "{table} at the source");
         }
+        // Khách mới tự khai một mục đích và có hồ sơ của riêng nó trước khi gộp lại.
+        privacy_rows_at(&spare, north).await;
         // Nhánh rời đi cùng dữ liệu của nó: nguồn không còn dòng trỏ vào nút đã rời.
         let stray = service.stray_units(a.id()).await.unwrap();
         assert!(stray.is_empty(), "{stray:?}");
@@ -374,11 +564,34 @@ async fn split_and_merge_with_every_module() {
         settle(&app).await;
         let after = dump(&main, a.id()).await;
         let missing: Vec<&String> = before.iter().filter(|row| !after.contains(row)).collect();
-        // Chỉ luồng thay đổi có thêm dòng: mốc "đồng bộ lại từ đầu" của lần tách và lần gộp.
+        // Chỉ luồng thay đổi có thêm dòng: mốc "đồng bộ lại từ đầu" của lần tách và lần gộp; và hồ sơ `privacy` khách mới
+        // ghi trong lúc tách (kiểm riêng dưới đây).
         let extra: Vec<&String> = after
             .iter()
-            .filter(|row| !before.contains(row) && !row.starts_with("notes_changes: "))
+            .filter(|row| {
+                !before.contains(row)
+                    && !row.starts_with("notes_changes: ")
+                    && !row.starts_with("privacy_")
+            })
             .collect();
+        // `privacy`: mục đích, thông báo, sổ đồng ý, yêu cầu, sự cố của khách đã gộp chuyển sang khách nhận, không bỏ;
+        // trạng thái đồng ý thì không (đồng ý cho khách đã gộp không thành đồng ý cho khách nhận) và ở lại khách cũ.
+        for table in PRIVACY_TABLES {
+            let expected = if table == "privacy_consent_state" { 1 } else { 2 };
+            assert_eq!(
+                count(&main, table, ("tenant_id", root)).await,
+                expected,
+                "{table} at the receiving tenant"
+            );
+        }
+        assert_eq!(count(&spare, "privacy_consent_state", ("tenant_id", north)).await, 1);
+        for table in PRIVACY_TABLES.iter().filter(|table| **table != "privacy_consent_state") {
+            assert_eq!(
+                count(&spare, table, ("tenant_id", north)).await,
+                0,
+                "{table} left at the merged tenant"
+            );
+        }
         assert!(missing.is_empty() && extra.is_empty(), "missing: {missing:#?}\nextra: {extra:#?}");
         checks_pass(&app).await;
         let status = app

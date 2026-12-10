@@ -29699,6 +29699,14 @@
             ],
             "x-autoxide-untrusted": true
           },
+          "key": {
+            "description": "A new key, 1 to 100 lowercase letters, digits, `_` or `.`: to resolve two purposes with the same key before\nmerging tenants. Modules that ask by the old key get `privacy.purpose_not_found` afterwards.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
           "name": {
             "type": [
               "string",
@@ -76138,6 +76146,16 @@
             },
             "description": "No purpose with this id; code `privacy.purpose_not_found`."
           },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Another purpose has this key; code `privacy.purpose_key_taken`."
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -76163,7 +76181,7 @@
             "apiKey": []
           }
         ],
-        "summary": "Rename, describe, or turn a purpose on or off.",
+        "summary": "Rename, re-key, describe, or turn a purpose on or off.",
         "tags": [
           "privacy"
         ],

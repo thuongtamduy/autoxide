@@ -46,6 +46,9 @@ pub(crate) struct PurposeRequest {
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UpdatePurposeRequest {
+    /// A new key, 1 to 100 lowercase letters, digits, `_` or `.`: to resolve two purposes with the same key before
+    /// merging tenants. Modules that ask by the old key get `privacy.purpose_not_found` afterwards.
+    pub key: Option<String>,
     pub name: Option<String>,
     pub description: Option<String>,
     /// `false`: take no new consent.
@@ -200,7 +203,7 @@ pub(super) async fn get_purpose(
     Ok(Data { data: purpose.into() })
 }
 
-/// Rename, describe, or turn a purpose on or off.
+/// Rename, re-key, describe, or turn a purpose on or off.
 ///
 /// Requires `privacy.purposes.manage` for the whole tenant. A purpose turned off takes no new consent; withdrawing
 /// still works.
@@ -214,6 +217,7 @@ pub(super) async fn get_purpose(
         (status = 200, description = "The purpose after the change.", body = Data<PurposeResponse>),
         (status = 403, description = "Missing permission `privacy.purposes.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
         (status = 404, description = "No purpose with this id; code `privacy.purpose_not_found`.", body = Problem),
+        (status = 409, description = "Another purpose has this key; code `privacy.purpose_key_taken`.", body = Problem),
         (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
     )
 )]
@@ -225,8 +229,12 @@ pub(super) async fn update_purpose(
     ValidJson(input): ValidJson<UpdatePurposeRequest>,
 ) -> Result<Data<PurposeResponse>, Error> {
     principal.require(&PURPOSES_MANAGE)?;
-    let changes =
-        PurposeChanges { name: input.name, description: input.description, active: input.active };
+    let changes = PurposeChanges {
+        key: input.key,
+        name: input.name,
+        description: input.description,
+        active: input.active,
+    };
     let purpose = service.update_purpose(&tenant, &principal, id, changes).await?;
     Ok(Data { data: purpose.into() })
 }

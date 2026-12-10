@@ -14,7 +14,7 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{JobContext, JobHandler, Schedule};
 use autoxide_kernel::tenancy::{CrossTenant, TenantId};
 use autoxide_kernel::time::{Duration, Timestamp};
-use autoxide_kernel::unstable::tenancy::TenantDirectory;
+use autoxide_kernel::unstable::tenancy::{TenantDirectory, TenantStatus};
 use uuid::Uuid;
 
 use crate::entity::{Breach, Request};
@@ -121,7 +121,20 @@ impl Reminders {
             .open_other_tenant(TenantId::from_uuid(tenant.as_uuid()), &REMIND_REASON)
             .await;
         let error = match opened {
-            Ok(context) => return Some(context),
+            Ok(context) => match context.status() {
+                // Khách đang dời / đang tách gộp, hay đang khởi tạo: không ghi gì vào khách đó lúc này (event ghi trong
+                // lúc chép sẽ ở lại khách nguồn), để lượt sau.
+                TenantStatus::Moving | TenantStatus::Provisioning => return None,
+                // Khách đã gộp vào khách khác hay đã xoá hẳn: dòng ở đây không còn là của khách nào đang chạy (bản ở
+                // khách nhận có lịch nhắc riêng) — bỏ lịch nhắc của dòng.
+                TenantStatus::Merged | TenantStatus::Deleted => {
+                    if let Err(error) = forget(sweep, id, kind).await {
+                        tracing::warn!(%id, %error, "cannot stop reminders of a merged or deleted tenant's row");
+                    }
+                    return None;
+                }
+                _ => return Some(context),
+            },
             Err(error) => error,
         };
         if error.code() == "tenant_not_found" {

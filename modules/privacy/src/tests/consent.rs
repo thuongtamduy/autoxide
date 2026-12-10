@@ -223,3 +223,33 @@ async fn ghi_dong_y_dong_thoi_trang_thai_khop_so() {
     .await
     .unwrap();
 }
+
+/// Đổi khoá mục đích (gỡ trùng khoá trước khi gộp khách): khoá trùng bị từ chối, module khác hỏi theo khoá mới.
+#[tokio::test]
+async fn doi_khoa_muc_dich() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let first = purpose(&app, "offers").await["id"].as_str().unwrap().to_owned();
+        purpose(&app, "offers.north").await;
+        let uri = format!("/purposes/{first}");
+        let (status, problem) =
+            rest(&app, "PATCH", &uri, "dpo", Some(json!({"key": "offers.north"}))).await;
+        assert_eq!(
+            (status, problem["code"].as_str()),
+            (StatusCode::CONFLICT, Some("privacy.purpose_key_taken"))
+        );
+        let (status, renamed) =
+            rest(&app, "PATCH", &uri, "dpo", Some(json!({"key": "offers.south"}))).await;
+        assert_eq!(
+            (status, renamed["data"]["key"].as_str()),
+            (StatusCode::OK, Some("offers.south"))
+        );
+        let consents = app.api::<dyn Consents>().unwrap();
+        let tenant = app.default_tenant();
+        let ada = Uuid::from_u128(ADA);
+        assert!(!consents.has_consent(&tenant, ada, "offers.south").await.unwrap());
+        assert!(consents.has_consent(&tenant, ada, "offers").await.is_err());
+    })
+    .await
+    .unwrap();
+}

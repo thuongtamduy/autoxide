@@ -76,6 +76,14 @@ Ghi mỗi lần báo bằng `POST /breaches/{id}/notifications` (`authority` kè
 khi đã ghi đủ các lần báo bắt buộc. Hồ sơ sự cố được giữ cả khi khách
 bị xoá (Điều 29 đòi giữ 5 năm sau khi khắc phục xong).
 
+## Tách và gộp khách
+
+Khi một nhánh tách thành khách riêng, mọi hồ sơ `privacy` ở lại khách nguồn: khách mới là bên kiểm soát khác, tự
+khai mục đích và tự xin đồng ý lại. Khi một khách gộp vào khách khác, mục đích, thông báo, lịch sử đồng ý, yêu cầu
+và sự cố của nó chuyển sang khách nhận (hạn còn mở vẫn được nhắc); trạng thái đồng ý hiện tại thì không — đồng ý cho
+bên kiểm soát này không phải đồng ý cho bên kia. Hai khách cùng khai một `key` mục đích thì kế hoạch gộp báo trùng:
+đổi khoá một bên bằng `PATCH /purposes/{id}` trước.
+
 ## Nhắc hạn
 
 Job `privacy.remind` chạy mỗi giờ, ghi event `privacy.request_deadline` và `privacy.breach_deadline` trước hạn (48
