@@ -28,6 +28,7 @@ older curl, replace `--json '…'` with `-H 'Content-Type: application/json' -H 
 - [Trying changes in a sandbox](sandbox.md): a test copy of your tenant, simulated partners, a fake mailbox
 - [Plans and limits for tenants](plans.md): plans as data, putting a tenant on a plan, its own levels, what a tenant sees when a limit is used up
 - [Feature flags: rolling out a new feature step by step](feature-flags.md): a tenant's override, a percentage of users, the default; reading your own flags
+- [Bulk import: CSV and Excel files](bulk-import.md): importers, dry runs, progress and row errors, cancelling; offering an importer in a module
 - [Building a mobile or desktop app](mobile.md): SDKs, tokens and PKCE, push, offline sync, real-time events
 - [Writing a provider adapter](provider-adapters.md): SMS, push or mail adapters of your own: per-tenant accounts, secrets, webhooks, testing without the network (for developers)
 

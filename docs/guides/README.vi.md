@@ -28,6 +28,7 @@ Ví dụ `curl` gửi JSON bằng `--json '…'`, cần curl 7.82 trở lên (`c
 - [Thử thay đổi trong sandbox](sandbox.vi.md): bản thử của khách, đối tác giả lập, hộp thư giả
 - [Gói và hạn mức cho khách](plans.vi.md): gói là dữ liệu, gán gói cho khách, mức riêng của khách, khách thấy gì khi hết hạn mức
 - [Feature flag: mở dần một tính năng mới](feature-flags.vi.md): ghi đè của khách, phần trăm người dùng, mặc định; đọc flag của chính mình
+- [Nhập dữ liệu hàng loạt: file CSV và Excel](bulk-import.vi.md): importer, chạy thử, tiến độ và lỗi từng dòng, huỷ; cho module có importer
 - [Làm app điện thoại hay app máy tính](mobile.vi.md): SDK, token và PKCE, thông báo đẩy, đồng bộ khi mất mạng, event thời gian thực
 - [Viết một bộ nối nhà cung cấp](provider-adapters.vi.md): bộ nối SMS, thông báo đẩy hay mail của riêng bạn: tài khoản theo khách, secret, webhook, test không ra mạng (cho người phát triển)
 
