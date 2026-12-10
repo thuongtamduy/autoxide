@@ -497,7 +497,7 @@
     },
     {
       "default": "5",
-      "description": "Most event streams one server keeps open for one person's sign-in sessions together, and apart from that for each of their API keys (1 to 1000); more are answered with 429.",
+      "description": "Most event streams one server keeps open for one person's sign-in sessions together, and as many again for all their API keys together (1 to 1000); more are answered with 429.",
       "name": "AUTOXIDE_EVENTS_STREAM_MAX_PER_USER",
       "old_names": [],
       "required": false,
