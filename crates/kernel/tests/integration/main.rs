@@ -40,6 +40,7 @@ mod event_recheck;
 mod event_recipient;
 mod event_stream;
 mod faults;
+mod feature_flags;
 mod find_limits;
 mod graphql;
 mod health;

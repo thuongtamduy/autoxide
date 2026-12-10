@@ -11849,6 +11849,183 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "List the feature flags of the installed modules, by key, with each one's platform-wide default and rollout percentage and your tenant's override.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "maximum": 200,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`desc` (newest first, the default) or `asc` (oldest first).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "kernel.list_feature_flags",
+      "output_schema": {
+        "$defs": {
+          "FeatureFlag": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/Rollout"
+              },
+              {
+                "properties": {
+                  "declared_default": {
+                    "description": "What everyone gets when nothing else is set.",
+                    "type": "boolean"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "key": {
+                    "description": "`<module>.<name>`.",
+                    "example": "notes.stats",
+                    "type": "string"
+                  },
+                  "module": {
+                    "description": "The module that declares it.",
+                    "type": "string"
+                  },
+                  "tenant_override": {
+                    "description": "Your tenant turned it on (`true`) or off (`false`) for itself; `null`: no override. An override wins over the\nrollout and the defaults.",
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "key",
+                  "module",
+                  "description",
+                  "declared_default"
+                ],
+                "type": "object"
+              }
+            ],
+            "description": "A feature flag a module declares, with its platform-wide rollout and your tenant's override."
+          },
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          },
+          "Rollout": {
+            "description": "The platform-wide state of one flag.",
+            "properties": {
+              "enabled": {
+                "description": "Platform-wide default replacing the declared one; `null`: the declared default.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "rollout_percent": {
+                "description": "Share of users (0 to 100) the flag is on for, picked by a stable hash of the flag and the user; `null`: no\npercentage rollout. Raising it never turns the flag off for anyone it was on for.",
+                "format": "int32",
+                "maximum": 100,
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/FeatureFlag"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "kernel.flags.read"
+      ],
+      "stability": "official",
+      "title": "List feature flags"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "List the modules installed in this server, in start order, with the permissions, events, jobs, schedules, MCP tools, deprecated endpoints and migrations each declares. Use it to learn what this server can do.",
       "input_schema": {
         "additionalProperties": false,
@@ -12470,6 +12647,133 @@
       ],
       "stability": "official",
       "title": "List modules"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "List every feature flag as it applies to you (on or off), by key.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "maximum": 200,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`desc` (newest first, the default) or `asc` (oldest first).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "kernel.list_my_feature_flags",
+      "output_schema": {
+        "$defs": {
+          "MyFeatureFlag": {
+            "description": "A feature flag as it applies to you: show or hide the feature it guards.",
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "key": {
+                "example": "notes.stats",
+                "type": "string"
+              }
+            },
+            "required": [
+              "key",
+              "enabled"
+            ],
+            "type": "object"
+          },
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/MyFeatureFlag"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "List my feature flags"
     },
     {
       "annotations": {
@@ -14528,6 +14832,114 @@
         "idempotent": true,
         "open_world": false,
         "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Remove your tenant's override of a feature flag, so it follows the platform-wide rollout again.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which flag.",
+        "properties": {
+          "key": {
+            "description": "Key of the flag, `<module>.<name>`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "type": "object"
+      },
+      "name": "kernel.remove_tenant_feature_flag",
+      "output_schema": {
+        "$defs": {
+          "Rollout": {
+            "description": "The platform-wide state of one flag.",
+            "properties": {
+              "enabled": {
+                "description": "Platform-wide default replacing the declared one; `null`: the declared default.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "rollout_percent": {
+                "description": "Share of users (0 to 100) the flag is on for, picked by a stable hash of the flag and the user; `null`: no\npercentage rollout. Raising it never turns the flag off for anyone it was on for.",
+                "format": "int32",
+                "maximum": 100,
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/Rollout"
+              },
+              {
+                "properties": {
+                  "declared_default": {
+                    "description": "What everyone gets when nothing else is set.",
+                    "type": "boolean"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "key": {
+                    "description": "`<module>.<name>`.",
+                    "example": "notes.stats",
+                    "type": "string"
+                  },
+                  "module": {
+                    "description": "The module that declares it.",
+                    "type": "string"
+                  },
+                  "tenant_override": {
+                    "description": "Your tenant turned it on (`true`) or off (`false`) for itself; `null`: no override. An override wins over the\nrollout and the defaults.",
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "key",
+                  "module",
+                  "description",
+                  "declared_default"
+                ],
+                "type": "object"
+              }
+            ],
+            "description": "A feature flag a module declares, with its platform-wide rollout and your tenant's override."
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "kernel.flags.manage"
+      ],
+      "stability": "official",
+      "title": "Remove tenant feature flag"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
         "requires_approval_for_agent": true,
         "returns_secret": false
       },
@@ -14973,6 +15385,131 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "Set a feature flag's platform-wide state for every tenant: `enabled` replaces the declared default, `rollout_percent` (0 to 100) turns it on for that share of users; `null` clears each. A tenant's own override still wins (platform staff only).",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which flag, and its new platform-wide state.",
+        "properties": {
+          "enabled": {
+            "description": "Platform-wide default replacing the declared one; `null` or left out: the declared default.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "key": {
+            "description": "Key of the flag, `<module>.<name>`.",
+            "type": "string"
+          },
+          "rollout_percent": {
+            "description": "Share of users (0 to 100) to turn the flag on for; `null` or left out: no percentage rollout.",
+            "format": "int32",
+            "maximum": 100,
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "type": "object"
+      },
+      "name": "kernel.set_feature_flag_rollout",
+      "output_schema": {
+        "$defs": {
+          "Rollout": {
+            "description": "The platform-wide state of one flag.",
+            "properties": {
+              "enabled": {
+                "description": "Platform-wide default replacing the declared one; `null`: the declared default.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "rollout_percent": {
+                "description": "Share of users (0 to 100) the flag is on for, picked by a stable hash of the flag and the user; `null`: no\npercentage rollout. Raising it never turns the flag off for anyone it was on for.",
+                "format": "int32",
+                "maximum": 100,
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/Rollout"
+              },
+              {
+                "properties": {
+                  "declared_default": {
+                    "description": "What everyone gets when nothing else is set.",
+                    "type": "boolean"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "key": {
+                    "description": "`<module>.<name>`.",
+                    "example": "notes.stats",
+                    "type": "string"
+                  },
+                  "module": {
+                    "description": "The module that declares it.",
+                    "type": "string"
+                  },
+                  "tenant_override": {
+                    "description": "Your tenant turned it on (`true`) or off (`false`) for itself; `null`: no override. An override wins over the\nrollout and the defaults.",
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "key",
+                  "module",
+                  "description",
+                  "declared_default"
+                ],
+                "type": "object"
+              }
+            ],
+            "description": "A feature flag a module declares, with its platform-wide rollout and your tenant's override."
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "kernel.flags.rollout"
+      ],
+      "stability": "official",
+      "title": "Set feature flag rollout"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "Set a setting of the current tenant that is not secret, e.g. a plain field of its account at a partner (`<module>.connection.<kind>.<field>`). Secret settings (API keys, passwords) are refused with `kernel.setting_secret_rest_only`: a person sets them with `PUT /api/v1/kernel/settings/{name}`, so the value never passes through an agent.",
       "input_schema": {
         "additionalProperties": false,
@@ -15082,6 +15619,119 @@
       ],
       "stability": "official",
       "title": "Set setting"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Turn a feature flag on or off for every user of your tenant; it wins over the platform-wide rollout.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which flag, and whether your tenant has it on or off.",
+        "properties": {
+          "enabled": {
+            "description": "`true`: on for every user of your tenant; `false`: off for every user of your tenant.",
+            "type": "boolean"
+          },
+          "key": {
+            "description": "Key of the flag, `<module>.<name>`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "enabled"
+        ],
+        "type": "object"
+      },
+      "name": "kernel.set_tenant_feature_flag",
+      "output_schema": {
+        "$defs": {
+          "Rollout": {
+            "description": "The platform-wide state of one flag.",
+            "properties": {
+              "enabled": {
+                "description": "Platform-wide default replacing the declared one; `null`: the declared default.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "rollout_percent": {
+                "description": "Share of users (0 to 100) the flag is on for, picked by a stable hash of the flag and the user; `null`: no\npercentage rollout. Raising it never turns the flag off for anyone it was on for.",
+                "format": "int32",
+                "maximum": 100,
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/Rollout"
+              },
+              {
+                "properties": {
+                  "declared_default": {
+                    "description": "What everyone gets when nothing else is set.",
+                    "type": "boolean"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "key": {
+                    "description": "`<module>.<name>`.",
+                    "example": "notes.stats",
+                    "type": "string"
+                  },
+                  "module": {
+                    "description": "The module that declares it.",
+                    "type": "string"
+                  },
+                  "tenant_override": {
+                    "description": "Your tenant turned it on (`true`) or off (`false`) for itself; `null`: no override. An override wins over the\nrollout and the defaults.",
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "key",
+                  "module",
+                  "description",
+                  "declared_default"
+                ],
+                "type": "object"
+              }
+            ],
+            "description": "A feature flag a module declares, with its platform-wide rollout and your tenant's override."
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "kernel.flags.manage"
+      ],
+      "stability": "official",
+      "title": "Set tenant feature flag"
     },
     {
       "annotations": {

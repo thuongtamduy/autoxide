@@ -199,6 +199,7 @@ async fn chi_liet_ke_va_goi_duoc_tool_co_permission() {
             [
                 "kernel.navigation",
                 "kernel.current_tenant",
+                "kernel.list_my_feature_flags",
                 "kernel.list_approvals",
                 "kernel.decide_approval",
                 "notes.whoami",
@@ -212,6 +213,7 @@ async fn chi_liet_ke_va_goi_duoc_tool_co_permission() {
             [
                 "kernel.navigation",
                 "kernel.current_tenant",
+                "kernel.list_my_feature_flags",
                 "kernel.list_approvals",
                 "kernel.decide_approval",
                 "notes.whoami",
@@ -269,6 +271,7 @@ async fn endpoint_rieng_cua_module_chi_co_tool_cua_module() {
             [
                 "kernel.navigation",
                 "kernel.current_tenant",
+                "kernel.list_my_feature_flags",
                 "kernel.list_approvals",
                 "kernel.decide_approval",
             ]

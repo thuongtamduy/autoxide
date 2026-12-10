@@ -13,6 +13,8 @@ pub mod connections;
 pub mod doctor;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub mod find;
+#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
+pub(crate) mod flags;
 pub(crate) mod module_catalog;
 pub(crate) mod my_permissions;
 pub(crate) mod navigation;

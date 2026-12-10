@@ -384,6 +384,9 @@ async fn module_nhan_database_va_khai_route() {
                     "/domains/{id}/verify".to_owned(),
                     "/events/stream".to_owned(),
                     "/find".to_owned(),
+                    "/flags".to_owned(),
+                    "/flags/{key}".to_owned(),
+                    "/flags/{key}/tenant".to_owned(),
                     "/jobs".to_owned(),
                     "/jobs/{id}".to_owned(),
                     "/jobs/{id}/retry".to_owned(),
@@ -432,6 +435,7 @@ async fn module_nhan_database_va_khai_route() {
                 vec![],
                 vec![
                     "/can".to_owned(),
+                    "/feature-flags".to_owned(),
                     "/flags".to_owned(),
                     "/flags/{key}".to_owned(),
                     "/permissions".to_owned()
@@ -485,6 +489,9 @@ async fn module_thay_danh_muc_permission_cua_moi_module() {
                 "kernel.devtools.manage",
                 "kernel.devtools.read",
                 "kernel.domains.manage",
+                "kernel.flags.manage",
+                "kernel.flags.read",
+                "kernel.flags.rollout",
                 "kernel.jobs.manage",
                 "kernel.jobs.read",
                 "kernel.modules.read",

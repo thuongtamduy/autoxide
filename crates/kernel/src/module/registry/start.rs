@@ -73,6 +73,7 @@ impl Modules {
                 cross_tenant: module.manifest().cross_tenant,
                 org_settings: &self.org_settings,
                 entitlements: &self.entitlements,
+                flags: &self.flags,
                 counters: &mut counters,
                 sync_keep: self.sync_keep,
                 trash_keep: self.trash_keep,
