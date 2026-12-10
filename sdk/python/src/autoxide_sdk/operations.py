@@ -4968,7 +4968,8 @@ class Operations:
         Requires sign-in, and for each event the permission its module declares (see
         `stream_permission` in `GET /api/v1/kernel/modules`): the same permission as reading the record
         over REST. Only events of your tenant are sent; with a permission narrower than the whole
-        tenant you receive only the events you caused yourself. Events marked `stream_audience` also
+        tenant you receive only the events you caused yourself, and through an API key bound to an
+        organization unit only events about a unit of its branch. Events marked `stream_audience` also
         reach, without the permission, the users they name (e.g. the end user and the assigned agent of
         a conversation). Events marked `stream_recipient` (e.g. `notifications.inbox_received`) need no
         permission and reach only the person they are for: you receive your own, never anyone else's.
@@ -4979,13 +4980,15 @@ class Operations:
         Delivery is **at least once**: after a reconnect you may receive an event again — skip ids you
         already have. Reconnect with the `Last-Event-ID` header (browsers' `EventSource` does it for
         you) or `last_event_id` to receive what you missed; events are kept 7 days, and when the id is
-        older the stream sends `event: reset` first — reload your data over REST. The server closes a
-        stream after 30 minutes and when it shuts down; reconnect the same way. Every
-        `AUTOXIDE_EVENTS_RECHECK_SECONDS` (10 s by default) the server checks your credentials and
-        permissions again: when your token was revoked or your account locked, or you may receive none
-        of the named events any more, it closes the stream (reconnecting then answers 401 or 403);
-        when your permissions narrowed, it stops sending what you may no longer see. Disabled unless the
-        server sets `AUTOXIDE_EVENTS_STREAM=true`.
+        older — or is not an event you may see — the stream sends `event: reset` first: reload your
+        data over REST. The server closes a stream after 30 minutes and when it shuts down; reconnect
+        the same way. Every `AUTOXIDE_EVENTS_RECHECK_SECONDS` (10 s by default) the server checks your
+        credentials and permissions again: when your token was revoked or your account locked, or you
+        may receive none of the named events any more, it closes the stream (reconnecting then answers
+        401 or 403) without sending what was still waiting; when your permissions narrowed, it stops
+        sending what you may no longer see. When the server itself cannot check (database trouble), it
+        keeps your last permissions through at most two failed checks in a row and closes the stream at
+        the third. Disabled unless the server sets `AUTOXIDE_EVENTS_STREAM=true`.
         """
         return cast(
             'str',

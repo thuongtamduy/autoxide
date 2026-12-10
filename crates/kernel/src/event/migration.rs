@@ -14,6 +14,9 @@ pub(crate) fn create_table(plan: &mut Plan, module: &str) {
             .column(schema::pk_uuid("id"))
             .column(schema::string_len("name", 128))
             .column(schema::uuid_null("actor_user_id"))
+            // Người nhận của event chỉ tới một người (`EventInfo::to_recipient`), chép từ `recipient` của payload: luồng
+            // thời gian thực đọc bù tin của một người theo index, không quét hộp thư của cả khách.
+            .column(schema::uuid_null("recipient_user_id"))
             .column(schema::uuid_null("actor_api_key_id"))
             .column(schema::string_len_null("subject", 200))
             // JSON dạng chữ: chạy giống nhau trên SQLite và Postgres.
@@ -33,6 +36,11 @@ pub(crate) fn create_table(plan: &mut Plan, module: &str) {
             .column(schema::uuid_null("actor_access_id"))
             // `traceparent` (W3C) của request ghi event: lượt giao nối vào trace của request.
             .column(schema::string_len_null("traceparent", 64)),
+    );
+    // Luồng thời gian thực đọc bù tin riêng của một người (lọc khách + người nhận, theo thứ tự ID).
+    plan.create_index(
+        Index::new(format!("{table}_recipient_idx"))
+            .on(&table, ["tenant_id", "recipient_user_id", "id"]),
     );
     // Bộ phát tìm event chưa giao của mọi khách theo thời điểm được thử lại.
     plan.create_index(

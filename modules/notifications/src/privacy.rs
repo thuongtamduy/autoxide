@@ -88,12 +88,12 @@ impl NotificationsService {
     pub(crate) async fn erase_user(tenant: &TenantContext, user: Uuid) -> Result<(), Error> {
         let transaction = tenant.db().begin_write().await?;
         transaction.delete::<Inbox>().filter(Inbox::USER_ID.eq(user)).exec().await?;
-        // Event chỉ dành cho người nhận (`recipient` trong payload — chỉ luồng thời gian thực đọc). Bảng event không có
-        // cột người nhận: lọc theo tên event rồi theo ID trong payload (việc hiếm, chỉ khi xoá tài khoản).
+        // Event chỉ dành cho người nhận (chỉ luồng thời gian thực đọc): outbox chép `recipient` của payload vào cột
+        // `recipient_user_id` (có index cùng `tenant_id`).
         transaction
             .delete::<OwnEvent>()
             .filter(OwnEvent::NAME.is_in(crate::events::FOR_RECIPIENT.map(str::to_owned)))
-            .filter(OwnEvent::PAYLOAD.contains_verbatim(&user.to_string()))
+            .filter(OwnEvent::RECIPIENT_USER_ID.eq(Some(user)))
             .exec()
             .await?;
         transaction.delete::<Preference>().filter(Preference::USER_ID.eq(user)).exec().await?;

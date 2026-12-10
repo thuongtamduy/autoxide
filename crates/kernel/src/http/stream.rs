@@ -22,7 +22,7 @@ use utoipa_axum::routes;
 use crate::access::Principal;
 use crate::error::Error;
 use crate::event::StreamHub;
-use crate::event::stream::{Frame, disabled, parse_last_event_id};
+use crate::event::stream::{Frame, Holder, disabled, parse_last_event_id};
 use crate::tenancy::TenantContext;
 
 /// Sends `: ping` this often: so proxies do not close a "silent" connection and the client knows the
@@ -52,7 +52,8 @@ pub(crate) struct StreamQuery {
 /// Requires sign-in, and for each event the permission its module declares (see
 /// `stream_permission` in `GET /api/v1/kernel/modules`): the same permission as reading the record
 /// over REST. Only events of your tenant are sent; with a permission narrower than the whole
-/// tenant you receive only the events you caused yourself. Events marked `stream_audience` also
+/// tenant you receive only the events you caused yourself, and through an API key bound to an
+/// organization unit only events about a unit of its branch. Events marked `stream_audience` also
 /// reach, without the permission, the users they name (e.g. the end user and the assigned agent of
 /// a conversation). Events marked `stream_recipient` (e.g. `notifications.inbox_received`) need no
 /// permission and reach only the person they are for: you receive your own, never anyone else's.
@@ -63,13 +64,15 @@ pub(crate) struct StreamQuery {
 /// Delivery is **at least once**: after a reconnect you may receive an event again — skip ids you
 /// already have. Reconnect with the `Last-Event-ID` header (browsers' `EventSource` does it for
 /// you) or `last_event_id` to receive what you missed; events are kept 7 days, and when the id is
-/// older the stream sends `event: reset` first — reload your data over REST. The server closes a
-/// stream after 30 minutes and when it shuts down; reconnect the same way. Every
-/// `AUTOXIDE_EVENTS_RECHECK_SECONDS` (10 s by default) the server checks your credentials and
-/// permissions again: when your token was revoked or your account locked, or you may receive none
-/// of the named events any more, it closes the stream (reconnecting then answers 401 or 403);
-/// when your permissions narrowed, it stops sending what you may no longer see. Disabled unless the
-/// server sets `AUTOXIDE_EVENTS_STREAM=true`.
+/// older — or is not an event you may see — the stream sends `event: reset` first: reload your
+/// data over REST. The server closes a stream after 30 minutes and when it shuts down; reconnect
+/// the same way. Every `AUTOXIDE_EVENTS_RECHECK_SECONDS` (10 s by default) the server checks your
+/// credentials and permissions again: when your token was revoked or your account locked, or you
+/// may receive none of the named events any more, it closes the stream (reconnecting then answers
+/// 401 or 403) without sending what was still waiting; when your permissions narrowed, it stops
+/// sending what you may no longer see. When the server itself cannot check (database trouble), it
+/// keeps your last permissions through at most two failed checks in a row and closes the stream at
+/// the third. Disabled unless the server sets `AUTOXIDE_EVENTS_STREAM=true`.
 #[utoipa::path(
     get,
     path = "/events/stream",
@@ -87,7 +90,7 @@ pub(crate) struct StreamQuery {
         (status = 403, description = "You may not receive an event you named (code `permission_denied`, naming the permission), or any of them.", body = crate::response::Problem),
         (status = 404, description = "Streaming is disabled on this server; code `kernel.stream_disabled`.", body = crate::response::Problem),
         (status = 422, description = "An event does not exist or is not streamable (code `kernel.stream_unknown_event`), or `names` / `last_event_id` is invalid (see `errors`).", body = crate::response::Problem),
-        (status = 429, description = "Too many streams are open (per user, per tenant or on this server); code `kernel.stream_too_many`.", body = crate::response::Problem),
+        (status = 429, description = "Too many streams are open (for you or this API key, for your tenant, or on this server — end users and staff have separate limits); code `kernel.stream_too_many`.", body = crate::response::Problem),
         (status = 503, description = "The server is shutting down; connect again; code `shutting_down`.", body = crate::response::Problem),
     )
 )]
@@ -101,7 +104,7 @@ async fn stream_events(
     if !hub.enabled() {
         return Err(disabled());
     }
-    let filter = hub.filter(&tenant, &principal, &query.names)?;
+    let filter = hub.filter(&tenant, &principal, &query.names).await?;
     let headers = &parts.headers;
     let header = headers.get("last-event-id").and_then(|value| value.to_str().ok());
     let last = header
@@ -110,7 +113,7 @@ async fn stream_events(
         .map(parse_last_event_id)
         .transpose()?;
     let recheck = recheck(hub.clone(), tenant.clone(), parts.clone(), query.names.clone());
-    let receiver = hub.open(&tenant, filter, last, recheck)?;
+    let receiver = hub.open(&tenant, Holder::of(&principal), filter, last, recheck)?;
     // Khung đầu tiên đặt `retry:`; mỗi event một khung `id` / `event` / `data`.
     let first =
         futures_util::stream::once(async { Ok(Event::default().retry(RETRY).comment("open")) });
@@ -140,7 +143,7 @@ fn recheck(
             (hub.clone(), tenant.clone(), parts.clone(), names.clone());
         Box::pin(async move {
             let principal = crate::tenancy::request::authenticate_again(&parts).await?;
-            hub.filter(&tenant, &principal, &names)
+            hub.filter(&tenant, &principal, &names).await
         })
     })
 }

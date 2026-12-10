@@ -530,6 +530,31 @@ async fn insert_late(server: &Server, id: Uuid, title: &str) {
     tenant.database().write().execute(&insert).await.unwrap();
 }
 
+/// Khách khác ghi một đợt event lớn (vượt bộ phát và trần đọc bù cũ): event của khách mình ghi ngay sau đó vẫn tới —
+/// không mất im lặng, không phải `reset` — vì poller đọc hết đợt và kết nối tụt hậu chỉ đọc bù quãng ngắn của khách
+/// mình.
+#[tokio::test]
+async fn dot_bung_cua_khach_khac_khong_lam_mat_event() {
+    TestDatabase::run(async |test| {
+        let server = server(test, &[]).await;
+        let (_, mut bob) = server.open("bob", "names=notes.*", None).await;
+        let other = server.app.tenant("other").await.unwrap();
+        let transaction = other.db().begin_write().await.unwrap();
+        for index in 0..10_050 {
+            let event = NoteCreated { title: format!("burst {index}") };
+            let actor = Actor::user(Uuid::from_u128(0xe7e));
+            server.outbox.record(&transaction, &other, actor, None, &event).await.unwrap();
+        }
+        transaction.commit().await.unwrap();
+        server.note("after the burst").await;
+        let frame = bob.next(Duration::from_secs(15)).await.expect("an event");
+        assert_eq!(frame.event.as_deref(), Some("notes.note_created"), "{frame:?}");
+        assert_eq!(frame.data["payload"]["title"], "after the burst");
+    })
+    .await
+    .unwrap();
+}
+
 /// Ghi qua máy chủ A, đọc stream ở máy chủ B: hub đọc từ bảng event, không từ bộ nhớ của A.
 #[tokio::test]
 async fn hai_may_chu_chung_database() {

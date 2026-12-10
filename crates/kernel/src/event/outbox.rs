@@ -178,24 +178,29 @@ impl Outbox {
                 E::NAME
             )));
         }
-        // Như trên: event chỉ tới người nhận mà payload không nêu `recipient` thì luồng không gửi được cho ai.
-        if self.recipient_events.contains(&E::NAME)
-            && serde_json::from_str::<serde_json::Value>(&payload)
+        // Như trên: event chỉ tới người nhận mà payload không nêu `recipient` thì luồng không gửi được cho ai. Người
+        // nhận chép vào cột riêng (có index) để luồng đọc tin của một người không phải quét payload của cả khách.
+        let recipient = if self.recipient_events.contains(&E::NAME) {
+            let recipient = serde_json::from_str::<serde_json::Value>(&payload)
                 .ok()
-                .and_then(|value| recipient_of(&value))
-                .is_none()
-        {
-            return Err(Error::internal(format!(
-                "event `{}` is declared `to_recipient` but its payload names no `recipient` (a user id)",
-                E::NAME
-            )));
-        }
+                .and_then(|value| recipient_of(&value));
+            if recipient.is_none() {
+                return Err(Error::internal(format!(
+                    "event `{}` is declared `to_recipient` but its payload names no `recipient` (a user id)",
+                    E::NAME
+                )));
+            }
+            recipient
+        } else {
+            None
+        };
         let now = Timestamp::now();
         let mut columns = vec![
             Alias::new("tenant_id"),
             Alias::new("id"),
             Alias::new("name"),
             Alias::new("actor_user_id"),
+            Alias::new("recipient_user_id"),
             Alias::new("actor_api_key_id"),
             Alias::new("actor_kind"),
             Alias::new("actor_access"),
@@ -211,6 +216,7 @@ impl Outbox {
             fixed.unwrap_or_else(Uuid::now_v7).into(),
             E::NAME.into(),
             actor.user_id.into(),
+            recipient.into(),
             actor.api_key_id.into(),
             actor.kind().into(),
             actor.access.as_str().into(),

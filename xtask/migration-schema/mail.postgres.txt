@@ -31,6 +31,7 @@
     column id uuid NOT NULL
     column name character varying(128) NOT NULL
     column actor_user_id uuid NULL
+    column recipient_user_id uuid NULL
     column actor_api_key_id uuid NULL
     column subject character varying(200) NULL
     column payload text NOT NULL
@@ -47,6 +48,7 @@
     column traceparent character varying(64) NULL
     UNIQUE index (auto) (id)
     index mail_events_pending_sweep_idx (delivered_at, failed_at, next_attempt_at)
+    index mail_events_recipient_idx (tenant_id, recipient_user_id, id)
 + table mail_jobs
     column tenant_id uuid NOT NULL
     column id uuid NOT NULL
