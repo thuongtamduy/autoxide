@@ -542,8 +542,8 @@ mod tests {
         Arc::new(BTreeMap::from([("lab.beta".to_owned(), true)]))
     }
 
-    /// Ghi của một khách chỉ chặn lần đọc đang dở của CHÍNH khách đó: lần đọc của khách khác và trạng thái toàn hệ thống
-    /// vẫn được lưu vào cache; ghi toàn hệ thống không chặn lần đọc của khách.
+    // Ghi của một khách chỉ chặn lần đọc đang dở của CHÍNH khách đó: lần đọc của khách khác và trạng thái toàn hệ thống
+    // vẫn được lưu vào cache; ghi toàn hệ thống không chặn lần đọc của khách.
     #[test]
     fn ghi_mot_khach_khong_lam_cac_khach_khac_doc_lai() {
         let cache = cache();
