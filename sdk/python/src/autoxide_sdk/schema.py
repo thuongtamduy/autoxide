@@ -3564,6 +3564,10 @@ class ModuleEvent(TypedDict):
     #: the event is not streamed.
     stream_permission: NotRequired[str | None]
 
+    #: The event is meant for one person (e.g. a notification arriving in their inbox): the stream sends it to
+    #: that person alone, with no permission needed, and it is neither audited nor sent to webhooks.
+    stream_recipient: NotRequired[bool]
+
 
 class ModuleFeature(TypedDict):
     """A feature a plan can turn on or off."""
