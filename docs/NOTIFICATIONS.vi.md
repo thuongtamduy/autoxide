@@ -133,6 +133,25 @@ Tool MCP: `notifications.list_kinds`, `notifications.send_notification`, `notifi
 `notifications.get_template_schema`,
 `notifications.preview_template`, `notifications.update_template_draft`.
 
+## Thông báo dựng sẵn
+
+Module nghe event của các module chính thức khác và tự gửi những tin sau, chỉ trong khách của event. Event giao lại
+không bao giờ sinh tin thứ hai.
+
+| Event | Loại | Ai nhận | Kênh |
+|---|---|---|---|
+| `kernel.job_finished` | `notifications.job_finished` | người yêu cầu job | trong ứng dụng |
+| `auth.emergency_sign_in` | `notifications.emergency_sign_in` | mọi admin của khách | trong ứng dụng, email |
+| `auth.password_changed` | `notifications.password_changed` | chủ tài khoản (bỏ qua khi tài khoản đã xoá) | email |
+| `auth.support_access_requested` | `notifications.support_access_requested` | mọi admin của khách (một lần mỗi yêu cầu) | trong ứng dụng, email |
+| `privacy.request_deadline` | `notifications.privacy_request_due_soon` / `_overdue` | mọi admin của khách | trong ứng dụng, email |
+| `privacy.breach_deadline` | `notifications.privacy_breach_due_soon` / `_overdue` | mọi admin của khách | trong ứng dụng, email |
+
+Trừ `job_finished`, mọi loại trên thuộc nhóm `security`: không tắt được, không bị giới hạn số tin mỗi giờ, không bị
+giờ yên lặng giữ lại, để không lỡ hạn luật định hay yêu cầu truy cập. Mail đổi mật khẩu không mang token hay mật khẩu.
+"Mọi admin" là người dùng đang hoạt động giữ role `admin` (mọi permission), nên có cả `privacy.*` và
+`auth.support_access.approve`; người chỉ giữ các permission đó mà không là admin chưa nhận được.
+
 ## Mẫu do khách tự soạn
 
 Khách tự soạn mẫu cho từng loại, kênh và ngôn ngữ, theo cú pháp của bộ dựng mẫu dùng chung: `{{ code }}`,

@@ -1,0 +1,377 @@
+//! Tin cho event của `auth` và `privacy` (module giả chỉ khai event): đổi mật khẩu → mail bảo mật tới chính chủ, tài
+//! khoản đã xoá thì bỏ qua; hạn yêu cầu chủ thể dữ liệu / báo vi phạm → quản trị viên của đúng khách nhận (không sang
+//! khách khác); nhân sự xin vào dữ liệu → quản trị viên nhận một tin mỗi yêu cầu. Event giao lại không sinh tin thứ hai.
+//! Chạy trên SQLite và Postgres.
+
+use super::*;
+
+use autoxide_kernel::event::{Actor, Delivered, Event, EventInfo, Outbox};
+
+use crate::listeners;
+use crate::service::NotificationsService;
+use autoxide_kernel::module::{Manifest, Module};
+
+/// Module giả `name`: chỉ khai `events` và bảng event của nó.
+struct Emitter {
+    name: &'static str,
+    events: Vec<EventInfo>,
+}
+
+impl Module for Emitter {
+    fn manifest(&self) -> Manifest {
+        let name = self.name;
+        Manifest::new(name, "").events(self.events.clone()).migrations(move || {
+            vec![autoxide_testkit::migration(
+                "m0001_events",
+                move |plan| {
+                    autoxide_kernel::migration::helper_tables(
+                        plan,
+                        name,
+                        &[autoxide_kernel::migration::HelperTable::Events],
+                    );
+                },
+                move |plan| {
+                    autoxide_kernel::migration::drop_helper_tables(
+                        plan,
+                        name,
+                        &[autoxide_kernel::migration::HelperTable::Events],
+                    );
+                },
+            )]
+        })
+    }
+}
+
+fn auth() -> Emitter {
+    Emitter {
+        name: "auth",
+        events: vec![
+            EventInfo::new("auth.password_changed", "A user's password was changed.")
+                .about_tenant(),
+            EventInfo::new("auth.support_access_requested", "Platform staff asked to enter.")
+                .about_tenant(),
+        ],
+    }
+}
+
+fn privacy() -> Emitter {
+    Emitter {
+        name: "privacy",
+        events: vec![
+            EventInfo::new("privacy.request_deadline", "A request deadline.").about_tenant(),
+            EventInfo::new("privacy.breach_deadline", "A breach deadline.").about_tenant(),
+        ],
+    }
+}
+
+/// Payload tuỳ ý dưới tên `NAME`.
+#[derive(serde::Serialize)]
+#[serde(transparent)]
+struct Raw<const N: usize>(Value);
+
+impl Event for Raw<0> {
+    const NAME: &'static str = "auth.password_changed";
+}
+impl Event for Raw<1> {
+    const NAME: &'static str = "auth.support_access_requested";
+}
+impl Event for Raw<2> {
+    const NAME: &'static str = "privacy.request_deadline";
+}
+impl Event for Raw<3> {
+    const NAME: &'static str = "privacy.breach_deadline";
+}
+
+/// Người dùng giả theo từng khách: quản trị viên là người có email bắt đầu bằng `admin`.
+struct Directory(HashMap<TenantId, Vec<User>>);
+
+#[autoxide_kernel::async_trait]
+impl Users for Directory {
+    async fn find(&self, tenant: &TenantContext, id: Uuid) -> Result<Option<User>, Error> {
+        Ok(self.0.get(&tenant.id()).and_then(|users| users.iter().find(|u| u.id == id)).cloned())
+    }
+}
+
+#[autoxide_kernel::async_trait]
+impl TenantAdmins for Directory {
+    async fn admins(&self, tenant: &TenantContext) -> Result<Vec<User>, Error> {
+        Ok(self
+            .0
+            .get(&tenant.id())
+            .map(|users| users.iter().filter(|u| u.email.starts_with("admin")).cloned().collect())
+            .unwrap_or_default())
+    }
+}
+
+struct Setup {
+    app: TestApp,
+    mails: Arc<FakeMailer>,
+}
+
+/// Khách mặc định: quản trị viên 1, người thường 2 (Alice); khách `other`: quản trị viên 11.
+async fn setup(test: &TestDatabase) -> Setup {
+    let mails = Arc::new(FakeMailer::new());
+    let mailer: Arc<dyn Mailer> = mails.clone();
+    // Danh bạ tra theo ID khách, mà ID khách `other` chỉ có sau khi app dựng xong: điền sau, qua một ô dùng chung.
+    let directory = Arc::new(std::sync::RwLock::new(HashMap::new()));
+    let shared = Shared(directory.clone());
+    let users: Arc<dyn Users> = Arc::new(shared.clone());
+    let admins: Arc<dyn TenantAdmins> = Arc::new(shared);
+    let app = TestApp::builder(test)
+        .tenant("other")
+        .user("admin", 1, &[])
+        .user("alice", 2, &[])
+        .user_in("other", "admin-other", 11, &[])
+        .provide::<dyn Users>(users)
+        .provide::<dyn TenantAdmins>(admins)
+        .provide::<dyn Mailer>(mailer)
+        .module(auth())
+        .module(crate::module())
+        .module(privacy())
+        .build()
+        .await
+        .unwrap();
+    let other = app.tenant("other").await.unwrap();
+    let mut map = directory.write().unwrap();
+    map.insert(
+        app.default_tenant().id(),
+        vec![user(1, "admin@example.com"), user(2, "alice@example.com")],
+    );
+    map.insert(other.id(), vec![user(11, "admin-other@example.com")]);
+    drop(map);
+    Setup { app, mails }
+}
+
+/// Danh bạ dùng chung, điền sau khi app dựng xong.
+#[derive(Clone)]
+struct Shared(Arc<std::sync::RwLock<HashMap<TenantId, Vec<User>>>>);
+
+impl Shared {
+    fn now(&self) -> Directory {
+        Directory(self.0.read().unwrap().clone())
+    }
+}
+
+#[autoxide_kernel::async_trait]
+impl Users for Shared {
+    async fn find(&self, tenant: &TenantContext, id: Uuid) -> Result<Option<User>, Error> {
+        self.now().find(tenant, id).await
+    }
+}
+
+#[autoxide_kernel::async_trait]
+impl TenantAdmins for Shared {
+    async fn admins(&self, tenant: &TenantContext) -> Result<Vec<User>, Error> {
+        self.now().admins(tenant).await
+    }
+}
+
+async fn record<E: Event + serde::Serialize>(
+    tenant: &TenantContext,
+    module: &'static str,
+    subject: Option<String>,
+    event: &E,
+) {
+    let outbox = Outbox::standalone(module, []);
+    let transaction = tenant.db().begin_write().await.unwrap();
+    outbox.record(&transaction, tenant, Actor::system(), subject, event).await.unwrap();
+    transaction.commit().await.unwrap();
+}
+
+/// Giao mọi event rồi chạy job gửi.
+async fn deliver(app: &TestApp) {
+    let dispatcher = app.modules().dispatcher().unwrap();
+    while dispatcher.run_once().await.unwrap() > 0 {}
+    run_jobs(app).await;
+}
+
+/// Giao lại đúng một event (cùng ID) hai lần thẳng vào listener, như khi bộ phát giao lại sau khi máy chết giữa chừng.
+async fn twice(app: &TestApp, event: &Delivered) {
+    use autoxide_kernel::event::EventHandler;
+    let service = app.api::<NotificationsService>().unwrap();
+    let handler: Box<dyn EventHandler> = match event.name.as_str() {
+        "auth.password_changed" => Box::new(listeners::PasswordChangedListener(service)),
+        "auth.support_access_requested" => Box::new(listeners::SupportRequestListener(service)),
+        _ => Box::new(listeners::PrivacyDeadlineListener(service)),
+    };
+    handler.handle(event).await.unwrap();
+    handler.handle(event).await.unwrap();
+    run_jobs(app).await;
+}
+
+async fn inbox(app: &TestApp, who: &str) -> Vec<Value> {
+    let (status, inbox) = call(app, "GET", "/me/inbox", who, None).await;
+    assert_eq!(status, StatusCode::OK, "{inbox}");
+    inbox["data"].as_array().unwrap().clone()
+}
+
+fn mails_to(mails: &FakeMailer, to: &str) -> Vec<autoxide_kernel::unstable::mail::Mail> {
+    mails.sent().into_iter().filter(|mail| mail.to == to).collect()
+}
+
+#[tokio::test]
+async fn doi_mat_khau_gui_mail_bao_mat_cho_chinh_chu() {
+    TestDatabase::run(async |test| {
+        let Setup { app, mails } = setup(test).await;
+        let tenant = app.default_tenant();
+        let alice = Uuid::from_u128(2);
+        record(&tenant, "auth", Some(format!("auth.user:{alice}")), &Raw::<0>(json!({}))).await;
+        // Tài khoản đã xoá (không còn trong danh bạ): bỏ qua, không lỗi.
+        let gone = Uuid::from_u128(77);
+        record(&tenant, "auth", Some(format!("auth.user:{gone}")), &Raw::<0>(json!({}))).await;
+        deliver(&app).await;
+
+        let sent = mails_to(&mails, "alice@example.com");
+        assert_eq!(sent.len(), 1, "{:?}", mails.sent());
+        assert_eq!(sent[0].subject, "Your password was changed");
+        assert!(sent[0].text.contains("alice@example.com"), "{}", sent[0].text);
+        assert!(sent[0].text.contains("Forgot password"), "{}", sent[0].text);
+        assert_eq!(mails.sent().len(), 1, "only the owner gets it: {:?}", mails.sent());
+        // Chỉ email: không vào hộp thư.
+        assert!(inbox(&app, "alice").await.is_empty());
+
+        // Cùng một event giao hai lần: một mail.
+        let event = Delivered::new(tenant.clone(), "auth", "auth.password_changed", json!({}))
+            .subject(Some(format!("auth.user:{alice}")));
+        twice(&app, &event).await;
+        assert_eq!(mails.sent().len(), 2, "one more mail for the new event only: {:?}", mails.sent());
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn han_privacy_bao_quan_tri_vien_dung_khach() {
+    TestDatabase::run(async |test| {
+        let Setup { app, mails } = setup(test).await;
+        let tenant = app.default_tenant();
+        let (request, breach) = (Uuid::now_v7(), Uuid::now_v7());
+        let due = "2026-12-12T08:30:00Z";
+        record(
+            &tenant,
+            "privacy",
+            Some(format!("privacy.request:{request}")),
+            &Raw::<2>(json!({"id": request, "due_at": due, "overdue": true})),
+        )
+        .await;
+        record(
+            &tenant,
+            "privacy",
+            Some(format!("privacy.breach:{breach}")),
+            &Raw::<3>(json!({"id": breach, "due_at": due, "overdue": false})),
+        )
+        .await;
+        deliver(&app).await;
+
+        let rows = inbox(&app, "admin").await;
+        assert_eq!(rows.len(), 2, "{rows:?}");
+        let titles: Vec<&str> = rows.iter().filter_map(|row| row["title"].as_str()).collect();
+        assert!(titles.contains(&"A data subject request is overdue"), "{titles:?}");
+        assert!(titles.contains(&"A personal data breach must be reported soon"), "{titles:?}");
+        for row in &rows {
+            assert_eq!(row["reason"], "role", "{row}");
+            assert_eq!(row["category"], "security", "{row}");
+            assert!(row["body"].as_str().unwrap().contains("2026-12-12 08:30"), "{row}");
+        }
+        assert!(
+            rows.iter().any(|row| row["body"].as_str().unwrap().contains(&request.to_string()))
+        );
+        assert!(rows.iter().any(|row| row["body"].as_str().unwrap().contains(&breach.to_string())));
+        assert_eq!(mails_to(&mails, "admin@example.com").len(), 2);
+        // Không phải quản trị viên, và quản trị viên khách khác: không nhận.
+        assert!(inbox(&app, "alice").await.is_empty());
+        assert!(inbox(&app, "admin-other").await.is_empty());
+        assert!(mails_to(&mails, "admin-other@example.com").is_empty());
+        assert!(mails_to(&mails, "alice@example.com").is_empty());
+
+        // Cùng một event giao hai lần: một tin mỗi kênh.
+        let event = Delivered::new(
+            tenant.clone(),
+            "privacy",
+            "privacy.request_deadline",
+            json!({"id": request, "due_at": due, "overdue": false}),
+        );
+        twice(&app, &event).await;
+        assert_eq!(inbox(&app, "admin").await.len(), 3, "delivered twice: one new item");
+        assert_eq!(mails_to(&mails, "admin@example.com").len(), 3);
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn han_privacy_cua_khach_khac_chi_toi_khach_do() {
+    TestDatabase::run(async |test| {
+        let Setup { app, mails } = setup(test).await;
+        let other = app.tenant("other").await.unwrap();
+        let request = Uuid::now_v7();
+        record(
+            &other,
+            "privacy",
+            None,
+            &Raw::<2>(json!({"id": request, "due_at": "2026-12-12T08:30:00Z", "overdue": false})),
+        )
+        .await;
+        deliver(&app).await;
+
+        let rows = inbox(&app, "admin-other").await;
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!(rows[0]["title"], "A data subject request is due soon");
+        assert_eq!(mails_to(&mails, "admin-other@example.com").len(), 1);
+        assert!(inbox(&app, "admin").await.is_empty());
+        assert!(mails_to(&mails, "admin@example.com").is_empty());
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn yeu_cau_ho_tro_bao_quan_tri_vien_mot_lan_moi_yeu_cau() {
+    TestDatabase::run(async |test| {
+        let Setup { app, mails } = setup(test).await;
+        let tenant = app.default_tenant();
+        let request = Uuid::now_v7();
+        let payload = json!({"after": {
+            "request_id": request,
+            "staff_user_id": Uuid::now_v7(),
+            "staff_name": "Sam Support",
+            "role_id": Uuid::now_v7(),
+            "scope": "read",
+            "hours": 4,
+            "reason": "Customer reported a broken invoice",
+            "ticket_reference": "T-42",
+            "expires_at": "2026-12-11T09:00:00Z",
+        }});
+        // `auth` có thể ghi event hai lần cho cùng một yêu cầu (hai ID event khác nhau).
+        record(&tenant, "auth", None, &Raw::<1>(payload.clone())).await;
+        record(&tenant, "auth", None, &Raw::<1>(payload)).await;
+        deliver(&app).await;
+
+        let rows = inbox(&app, "admin").await;
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!(rows[0]["title"], "Platform support asks to enter your workspace");
+        assert_eq!(rows[0]["reason"], "role");
+        let body = rows[0]["body"].as_str().unwrap();
+        for part in
+            ["Sam Support", "`read`", "4 hours", "broken invoice", "T-42", "2026-12-11 09:00"]
+        {
+            assert!(body.contains(part), "{part}: {body}");
+        }
+        assert_eq!(mails_to(&mails, "admin@example.com").len(), 1);
+        assert!(inbox(&app, "alice").await.is_empty());
+        assert!(inbox(&app, "admin-other").await.is_empty());
+
+        // Giao lại cùng event: vẫn một tin.
+        let event = Delivered::new(
+            tenant.clone(),
+            "auth",
+            "auth.support_access_requested",
+            json!({"after": {"request_id": request, "staff_name": "Sam Support"}}),
+        );
+        twice(&app, &event).await;
+        assert_eq!(inbox(&app, "admin").await.len(), 1);
+        assert_eq!(mails_to(&mails, "admin@example.com").len(), 1);
+    })
+    .await
+    .unwrap();
+}

@@ -198,8 +198,8 @@ Give a user a role as **eligible** (`eligible_role_ids` in the membership): it g
 - Ends by itself: the permission drops at `expires_at` on the next request; the job `auth.role_activation_sweep`
   (every 5 minutes) records it. `DELETE /me/role-activations/{id}` ends it early.
 - **Emergency account**: `PUT /users/{id}/emergency` (`auth.users.manage`, step-up) marks a staff account that
-  holds `admin` at the root; each sign-in writes `auth.emergency_sign_in`. The code only writes the event;
-  telling every admin needs a listener (see "Not built yet").
+  holds `admin` at the root; each sign-in writes `auth.emergency_sign_in`, and the `notifications` module tells
+  every admin of the tenant (in-app and email).
 
 ### Conflicting permissions and the approvals inbox
 
@@ -343,8 +343,9 @@ up a code).
   OpenID AuthZEN endpoint, `on_behalf_of` for agents, a permission-decision cache and the
   `access_denied_total` metric (none planned yet). `POST /api/v1/me/can` exists but explains only
   `missing_permission`, module off, plan and quota.
-- `Autoxide-View-As` response header, dropping `secret` fields in view-as, notifying the viewed user or the
-  tenant's admins of a support request or an emergency sign-in (the events exist; no listener yet).
+- `Autoxide-View-As` response header, dropping `secret` fields in view-as, notifying the viewed user when
+  someone views as them. (A support access request and an emergency sign-in are told to the tenant's admins by the
+  `notifications` module.)
 - Request-log columns tying a row to a support grant or view-as session; `GET /support-access/{id}/requests`.
 - A `read_financial` permission (no module declares one).
 

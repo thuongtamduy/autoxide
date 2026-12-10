@@ -1,0 +1,138 @@
+//! Tin cho event của module khác mà người nhận phải biết dù không mở ứng dụng:
+//!
+//! - `auth.password_changed`: mail bảo mật tới chính chủ tài khoản.
+//! - `privacy.request_deadline`, `privacy.breach_deadline`: nhắc hạn luật định tới người quản trị dữ liệu cá nhân.
+//! - `auth.support_access_requested`: nhân sự nền tảng xin vào dữ liệu của khách, báo người duyệt được.
+//!
+//! Mỗi tin gửi trong đúng khách của event (`event.tenant`), không bao giờ sang khách khác. Event giao lại thì
+//! `dedupe_key` (ID của event, hay ID yêu cầu hỗ trợ — kèm người nhận) chặn tin thứ hai.
+//!
+//! Người nhận "theo quyền": `auth` chưa công bố trait tra người giữ một permission, nên tạm gửi mọi quản trị viên của
+//! khách (`Recipient::TenantAdmins` — người giữ role mang mọi permission, nên có cả `privacy.*` và quyền duyệt hỗ trợ).
+//! Người chỉ giữ permission riêng mà không là quản trị viên chưa nhận được.
+
+use std::sync::Arc;
+
+use autoxide_kernel::error::Error;
+use autoxide_kernel::event::{Delivered, EventHandler};
+use autoxide_kernel::time::Timestamp;
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use crate::api::{Notification, NotificationKind, Reason, Recipient};
+use crate::registry;
+use crate::service::NotificationsService;
+
+/// Event của module `auth`: mật khẩu của một tài khoản vừa đổi (`subject` = `auth.user:<id>`).
+pub(crate) const PASSWORD_CHANGED: &str = "auth.password_changed";
+/// Event của module `auth`: nhân sự nền tảng xin vào dữ liệu của khách.
+pub(crate) const SUPPORT_ACCESS_REQUESTED: &str = "auth.support_access_requested";
+/// Event của module `privacy`: yêu cầu của chủ thể dữ liệu sắp / đã quá hạn.
+pub(crate) const REQUEST_DEADLINE: &str = "privacy.request_deadline";
+/// Event của module `privacy`: việc báo vi phạm dữ liệu cá nhân sắp / đã quá hạn.
+pub(crate) const BREACH_DEADLINE: &str = "privacy.breach_deadline";
+
+/// Mốc thời gian trong payload (RFC 3339) viết cho người đọc: `2026-12-10 08:00` (UTC); đọc không được thì để nguyên.
+fn readable(value: &Value) -> String {
+    let raw = value.as_str().unwrap_or_default();
+    Timestamp::parse_rfc3339(raw).map_or_else(|_| raw.to_owned(), |at| at.format("%Y-%m-%d %H:%M"))
+}
+
+/// Mật khẩu đổi: mail bảo mật tới chính chủ tài khoản (kể cả khi quản trị viên đặt lại giúp). Tài khoản đã xoá
+/// (không còn tìm thấy) thì bỏ qua; tài khoản bị khoá không có địa chỉ mail nên không gửi.
+pub(crate) struct PasswordChangedListener(pub Arc<NotificationsService>);
+
+#[autoxide_kernel::async_trait]
+impl EventHandler for PasswordChangedListener {
+    async fn handle(&self, event: &Delivered) -> Result<(), Error> {
+        let Some(user) = event
+            .subject
+            .as_deref()
+            .and_then(|subject| subject.strip_prefix("auth.user:"))
+            .and_then(|id| id.parse::<Uuid>().ok())
+        else {
+            return Ok(());
+        };
+        let Some(users) = &self.0.users else {
+            return Ok(());
+        };
+        let Some(account) = users.find(&event.tenant, user).await? else {
+            return Ok(());
+        };
+        let notification = Notification::new(
+            registry::PASSWORD_CHANGED.key(),
+            Recipient::User(user),
+            json!({
+                "account": account.email,
+                "changed_at": event.occurred_at.format("%Y-%m-%d %H:%M"),
+            }),
+            format!("password_changed:{}", event.id),
+        );
+        self.0.notify(&event.tenant, notification).await?;
+        Ok(())
+    }
+}
+
+/// Hạn của module `privacy` sắp tới / đã qua: mỗi quản trị viên của khách nhận một tin (trong ứng dụng và email).
+pub(crate) struct PrivacyDeadlineListener(pub Arc<NotificationsService>);
+
+#[autoxide_kernel::async_trait]
+impl EventHandler for PrivacyDeadlineListener {
+    async fn handle(&self, event: &Delivered) -> Result<(), Error> {
+        let payload = &event.payload;
+        let overdue = payload["overdue"].as_bool().unwrap_or(false);
+        let (kind, field): (NotificationKind, &str) = match (event.name.as_str(), overdue) {
+            (REQUEST_DEADLINE, false) => (registry::PRIVACY_REQUEST_DUE_SOON, "request"),
+            (REQUEST_DEADLINE, true) => (registry::PRIVACY_REQUEST_OVERDUE, "request"),
+            (BREACH_DEADLINE, false) => (registry::PRIVACY_BREACH_DUE_SOON, "breach"),
+            (BREACH_DEADLINE, true) => (registry::PRIVACY_BREACH_OVERDUE, "breach"),
+            _ => return Ok(()),
+        };
+        let mut params = serde_json::Map::new();
+        params.insert("due_at".to_owned(), json!(readable(&payload["due_at"])));
+        params.insert(field.to_owned(), payload["id"].clone());
+        let notification = Notification::new(
+            kind.key(),
+            Recipient::TenantAdmins,
+            Value::Object(params),
+            format!("{}:{}", event.name, event.id),
+        )
+        .reason(Reason::Role);
+        self.0.notify(&event.tenant, notification).await?;
+        Ok(())
+    }
+}
+
+/// Nhân sự nền tảng xin vào dữ liệu của khách: mỗi quản trị viên của khách (duyệt được) nhận một tin. Khoá chống trùng
+/// theo ID yêu cầu, không theo ID event: `auth` có thể ghi event này hai lần cho cùng một yêu cầu (job mở yêu cầu duyệt
+/// chạy lại giữa hai transaction).
+pub(crate) struct SupportRequestListener(pub Arc<NotificationsService>);
+
+#[autoxide_kernel::async_trait]
+impl EventHandler for SupportRequestListener {
+    async fn handle(&self, event: &Delivered) -> Result<(), Error> {
+        let request = &event.payload["after"];
+        let key = request["request_id"]
+            .as_str()
+            .and_then(|id| id.parse::<Uuid>().ok())
+            .map_or_else(|| event.id.to_string(), |id| id.to_string());
+        let text = |field: &str| request[field].as_str().unwrap_or_default().to_owned();
+        let ticket = request["ticket_reference"].as_str().filter(|ticket| !ticket.is_empty());
+        let notification = Notification::new(
+            registry::SUPPORT_ACCESS_REQUESTED.key(),
+            Recipient::TenantAdmins,
+            json!({
+                "staff": text("staff_name"),
+                "scope": text("scope"),
+                "hours": request["hours"].as_i64().unwrap_or_default(),
+                "reason": text("reason"),
+                "ticket": ticket.unwrap_or("-"),
+                "expires_at": readable(&request["expires_at"]),
+            }),
+            format!("support_access_requested:{key}"),
+        )
+        .reason(Reason::Role);
+        self.0.notify(&event.tenant, notification).await?;
+        Ok(())
+    }
+}
