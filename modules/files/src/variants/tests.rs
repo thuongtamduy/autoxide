@@ -118,6 +118,18 @@ async fn dung_tai_va_xoa_anh_thu_nho() {
         let small = app.get(&url).send().await.unwrap();
         assert_eq!(image::load_from_memory(small.body()).unwrap().width(), 64);
 
+        // Tool MCP gọi cùng service.
+        let mcp = app.mcp("ada").await.unwrap();
+        let listed = mcp
+            .call_tool(autoxide_testkit::tool(
+                "files.list_file_variants",
+                serde_json::json!({"id": id}),
+            ))
+            .await
+            .unwrap();
+        assert_ne!(listed.is_error, Some(true));
+        assert_eq!(listed.structured_content.unwrap()["data"][1]["size"], 256);
+
         // Tính vào hạn mức: bộ đếm đối soát cộng ảnh thu nhỏ.
         let tenant = app.default_tenant();
         let rows = tenant.db().read().find::<VariantRow>().all().await.unwrap();
