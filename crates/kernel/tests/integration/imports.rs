@@ -55,6 +55,15 @@ impl ImportHandler for LabImport {
 
     async fn check(&self, context: &ImportContext, row: &ImportRow) -> Result<Item, Error> {
         let name = row.text("name").unwrap_or_default().to_owned();
+        if name == "cancel-here" {
+            // Như một lệnh huỷ commit đúng lúc lô đang được kiểm (giữa đọc lô và ghi lô).
+            let transaction = context.tenant().db().begin_write().await?;
+            transaction
+                .sql("UPDATE kernel_imports SET status = 'cancelled' WHERE tenant_id = :tenant")
+                .execute()
+                .await?;
+            transaction.commit().await?;
+        }
         if name == "boom" {
             return Err(Error::validation(vec![FieldError::new(
                 "name",
@@ -741,6 +750,23 @@ async fn goi_khong_co_module_hay_chi_doc_thi_khong_nhap() {
         let (_, import) = get(&app, "ada", &format!("/{id}")).await;
         assert_eq!(import["data"]["status"], "succeeded", "{import}");
         assert_eq!(items(&app, "acme").await.len(), 1);
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn huy_xen_giua_lo_thi_lo_do_khong_ghi() {
+    TestDatabase::run(async |test| {
+        let (app, _) = app(test).await;
+        let (_, created) = create(&app, "ada", "", "name\nmot\ncancel-here\nba\n").await;
+        let id = created["data"]["id"].as_str().unwrap().to_owned();
+        drain(&app).await;
+        // Câu cập nhật tiến độ chỉ khớp lượt còn `running`: lô bị huỷ giữa chừng không ghi dòng nào.
+        let (_, import) = get(&app, "ada", &format!("/{id}")).await;
+        assert_eq!(import["data"]["status"], "cancelled", "{import}");
+        assert_eq!(import["data"]["rows_written"], 0);
+        assert!(items(&app, "acme").await.is_empty());
     })
     .await
     .unwrap();
