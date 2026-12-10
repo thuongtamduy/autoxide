@@ -230,11 +230,11 @@ impl OidcService {
         Ok((tenant, outcome))
     }
 
-    /// Kết thúc lượt liên kết của người đang đăng nhập `user_id` ở khách `tenant`.
+    /// Kết thúc lượt liên kết của người đang đăng nhập (`principal`, phiên của họ) ở khách `tenant`.
     pub(crate) async fn link_callback(
         &self,
         tenant: &TenantContext,
-        user_id: Uuid,
+        principal: &autoxide_kernel::access::Principal,
         slug: &str,
         code: &str,
         state: &str,
@@ -243,6 +243,7 @@ impl OidcService {
         self.require_enabled()?;
         let (tenant, provider, data) =
             self.take_state(Some(tenant), slug, code, state, browser_secret).await?;
+        let user_id = principal.user_id();
         if data.link_user_id != Some(user_id) {
             return Err(state_invalid());
         }
@@ -251,7 +252,9 @@ impl OidcService {
         let identity = match identity::find(&tenant, provider.id, &external.subject).await? {
             Some(found) if found.user_id == user_id => found,
             Some(_) => return Err(identity::taken()),
-            None => self.link(&tenant, user_id, &provider, &external, "user").await?,
+            None => {
+                self.link(&tenant, user_id, &provider, &external, "user", Some(principal)).await?
+            }
         };
         Ok(LinkedIdentity {
             identity,
@@ -585,7 +588,7 @@ impl OidcService {
                     &self.entitlements,
                 )
                 .await?;
-                self.link(tenant, user.id, provider, external, "verified_email").await?;
+                self.link(tenant, user.id, provider, external, "verified_email", None).await?;
                 Ok(user.id)
             }
             None => {
@@ -606,7 +609,9 @@ impl OidcService {
         }
     }
 
-    /// Thêm liên kết cho người dùng `user_id` và ghi event.
+    /// Thêm liên kết cho người dùng `user_id` và ghi event. `session`: người đang đăng nhập tự liên kết — liên kết là
+    /// một cửa vào bền, nên dưới khoá dòng người dùng phiên của họ phải còn sống (đặt lại mật khẩu, khoá tài khoản chen
+    /// giữa lúc xác thực và lúc ghi đã kết thúc phiên và gỡ mọi liên kết: không thêm liên kết mới sau đó).
     async fn link(
         &self,
         tenant: &TenantContext,
@@ -614,8 +619,16 @@ impl OidcService {
         provider: &Provider,
         external: &External,
         reason: &str,
+        session: Option<&autoxide_kernel::access::Principal>,
     ) -> Result<Identity, Error> {
         let transaction = tenant.db().begin_write().await?;
+        if let Some(principal) = session
+            && (!crate::session::lock_grant(&transaction, user_id, None).await?
+                || !crate::session::session_live_in(&transaction, principal).await?)
+        {
+            transaction.rollback().await?;
+            return Err(crate::token::session_ended());
+        }
         let row = identity::insert(&transaction, tenant, user_id, provider.id, external).await?;
         self.record_link(&transaction, tenant, user_id, provider, &row, reason).await?;
         transaction.commit().await?;

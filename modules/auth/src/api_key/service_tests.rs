@@ -469,3 +469,54 @@ async fn dung_key_dong_thoi() {
     .await
     .unwrap();
 }
+
+/// Tạo key xác nhận bằng mã TOTP (không chốt mật khẩu) bằng một phiên đã kết thúc giữa lúc xác thực request và lúc ghi
+/// (mật khẩu đổi chen vào): không tạo key. Phiên còn sống thì tạo được.
+#[tokio::test]
+async fn tao_key_bang_phien_vua_ket_thuc_bi_tu_choi() {
+    TestDatabase::run(async |test| {
+        let (services, ada) = setup(test).await;
+        let tenant = services.tenant.clone();
+        let id = ada.user_id();
+        let totp = services.mfa.start_totp(&tenant, id, "ada@example.com").await.unwrap();
+        let now = u64::try_from(Timestamp::now().as_unix_seconds()).unwrap();
+        let code = |at: u64| crate::mfa::service::tests::code_at(&totp.secret, at);
+        services.mfa.confirm_totp(&tenant, id, &code(now), None).await.unwrap();
+        let session = services.sessions.open_session(&tenant, id, "test", None).await.unwrap();
+        let stale = ada.clone().with_session(session.session_id);
+        let new_password = "a long and unusual passphrase";
+        services
+            .users
+            .write_password(
+                &tenant,
+                Actor::user(id),
+                id,
+                "new_password",
+                new_password.to_owned(),
+                crate::user::PasswordWrite::Change,
+            )
+            .await
+            .unwrap();
+
+        let by_code = NewApiKey {
+            current_password: String::new(),
+            second_factor: Some(super::Reauth::Totp(code(now + 30))),
+            ..new_key(&["auth.users.read"])
+        };
+        let refused = services.api_keys.create(&tenant, &stale, by_code).await.err().unwrap();
+        assert_eq!(refused.code(), "auth.session_ended", "{refused:?}");
+        let first = PageRequest::first(10, Order::Desc);
+        let page = services.api_keys.list(&tenant, id, &first).await.unwrap();
+        assert!(page.data.is_empty(), "không key nào được tạo");
+
+        let session = services.sessions.open_session(&tenant, id, "test", None).await.unwrap();
+        let live = ada.clone().with_session(session.session_id);
+        let by_password = NewApiKey {
+            current_password: new_password.to_owned(),
+            ..new_key(&["auth.users.read"])
+        };
+        services.api_keys.create(&tenant, &live, by_password).await.unwrap();
+    })
+    .await
+    .unwrap();
+}

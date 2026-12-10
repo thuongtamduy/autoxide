@@ -82,6 +82,8 @@ impl ApiKeyService {
             ));
         }
         caller.require_fresh(&crate::permissions::API_KEYS_APPROVE)?;
+        // Tính năng theo gói, như lúc tạo: gói đã bỏ `auth.api_keys` thì key đang chờ không được mở.
+        self.roles.entitlements().require_feature(tenant.id(), &super::API_KEYS_FEATURE).await?;
         let now = Timestamp::now();
         let db = tenant.db();
         let transaction = db.begin_write().await?;

@@ -5,3 +5,5 @@
 - Module `auth`: accepting an invitation, a SCIM role sync and granting a delegation take the module's locks in
   the common order before reading roles, so they queue behind a concurrent role edit; accepting an invitation
   settles the staff-seat count against the roles actually held afterwards.
+- Module `auth`: creating an API key and linking an outside sign-in provider check, inside the write, that the
+  caller's session is still live; approving a pending API key checks the tenant's plan like creating one.

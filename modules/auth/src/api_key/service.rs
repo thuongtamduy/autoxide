@@ -121,7 +121,7 @@ pub(crate) enum Reauth {
 }
 
 pub(crate) struct ApiKeyService {
-    roles: Arc<RoleService>,
+    pub(super) roles: Arc<RoleService>,
     sessions: Arc<crate::session::SessionService>,
     pub(super) outbox: Outbox,
     mfa: Arc<crate::mfa::MfaService>,
@@ -310,6 +310,15 @@ impl ApiKeyService {
         if !crate::session::lock_grant(&transaction, user_id, verified).await? {
             transaction.rollback().await?;
             return Err(crate::user::invalid_credentials());
+        }
+        // Xác nhận bằng mã / passkey / token xác nhận lại không chốt mật khẩu: phiên tạo key phải còn sống dưới khoá dòng
+        // người dùng — đặt lại mật khẩu hay khoá tài khoản chen giữa đã kết thúc phiên (và thu hồi mọi key) thì không tạo.
+        // Request đăng nhập luôn mang phiên (`crate::access`); quyền dựng trong tiến trình không mang thì không có gì để kiểm.
+        if creator.session_id().is_some()
+            && !crate::session::session_live_in(&transaction, creator).await?
+        {
+            transaction.rollback().await?;
+            return Err(crate::token::session_ended());
         }
         let tenant_key = TenantKey::new(tenant.id());
         transaction

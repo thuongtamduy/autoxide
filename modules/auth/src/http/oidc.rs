@@ -551,7 +551,7 @@ async fn finish_identity_link(
         .oidc
         .link_callback(
             &tenant,
-            principal.user_id(),
+            &principal,
             &slug,
             &input.code,
             &input.state,
