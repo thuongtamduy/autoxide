@@ -1767,6 +1767,22 @@ input CreateScimTokenRequestInput {
 }
 
 """
+A public share link to create.
+"""
+input CreateShareLinkRequestInput {
+	"""
+	When the link stops working: in the future, and at most `AUTOXIDE_FILES_SHARE_LINK_MAX_DAYS` days (30 by
+	default) from now.
+	"""
+	expires_at: String!
+	"""
+	How many downloads the link allows (1 to 1000000); absent: any number until it expires. With a limit, every
+	request counts as one download of the whole file (`Range` is not honoured).
+	"""
+	max_downloads: Int64
+}
+
+"""
 A new unit.
 """
 input CreateUnitRequestInput {
@@ -2043,6 +2059,22 @@ type DeliveryResponseEdge {
 	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
 	"""
 	cursor: String
+}
+
+"""
+An address to download a file from without signing in, for a short time.
+"""
+type DownloadUrlResponse {
+	"""
+	The URL stops working at this time; ask for a fresh one.
+	"""
+	expires_at: String
+	"""
+	Send `GET` to this URL (with a `Range` header if you want part of the file) before `expires_at`. A signed URL
+	of the storage, or of this API; it may be relative to this API (it starts with `/api/v1/`) when the server has
+	no public URL set: then send it to the address you call.
+	"""
+	url: String
 }
 
 """
@@ -5692,6 +5724,27 @@ type Mutation {
 		idempotency_key: String!
 	): UploadResponse
 	"""
+	Share a file with a public link.
+	
+	Requires `files.share`, and seeing the file (`files.upload` for your own, `files.manage` for anyone's). The link
+	lets anyone download the file without signing in, until `expires_at` (required), until `max_downloads` is reached,
+	or until it is revoked; moving the file to the trash or a virus found in it revokes its links too. The answer
+	holds the link (`url`) once: keep it. Only files cleared by the virus scan can be shared. Creating, revoking and
+	every download are recorded in the audit log.
+	
+	REST: `POST /api/v1/files/{id}/share-links`. Permission: `files.share`.
+	"""
+	files_create_share_link(
+		"""
+		Id of the file.
+		"""
+		id: ID!,
+		"""
+		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
+		"""
+		idempotency_key: String!,		input: CreateShareLinkRequestInput!
+	): ShareLinkResponse
+	"""
 	Move a file to the trash.
 	
 	The file leaves the list and cannot be downloaded; restore it (`POST /api/v1/files/{id}/restore`)
@@ -5753,6 +5806,28 @@ type Mutation {
 		"""
 		idempotency_key: String!
 	): FileResponse
+	"""
+	Revoke a share link.
+	
+	The link stops working at once. Anyone who may see the file (`files.upload` for your own, `files.manage` for
+	anyone's) can revoke its links. Revoking a dead link changes nothing.
+	
+	REST: `DELETE /api/v1/files/{id}/share-links/{link_id}`. Permission: `files.upload` or `files.manage`.
+	"""
+	files_revoke_share_link(
+		"""
+		Id of the file.
+		"""
+		id: ID!,
+		"""
+		Id of the link.
+		"""
+		link_id: ID!,
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String
+	): Boolean
 	"""
 	Scan a file for viruses again.
 	
@@ -11134,6 +11209,28 @@ type Query {
 	"""
 	auth_me: MeResponse
 	"""
+	Get an address to download a file from without signing in.
+	
+	Requires `files.upload` for your own files, `files.manage` for anyone's. The address works for a short time
+	(`AUTOXIDE_FILES_DOWNLOAD_LINK_SECONDS`, 5 minutes by default) for whoever holds it: use it for a browser download,
+	an `<img>` or a video player. Where files are kept on S3-compatible storage it is a signed URL of the storage (the
+	download does not go through this API); on disk it leads to `GET /api/v1/files/{id}/download`. Either way it takes
+	`Range` and answers with the file's type and name as `attachment`. `variant` gives the address of a thumbnail.
+	
+	REST: `GET /api/v1/files/{id}/download-url`. Permission: `files.upload` or `files.manage`.
+	"""
+	files_get_download_url(
+		"""
+		Id of the file.
+		"""
+		id: ID!,
+		"""
+		A thumbnail of an image instead of the file itself: its size (longest side in pixels), one of those listed by
+		`GET /api/v1/files/{id}/variants`.
+		"""
+		variant: Int
+	): DownloadUrlResponse
+	"""
 	Get the details of a file.
 	
 	Requires `files.upload` for your own files, `files.manage` for anyone's.
@@ -11160,6 +11257,38 @@ type Query {
 		"""
 		id: ID!
 	): UploadResponse
+	"""
+	List the thumbnails of an image file.
+	
+	Requires `files.upload` for your own files, `files.manage` for anyone's. Thumbnails are made in the background once
+	an image (JPEG, PNG, WebP, still GIF) can be downloaded, in the sizes the server is set up for
+	(`AUTOXIDE_FILES_THUMBNAIL_SIZES`), never larger than the image; an image that cannot be read, is too large or is
+	animated gets none. Smallest first unless `order=desc`. They count against the storage quota.
+	
+	REST: `GET /api/v1/files/{id}/variants`. Permission: `files.upload` or `files.manage`.
+	"""
+	files_list_file_variants(
+		"""
+		Id of the file.
+		"""
+		id: ID!,
+		"""
+		How many items to return (the REST `limit`).
+		"""
+		first: Int,
+		"""
+		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
+		"""
+		after: String,
+		"""
+		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.
+		"""
+		order: String,
+		"""
+		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
+		"""
+		count: Boolean
+	): VariantResponseConnection
 	"""
 	List your files.
 	
@@ -11214,6 +11343,36 @@ type Query {
 		"""
 		count: Boolean
 	): FileResponseConnection
+	"""
+	List the share links of a file.
+	
+	Anyone who may see the file (`files.upload` for your own, `files.manage` for anyone's) sees its links, dead ones
+	too, newest first unless `order=asc`. The links themselves (`url`) are never shown again.
+	
+	REST: `GET /api/v1/files/{id}/share-links`. Permission: `files.upload` or `files.manage`.
+	"""
+	files_list_share_links(
+		"""
+		Id of the file.
+		"""
+		id: ID!,
+		"""
+		How many items to return (the REST `limit`).
+		"""
+		first: Int,
+		"""
+		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
+		"""
+		after: String,
+		"""
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		"""
+		order: String,
+		"""
+		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
+		"""
+		count: Boolean
+	): ShareLinkResponseConnection
 	"""
 	List the files in the trash.
 	
@@ -14917,6 +15076,68 @@ type ShareKindInfoEdge {
 }
 
 """
+A public share link of a file.
+"""
+type ShareLinkResponse {
+	created_at: String
+	"""
+	The user who created the link.
+	"""
+	created_by: ID
+	"""
+	Downloads served so far.
+	"""
+	downloads: Int64
+	expires_at: String
+	"""
+	The shared file.
+	"""
+	file_id: ID
+	id: ID
+	last_download_at: String
+	"""
+	Most downloads the link allows; absent: no limit.
+	"""
+	max_downloads: Int64
+	revoked_at: String
+	"""
+	`active`, `expired`, `used_up` (no downloads left) or `revoked` (by hand, or because the file was moved to
+	the trash or quarantined).
+	"""
+	status: String
+	"""
+	The link to hand out: whoever has it downloads the file without signing in. Only in the answer that creates
+	the link (the server keeps only a hash of it); it may be relative to this API (it starts with `/api/v1/`) when
+	the server has no public URL set.
+	"""
+	url: String
+}
+
+"""
+One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
+"""
+type ShareLinkResponseConnection {
+	edges: [ShareLinkResponseEdge!]!
+	nodes: [ShareLinkResponse]!
+	pageInfo: PageInfo!
+	"""
+	Items matching the filters over all pages: only on the first page with `count: true`.
+	"""
+	totalCount: Int64
+}
+
+"""
+One item of a page, with where to continue after it.
+"""
+type ShareLinkResponseEdge {
+	node: ShareLinkResponse
+	"""
+	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
+	"""
+	cursor: String
+}
+
+"""
 Proof that you are the account owner.
 """
 input StartPasskeyRegistrationRequestInput {
@@ -16627,6 +16848,56 @@ input UserRolesRequestInput {
 	Ids of the roles. Replaces every role the user had; `[]` removes all.
 	"""
 	role_ids: [ID]!
+}
+
+"""
+A thumbnail of an image file.
+"""
+type VariantResponse {
+	"""
+	Size of the thumbnail in bytes.
+	"""
+	bytes: Int64
+	"""
+	`image/jpeg`, or `image/webp` for an image with transparency.
+	"""
+	content_type: String
+	created_at: String
+	height: Int64
+	"""
+	SHA-256 of the thumbnail, as 64 hex digits.
+	"""
+	sha256: String
+	"""
+	The size asked for: the longest side, in pixels. Download it with
+	`GET /api/v1/files/{id}/content?variant=<size>`.
+	"""
+	size: Int64
+	width: Int64
+}
+
+"""
+One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
+"""
+type VariantResponseConnection {
+	edges: [VariantResponseEdge!]!
+	nodes: [VariantResponse]!
+	pageInfo: PageInfo!
+	"""
+	Items matching the filters over all pages: only on the first page with `count: true`.
+	"""
+	totalCount: Int64
+}
+
+"""
+One item of a page, with where to continue after it.
+"""
+type VariantResponseEdge {
+	node: VariantResponse
+	"""
+	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
+	"""
+	cursor: String
 }
 
 """

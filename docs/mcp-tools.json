@@ -6512,6 +6512,141 @@
     {
       "annotations": {
         "destructive": false,
+        "idempotent": false,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Share a file with a public link (no sign-in needed to download) until `expires_at`, optionally for at most `max_downloads` downloads. The answer holds the `url` once. Needs `files.share` and seeing the file (`files.upload` for your own, `files.manage` for anyone's).",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A share link to create through MCP.",
+        "properties": {
+          "expires_at": {
+            "description": "When the link stops working (at most `AUTOXIDE_FILES_SHARE_LINK_MAX_DAYS` days from now).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "description": "Id of the file.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "max_downloads": {
+            "description": "How many downloads the link allows; absent: no limit.",
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "expires_at"
+        ],
+        "type": "object"
+      },
+      "name": "files.create_share_link",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "A public share link of a file.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "created_by": {
+                "description": "The user who created the link.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "downloads": {
+                "description": "Downloads served so far.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "expires_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "file_id": {
+                "description": "The shared file.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "last_download_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "max_downloads": {
+                "description": "Most downloads the link allows; absent: no limit.",
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "revoked_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "description": "`active`, `expired`, `used_up` (no downloads left) or `revoked` (by hand, or because the file was moved to\nthe trash or quarantined).",
+                "example": "active",
+                "type": "string"
+              },
+              "url": {
+                "description": "The link to hand out: whoever has it downloads the file without signing in. Only in the answer that creates\nthe link (the server keeps only a hash of it); it may be relative to this API (it starts with `/api/v1/`) when\nthe server has no public URL set.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "file_id",
+              "status",
+              "expires_at",
+              "downloads",
+              "created_by",
+              "created_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "files.share"
+      ],
+      "stability": "official",
+      "title": "Create share link"
+    },
+    {
+      "annotations": {
+        "destructive": false,
         "idempotent": true,
         "open_world": false,
         "read_only": false,
@@ -6565,6 +6700,77 @@
       ],
       "stability": "official",
       "title": "Delete file"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Get an address to download a file (or, with `variant`, one of its thumbnails) without signing in, valid for a few minutes: for files of any size, and straight from S3-compatible storage when files are kept there. Same access as `get_file`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A file (or one of its thumbnails) to download.",
+        "properties": {
+          "id": {
+            "description": "Id of the file.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "variant": {
+            "description": "A thumbnail size (from `files.list_file_variants`) instead of the file itself.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "files.get_download_url",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "An address to download a file from without signing in, for a short time.",
+            "properties": {
+              "expires_at": {
+                "description": "The URL stops working at this time; ask for a fresh one.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "url": {
+                "description": "Send `GET` to this URL (with a `Range` header if you want part of the file) before `expires_at`. A signed URL\nof the storage, or of this API; it may be relative to this API (it starts with `/api/v1/`) when the server has\nno public URL set: then send it to the address you call.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "expires_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "files.upload",
+        "files.manage"
+      ],
+      "stability": "official",
+      "title": "Get download url"
     },
     {
       "annotations": {
@@ -6950,6 +7156,180 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "List the thumbnails made for an image file (size, type, dimensions); get one with `files.get_download_url` and its `variant`. Same access as `get_file`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "The file whose thumbnails to list.",
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "The `next_cursor` of the previous page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Id of the file.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`asc` (smallest first, the default) or `desc`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "files.list_file_variants",
+      "output_schema": {
+        "$defs": {
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          },
+          "VariantResponse": {
+            "description": "A thumbnail of an image file.",
+            "properties": {
+              "bytes": {
+                "description": "Size of the thumbnail in bytes.",
+                "example": 18342,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "content_type": {
+                "description": "`image/jpeg`, or `image/webp` for an image with transparency.",
+                "example": "image/jpeg",
+                "type": "string"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "height": {
+                "example": 171,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "sha256": {
+                "description": "SHA-256 of the thumbnail, as 64 hex digits.",
+                "type": "string"
+              },
+              "size": {
+                "description": "The size asked for: the longest side, in pixels. Download it with\n`GET /api/v1/files/{id}/content?variant=<size>`.",
+                "example": 256,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "width": {
+                "example": 256,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "size",
+              "content_type",
+              "width",
+              "height",
+              "bytes",
+              "sha256",
+              "created_at"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/VariantResponse"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "files.upload",
+        "files.manage"
+      ],
+      "stability": "official",
+      "title": "List file variants"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "List the files you uploaded, newest first; follow `pagination.next_cursor` for more.",
       "input_schema": {
         "additionalProperties": false,
@@ -7304,6 +7684,204 @@
       ],
       "stability": "official",
       "title": "List quarantined files"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "List the share links of a file (dead ones too), newest first, with their status and download count; follow `pagination.next_cursor` for more. Same access as `get_file`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "The file whose share links to list.",
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "The `next_cursor` of the previous page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Id of the file.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`desc` (newest first, the default) or `asc`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "files.list_share_links",
+      "output_schema": {
+        "$defs": {
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          },
+          "ShareLinkResponse": {
+            "description": "A public share link of a file.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "created_by": {
+                "description": "The user who created the link.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "downloads": {
+                "description": "Downloads served so far.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "expires_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "file_id": {
+                "description": "The shared file.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "last_download_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "max_downloads": {
+                "description": "Most downloads the link allows; absent: no limit.",
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "revoked_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "description": "`active`, `expired`, `used_up` (no downloads left) or `revoked` (by hand, or because the file was moved to\nthe trash or quarantined).",
+                "example": "active",
+                "type": "string"
+              },
+              "url": {
+                "description": "The link to hand out: whoever has it downloads the file without signing in. Only in the answer that creates\nthe link (the server keeps only a hash of it); it may be relative to this API (it starts with `/api/v1/`) when\nthe server has no public URL set.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "file_id",
+              "status",
+              "expires_at",
+              "downloads",
+              "created_by",
+              "created_at"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/ShareLinkResponse"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "files.upload",
+        "files.manage"
+      ],
+      "stability": "official",
+      "title": "List share links"
     },
     {
       "annotations": {
@@ -8033,6 +8611,69 @@
       ],
       "stability": "official",
       "title": "Restore file"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Revoke a share link of a file: it stops working at once. Same access as `get_file`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A share link to revoke.",
+        "properties": {
+          "id": {
+            "description": "Id of the file.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "link_id": {
+            "description": "Id of the link.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "link_id"
+        ],
+        "type": "object"
+      },
+      "name": "files.revoke_share_link",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The result of a tool that deletes a record: the id of the record deleted.",
+            "properties": {
+              "deleted": {
+                "description": "Id of the deleted record.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "deleted"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "files.upload",
+        "files.manage"
+      ],
+      "stability": "official",
+      "title": "Revoke share link"
     },
     {
       "annotations": {
