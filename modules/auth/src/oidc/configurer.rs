@@ -70,16 +70,20 @@ impl OidcService {
 
     /// Người cấu hình `user_id` và quyền LÂU DÀI của họ (bỏ role đủ điều kiện, kể cả đang kích hoạt): nhà cung cấp
     /// đăng nhập gộp tài khoản và trao role mặc định mãi về sau, nên không dựa trên quyền tạm của người cấu hình
-    /// (như luật nhóm SCIM).
+    /// (như luật nhóm SCIM). Đọc bản vừa commit: quyết định dẫn tới lần ghi (gộp tài khoản, trao role) không dựa trên
+    /// bản sao còn thấy người cấu hình giữ quyền vừa bị gỡ hay chưa bị khoá. Phần so phạm vi role ở bên gọi
+    /// (`covers_all`, `grant_problems`) còn đọc `read()`: hai hàm đó cần `Executor`, handle `read_latest` chưa có.
     async fn configurer(
         &self,
         tenant: &TenantContext,
         user_id: Uuid,
     ) -> Result<Option<(crate::api::User, autoxide_kernel::access::Principal)>, Error> {
-        let Some((user, _)) = self.roles.user_principal(tenant, user_id).await? else {
+        let Some((user, _)) = self.roles.latest_user_principal(tenant, user_id, None).await? else {
             return Ok(None);
         };
-        Ok(self.roles.lasting_principal(tenant, user_id).await?.map(|principal| (user, principal)))
+        let latest = tenant.db().read_latest();
+        let principal = self.roles.lasting_principal_on(&latest, tenant, user_id).await?;
+        Ok(Some((user, principal)))
     }
 
     /// Người cấu hình nhà cung cấp `provider` hiện tại còn trao được role mặc định của nó không; không

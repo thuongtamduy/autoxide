@@ -125,6 +125,8 @@ async fn nguoi_cau_hinh_mat_quyen_quan_ly_oidc_thi_nha_cung_cap_khong_tu_gop() {
             .unwrap();
         transaction.commit().await.unwrap();
 
+        // Bản đọc trễ (`freeze_reads`) còn thấy người cấu hình giữ `auth.oidc.manage`: quyết định gộp đọc bản mới nhất.
+        test.freeze_reads(app.database()).await.unwrap();
         services
             .roles
             .set_user_roles(&tenant, Actor::system(), manager.id, vec![editor.id])
