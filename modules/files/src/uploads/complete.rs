@@ -41,18 +41,19 @@ use crate::entity::{
     UPLOAD_PENDING, UploadRow, part_key,
 };
 use crate::events;
-use crate::service::{FileService, STORAGE_LIMIT, details, now, storage_reference};
+use crate::service::{FileService, details, now};
 use crate::sniff::{Refusal, Sniffer};
 
 /// Job hoàn tất một lượt.
 pub(crate) const COMPLETE_UPLOAD: &str = "files.complete_upload";
 /// Thời gian tối đa từ lúc nhận việc tới lúc phải xong (gồm mọi lượt thử lại của job).
 pub(crate) const COMPLETION_DEADLINE: Duration = Duration::from_hours(48);
-/// Lượt một phần được hoàn tất ngay trong request, tối đa chừng này; quá thì job làm tiếp.
-const INLINE_LIMIT: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+/// Lượt một phần được hoàn tất ngay trong request, tối đa chừng này — dưới hạn request mặc định
+/// (`AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS`, 30), để client nhận `202` rõ ràng thay vì `503`; quá thì job làm tiếp.
+const INLINE_LIMIT: std::time::Duration = std::time::Duration::from_secs(20);
 /// Job dự phòng của lượt hoàn tất trong request chạy sau chừng này — sau khi request chắc chắn đã dừng (dài hơn
 /// [`INLINE_LIMIT`]), nên hai bên không bao giờ cùng ghi chỗ cuối.
-const INLINE_GRACE: Duration = Duration::from_mins(10);
+const INLINE_GRACE: Duration = Duration::from_mins(2);
 /// Mã lỗi ghi vào lượt khi việc hoàn tất hỏng hẳn vì nơi lưu.
 pub(crate) const FAILED_CODE: &str = "files.upload_failed";
 
@@ -255,12 +256,7 @@ impl FileService {
         if let Err(error) = super::cleanup::remove_content(&store, id, None).await {
             tracing::warn!(upload_id = %id, error = %error, "cannot remove temporary upload content yet");
         }
-        let reference = storage_reference(id);
-        if let Err(error) = self.entitlements.confirm(tenant.id(), &STORAGE_LIMIT, &reference).await
-        {
-            // File đã có; chỗ giữ chưa xác nhận được thì job đối soát của gói sửa lại.
-            tracing::warn!(file_id = %id, error = %error, "cannot confirm the storage of a completed upload");
-        }
+        // Chỗ trong hạn mức đã xác nhận lúc bắt đầu lượt (`uploads.rs`): file giữ nguyên chỗ đó.
         tracing::info!(file_id = %id, size, "upload completed");
         metrics::counter!("files_uploaded_total").increment(1);
         Ok(Finished::Done)

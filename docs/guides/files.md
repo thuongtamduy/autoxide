@@ -108,11 +108,11 @@ curl -sS -X POST "$API/api/v1/files/uploads/$WRONG/complete" -H "Authorization: 
 
 ## Large files: parts
 
-A file larger than `part_size` (32 MiB by default, `AUTOXIDE_FILES_UPLOAD_PART_BYTES`) has `part_count` parts and no `target`. Every part but the last is exactly `part_size` bytes. Get each part's address from `GET /api/v1/files/uploads/{id}/parts` (paged like every list, `limit` up to 200):
+A file larger than `part_size` (8 MiB by default, `AUTOXIDE_FILES_UPLOAD_PART_BYTES`) has `part_count` parts and no `target`. Every part but the last is exactly `part_size` bytes. Get each part's address from `GET /api/v1/files/uploads/{id}/parts` (paged like every list, `limit` up to 200):
 
 ```json
-{"data": [{"number": 1, "size": 33554432, "received": false,
-  "target": {"method": "PUT", "url": "…", "headers": {"content-length": "33554432"}, "expires_at": "…"}}, "…"],
+{"data": [{"number": 1, "size": 8388608, "received": false,
+  "target": {"method": "PUT", "url": "…", "headers": {"content-length": "8388608"}, "expires_at": "…"}}, "…"],
   "pagination": {"limit": 50, "next_cursor": null}}
 ```
 

@@ -160,7 +160,7 @@ pub(crate) struct UploadPartResponse {
     #[schema(example = 1)]
     number: u64,
     /// Exact size of the part in bytes.
-    #[schema(example = 33554432)]
+    #[schema(example = 8388608)]
     size: u64,
     /// The part has arrived (with the right size). Sending it again replaces it.
     received: bool,
@@ -186,7 +186,7 @@ pub(crate) struct ReceivedPartResponse {
     #[schema(example = 1)]
     number: u64,
     /// Size in bytes.
-    #[schema(example = 33554432)]
+    #[schema(example = 8388608)]
     size: u64,
     /// SHA-256 of the part, as 64 hex digits.
     sha256: String,
@@ -343,12 +343,6 @@ async fn put_upload_part(
     let resolved =
         http.tenants.resolve_link_token(&LINK_REASON, request.as_ref(), &query.token).await?;
     let (tenant, raw) = resolved.ok_or_else(|| super::links::link_invalid(id))?;
-    // Khách lấy từ token không qua chốt "khách chỉ đọc" của request: kiểm ở đây, trước khi ghi.
-    autoxide_kernel::unstable::tenancy::ensure_writable_from_token(
-        &tenant,
-        &http.service.entitlements,
-    )
-    .await?;
     let max = http.service.max_part_bytes();
     let content: ByteStream = upload.into_stream(move |failure| match failure {
         UploadFailure::TooLarge => Error::new(

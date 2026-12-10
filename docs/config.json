@@ -577,7 +577,7 @@
       "tier": "advanced"
     },
     {
-      "default": "33554432",
+      "default": "8388608",
       "description": "Files up to this size are sent with one PUT; larger files are sent in parts of this size (larger when a file would have more than 10000 parts). In bytes, 1 to 5368709120, and at least 5242880 (the smallest part S3 takes) when files are stored on S3. On disk each part is one request to this server, so it must arrive within AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS.",
       "name": "AUTOXIDE_FILES_UPLOAD_PART_BYTES",
       "old_names": [],

@@ -237,7 +237,7 @@ import { createClient } from "@autoxide/sdk";
 const API_URL = "https://api.example.com";
 const api = createClient({ baseUrl: API_URL, token: () => sessionStorage.getItem("access") ?? undefined });
 
-/** Uploads a file of up to `part_size` bytes (32 MiB by default); larger files go in parts (files guide). */
+/** Uploads a file of up to `part_size` bytes (8 MiB by default); larger files go in parts (files guide). */
 async function uploadFile(file: File) {
   const upload = await api.post("/api/v1/files/uploads", {
     body: { name: file.name, content_type: file.type || "application/octet-stream", size: file.size },

@@ -208,6 +208,26 @@ async fn token_va_co_phan_sai_bi_tu_choi() {
         let other = other_tenant(&database);
         let foreign = files.receive_part(&other, id, 1, &one, body(b"0123")).await.unwrap_err();
         assert_eq!(foreign.code(), "files.upload_link_invalid");
+        // Khoá ký riêng từng khách: cùng lượt (cùng id) chép sang khách khác, token của khách mặc định vẫn không mở được.
+        let mut copy = files.visible_upload(&tenant, &ada, id).await.unwrap();
+        copy.tenant_id = autoxide_kernel::db::TenantKey::new(other.id());
+        let transaction = other.db().begin_write().await.unwrap();
+        transaction.insert(copy).exec().await.unwrap();
+        transaction.commit().await.unwrap();
+        let foreign = files.receive_part(&other, id, 1, &one, body(b"0123")).await.unwrap_err();
+        assert_eq!(foreign.code(), "files.upload_link_invalid");
+        // Thân vượt cỡ: dừng đọc ngay khi vượt (đoạn sau không bao giờ được đọc), không giữ gì.
+        let read_on = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag = read_on.clone();
+        let endless = futures_util::stream::iter([Ok(Bytes::from_static(b"01234"))])
+            .chain(futures_util::stream::once(async move {
+                flag.store(true, std::sync::atomic::Ordering::SeqCst);
+                Ok(Bytes::from_static(b"more"))
+            }))
+            .boxed();
+        let stopped = files.receive_part(&tenant, id, 1, &one, endless).await.unwrap_err();
+        assert_eq!(stopped.code(), "files.part_mismatch");
+        assert!(!read_on.load(std::sync::atomic::Ordering::SeqCst), "read past the part size");
         // Thân thừa / thiếu byte: không giữ.
         let long = code(id, 1, &one, b"01234").await;
         assert_eq!(long, "files.part_mismatch");

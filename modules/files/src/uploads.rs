@@ -155,9 +155,10 @@ impl FileService {
         let created_at = now();
         let expires_at = created_at + self.uploads.ttl;
         let link_ttl = self.link_ttl(created_at, expires_at);
-        // Hạn mức dung lượng: giữ chỗ theo cỡ khai suốt lượt, dưới mã của file sẽ thành — xác nhận khi xong, trả khi
-        // huỷ, dọn hay hỏng. Bộ đếm đối soát (`StorageCounter`) cũng cộng lượt chưa xong, nên chỗ giữ sót (máy chủ chết
-        // giữa chừng) được sửa lại.
+        // Hạn mức dung lượng: giữ chỗ theo cỡ khai (kiểm còn chỗ), dưới mã của file sẽ thành; ghi xong dòng lượt thì
+        // xác nhận ngay — nội dung tải dở chiếm nơi lưu như một file, và bộ đếm đối soát (`StorageCounter`) cũng cộng
+        // lượt chưa xong. Chỗ chỉ "giữ" thì kernel cộng thêm vào số đếm khi đối soát và tự trả sau ít phút: để giữ suốt
+        // lượt (24 giờ) sẽ vừa đếm hai lần vừa hết hạn giữa chừng. Trả lại khi huỷ, dọn hay hỏng; xong thì để nguyên.
         let reference = storage_reference(id);
         let amount = as_i64(input.size)?;
         self.entitlements.reserve(tenant.id(), &STORAGE_LIMIT, amount, &reference).await?;
@@ -217,6 +218,11 @@ impl FileService {
                 tracing::warn!(upload_id = %id, error = %abort, "cannot abort a multipart upload");
             }
             return Err(error);
+        }
+        if let Err(error) = self.entitlements.confirm(tenant.id(), &STORAGE_LIMIT, &reference).await
+        {
+            // Chỗ giữ tự hết hạn sau ít phút; bộ đếm đối soát vẫn cộng lượt này nên số dùng được sửa lại.
+            tracing::warn!(upload_id = %id, error = %error, "cannot confirm the storage held by an upload");
         }
         let target = match (part_count, storage_link) {
             (1, Some(link)) => Some(Target {

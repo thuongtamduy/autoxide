@@ -82,7 +82,7 @@ curl -sS "$API/api/v1/files/uploads" -H "Authorization: Bearer $TOKEN" \
 # expect: 201
 ```
 
-The answer has `target` (method, URL, headers) for a photo up to `part_size` bytes (32 MiB by default); send the bytes there with exactly those headers, then `POST /api/v1/files/uploads/{id}/complete`. The server reads the real type from the bytes: a photo declared `image/jpeg` that is really a PNG is kept as `image/png`.
+The answer has `target` (method, URL, headers) for a photo up to `part_size` bytes (8 MiB by default); send the bytes there with exactly those headers, then `POST /api/v1/files/uploads/{id}/complete`. The server reads the real type from the bytes: a photo declared `image/jpeg` that is really a PNG is kept as `image/png`.
 
 ## 6. Work offline
 

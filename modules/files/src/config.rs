@@ -86,7 +86,7 @@ pub(crate) const UPLOAD_PART_BYTES: Setting = Setting::new(
      5242880 (the smallest part S3 takes) when files are stored on S3. On disk each part is one \
      request to this server, so it must arrive within AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS.",
 )
-.with_default("33554432");
+.with_default("8388608");
 
 pub(crate) const UPLOAD_HOURS: Setting = Setting::new(
     "AUTOXIDE_FILES_UPLOAD_HOURS",
@@ -179,7 +179,7 @@ pub(crate) const S3_MIN_PART: u64 = 5 * 1024 * 1024;
 impl Default for Uploads {
     fn default() -> Self {
         Uploads {
-            part_bytes: 32 * 1024 * 1024,
+            part_bytes: 8 * 1024 * 1024,
             ttl: autoxide_kernel::time::Duration::from_hours(24),
             link_ttl: std::time::Duration::from_secs(3600),
         }

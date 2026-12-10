@@ -363,9 +363,16 @@ impl FileService {
                     // Khách không còn trong sổ (hay chưa mở được database của nó): để lần sau.
                     continue;
                 };
-                self.mark_scan_failed(&tenant, id, scan_id, STALE_REASON).await?;
-                tracing::warn!(file_id = %id, "virus scan did not finish in time; marked scan_failed");
-                marked += 1;
+                // Một file lỗi (database của khách bận) không chặn file khác: lần chạy sau thử lại.
+                match self.mark_scan_failed(&tenant, id, scan_id, STALE_REASON).await {
+                    Ok(()) => {
+                        tracing::warn!(file_id = %id, "virus scan did not finish in time; marked scan_failed");
+                        marked += 1;
+                    }
+                    Err(error) => {
+                        tracing::warn!(file_id = %id, error = %error, "cannot mark a stuck virus scan as failed");
+                    }
+                }
             }
             if !full {
                 return Ok(marked);

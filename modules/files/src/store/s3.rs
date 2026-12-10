@@ -221,9 +221,10 @@ impl S3Store {
         Ok((keys, more))
     }
 
-    /// Link `PUT` ký SigV4, ký kèm `content-type` và (khi client khai) `x-amz-checksum-sha256`: S3 từ chối request
-    /// thiếu hay sai header đã ký, và từ chối nội dung khác hash. `content-length` không ký: nó vẫn được trả để
-    /// client gửi. Dịch vụ tương thích S3 có thể không kiểm hash: lệnh hoàn tất luôn đọc lại, đo cỡ và băm.
+    /// Link `PUT` ký SigV4, ký kèm `content-length`, `content-type` và (khi client khai) `x-amz-checksum-sha256`: S3
+    /// từ chối request thiếu hay sai header đã ký — nên không ai PUT được nội dung lớn hơn cỡ đã khai (vượt hạn mức
+    /// trên nơi lưu thật) — và từ chối nội dung khác hash. Dịch vụ tương thích S3 có thể không kiểm: lệnh hoàn tất luôn
+    /// đọc lại, đo cỡ và băm.
     pub(super) async fn presign_upload(
         &self,
         object: &str,
@@ -234,6 +235,7 @@ impl S3Store {
         let credentials = self.inner.credentials.get(&self.inner.http).await?;
         let issued = Timestamp::now();
         let mut action = self.inner.bucket.put_object(Some(&credentials), object);
+        action.headers_mut().insert("content-length", constraints.size.to_string());
         action.headers_mut().insert("content-type", constraints.content_type.clone());
         let mut headers = vec![
             ("content-length".to_owned(), constraints.size.to_string()),
@@ -267,9 +269,10 @@ impl S3Store {
         Ok(created.upload_id().to_owned())
     }
 
-    /// Link `PUT` ký sẵn cho phần `number` của multipart upload `upload_id` (`UploadPart`). Không ký checksum hay
-    /// `content-length` (R2 và vài dịch vụ tương thích không nhận checksum từng phần): cỡ từng phần được kiểm bằng
-    /// `ListParts` lúc hoàn tất, cả file được đọc lại, đo cỡ và băm.
+    /// Link `PUT` ký sẵn cho phần `number` của multipart upload `upload_id` (`UploadPart`), ký kèm `content-length`:
+    /// không ai gửi được một phần lớn hơn cỡ của nó. Không ký checksum (R2 và vài dịch vụ tương thích không nhận
+    /// checksum từng phần): cỡ từng phần còn được kiểm bằng `ListParts` lúc hoàn tất, cả file được đọc lại, đo cỡ và
+    /// băm.
     pub(super) async fn presign_upload_part(
         &self,
         object: &str,
@@ -282,7 +285,9 @@ impl S3Store {
             .map_err(|_| storage_error("a multipart upload has at most 10000 parts"))?;
         let credentials = self.inner.credentials.get(&self.inner.http).await?;
         let issued = Timestamp::now();
-        let action = self.inner.bucket.upload_part(Some(&credentials), object, number, upload_id);
+        let mut action =
+            self.inner.bucket.upload_part(Some(&credentials), object, number, upload_id);
+        action.headers_mut().insert("content-length", size.to_string());
         let url = action.sign(ttl);
         let headers = vec![("content-length".to_owned(), size.to_string())];
         Ok(PresignedUpload::new("PUT", url.to_string(), headers, expires_after(issued, ttl)?))
@@ -684,6 +689,36 @@ impl InstanceCredentials {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Link ký sẵn ký cả `content-length`: S3 / R2 từ chối thân khác cỡ đã khai (không vượt hạn mức trên nơi lưu).
+    #[tokio::test]
+    async fn link_ky_san_ky_ca_co_noi_dung() {
+        let store = S3Store::open(&S3Config {
+            bucket: "b".to_owned(),
+            prefix: None,
+            region: "us-east-1".to_owned(),
+            endpoint: Some("http://127.0.0.1:9".to_owned()),
+            access_key_id: Some("key".to_owned()),
+            secret_access_key: Some("secret".to_owned()),
+            country: None,
+        })
+        .unwrap();
+        let signed = |url: &str| {
+            let url = Url::parse(url).unwrap();
+            url.query_pairs()
+                .find(|(name, _)| name == "X-Amz-SignedHeaders")
+                .unwrap()
+                .1
+                .into_owned()
+        };
+        let constraints = UploadConstraints::new(5, "text/plain", None);
+        let ttl = Duration::from_secs(60);
+        let link = store.presign_upload("o", &constraints, ttl).await.unwrap();
+        assert_eq!(signed(&link.url), "content-length;content-type;host");
+        let part = store.presign_upload_part("o", "up", 2, 5, ttl).await.unwrap();
+        assert_eq!(signed(&part.url), "content-length;host");
+        assert!(part.headers.contains(&("content-length".to_owned(), "5".to_owned())));
+    }
 
     #[test]
     fn doc_loi_xml_cua_s3() {

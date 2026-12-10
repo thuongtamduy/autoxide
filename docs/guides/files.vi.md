@@ -108,11 +108,11 @@ curl -sS -X POST "$API/api/v1/files/uploads/$WRONG/complete" -H "Authorization: 
 
 ## File lớn: từng phần
 
-File lớn hơn `part_size` (mặc định 32 MiB, `AUTOXIDE_FILES_UPLOAD_PART_BYTES`) có `part_count` phần và không có `target`. Mọi phần trừ phần cuối đúng `part_size` byte. Lấy địa chỉ của từng phần ở `GET /api/v1/files/uploads/{id}/parts` (phân trang như mọi danh sách, `limit` tới 200):
+File lớn hơn `part_size` (mặc định 8 MiB, `AUTOXIDE_FILES_UPLOAD_PART_BYTES`) có `part_count` phần và không có `target`. Mọi phần trừ phần cuối đúng `part_size` byte. Lấy địa chỉ của từng phần ở `GET /api/v1/files/uploads/{id}/parts` (phân trang như mọi danh sách, `limit` tới 200):
 
 ```json
-{"data": [{"number": 1, "size": 33554432, "received": false,
-  "target": {"method": "PUT", "url": "…", "headers": {"content-length": "33554432"}, "expires_at": "…"}}, "…"],
+{"data": [{"number": 1, "size": 8388608, "received": false,
+  "target": {"method": "PUT", "url": "…", "headers": {"content-length": "8388608"}, "expires_at": "…"}}, "…"],
   "pagination": {"limit": 50, "next_cursor": null}}
 ```
 

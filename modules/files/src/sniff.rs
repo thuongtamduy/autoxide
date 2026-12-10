@@ -103,10 +103,34 @@ impl Sniffer {
         if is_text(declared) {
             return if text { Ok(declared.to_owned()) } else { Err(binary(declared)) };
         }
+        // Khai loại không phải chữ mà nội dung là markup (`<img onerror=…>`, `<svg>` — `infer` chỉ nhận vài thẻ HTML):
+        // không lưu trang web dưới nhãn ảnh / tài liệu.
+        if declared != UNKNOWN && self.markup() {
+            return Err(Refusal::Mismatch {
+                declared: declared.to_owned(),
+                real: "text/html".to_owned(),
+            });
+        }
         if declared != UNKNOWN && infer::is_mime_supported(declared) {
             return Err(binary(declared));
         }
         Ok(declared.to_owned())
+    }
+}
+
+impl Sniffer {
+    /// Nội dung mở đầu bằng `<` (sau BOM UTF-8 / UTF-16 và khoảng trắng): markup (HTML, XML, SVG) — kể cả khi phía
+    /// sau có byte nhị phân, vì trình duyệt vẫn hiện trang như vậy.
+    fn markup(&self) -> bool {
+        let utf16 = self.head.starts_with(b"\xFF\xFE") || self.head.starts_with(b"\xFE\xFF");
+        let head = match self.head.strip_prefix(b"\xEF\xBB\xBF") {
+            Some(rest) => rest,
+            None if utf16 => &self.head[2..],
+            None => &self.head,
+        };
+        // UTF-16: byte 0 là nửa cao của ký tự ASCII, bỏ qua.
+        head.iter().filter(|byte| !(utf16 && **byte == 0)).find(|byte| !byte.is_ascii_whitespace())
+            == Some(&b'<')
     }
 }
 
@@ -208,8 +232,23 @@ mod tests {
             judge("image/svg+xml", b"<?xml version=\"1.0\"?><svg/>", None).unwrap(),
             "image/svg+xml"
         );
-        // Trang HTML khai là ảnh: không lọt.
+        // Trang HTML khai là ảnh: không lọt, kể cả thẻ `infer` không nhận (`<img>`, `<svg>`) và loại ảnh `infer` không
+        // biết.
         assert!(judge("image/png", b"<!DOCTYPE html><script>x</script>", None).is_err());
+        for markup in [
+            &b"<img src=x onerror=alert(1)>"[..],
+            b"\n  <svg onload=alert(1)/>",
+            b"<img src=x onerror=alert(1)>\0",
+            b"\xFF\xFE<\0i\0m\0g\0>\0",
+        ] {
+            for declared in ["image/jpg", "image/x-icon", "application/vnd.custom"] {
+                let refused = judge(declared, markup, None).unwrap_err();
+                assert!(
+                    matches!(&refused, Refusal::Mismatch { real, .. } if real == "text/html"),
+                    "{declared}"
+                );
+            }
+        }
     }
 
     #[test]

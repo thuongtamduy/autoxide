@@ -82,7 +82,7 @@ curl -sS "$API/api/v1/files/uploads" -H "Authorization: Bearer $TOKEN" \
 # expect: 201
 ```
 
-Câu trả lời có `target` (method, URL, header) cho ảnh tới `part_size` byte (mặc định 32 MiB); gửi dữ liệu tới đó với đúng các header đó, rồi `POST /api/v1/files/uploads/{id}/complete`. Máy chủ đọc loại thật từ dữ liệu: ảnh khai `image/jpeg` mà thật ra là PNG được lưu là `image/png`.
+Câu trả lời có `target` (method, URL, header) cho ảnh tới `part_size` byte (mặc định 8 MiB); gửi dữ liệu tới đó với đúng các header đó, rồi `POST /api/v1/files/uploads/{id}/complete`. Máy chủ đọc loại thật từ dữ liệu: ảnh khai `image/jpeg` mà thật ra là PNG được lưu là `image/png`.
 
 ## 6. Làm việc khi mất mạng
 

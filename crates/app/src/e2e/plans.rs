@@ -104,6 +104,18 @@ async fn goi_that_chan_dung_luong_va_luot_request() {
         assert_eq!(refused["code"], "limit_exceeded", "{refused}");
         let mine = expect(&app, "GET", "/api/v1/kernel/plan", OWNER, None, 200).await;
         assert_eq!(limit(&mine, "files.storage_bytes")["used"], 35, "{mine}");
+        // Lượt tải lên đang dở chiếm chỗ như một file; đối soát (gán lại gói) không đếm nó hai lần — không thì mọi lượt
+        // sau bị từ chối oan. Huỷ thì trả chỗ.
+        let start = json!({"name": "half.bin", "content_type": "application/octet-stream", "size": 5});
+        let pending = expect(&app, "POST", "/api/v1/files/uploads", OWNER, Some(start), 201).await;
+        let again = json!({"plan": "small"});
+        let status =
+            expect(&app, "PUT", "/api/v1/kernel/tenants/acme/plan", PLATFORM, Some(again), 200).await;
+        assert_eq!(limit(&status, "files.storage_bytes")["used"], 40, "{status}");
+        let cancel = format!("/api/v1/files/uploads/{}", pending["data"]["id"].as_str().unwrap());
+        expect(&app, "DELETE", &cancel, OWNER, None, 204).await;
+        let mine = expect(&app, "GET", "/api/v1/kernel/plan", OWNER, None, 200).await;
+        assert_eq!(limit(&mine, "files.storage_bytes")["used"], 35, "{mine}");
 
         // Khách nền tảng không bao giờ bị giới hạn, cũng không gán gói được.
         let refused = expect(

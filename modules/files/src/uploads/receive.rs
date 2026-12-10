@@ -46,6 +46,10 @@ impl FileService {
             .filter(|upload| (1..=as_u64(upload.part_count)).contains(&number))
             .ok_or_else(|| link_invalid(id))?;
         self.check_link(tenant, &upload, number, raw).await?;
+        // Khách lấy từ token không qua chốt "khách chỉ đọc" của request: kiểm ở đây, SAU chữ ký (người không có token
+        // đúng không dò được khách nào đang chỉ đọc), trước khi ghi.
+        autoxide_kernel::unstable::tenancy::ensure_writable_from_token(tenant, &self.entitlements)
+            .await?;
         let upload = still_open(Some(upload), id)?;
         let expected = part_length(&upload, number);
 

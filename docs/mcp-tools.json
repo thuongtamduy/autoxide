@@ -7638,7 +7638,7 @@
               },
               "size": {
                 "description": "Exact size of the part in bytes.",
-                "example": 33554432,
+                "example": 8388608,
                 "format": "int64",
                 "minimum": 0,
                 "type": "integer"
