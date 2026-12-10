@@ -3012,58 +3012,40 @@ class Operations:
             self._call('patch', '/api/v1/auth/users/{id}', path_params={'id': id}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
-    def files_cancel_upload_session(
+    def files_cancel_upload(
         self,
         id: str,
         *,
         idempotency_key: str | None = None,
     ) -> None:
-        """`DELETE /api/v1/files/upload-sessions/{id}`: Cancel an upload session.
+        """`DELETE /api/v1/files/uploads/{id}`: Cancel an upload.
 
-        Requires `files.upload` for your own sessions, `files.manage` for anyone's. The parts received are removed.
+        Requires `files.upload` for your own uploads, `files.manage` for anyone's. What was sent is removed and the
+        quota it held is given back.
         """
         return cast(
             'None',
-            self._call('delete', '/api/v1/files/upload-sessions/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
+            self._call('delete', '/api/v1/files/uploads/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
-    def files_complete_file_upload(
+    def files_complete_upload(
         self,
         id: str,
         *,
         idempotency_key: str | None = None,
-    ) -> FileResponse:
-        """`POST /api/v1/files/uploads/{id}/complete`: Complete an upload straight to storage.
+    ) -> UploadResponse:
+        """`POST /api/v1/files/uploads/{id}/complete`: Complete an upload: check it and create the file.
 
-        Requires `files.upload` (your own uploads; `files.manage` for anyone's). The server reads the
-        file back and checks its size and SHA-256 against what you declared; a file that does not match
-        is removed (`422 files.upload_mismatch`) — send the right file to the same link and complete
-        again. Calling it again after it succeeded returns the same file with `200`.
+        Requires `files.upload` for your own uploads, `files.manage` for anyone's. Everything must have arrived. The
+        server reads the content back: its size and SHA-256 (if declared) must match, and its real type (read from the
+        bytes) must be allowed and in the same group as the declared one — the file keeps the real type. A one-part
+        upload is done in this call: `200` with `status` `completed` and the `file` (created like any file: event, virus
+        scan, quota). A larger one is put together in the background: `202` with `status` `completing`; poll
+        `GET /api/v1/files/uploads/{id}`. Calling it again answers the same way, without doing it twice.
         """
         return cast(
-            'FileResponse',
+            'UploadResponse',
             self._call('post', '/api/v1/files/uploads/{id}/complete', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
-        )
-
-    def files_complete_upload_session(
-        self,
-        id: str,
-        *,
-        idempotency_key: str | None = None,
-    ) -> UploadSessionResponse:
-        """`POST /api/v1/files/upload-sessions/{id}/complete`: Complete an upload session: put the parts together into the file.
-
-        Requires `files.upload` for your own sessions, `files.manage` for anyone's. Every part must have arrived. The
-        server puts the parts together in the background (a large file takes a while): the answer is `202` with the
-        session in `status` `completing`, and `Location` points to it. Follow it with
-        `GET /api/v1/files/upload-sessions/{id}` until `status` is `completed` (the file is `file_id`; it is created like
-        `POST /api/v1/files`: same checks, event, storage quota held since the start), `pending` with `error`
-        `files.upload_session_mismatch` (the parts put together do not have the declared SHA-256: send the right parts and
-        complete again) or `failed`. Calling it again answers the same way, without starting it twice.
-        """
-        return cast(
-            'UploadSessionResponse',
-            self._call('post', '/api/v1/files/upload-sessions/{id}/complete', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
     def files_delete_file(
@@ -3113,18 +3095,18 @@ class Operations:
             self._call('get', '/api/v1/files/{id}', path_params={'id': id}),
         )
 
-    def files_get_upload_session(
+    def files_get_upload(
         self,
         id: str,
-    ) -> UploadSessionResponse:
-        """`GET /api/v1/files/upload-sessions/{id}`: Get an upload session: how much has arrived.
+    ) -> UploadResponse:
+        """`GET /api/v1/files/uploads/{id}`: Get an upload.
 
-        Requires `files.upload` for your own sessions, `files.manage` for anyone's. After a cut, compare
-        `received_parts` with `part_count`, and list the parts to see which numbers are missing.
+        Requires `files.upload` for your own uploads, `files.manage` for anyone's. After `complete` answered `202`,
+        poll this until `status` is `completed` (the file is `file`) or `failed` (see `error`).
         """
         return cast(
-            'UploadSessionResponse',
-            self._call('get', '/api/v1/files/upload-sessions/{id}', path_params={'id': id}),
+            'UploadResponse',
+            self._call('get', '/api/v1/files/uploads/{id}', path_params={'id': id}),
         )
 
     def files_list_files(
@@ -3194,13 +3176,16 @@ class Operations:
         order: Literal["asc", "desc"] | None = None,
         count: bool | None = None,
     ) -> Page_UploadPartResponse:
-        """`GET /api/v1/files/upload-sessions/{id}/parts`: List the parts received by an upload session.
+        """`GET /api/v1/files/uploads/{id}/parts`: List where to send each part of an upload.
 
-        Requires `files.upload` for your own sessions, `files.manage` for anyone's. In part order unless `order=desc`.
+        Requires `files.upload` for your own uploads, `files.manage` for anyone's. One page of the parts by number
+        (ascending unless `order=desc`), each with a fresh address and whether it has arrived: use it to send a large
+        file in parts (in any order, several at once if you like), to resume after a cut, and to get new addresses when
+        old ones expire. Works for a one-part upload too.
         """
         return cast(
             'Page_UploadPartResponse',
-            self._call('get', '/api/v1/files/upload-sessions/{id}/parts', path_params={'id': id}, query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+            self._call('get', '/api/v1/files/uploads/{id}/parts', path_params={'id': id}, query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
     def files_purge_file(
@@ -3227,19 +3212,18 @@ class Operations:
         number: int,
         *,
         body: bytes,
-        sha256: str,
-        idempotency_key: str | None = None,
-    ) -> UploadPartResponse:
-        """`PUT /api/v1/files/upload-sessions/{id}/parts/{number}`: Send one part of an upload session.
+        token: str,
+    ) -> ReceivedPartResponse:
+        """`PUT /api/v1/files/uploads/{id}/parts/{number}`: Send one part of an upload to this server.
 
-        Requires `files.upload` for your own sessions, `files.manage` for anyone's. Send the raw bytes of the part as
-        the body (any `Content-Type`) and their SHA-256 in `sha256`. Every part but the last is exactly `part_size`
-        bytes. Sending a part again replaces it, so retrying after a cut is safe; parts may be sent in any order and
-        several at once. Each part received keeps the session alive (`expires_at`).
+        No sign-in: the `token` in the address is the permission, like a presigned S3 URL. Only addresses given by
+        `POST /api/v1/files/uploads` or `GET /api/v1/files/uploads/{id}/parts` lead here (when files are kept on disk);
+        send the URL and headers exactly as given. The body must be exactly the part's size. Sending a part again
+        replaces it.
         """
         return cast(
-            'UploadPartResponse',
-            self._call('put', '/api/v1/files/upload-sessions/{id}/parts/{number}', path_params={'id': id, 'number': number}, query={'sha256': sha256}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/octet-stream'),
+            'ReceivedPartResponse',
+            self._call('put', '/api/v1/files/uploads/{id}/parts/{number}', path_params={'id': id, 'number': number}, query={'token': token}, body=body, content_type='application/octet-stream'),
         )
 
     def files_restore_file(
@@ -3276,63 +3260,24 @@ class Operations:
             self._call('post', '/api/v1/files/{id}/scan', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
-    def files_start_file_upload(
+    def files_start_upload(
         self,
         *,
         body: StartUploadRequest,
         idempotency_key: str | None = None,
-    ) -> UploadLink:
-        """`POST /api/v1/files/uploads`: Start an upload straight to storage.
+    ) -> UploadResponse:
+        """`POST /api/v1/files/uploads`: Start an upload.
 
-        Requires `files.upload`. For large files when files are stored on S3: the answer is a signed
-        link; send the file there (not to this server) with the given method and headers before
-        `expires_at`, then call `POST /api/v1/files/uploads/{id}/complete`. The link only accepts the
-        declared size and type. When files are stored on the server's disk the answer is `409
-        files.direct_upload_unavailable`: upload through `POST /api/v1/files`. Retry safely with an
-        `Idempotency-Key` header.
+        Requires `files.upload`. The only way to upload a file, whether files are kept on disk or on S3-compatible
+        storage (S3, R2…): give the name, type, exact size (and SHA-256 if you have it); the answer says where to send
+        the bytes. A file of up to `part_size` bytes goes in one request to `target`; a larger one in `part_count` parts,
+        each to its own address from `GET /api/v1/files/uploads/{id}/parts`. Then call
+        `POST /api/v1/files/uploads/{id}/complete`. From now on the upload holds its size in the tenant's storage quota,
+        until it completes, is cancelled, expires or fails. Retry safely with an `Idempotency-Key` header.
         """
         return cast(
-            'UploadLink',
+            'UploadResponse',
             self._call('post', '/api/v1/files/uploads', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
-        )
-
-    def files_start_upload_session(
-        self,
-        *,
-        body: StartUploadSessionRequest,
-        idempotency_key: str | None = None,
-    ) -> UploadSessionResponse:
-        """`POST /api/v1/files/upload-sessions`: Start an upload in parts.
-
-        Requires `files.upload`. For large files and unreliable networks, whether files are stored on disk or on S3:
-        send the parts with `PUT /api/v1/files/upload-sessions/{id}/parts/{number}` (in any order, several at once if
-        you like), ask what arrived with `GET /api/v1/files/upload-sessions/{id}` after a cut, then
-        `POST /api/v1/files/upload-sessions/{id}/complete`. From now on the session holds the whole size in the tenant's
-        storage quota, until the file is created or the session is cancelled, expires or fails. Retry safely with an
-        `Idempotency-Key` header.
-        """
-        return cast(
-            'UploadSessionResponse',
-            self._call('post', '/api/v1/files/upload-sessions', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
-        )
-
-    def files_upload_file(
-        self,
-        *,
-        body: bytes,
-        name: str,
-        idempotency_key: str | None = None,
-    ) -> FileResponse:
-        """`POST /api/v1/files`: Upload a file.
-
-        Requires `files.upload`. Send the raw content as the body (not a multipart form),
-        its media type as `Content-Type` (default `application/octet-stream`) and its name
-        in `name`. The server may limit the size (413) and the media types (415) it
-        accepts. Retry safely with an `Idempotency-Key` header.
-        """
-        return cast(
-            'FileResponse',
-            self._call('post', '/api/v1/files', query={'name': name}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/octet-stream'),
         )
 
     def graphql(

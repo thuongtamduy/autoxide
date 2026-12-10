@@ -95,7 +95,7 @@ async fn module_tat_van_xuat_va_xoa_du_lieu_ca_nhan() {
         assert!(find(&tenant, id).await.unwrap().is_none());
         assert!(store.get(&key).await.unwrap().is_none(), "the stored content is deleted too");
         let exported = app.modules().personal_data().export(&tenant, user).await.unwrap();
-        assert_eq!(exported["files"], json!({"files": [], "upload_sessions": []}));
+        assert_eq!(exported["files"], json!({"files": [], "uploads": []}));
     })
     .await
     .unwrap();
