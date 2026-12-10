@@ -182,6 +182,10 @@ pub(crate) const INBOX_ALL_READ: EventInfo = EventInfo::of::<InboxAllRead>(
 )
 .to_recipient();
 
+/// Tên các event chỉ dành cho người nhận (`recipient` trong payload): xoá theo người dùng khi tài khoản bị xoá.
+pub(crate) const FOR_RECIPIENT: [&str; 3] =
+    [InboxReceived::NAME, InboxUpdated::NAME, InboxAllRead::NAME];
+
 pub(crate) fn all() -> Vec<EventInfo> {
     let mut all = audited();
     all.extend([INBOX_RECEIVED, INBOX_UPDATED, INBOX_ALL_READ]);

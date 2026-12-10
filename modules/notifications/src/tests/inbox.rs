@@ -352,3 +352,37 @@ async fn hop_thu_ghi_event_cho_nguoi_nhan() {
     .await
     .unwrap();
 }
+
+/// Tài khoản bị xoá: event hộp thư thời gian thực gửi cho người đó (giữ `recipient` và loại tin tới 7 ngày) bị xoá
+/// cùng hộp thư; event của người khác còn nguyên.
+#[tokio::test]
+async fn xoa_tai_khoan_xoa_event_hop_thu_cua_nguoi_do() {
+    TestDatabase::run(async |test| {
+        let fx = fixture(test).await;
+        fx.notifier.notify(DEFAULT_TENANT, to_alice(&SHIPPED, "order-1")).await.unwrap();
+        let to_admin = Notification::new(
+            SHIPPED.key(),
+            Recipient::User(Uuid::from_u128(1)),
+            json!({"code": "DH002", "percent": 10}),
+            "order-2",
+        );
+        fx.notifier.notify(DEFAULT_TENANT, to_admin).await.unwrap();
+        run_jobs(&fx.app).await;
+        call(&fx.app, "POST", "/me/inbox/read-all", "alice", None).await;
+        let (alice, admin) = (Uuid::from_u128(2).to_string(), Uuid::from_u128(1).to_string());
+        let recipients = |events: Vec<(String, String, String)>| {
+            let mut found: Vec<String> = events.into_iter().map(|(_, who, _)| who).collect();
+            found.sort();
+            found
+        };
+        assert_eq!(recipients(inbox_events(&fx).await), [admin.clone(), alice.clone(), alice]);
+
+        let tenant = fx.app.default_tenant();
+        crate::service::NotificationsService::erase_user(&tenant, Uuid::from_u128(2))
+            .await
+            .unwrap();
+        assert_eq!(recipients(inbox_events(&fx).await), [admin]);
+    })
+    .await
+    .unwrap();
+}
