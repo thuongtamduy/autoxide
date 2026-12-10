@@ -39,6 +39,7 @@ mod event_per_subscriber;
 mod event_recheck;
 mod event_recipient;
 mod event_stream;
+mod event_stream_scope;
 mod faults;
 mod feature_flags;
 mod find_limits;

@@ -22,24 +22,25 @@ use jiff::SignedDuration;
 use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Order, Query};
 use serde::Serialize;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::{broadcast, mpsc, watch};
 use uuid::Uuid;
 
 use super::table_name;
-use crate::access::{Permission, Principal, Scope};
+use crate::access::{Permission, Principal, Realm, Scope};
 use crate::database::Database;
 use crate::error::{Error, ErrorKind, FieldError};
-use crate::tenancy::{PlacementId, TenantContext, TenantId};
+use crate::tenancy::{OrgTree, PlacementId, TenantContext, TenantId};
 
 mod config;
 mod connection;
+mod read;
 
 pub(crate) use config::StreamConfig;
 use connection::Connection;
-pub(crate) use connection::Recheck;
+pub(crate) use connection::{Frames, Recheck};
 
 /// Look back this far on each poll (see the top of the file): write transactions must be short (data rules), so
 /// 5 seconds between writing the event and committing is more than enough.
@@ -50,8 +51,12 @@ const RETENTION: SignedDuration = SignedDuration::from_hours(24 * 7);
 /// A connection lives at most this long and then the server closes it; the client reconnects with
 /// `Last-Event-ID`. Credentials and permissions are re-evaluated far more often (`AUTOXIDE_EVENTS_RECHECK_SECONDS`).
 pub(crate) const LIFETIME: Duration = Duration::from_secs(30 * 60);
-/// Backfills at most this many events; beyond that, `reset` is sent.
+/// Backfills at most this many events after a reconnect (`Last-Event-ID`); beyond that, `reset` is sent.
 const BACKFILL_MAX: usize = 10_000;
+/// Backfills at most this many events after a connection fell behind the live broadcast; beyond that, `reset`.
+/// Far smaller than [`BACKFILL_MAX`]: falling behind can be caused by another tenant's burst, and must not make every
+/// lagging connection read much.
+const LAG_BACKFILL_MAX: usize = 1_000;
 /// Each query fetches at most this many rows of a table (repeating until exhausted).
 const PAGE: u64 = 500;
 /// Number of events the hub's broadcaster holds for slow connections; a connection that falls further
@@ -59,6 +64,9 @@ const PAGE: u64 = 500;
 const BROADCAST_CAPACITY: usize = 4096;
 /// Maximum number of `names` entries per connection.
 const MAX_NAMES: usize = 50;
+/// Frames waiting for a slow client, per connection. Each is checked against the caller's current filter again when it
+/// leaves the buffer ([`Frames::recv`]), so a frame queued before a recheck narrowed the filter is not sent.
+const FRAME_BUFFER: usize = 256;
 
 /// An event sent through the stream: the same shape as the `data:` of each SSE frame.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -73,6 +81,10 @@ pub(crate) struct StreamedEvent {
     pub tenant_id: Uuid,
     #[serde(skip)]
     pub actor_user_id: Option<Uuid>,
+    /// The organization node the event is about (only for events declared `about_unit`, read like
+    /// `Delivered::org_id`); `None`: about the whole tenant or no node.
+    #[serde(skip)]
+    pub org_id: Option<Uuid>,
     /// People named in the payload's `audience` field (removed from `payload`).
     #[serde(skip)]
     pub audience: Vec<Uuid>,
@@ -115,34 +127,60 @@ struct Source {
 #[derive(Default)]
 struct Counts {
     total: usize,
-    tenants: HashMap<TenantId, usize>,
-    users: HashMap<(TenantId, Uuid), usize>,
+    /// Streams of end users (also counted in `total`).
+    end_users: usize,
+    tenants: HashMap<(TenantId, Realm), usize>,
+    holders: HashMap<(TenantId, Holder), usize>,
+}
+
+/// Who holds a stream, for the connection limits: the kind of account, the person, and whether the stream comes
+/// through an API key - a person's keys together have one share, apart from their sign-in sessions (one share per key
+/// would let one person with many keys take a whole tenant's streams).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct Holder {
+    realm: Realm,
+    user: Uuid,
+    via_key: bool,
+}
+
+impl Holder {
+    pub(crate) fn of(principal: &Principal) -> Self {
+        Holder {
+            realm: principal.realm(),
+            user: principal.user_id(),
+            via_key: principal.api_key_id().is_some(),
+        }
+    }
 }
 
 /// Who may receive a streamable event.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Access {
     /// Holders of `permission` ([`EventInfo::streamable`](super::EventInfo::streamable)); with `audience`, also the
-    /// people the payload names in `audience` ([`EventInfo::to_audience`](super::EventInfo::to_audience)).
-    Permission { permission: Permission, audience: bool },
+    /// people the payload names in `audience` ([`EventInfo::to_audience`](super::EventInfo::to_audience)). `unit`:
+    /// the event is declared [`about_unit`](super::EventInfo::about_unit), so it carries its node (`org_id`).
+    Permission { permission: Permission, audience: bool, unit: bool },
     /// The person the payload names as its `recipient`, alone
     /// ([`EventInfo::to_recipient`](super::EventInfo::to_recipient)).
     Recipient,
 }
 
-/// How much of an event the caller may see.
+/// How much of an event the caller may see. Except for `Recipient`, an API key bound to a unit (fence) also sees only
+/// events about a node of its branch ([`StreamFilter::branch`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Reach {
-    /// Every event of the same tenant (permission at `tenant` depth, no node fence).
+    /// Every event of the same tenant (permission at `tenant` depth).
     Tenant,
-    /// Only events caused by the caller. Events do not yet carry a node (`org_id`) so they cannot be filtered
-    /// by branch: a permission narrower than `tenant` sees only its own actions - never another branch's
-    /// records. Events declaring `to_audience`: also events naming the caller in `audience`.
+    /// Only events caused by the caller: a permission narrower than `tenant` (a unit, a branch) is not matched
+    /// against the event's node, so it sees only its own actions - never another branch's records. Events
+    /// declaring `to_audience`: also events naming the caller in `audience`.
     Own,
     /// No permission for the event, but the event declares `to_audience`: only events naming the caller
-    /// in `audience` (e.g. an end user receiving replies in their own conversation). An event declared
-    /// `to_recipient`: only the events whose `recipient` is the caller, whatever their permissions.
+    /// in `audience` (e.g. an end user receiving replies in their own conversation).
     Audience,
+    /// An event declared `to_recipient`: only the events whose `recipient` is the caller, whatever their
+    /// permissions - through every credential of theirs (like reading one's own inbox over REST).
+    Recipient,
 }
 
 /// A connection's filter.
@@ -151,19 +189,34 @@ pub(crate) struct StreamFilter {
     tenant: Uuid,
     user: Uuid,
     names: HashMap<&'static str, Reach>,
+    /// The caller is an API key bound to a unit (fence): the nodes of that branch. Events that need a permission (or
+    /// reach the people they name) pass only when about one of these nodes; an event naming no node - about the
+    /// whole tenant, or not declared `about_unit` - does not pass.
+    branch: Option<Arc<HashSet<Uuid>>>,
 }
 
 impl StreamFilter {
     fn admits(&self, event: &StreamedEvent) -> bool {
-        event.tenant_id == self.tenant
-            && match self.names.get(event.name.as_str()) {
-                Some(Reach::Tenant) => true,
-                Some(Reach::Own) => {
-                    event.actor_user_id == Some(self.user) || event.audience.contains(&self.user)
-                }
-                Some(Reach::Audience) => event.audience.contains(&self.user),
-                None => false,
-            }
+        if event.tenant_id != self.tenant {
+            return false;
+        }
+        let in_branch = || match &self.branch {
+            None => true,
+            Some(branch) => event.org_id.is_some_and(|org| branch.contains(&org)),
+        };
+        let named = || event.audience.contains(&self.user);
+        match self.names.get(event.name.as_str()) {
+            Some(Reach::Recipient) => named(),
+            Some(Reach::Tenant) => in_branch(),
+            Some(Reach::Own) => in_branch() && (event.actor_user_id == Some(self.user) || named()),
+            Some(Reach::Audience) => in_branch() && named(),
+            None => false,
+        }
+    }
+
+    /// The person whose own `to_recipient` events this filter receives, when it names any such event.
+    fn recipient(&self) -> Option<Uuid> {
+        self.names.values().any(|reach| *reach == Reach::Recipient).then_some(self.user)
     }
 }
 
@@ -178,7 +231,9 @@ impl StreamHub {
             .filter(|(_, event)| event.personal_permission().is_none())
             .filter_map(|(module, event)| {
                 event.stream_permission().map(|permission| {
-                    let access = Access::Permission { permission, audience: event.has_audience() };
+                    let unit = event.scope() == Some(super::EventScope::Unit);
+                    let access =
+                        Access::Permission { permission, audience: event.has_audience(), unit };
                     (event.name(), (module, access))
                 })
             })
@@ -231,7 +286,7 @@ impl StreamHub {
 
     /// Validates `names` (`module.action` or `module.*`) and the permissions of `principal`, producing a
     /// filter.
-    pub(crate) fn filter(
+    pub(crate) async fn filter(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
@@ -275,11 +330,11 @@ impl StreamHub {
             let exact = !pattern.ends_with(".*");
             for (name, access) in matched {
                 let (permission, audience) = match access {
-                    Access::Permission { permission, audience } => (permission, audience),
+                    Access::Permission { permission, audience, .. } => (permission, audience),
                     // Tin của chính người gọi: không cần permission nào, cũng không ai khác nhận được, kể cả người có
                     // quyền ở cả khách.
                     Access::Recipient => {
-                        chosen.insert(name, Reach::Audience);
+                        chosen.insert(name, Reach::Recipient);
                         continue;
                     }
                 };
@@ -304,7 +359,25 @@ impl StreamHub {
         {
             return Err(permission_error(principal, &permission));
         }
-        Ok(StreamFilter { tenant: tenant.id().as_uuid(), user: principal.user_id(), names: chosen })
+        // Key gắn một đơn vị (rào): nạp các nút của nhánh một lần (nạp lại ở mỗi lần xét lại, nên cây đổi cũng có hiệu
+        // lực trong một chu kỳ). Chỉ cần khi có event không phải tin riêng của người gọi.
+        let branch = match principal.fence() {
+            Some(fence) if chosen.values().any(|reach| *reach != Reach::Recipient) => {
+                // Dữ liệu quyết định phân quyền: đọc bản mới nhất (không bản sao trễ).
+                let latest = crate::db::Raw::of(tenant.database().fresh_connection());
+                let nodes = OrgTree::descendants(&latest, tenant.id(), &[fence]).await?;
+                let mut branch: HashSet<Uuid> = nodes.iter().map(|node| node.as_uuid()).collect();
+                branch.insert(fence.as_uuid());
+                Some(Arc::new(branch))
+            }
+            _ => None,
+        };
+        Ok(StreamFilter {
+            tenant: tenant.id().as_uuid(),
+            user: principal.user_id(),
+            names: chosen,
+            branch,
+        })
     }
 
     /// Opens a stream: frames come out through the returned channel, until the client disconnects, the hub
@@ -317,25 +390,19 @@ impl StreamHub {
     pub(crate) fn open(
         &self,
         tenant: &TenantContext,
+        holder: Holder,
         filter: StreamFilter,
         last_event_id: Option<Uuid>,
         recheck: Recheck,
-    ) -> Result<mpsc::Receiver<Frame>, Error> {
-        let ticket = self.session(tenant, filter.user)?;
-        let receiver =
-            self.attach_stream(tenant, filter, last_event_id, Some(ticket), Some(recheck));
-        Ok(receiver)
-    }
-
-    /// Reserves a connection slot for one stream. Hub closing -> 503.
-    fn session(&self, tenant: &TenantContext, user: Uuid) -> Result<Ticket, Error> {
+    ) -> Result<Frames, Error> {
         if self.is_closed() {
             return Err(Error::unavailable(
                 "shutting_down",
                 "The server is shutting down. Connect again; another server will answer.",
             ));
         }
-        self.admit(tenant.id(), user)
+        let ticket = self.admit(tenant.id(), holder)?;
+        Ok(self.attach_stream(tenant, filter, last_event_id, ticket, recheck))
     }
 
     /// The hub is closed (the process is shutting down).
@@ -348,45 +415,59 @@ impl StreamHub {
         tenant: &TenantContext,
         filter: StreamFilter,
         last_event_id: Option<Uuid>,
-        ticket: Option<Ticket>,
-        recheck: Option<Recheck>,
-    ) -> mpsc::Receiver<Frame> {
+        ticket: Ticket,
+        recheck: Recheck,
+    ) -> Frames {
         let source = self.attach(tenant);
         // Đăng ký nhận TRƯỚC khi đọc bù: event phát trong lúc đọc bù không lọt giữa hai bên.
         let live = self.0.sender.subscribe();
         self.start_poller();
-        let (sender, receiver) = mpsc::channel(256);
+        let (sender, receiver) = mpsc::channel(FRAME_BUFFER);
         // Client nối lại đã có event `Last-Event-ID`: coi như đã gửi, kẻo bản phát trực tiếp của
         // chính event đó đến trễ (poller chưa phát lúc client ngắt) lại gửi lần nữa.
         let delivered: HashMap<Uuid, Timestamp> =
             last_event_id.and_then(|id| time_of(id).map(|at| (id, at))).into_iter().collect();
+        let filter = Arc::new(filter);
+        let current = Arc::new(Mutex::new(Some(filter.clone())));
         let connection = Connection {
             hub: self.clone(),
             database: tenant.database().clone(),
             filter,
+            current: current.clone(),
             live,
+            closed: self.0.closed.subscribe(),
+            deadline: tokio::time::Instant::now() + LIFETIME,
+            opened: Timestamp::now(),
+            heard: None,
             sender,
             delivered,
-            last: last_event_id,
+            resume_after: last_event_id,
             recheck,
+            recheck_due: tokio::time::Instant::now() + self.recheck(),
             recheck_failures: 0,
             _ticket: ticket,
             _source: source,
         };
         tokio::spawn(connection.run());
-        receiver
+        Frames { receiver, current }
     }
 
-    /// Reserves a slot within the connection limit (returned when the ticket is dropped).
-    fn admit(&self, tenant: TenantId, user: Uuid) -> Result<Ticket, Error> {
+    /// Reserves a slot within the connection limits (returned when the ticket is dropped). End users have their own
+    /// limits, apart from staff: they can never take the streams staff need, in a tenant or on the server.
+    fn admit(&self, tenant: TenantId, holder: Holder) -> Result<Ticket, Error> {
         let config = &self.0.config;
         let mut counts = lock(&self.0.counts);
-        let in_tenant = counts.tenants.get(&tenant).copied().unwrap_or(0);
-        let of_user = counts.users.get(&(tenant, user)).copied().unwrap_or(0);
-        let limit = if of_user >= config.max_per_user {
+        let end_user = holder.realm == Realm::EndUser;
+        let in_tenant = counts.tenants.get(&(tenant, holder.realm)).copied().unwrap_or(0);
+        let of_holder = counts.holders.get(&(tenant, holder)).copied().unwrap_or(0);
+        let tenant_limit =
+            if end_user { config.max_end_users_per_tenant } else { config.max_per_tenant };
+        let limit = if of_holder >= config.max_per_user {
             Some(config.max_per_user)
-        } else if in_tenant >= config.max_per_tenant {
-            Some(config.max_per_tenant)
+        } else if in_tenant >= tenant_limit {
+            Some(tenant_limit)
+        } else if end_user && counts.end_users >= config.end_user_connections() {
+            Some(config.end_user_connections())
         } else if counts.total >= config.max_connections {
             Some(config.max_connections)
         } else {
@@ -402,10 +483,13 @@ impl StreamHub {
             .with_param("limit", limit));
         }
         counts.total += 1;
-        *counts.tenants.entry(tenant).or_default() += 1;
-        *counts.users.entry((tenant, user)).or_default() += 1;
+        if end_user {
+            counts.end_users += 1;
+        }
+        *counts.tenants.entry((tenant, holder.realm)).or_default() += 1;
+        *counts.holders.entry((tenant, holder)).or_default() += 1;
         metrics::gauge!("kernel_event_streams_open").set(counts.total as f64);
-        Ok(Ticket { hub: self.clone(), tenant, user })
+        Ok(Ticket { hub: self.clone(), tenant, holder })
     }
 
     /// Adds a listener for the database of tenant `tenant`.
@@ -442,169 +526,24 @@ impl StreamHub {
             }
         });
     }
-
-    /// One poll of every database that has listeners; broadcasts new events.
-    pub(crate) async fn poll_once(&self) -> Result<usize, Error> {
-        let targets: Vec<(PlacementId, Database, Option<Timestamp>)> = {
-            let mut sources = lock(&self.0.sources);
-            sources.retain(|_, source| source.listeners > 0);
-            sources
-                .iter()
-                .map(|(placement, source)| (*placement, source.database.clone(), source.since))
-                .collect()
-        };
-        let mut sent = 0;
-        for (placement, database, since) in targets {
-            let started = Timestamp::now();
-            let from = since.unwrap_or(started) - grace();
-            let events = self.read(&database, None, &self.all_names(), from, None).await?;
-            let mut sources = lock(&self.0.sources);
-            let Some(source) = sources.get_mut(&placement) else { continue };
-            for event in events {
-                if source.seen.insert(event.id, event.occurred_at).is_none() {
-                    // Không ai nghe thì `send` báo lỗi: bỏ qua.
-                    let _ = self.0.sender.send(Arc::new(event));
-                    sent += 1;
-                }
-            }
-            source.since = Some(started);
-            let keep_after = started - grace();
-            source.seen.retain(|_, at| *at >= keep_after);
-        }
-        if sent > 0 {
-            metrics::counter!("kernel_event_stream_events_total").increment(sent as u64);
-        }
-        Ok(sent)
-    }
-
-    fn all_names(&self) -> Vec<&'static str> {
-        self.0.events.keys().copied().collect()
-    }
-
-    /// Streamable events in `names`, with IDs from time `from` (and after `after` if given), of tenant
-    /// `tenant` (or every tenant), in ID order. At most [`BACKFILL_MAX`] + 1 events.
-    async fn read(
-        &self,
-        database: &Database,
-        tenant: Option<Uuid>,
-        names: &[&'static str],
-        from: Timestamp,
-        after: Option<Uuid>,
-    ) -> Result<Vec<StreamedEvent>, Error> {
-        let mut by_module: BTreeMap<&'static str, Vec<&'static str>> = BTreeMap::new();
-        for name in names {
-            if let Some((module, _)) = self.0.events.get(name) {
-                by_module.entry(*module).or_default().push(*name);
-            }
-        }
-        let floor = lowest_id_at(from);
-        let mut all = Vec::new();
-        for (module, names) in by_module {
-            let mut cursor: Option<Uuid> = None;
-            loop {
-                let mut select = Query::select();
-                select
-                    .columns([
-                        "tenant_id",
-                        "id",
-                        "name",
-                        "actor_user_id",
-                        "actor_kind",
-                        "subject",
-                        "payload",
-                        "occurred_at",
-                    ])
-                    .from(Alias::new(table_name(module)))
-                    .and_where(Expr::col(Alias::new("name")).is_in(names.iter().copied()))
-                    .order_by(Alias::new("id"), Order::Asc)
-                    .limit(PAGE);
-                match cursor {
-                    Some(cursor) => select.and_where(Expr::col(Alias::new("id")).gt(cursor)),
-                    None => select.and_where(Expr::col(Alias::new("id")).gte(floor)),
-                };
-                if let Some(after) = after {
-                    select.and_where(Expr::col(Alias::new("id")).ne(after));
-                }
-                if let Some(tenant) = tenant {
-                    select.and_where(Expr::col(Alias::new("tenant_id")).eq(tenant));
-                }
-                // Kết nối thấy mọi dòng đã commit (bản sao đọc có thể trễ) nhưng KHÔNG lấy từ pool ghi: đọc bù của nhiều
-                // client cùng lúc không chiếm kết nối ghi (SQLite chỉ có một), không chặn lệnh ghi của cả máy chủ.
-                let rows = database.fresh_connection().query_all(&select).await?;
-                let count = rows.len();
-                for row in rows {
-                    let event = streamed(&row, |name| {
-                        matches!(self.0.events.get(name), Some((_, Access::Recipient)))
-                    })?;
-                    cursor = Some(event.id);
-                    all.push(event);
-                }
-                if (count as u64) < PAGE || all.len() > BACKFILL_MAX {
-                    break;
-                }
-            }
-        }
-        all.sort_by_key(|event| event.id);
-        Ok(all)
-    }
-}
-
-/// One event row as sent through the stream. `for_recipient(name)`: whether event `name` is declared
-/// `to_recipient` - then only its `recipient` receives it, whatever `audience` the payload holds.
-fn streamed(
-    row: &sea_orm::QueryResult,
-    for_recipient: impl Fn(&str) -> bool,
-) -> Result<StreamedEvent, Error> {
-    let name: String = row.try_get("", "name")?;
-    let payload: String = row.try_get("", "payload")?;
-    let actor_user_id: Option<Uuid> = row.try_get("", "actor_user_id")?;
-    let actor_kind: Option<String> = row.try_get("", "actor_kind")?;
-    let mut payload: serde_json::Value =
-        serde_json::from_str(&payload).unwrap_or(serde_json::Value::Null);
-    let audience = if for_recipient(&name) {
-        // Người nhận duy nhất là `recipient`; trường `audience` lỡ có trong payload không mở thêm người nhận nào (và
-        // không gửi ra). Dòng không nêu được người nhận (Outbox đã chặn lúc ghi) thì không ai nhận.
-        let recipient = super::outbox::recipient_of(&payload);
-        if let Some(object) = payload.as_object_mut() {
-            object.remove("recipient");
-            object.remove("audience");
-        }
-        recipient.into_iter().collect()
-    } else {
-        // `audience` chỉ để lọc: không gửi danh sách người nhận ra client.
-        payload
-            .as_object_mut()
-            .and_then(|object| object.remove("audience"))
-            .and_then(|value| serde_json::from_value::<Vec<Uuid>>(value).ok())
-            .unwrap_or_default()
-    };
-    Ok(StreamedEvent {
-        id: row.try_get("", "id")?,
-        name,
-        occurred_at: row.try_get("", "occurred_at")?,
-        subject: row.try_get("", "subject")?,
-        actor_kind: actor_kind
-            .unwrap_or_else(|| if actor_user_id.is_some() { "user" } else { "system" }.to_owned()),
-        payload,
-        tenant_id: row.try_get("", "tenant_id")?,
-        actor_user_id,
-        audience,
-    })
 }
 
 /// A slot reserved within the connection limit; dropping it returns the slot.
 pub(crate) struct Ticket {
     hub: StreamHub,
     tenant: TenantId,
-    user: Uuid,
+    holder: Holder,
 }
 
 impl Drop for Ticket {
     fn drop(&mut self) {
         let mut counts = lock(&self.hub.0.counts);
         counts.total = counts.total.saturating_sub(1);
-        decrement(&mut counts.tenants, self.tenant);
-        decrement(&mut counts.users, (self.tenant, self.user));
+        if self.holder.realm == Realm::EndUser {
+            counts.end_users = counts.end_users.saturating_sub(1);
+        }
+        decrement(&mut counts.tenants, (self.tenant, self.holder.realm));
+        decrement(&mut counts.holders, (self.tenant, self.holder));
         metrics::gauge!("kernel_event_streams_open").set(counts.total as f64);
     }
 }
@@ -657,12 +596,12 @@ fn time_of(id: Uuid) -> Option<Timestamp> {
 
 /// How far the caller sees an event that needs `permission`; `None`: does not see it.
 fn reach(principal: &Principal, permission: &Permission) -> Option<Reach> {
-    // `grants()` đã đóng permission bị rào của key chỉ bản ghi đã chọn (luồng không xét chia sẻ).
+    // `grants()` đã đóng permission bị rào của key chỉ bản ghi đã chọn (luồng không xét chia sẻ). Rào đơn vị của key
+    // áp riêng ở `StreamFilter::admits` (nhánh của rào): quyền cả khách sau rào = mọi event trong nhánh, như REST.
     let grants = principal.grants(permission);
     if grants.is_empty() {
         None
-    } else if grants.iter().any(|grant| grant.scope == Scope::Tenant) && principal.fence().is_none()
-    {
+    } else if grants.iter().any(|grant| grant.scope == Scope::Tenant) {
         Some(Reach::Tenant)
     } else {
         Some(Reach::Own)

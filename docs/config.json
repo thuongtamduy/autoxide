@@ -460,6 +460,15 @@
       "tier": "advanced"
     },
     {
+      "default": "60",
+      "description": "Share (percent, 0 to 90) of `AUTOXIDE_EVENTS_STREAM_MAX_CONNECTIONS` that end users' streams may take on one server; the rest stays free for staff. `0`: end users cannot open streams.",
+      "name": "AUTOXIDE_EVENTS_STREAM_END_USER_PERCENT",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
       "default": "1000",
       "description": "Most event streams one server keeps open at once (1 to 100000); more are answered with 429.",
       "name": "AUTOXIDE_EVENTS_STREAM_MAX_CONNECTIONS",
@@ -469,8 +478,17 @@
       "tier": "advanced"
     },
     {
+      "default": "100",
+      "description": "Most event streams of end users one server keeps open for one tenant (0 to 100000); more are answered with 429.",
+      "name": "AUTOXIDE_EVENTS_STREAM_MAX_END_USERS_PER_TENANT",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
       "default": "200",
-      "description": "Most event streams one server keeps open for one tenant (1 to 100000); more are answered with 429.",
+      "description": "Most event streams of staff one server keeps open for one tenant (1 to 100000); more are answered with 429. End users have their own limit (`AUTOXIDE_EVENTS_STREAM_MAX_END_USERS_PER_TENANT`) and never take these.",
       "name": "AUTOXIDE_EVENTS_STREAM_MAX_PER_TENANT",
       "old_names": [],
       "required": false,
@@ -479,7 +497,7 @@
     },
     {
       "default": "5",
-      "description": "Most event streams one server keeps open for one user (1 to 1000); more are answered with 429.",
+      "description": "Most event streams one server keeps open for one person's sign-in sessions together, and as many again for all their API keys together (1 to 1000); more are answered with 429.",
       "name": "AUTOXIDE_EVENTS_STREAM_MAX_PER_USER",
       "old_names": [],
       "required": false,
