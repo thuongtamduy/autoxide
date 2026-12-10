@@ -508,17 +508,18 @@ impl Invitations {
         let account = Accepting { raw, new_account, user_id, pass };
         let accepted =
             self.accept_roles(tenant, account, &invitation, &roles, principal, user_agent).await;
-        if joining {
-            match &accepted {
-                Ok(done) => {
-                    let limit = &crate::role::MEMBERS_LIMIT;
-                    self.entitlements.confirm(done.tenant.id(), limit, &reference).await?;
-                }
-                Err(_) => {
-                    let limit = &crate::role::MEMBERS_LIMIT;
-                    self.entitlements.release(tenant_id, limit, &reference).await?;
-                }
+        match &accepted {
+            // Đối chiếu chỗ với role THẬT sau khi nhận (như mọi lần đổi role): lần gỡ role đồng thời có thể đã trả chỗ
+            // giữa lúc quyết "người mới" và lúc ghi, hay người vốn có role vừa bị gỡ hết.
+            Ok(done) if !roles.is_empty() => {
+                self.roles.settle_member(&done.tenant, user_id).await?
             }
+            Ok(_) => {}
+            Err(_) if joining => {
+                let limit = &crate::role::MEMBERS_LIMIT;
+                self.entitlements.release(tenant_id, limit, &reference).await?;
+            }
+            Err(_) => {}
         }
         accepted
     }
@@ -536,12 +537,16 @@ impl Invitations {
         let Some(inviter) = invitation.invited_by else { return Ok(()) };
         let refused = || invalid().with_reason("inviter_not_allowed");
         // Tự mời mình mà đang có membership có điều kiện: như tự cấp role — đường vòng qua điều kiện.
+        // Dữ liệu dẫn tới lần ghi: người mời và quyền của họ đọc bản vừa commit (bản sao trễ có thể còn quyền vừa bị gỡ,
+        // tài khoản vừa bị khoá).
         if accepter == Some(inviter)
-            && crate::role::conditions::holds_conditions(&tenant.db().read(), inviter).await?
+            && crate::role::conditions::holds_conditions(&tenant.db().read_latest(), inviter)
+                .await?
         {
             return Err(refused());
         }
-        let Some((user, actor)) = self.roles.user_principal(tenant, inviter).await? else {
+        let Some((user, actor)) = self.roles.latest_user_principal(tenant, inviter, None).await?
+        else {
             return Err(refused());
         };
         if user.disabled_at.is_some() || user.realm != Realm::Staff {
@@ -580,6 +585,15 @@ impl Invitations {
         if !pass.claim_in(&transaction, &tenant).await? {
             transaction.rollback().await?;
             return Err(crate::antispam::token_used(Form::Invitation));
+        }
+        // Thứ tự khoá chung của module: dòng người dùng (tài khoản đã có), role toàn quyền, rồi mới tới lời mời, token và
+        // membership. Lần sửa / xoá role hay đổi membership của người này chạy song song nối đuôi lần nhận: luật role,
+        // quyền lâu dài và điều kiện theo nút đọc bên dưới không đổi giữa lúc kiểm và lúc ghi.
+        if new_account.is_none() {
+            crate::user::lock_row_in(&transaction, user_id).await?;
+        }
+        if !roles.is_empty() {
+            crate::role::lock_admin_roles(&transaction).await?;
         }
         // Chốt lời mời TRƯỚC, chỉ khi nó còn `pending`: quản trị vừa thu hồi (`revoke` đổi có điều kiện cùng dòng)
         // trong lúc người được mời đang nhận thì bên nhận thấy lời mời đã đóng và không nhận role — không ghi đè
@@ -622,12 +636,6 @@ impl Invitations {
         if let Some(caller) = principal
             && invitation.invited_by == Some(user_id)
         {
-            transaction
-                .update::<crate::user::entity::UserRow>()
-                .set(crate::user::entity::UserRow::UPDATED_AT, now())
-                .filter(crate::user::entity::UserRow::ID.eq(user_id))
-                .exec()
-                .await?;
             let give: Vec<(Uuid, Uuid)> =
                 roles.iter().map(|role| (invitation.org_id, *role)).collect();
             if let Err(error) = self

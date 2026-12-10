@@ -2,3 +2,6 @@
   sign-in link, outside provider) now behaves the same whether or not the request names the tenant.
 - Module `auth`: a sign-in link opens a session only while the account's password is still the one it had when
   the link was used.
+- Module `auth`: accepting an invitation, a SCIM role sync and granting a delegation take the module's locks in
+  the common order before reading roles, so they queue behind a concurrent role edit; accepting an invitation
+  settles the staff-seat count against the roles actually held afterwards.

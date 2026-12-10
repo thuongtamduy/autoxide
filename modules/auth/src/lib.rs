@@ -56,6 +56,8 @@ mod login_link;
 mod login_policy_tests;
 #[cfg(test)]
 mod me_statements_tests;
+#[cfg(test)]
+mod member_seat_tests;
 mod mfa;
 mod migration;
 mod oauth;
@@ -87,6 +89,8 @@ mod sandbox;
 mod scim;
 #[cfg(test)]
 mod self_change_tests;
+#[cfg(test)]
+mod self_grant_race_tests;
 #[cfg(test)]
 mod self_service_tests;
 mod session;
