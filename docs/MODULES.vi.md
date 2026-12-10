@@ -33,8 +33,8 @@ thật.
 ## Các module
 
 Cột `Cần có` liệt kê những module mà thiếu thì module không khởi động được; chúng được bật kèm.
-Một module còn *dùng* module khác khi module đó đang bật (vd `organizations` kiểm địa chỉ của đơn vị
-qua `address`), và chỉ làm được ít hơn khi module đó tắt.
+Một module còn *dùng* module khác khi module đó đang bật (vd `auth` đọc cây tổ chức của
+`organizations`), và chỉ làm được ít hơn khi module đó tắt.
 
 <!-- modules:begin -->
 | Module | Hạng | Cần có | Làm gì |

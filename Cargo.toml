@@ -64,7 +64,7 @@ autoxide-privacy = { path = "modules/privacy", version = "=0.0.1" }
 
 # --- Thư viện nền (STACK.md, bảng "Nền") ---
 tokio = { version = "1.54", features = ["macros", "rt-multi-thread", "net", "signal", "sync", "time"] }
-axum = { version = "0.8", features = ["ws"] }
+axum = "0.8"
 # Bộ khớp route của axum, cùng bản lớn với bản axum dùng (cargo gộp về một bản): kernel hỏi nó trước khi ghép router
 # để báo route xung đột bằng lỗi rõ thay vì để axum dừng tiến trình. Luật `single-copy` của `xtask check` đỏ khi
 # Cargo.lock có hai bản; test `matchit_khop_voi_axum` của kernel đỏ khi luật khớp lệch.
@@ -237,8 +237,6 @@ tower = { version = "0.5", features = ["util"] }
 # hyper bỏ qua timeout đọc header (slowloris). Cả hai đã có trong cây phụ thuộc qua axum.
 hyper = { version = "1.12", features = ["server", "http1", "http2"] }
 hyper-util = { version = "0.1.21", features = ["server-auto", "tokio"] }
-# Client WebSocket cho test của `GET /api/v1/kernel/events/ws` (cùng bản axum dùng).
-tokio-tungstenite = "0.29"
 # Property test cho bộ kiểm đầu vào: sinh đầu vào ngẫu nhiên, thu gọn ca hỏng.
 # Bỏ `fork` / `timeout` (chạy mỗi ca trong tiến trình con): không cần.
 proptest = { version = "1.12", default-features = false, features = ["std"] }

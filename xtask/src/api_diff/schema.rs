@@ -347,7 +347,7 @@ impl<'a> Comparison<'a, '_> {
                     }
                 }
             } else {
-                // Lỗi luôn là Problem: hai media type JSON là một (B4).
+                // Lỗi luôn là Problem: hai media type JSON là một.
                 let first = |content: &BTreeMap<&'a str, Option<&'a Value>>| {
                     ["application/problem+json", "application/json"]
                         .iter()

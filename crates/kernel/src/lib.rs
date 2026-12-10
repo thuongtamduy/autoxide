@@ -49,9 +49,9 @@ pub(crate) use ops::{doctor, task};
 pub use security::{access, secret, tls};
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use security::{antispam, entitlement, idempotency, ip_hash, net, throttle};
+pub use values::{currency, time};
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use values::{email, public_url, template};
-pub use values::{money, time};
 // Hạng thử nghiệm: các mô-đun trên ở `pub(crate) use` chỉ cho mã bên trong kernel
 // (`crate::blocks::…`); bên ngoài đi qua `autoxide_kernel::unstable::…` khi bật feature `unstable`. Tắt feature thì
 // phần mà chỉ module dùng thành "không ai gọi" — `allow` ở trên và ở chỗ khai mô-đun là vì thế, không phải mã chết.

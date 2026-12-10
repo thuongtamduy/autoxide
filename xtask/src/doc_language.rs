@@ -110,7 +110,7 @@ mod tests {
         assert!(in_scope("crates/testkit/src/lib.rs"));
         assert!(in_scope("crates/app/src/lib.rs"));
         assert!(in_scope("modules/notes/src/api.rs"));
-        assert!(in_scope("modules/catalog/src/api/testing.rs"));
+        assert!(in_scope("modules/files/src/api/testing.rs"));
         assert!(!in_scope("crates/app/src/modules.rs"));
         assert!(!in_scope("modules/notes/src/service.rs"));
         assert!(!in_scope("modules/notes/src/api_v2.rs"));

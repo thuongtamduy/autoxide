@@ -81,7 +81,6 @@ divan.workspace = true
 # Chỉ `path`, không `version` (nên không dùng dòng của workspace): testkit phụ thuộc kernel, và crates.io
 # không nhận vòng phụ thuộc — cargo bỏ dev-dependency không có phiên bản khi đóng gói.
 autoxide-testkit = { path = "../testkit", features = ["unstable"] }
-tokio-tungstenite.workspace = true
 # Test đọc lại số đo bằng bộ thu cục bộ và bắt log request bằng bộ ghi JSON; bộ thu và bộ ghi thật của tiến trình
 # nằm ở `autoxide-host`.
 metrics-exporter-prometheus.workspace = true

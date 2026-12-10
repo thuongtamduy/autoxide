@@ -515,32 +515,15 @@ impl Modules {
             .iter()
             .map(|module| (module.name(), module.registered().routes.clone().unwrap_or_default()))
             .collect();
-        // Schema bộ lọc: sinh từ tham số của từng endpoint danh sách, gắn vào OpenAPI và giữ
-        // lại để kiểm view đã lưu.
-        let mut lists = Vec::new();
-        for (name, router) in &mut routes {
-            lists.extend(crate::ops::views::annotate(name, router.document_mut()));
-        }
         if let Some(flags) = self.user_flags.get() {
             let mine = crate::ops::my_permissions::MyPermissions {
                 catalog: self.permissions.clone(),
                 translations: self.translations.clone(),
             };
-            let schemas = crate::ops::views::schemas(lists);
-            let views = crate::ops::views::ViewsState { lists: schemas };
             let me = crate::user_flags::routes(flags)
                 .merge(crate::ops::my_permissions::routes(mine))
-                .merge(crate::ops::views::routes(views))
-                .merge(crate::ops::pins::routes(crate::ops::pins::PinsState {
-                    catalog: self.catalog.clone(),
-                    translations: self.translations.clone(),
-                }))
                 .merge(crate::ops::can::routes(crate::ops::can::CanState {
                     permissions: self.permissions.clone(),
-                    entitlements: self.entitlements.clone(),
-                }))
-                .merge(crate::ops::work_states::routes(crate::ops::work_states::WorkStatesState {
-                    sources: self.catalog.work_sources(),
                     entitlements: self.entitlements.clone(),
                 }));
             routes.push((crate::user_flags::ME, Routes::from_router(me)));

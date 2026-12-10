@@ -310,7 +310,8 @@ impl Worker {
                 }
             };
             if claimed > 0 {
-                // Còn job: nhận tiếp ngay, nhưng vẫn xét lệnh dừng giữa hai lượt (PT-17) — job chưa nhận nằm lại.
+                // Còn job: nhận tiếp ngay, nhưng vẫn xét lệnh dừng giữa hai lượt — tồn đọng lớn không được giữ
+                // tiến trình sống tới khi làm hết. Job chưa nhận nằm lại.
                 if (&mut shutdown).now_or_never().is_some() {
                     break;
                 }

@@ -262,17 +262,6 @@ impl TestApp {
         Ok(())
     }
 
-    /// Records the country placement `name` stores its data in (`None`: not known), as `autoxide placement
-    /// country` does. Refused with `tenant_residency_violation` when a tenant on the placement must keep its data
-    /// in another country.
-    pub async fn set_placement_country(
-        &self,
-        name: &str,
-        country: Option<&str>,
-    ) -> Result<(), Error> {
-        self.placements()?.set_country(name, country).await
-    }
-
     /// Gives placement `name` its own file storage (`None`: back to the shared storage), as `autoxide placement
     /// storage` does. Refused with `tenant_placement_storage_in_use` when tenants are on the placement, unless
     /// `force` (the new storage already holds their files).

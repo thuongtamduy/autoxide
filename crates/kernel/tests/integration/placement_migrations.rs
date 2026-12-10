@@ -185,7 +185,7 @@ async fn migrate_placement_bang_api() {
     .unwrap();
 }
 
-/// Lượt migrate mọi placement không dừng ở placement hỏng (bước 71): placement sau vẫn được nâng,
+/// Lượt migrate mọi placement không dừng ở placement hỏng: placement sau vẫn được nâng,
 /// lượt kết thúc `failed` và lỗi nêu placement hỏng.
 #[tokio::test]
 async fn luot_migrate_lam_tiep_qua_placement_hong() {

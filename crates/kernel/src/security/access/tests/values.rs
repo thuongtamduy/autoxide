@@ -101,57 +101,18 @@ fn demo_catalog() -> PermissionCatalog {
 }
 
 #[test]
-fn cap_xung_dot_va_lenh_hai_nguoi_giu_dung_khai_bao() {
+fn cap_xung_dot_giu_dung_khai_bao() {
     let conflict = PermissionConflict::new(&SUPPLIERS, &PAY, "Fake suppliers.");
     assert_eq!(
         (conflict.first(), conflict.second(), conflict.reason()),
         ("demo.suppliers", "demo.pay", "Fake suppliers.")
     );
-    let refund = DualControl::new("demo.refund", "Refund an order.", &PAY);
-    assert_eq!(
-        (refund.command(), refund.description(), refund.approver()),
-        ("demo.refund", "Refund an order.", "demo.pay")
-    );
-    assert!(!refund.has_threshold());
-    assert!(refund.above_threshold().has_threshold());
-
-    let catalog = demo_catalog()
-        .with_duties(vec![("demo", vec![conflict], vec![refund, refund.above_threshold()])])
-        .unwrap_err();
-    assert_eq!(catalog.len(), 1, "same command twice: {catalog:?}");
-    let catalog = demo_catalog()
-        .with_duties(vec![(
-            "demo",
-            vec![conflict],
-            vec![refund, DualControl::new("demo.void", "Void.", &PAY)],
-        )])
-        .unwrap();
+    let catalog = demo_catalog().with_duties(vec![("demo", vec![conflict])]).unwrap();
     assert_eq!(catalog.conflicts(), [conflict]);
-    let commands: Vec<&str> = catalog.dual_controls().iter().map(DualControl::command).collect();
-    assert_eq!(commands, ["demo.refund", "demo.void"]);
-    assert!(catalog.dual_control("demo.missing").is_none());
     assert!(demo_catalog().conflicts().is_empty());
-    assert!(demo_catalog().dual_controls().is_empty());
-}
-
-#[test]
-fn ten_lenh_hai_nguoi_dai_toi_da_64_ky_tu() {
-    // "demo." (5) + 59 ký tự = 64: được; thêm một ký tự là quá.
-    let longest: &'static str = Box::leak(format!("demo.{}", "a".repeat(59)).into_boxed_str());
-    let too_long: &'static str = Box::leak(format!("demo.{}", "a".repeat(60)).into_boxed_str());
-    assert_eq!(longest.len(), 64);
-    assert!(
-        demo_catalog()
-            .with_duties(vec![("demo", vec![], vec![DualControl::new(longest, "Long.", &PAY)])])
-            .is_ok()
-    );
+    // Một permission xung đột với chính nó là lỗi khai báo.
     let problems = demo_catalog()
-        .with_duties(vec![("demo", vec![], vec![DualControl::new(too_long, "Long.", &PAY)])])
-        .unwrap_err();
-    assert_eq!(problems.len(), 1, "{problems:?}");
-    // Một permission xung đột với chính nó cũng là lỗi khai báo.
-    let problems = demo_catalog()
-        .with_duties(vec![("demo", vec![PermissionConflict::new(&PAY, &PAY, "Same.")], vec![])])
+        .with_duties(vec![("demo", vec![PermissionConflict::new(&PAY, &PAY, "Same.")])])
         .unwrap_err();
     assert_eq!(problems.len(), 1, "{problems:?}");
 }

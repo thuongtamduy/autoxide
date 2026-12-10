@@ -189,7 +189,7 @@ mod tests {
         assert!(!rust_free(&rules, "src/main.rs"), "không khớp dòng nào: chạm Rust");
     }
 
-    /// File của hai pull request thật đã chạy trọn CI Rust dù không chạm Rust (#460 của Dependabot, #497).
+    /// File của hai pull request thật đã chạy trọn CI Rust dù không chạm Rust (một của Dependabot).
     #[test]
     fn pull_request_that_460_va_497() {
         let rules = real_rules();

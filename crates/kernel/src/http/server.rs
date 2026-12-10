@@ -87,7 +87,7 @@ async fn serve_with<F>(
 where
     F: Future<Output = ()> + Send + 'static,
 {
-    // Giới hạn số kết nối mở (L-10 của rà soát bảo mật 2026-11): mỗi kết nối giữ một "vé" của
+    // Giới hạn số kết nối mở (rà soát bảo mật 2026-11): mỗi kết nối giữ một "vé" của
     // `Semaphore` tới khi đóng. Hết vé thì vòng lặp CHỜ (async, không chặn thread) trước khi gọi
     // `accept` — kết nối mới nằm trong hàng đợi của hệ điều hành chứ không bị từ chối, và process
     // không bao giờ dùng hết file descriptor vì kết nối rỗi. `None`: không giới hạn.
@@ -154,7 +154,7 @@ where
                 let alive_rx = alive_rx.clone();
                 tokio::spawn(async move {
                     // Kết nối chưa gửi byte nào: hyper-util còn chờ byte đầu để biết HTTP/1 hay HTTP/2, và
-                    // timeout đọc header của hyper chưa chạy, nên kết nối im lặng nằm đó mãi (L-10). Chờ byte
+                    // timeout đọc header của hyper chưa chạy, nên kết nối im lặng nằm đó mãi. Chờ byte
                     // đầu tối đa `header_timeout`; không có (hay client đã đóng), hoặc máy chủ bắt đầu tắt, thì
                     // bỏ kết nối — không để kết nối im lặng giữ graceful shutdown.
                     let arrived = tokio::select! {
@@ -203,7 +203,7 @@ where
     }
 }
 
-// Socket kèm vé của giới hạn số kết nối (L-10): vé trả lại khi đối tượng này bị bỏ, tức khi socket đóng — kể cả
+// Socket kèm vé của giới hạn số kết nối: vé trả lại khi đối tượng này bị bỏ, tức khi socket đóng — kể cả
 // socket đã nâng cấp lên WebSocket, vì hyper chuyển chính đối tượng này sang task của WebSocket. Các hàm đọc /
 // ghi chỉ chuyển tiếp cho `TcpStream` (nó là `Unpin`, nên lấy `&mut` qua `Pin::get_mut` là an toàn, không `unsafe`).
 struct Counted {
@@ -337,7 +337,7 @@ mod tests {
         assert_eq!(server.await.unwrap().unwrap(), Shutdown::Graceful);
     }
 
-    // L-10: kết nối mở mà không gửi byte nào cũng bị đóng sau timeout (trước đây nằm mãi, vì
+    // Kết nối mở mà không gửi byte nào cũng bị đóng sau timeout (trước đây nằm mãi, vì
     // hyper-util chờ byte đầu để chọn HTTP/1 hay HTTP/2 mà không có timeout).
     #[tokio::test]
     async fn ket_noi_im_lang_khong_gui_byte_nao_bi_dong() {
@@ -373,7 +373,7 @@ mod tests {
         answer
     }
 
-    // L-10: quá `max_connections` kết nối thì kết nối mới chờ (không bị từ chối), và được phục vụ
+    // Quá `max_connections` kết nối thì kết nối mới chờ (không bị từ chối), và được phục vụ
     // ngay khi một kết nối đóng.
     #[tokio::test]
     async fn qua_gioi_han_ket_noi_thi_ket_noi_moi_cho() {
@@ -415,66 +415,7 @@ mod tests {
         assert_eq!(server.await.unwrap().unwrap(), Shutdown::Graceful);
     }
 
-    // L-10 (kiểm độc lập #505): WebSocket cũng tính vào giới hạn — vé đi cùng socket đã nâng cấp, nên khi một
-    // WebSocket đang mở chiếm chỗ duy nhất thì kết nối khác phải chờ tới khi WebSocket đóng.
-    #[tokio::test]
-    async fn websocket_van_giu_cho_trong_gioi_han_ket_noi() {
-        use axum::extract::ws::WebSocketUpgrade;
-        use uuid::Uuid;
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        let router = Router::new().route("/", axum::routing::get(|| async { "ok" })).route(
-            "/ws",
-            axum::routing::get(|upgrade: WebSocketUpgrade| async move {
-                upgrade.on_upgrade(|mut socket| async move {
-                    // Giữ WebSocket tới khi client đóng.
-                    while let Some(Ok(_)) = socket.recv().await {}
-                })
-            }),
-        );
-        let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-        let server = tokio::spawn(serve_with(
-            listener,
-            router,
-            async move {
-                let _ = stopped.await;
-            },
-            Duration::from_secs(5),
-            Duration::from_secs(30),
-            1,
-        ));
-
-        let mut socket = TcpStream::connect(address).await.unwrap();
-        // Khoá bắt tay WebSocket: 16 byte bất kỳ, mã hoá base64 (RFC 6455); sinh lúc chạy.
-        use base64::Engine as _;
-        let nonce = base64::engine::general_purpose::STANDARD.encode(Uuid::now_v7().as_bytes());
-        let handshake = format!(
-            "GET /ws HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\
-             Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: {nonce}\r\n\r\n"
-        );
-        socket.write_all(handshake.as_bytes()).await.unwrap();
-        let mut head = [0u8; 12];
-        socket.read_exact(&mut head).await.unwrap();
-        assert_eq!(&head, b"HTTP/1.1 101");
-        tokio::time::sleep(Duration::from_millis(100)).await;
-
-        let mut waiting = TcpStream::connect(address).await.unwrap();
-        let early = tokio::time::timeout(Duration::from_millis(500), ask(&mut waiting)).await;
-        assert!(early.is_err(), "an open WebSocket still holds its connection slot");
-
-        drop(socket);
-        let mut answer = String::new();
-        tokio::time::timeout(Duration::from_secs(5), waiting.read_to_string(&mut answer))
-            .await
-            .unwrap()
-            .unwrap();
-        assert!(answer.starts_with("HTTP/1.1 200") && answer.ends_with("ok"), "{answer}");
-
-        stop.send(()).unwrap();
-        assert_eq!(server.await.unwrap().unwrap(), Shutdown::Graceful);
-    }
-
-    // L-10 (kiểm độc lập #505): kết nối mới mở mà im lặng không giữ graceful shutdown tới hết timeout đọc header.
+    // Kết nối mới mở mà im lặng không giữ graceful shutdown tới hết timeout đọc header.
     #[tokio::test]
     async fn ket_noi_im_lang_khong_lam_cham_tat_may_chu() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

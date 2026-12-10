@@ -264,14 +264,12 @@ where
 
 /// Trao permission `name` là trao quyền rủi ro cao: nó nhạy cảm với `actor` (`destructive` / `money` / khách đánh dấu),
 /// hay là `sensitive_data` (xem dữ liệu cá nhân, và các việc "trao quyền vào" nằm dưới loại này: đổi cấu hình khách,
-/// duyệt API key, vào hỗ trợ, xem như người dùng), hay là permission DUYỆT của một lệnh hai người (người giữ nó làm
-/// "người thứ hai" cho lệnh phiên cũ tạo). Vì sao rộng hơn `is_sensitive`: tài khoản đồng phạm luôn qua được step-up
+/// duyệt API key, vào hỗ trợ, xem như người dùng). Vì sao rộng hơn `is_sensitive`: tài khoản đồng phạm luôn qua được step-up
 /// bằng phiên mới của nó, nên việc phải chặn là lúc trao. Tên không có trong danh mục (module đã gỡ) không mở được gì.
 fn sensitive(catalog: &PermissionCatalog, actor: &Principal, name: &str) -> bool {
-    let declared = catalog
+    catalog
         .iter()
-        .any(|permission| permission.name() == name && actor.is_sensitive_to_give(permission));
-    declared || catalog.dual_controls().iter().any(|control| control.approver() == name)
+        .any(|permission| permission.name() == name && actor.is_sensitive_to_give(permission))
 }
 
 /// Thứ tự rộng dần của độ sâu grant: `own < unit < subtree < tenant`.

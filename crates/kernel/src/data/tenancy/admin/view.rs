@@ -70,10 +70,6 @@ pub struct Placement {
     /// The placement's own file storage; `null` when its tenants' files are kept in the
     /// platform's storage (the `files` module settings). Set with `autoxide placement storage`.
     pub storage: Option<PlacementStorage>,
-    /// Country of the servers (ISO 3166-1 alpha-2), for tenants that must keep their data in one
-    /// country; `null` when unknown. Set with `autoxide placement country`.
-    #[serde(default)]
-    pub country_code: Option<String>,
     pub created_at: Timestamp,
 }
 
@@ -133,7 +129,6 @@ pub(crate) async fn describe_placement(
         backend: row.backend,
         schema_state: row.schema_state,
         storage,
-        country_code: row.country_code,
         created_at: row.created_at,
     }
 }

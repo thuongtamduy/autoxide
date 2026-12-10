@@ -8,7 +8,7 @@
 //!   mọi thay đổi chỉ là cảnh báo ([`relax_experimental`]) — ngoài cam kết (`docs/COMPATIBILITY.md`).
 //! - `x-permissions` đổi: cảnh báo, như tool MCP (khoá cũ có thể mất quyền gọi).
 //!
-//! Không so: `x-autoxide-filters` và `x-autoxide-list` (chiếu lại tham số query đã so), `x-sunset` (đọc ở
+//! Không so: `x-sunset` (đọc ở
 //! [`super::sunset_of`]), `x-data-class` và `x-autoxide-untrusted` (nhãn phân loại dữ liệu, không đổi cách gọi).
 
 use super::*;

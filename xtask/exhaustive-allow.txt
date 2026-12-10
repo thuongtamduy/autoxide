@@ -24,7 +24,6 @@ crates/kernel/src/security/access/types.rs Realm # closed by nature: the two sig
 crates/kernel/src/security/access/types.rs Scope # closed by nature: the four data scopes of a permission grant; a new scope is a security decision
 crates/kernel/src/security/throttle.rs Outcome # closed by nature: a throttle hit is allowed or limited
 crates/kernel/src/security/access/decision.rs Decision # closed by nature: an authorization decision is allow, missing or out of scope; callers match it so a new outcome is never read as allow
-crates/kernel/src/data/tenancy/return_url.rs ReturnUrlProblem # closed by nature: a return URL is malformed or not on an allowed address; each maps to its own validation error
 crates/kernel/src/contracts/privacy.rs Keep # closed by nature: how long a record is kept (days, until deleted, forever)
 crates/kernel/src/contracts/push.rs PushDelivery # closed by nature: a push is sent or the target is gone; no third result
 crates/kernel/src/security/entitlement.rs TenantAccess # closed by nature: full access or read only; each is enforced by its own check

@@ -134,10 +134,6 @@ impl Placements {
         Placements { registry, migrator }
     }
 
-    pub(super) fn registry(&self) -> &DatabaseRegistry {
-        &self.registry
-    }
-
     async fn rows(&self) -> Result<Vec<PlacementRow>, Error> {
         plane(self.registry.control())
             .read()
@@ -304,7 +300,6 @@ impl Placements {
             schema_checked_at: None,
             created_at: at,
             updated_at: at,
-            country_code: None,
         };
         // Hai lệnh cùng tên cùng lúc: khoá unique của bảng chặn bên sau.
         let tx = plane.begin_write().await?;

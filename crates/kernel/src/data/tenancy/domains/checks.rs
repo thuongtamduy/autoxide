@@ -190,7 +190,7 @@ impl TenantDomains {
         actor: Actor,
         row: DomainRow,
     ) -> Result<DomainRow, Error> {
-        // Khách khác đã xác minh tên miền này: lượt chờ của khách này thua ngay, khỏi chờ bản ghi DNS vô ích (P-4).
+        // Khách khác đã xác minh tên miền này: lượt chờ của khách này thua ngay, khỏi chờ bản ghi DNS vô ích.
         if self.verified_elsewhere(database, &row).await? {
             return self.lost_race(database, row, now()).await;
         }
@@ -219,7 +219,7 @@ impl TenantDomains {
                         tx.commit().await?;
                         updated
                     }
-                    // Khách khác đã xác minh tên miền này trước (unique index một phần trên `verified`, P-4):
+                    // Khách khác đã xác minh tên miền này trước (unique index một phần trên `verified`):
                     // lượt chờ của khách này hỏng, kèm lý do. Huỷ transaction trước (SQLite chỉ một kết nối ghi).
                     Err(error) if is_unique_violation(&error) => {
                         tx.rollback().await?;

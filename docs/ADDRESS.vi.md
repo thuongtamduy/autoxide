@@ -4,7 +4,7 @@
 
 Module `address` giữ danh mục đơn vị hành chính chính thức, dùng chung mọi khách hàng — với Việt Nam
 từ 01/7/2025: tỉnh và thành phố trực thuộc trung ương (cấp 1) và xã, phường, đặc khu (cấp 2), không có
-cấp huyện — và kiểm địa chỉ cho các module khác (hồ sơ công khai của cửa hàng, hay địa chỉ mà module của
+cấp huyện — và kiểm địa chỉ cho các module khác (địa chỉ mà module của
 bạn giữ).
 
 ## Đọc

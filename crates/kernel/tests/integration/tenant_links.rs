@@ -107,7 +107,7 @@ async fn link_rieng_chi_tren_host_cua_khach() {
     .unwrap();
 }
 
-/// Kịch bản rà soát #516: (a) tên miền của A bị thu hồi rồi khách C xác minh lại → link và `kernel.public_url`
+/// Kịch bản rà soát bảo mật: (a) tên miền của A bị thu hồi rồi khách C xác minh lại → link và `kernel.public_url`
 /// của A không còn trỏ tới đó (token của người dùng A không tới tay C); (b) B đặt `kernel.public_url` bằng tên
 /// miền đã xác minh của A → không mượn được; (c) host đúng mà port khác → không nhận.
 #[tokio::test]
@@ -191,7 +191,7 @@ async fn set_domain_status(app: &TestApp, domain: &str, status: &str) {
     database.write().execute_raw(statement).await.unwrap();
 }
 
-/// Rà soát #516 lần hai và ba: tên miền KHÔNG đang `verified` của chính khách (thu hồi, hỏng DNS, chờ xác minh —
+/// Tên miền KHÔNG đang `verified` của chính khách (thu hồi, hỏng DNS, chờ xác minh —
 /// kể cả sau khi xác minh lại thất bại hay khai lại) không được tin: link mẫu, `kernel.public_url` và đường đổi
 /// host không trỏ tới đó; đặt lại bị 422; giá trị đã lưu được báo trong `GET /kernel/settings`.
 #[tokio::test]
@@ -290,7 +290,7 @@ async fn mot_khach_nhu_cu() {
     .unwrap();
 }
 
-/// Rà soát #516 (điểm không chặn): port mặc định viết rõ (`:443`) được nhận, port khác bị 422; host nền tảng làm
+/// Dạng viết khác của cùng host: port mặc định viết rõ (`:443`) được nhận, port khác bị 422; host nền tảng làm
 /// `kernel.public_url`; host chữ hoa và có dấu chấm cuối được chuẩn hoá; địa chỉ trình duyệt không đọc được bị 422.
 #[tokio::test]
 async fn dang_viet_khac_cua_cung_host() {

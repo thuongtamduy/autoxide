@@ -1,4 +1,4 @@
-//! Ca của kiểm độc lập #687, trên cả SQLite và Postgres.
+//! Ca lỗi tìm thấy khi rà lệnh `upgrade`, trên cả SQLite và Postgres.
 
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::storage::Storage;

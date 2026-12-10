@@ -110,7 +110,7 @@ nhiều khách trong một tiến trình; đây là chế độ có nhiều ranh
 
 | Bên | Credential | Được tin làm gì |
 | --- | ---------- | --------------- |
-| Khách vãng lai | không | route công khai của một khách (cửa hàng, nội dung đã đăng, biểu mẫu, bình luận, tìm kiếm công khai) |
+| Khách vãng lai | không | route công khai của một khách (đăng ký và đăng nhập, lệnh đọc công khai, route công khai của module bạn) |
 | Người dùng cuối | access token của tài khoản người dùng cuối | bản ghi của chính họ; không bao giờ dữ liệu nhân sự |
 | Nhân sự của khách | access token, có thể kèm TOTP / passkey; permission từ role, có thể giới hạn theo đơn vị tổ chức và điều kiện (dải IP, khung giờ) | điều permission cho phép, trong khách và nhánh của họ |
 | Quản trị viên của khách | như nhân sự, giữ permission tương đương quản trị | mọi thứ trong khách của mình; **không** khách khác (xem [`SECURITY.vi.md`](../SECURITY.vi.md), "Những gì không tính là lỗ hổng") |
@@ -133,7 +133,7 @@ flowchart TB
   end
   RP["Reverse proxy<br/>(TLS, của người vận hành)"]
   subgraph Server["Tiến trình Autoxide"]
-    H["B1 lớp HTTP<br/>REST, route công khai, SSE / WebSocket,<br/>upload, đồng bộ ngoại tuyến"]
+    H["B1 lớp HTTP<br/>REST, route công khai, SSE,<br/>upload, đồng bộ ngoại tuyến"]
     A["B2 MCP, máy chủ OAuth,<br/>GraphQL"]
     K["B3 danh tính và quyền<br/>(kernel + module auth)"]
     M["B5 module<br/>(bảng riêng, trait, event)"]
@@ -189,12 +189,11 @@ tiến trình và, mặc định, một database.
 **Tài sản:** tính sẵn sàng của API; ánh xạ request → khách; credential trên đường truyền; dữ liệu khách trong
 response; phiên trình duyệt trên website của khách.
 
-**Điểm vào:** mọi route REST dưới `/api/v1/` (`docs/openapi.json`: 383 operation, 41 công khai);
+**Điểm vào:** mọi route REST dưới `/api/v1/` (`docs/openapi.json`: 357 operation, 47 công khai);
 `/api/v1/openapi.json`, `/api/v1/openapi/{file}`, `/api/docs` (bật khi cần), `/llms.txt`, `/llms-full.txt`,
 `/.well-known/api-catalog`, `/`; `/health/*`; `/metrics` (`AUTOXIDE_HTTP_METRICS`, có thể ở cổng riêng bằng
-`AUTOXIDE_HTTP_METRICS_ADDRESS`); `GET /api/v1/kernel/events/stream` (SSE) và `/api/v1/kernel/events/ws`
-(WebSocket); upload qua máy chủ hay thẳng lên S3; `POST /api/v1/kernel/sync/batch` (đồng bộ ngoại tuyến); lệnh đọc
-công khai (đơn vị hành chính, hồ sơ và cửa hàng của website); dịch vụ chống spam cho biểu mẫu
+`AUTOXIDE_HTTP_METRICS_ADDRESS`); `GET /api/v1/kernel/events/stream` (SSE); upload qua máy chủ hay thẳng lên S3; `POST /api/v1/kernel/sync/batch` (đồng bộ ngoại tuyến); lệnh đọc
+công khai (đơn vị hành chính); dịch vụ chống spam cho biểu mẫu
 công khai của module bạn; tải về bằng link có ký (bản xuất dữ liệu khách); `GET /api/v1/kernel/domains/allowed`;
 route SCIM (công khai trong OpenAPI, xác thực bằng token SCIM); webhook vào từ nhà cung cấp (B7);
 header `Host`, `Origin`, `Autoxide-Tenant`, `Authorization`, `Idempotency-Key`, `If-Match`, `traceparent`, header địa
@@ -226,7 +225,7 @@ chỉ client.
 | D | Dội tra cứu tên miền bằng `Host` ngẫu nhiên | Đã bỏ cache theo `Host`; tra cứu dùng ảnh chụp tên miền đã xác minh chung với CORS (`kernel/data/tenancy/registry.rs`, `verified_domains.rs`) | Trên khoảng 100.000 tên miền đã xác minh, `Host` ngoài ảnh chụp hỏi database mỗi lần | Thấp |
 | D | Chi phí proof-of-work và chống spam trên biểu mẫu công khai | Honeypot, token biểu mẫu có ký, nonce dùng một lần, giới hạn theo địa chỉ đã băm; ALTCHA tính trên thread riêng cho việc chặn (`kernel/security/antispam/`) | Chưa thấy | Thấp |
 | E | Gọi endpoint khi không có permission | `Principal::require` trong mọi handler (luật 7) cộng chốt `x-permissions` chung; 2.691 case PERM mỗi database đều qua | Chưa thấy | Thấp |
-| E | Dùng luồng event để xem event của khách hay nhánh khác | `StreamHub` lọc theo khách, permission và tầm với (`kernel/event/stream.rs`); giới hạn theo người dùng (5), khách (200) và máy chủ; WebSocket kiểm `Origin` (`kernel.ws_origin_not_allowed`); SSE và WebSocket xác thực lại người gọi và dựng lại bộ lọc mỗi `AUTOXIDE_EVENTS_RECHECK_SECONDS` (10 giây): credential hỏng hay không còn event nào được nhận thì đóng luồng (WebSocket 4401 / 4403), quyền hẹp đi thì bộ lọc hẹp theo (`kernel/http/stream.rs`, `kernel/http/ws.rs`) | Thu hồi, gỡ role hay permission, hay điều kiện membership hết thoả có hiệu lực trong một chu kỳ xét lại (mặc định 10 giây), không tức thì; mỗi lần xét lại xác thực một lần cho mỗi luồng đang mở (tính vào rate limit của API key) | Thấp |
+| E | Dùng luồng event để xem event của khách hay nhánh khác | `StreamHub` lọc theo khách, permission và tầm với (`kernel/event/stream.rs`); giới hạn theo người dùng (5), khách (200) và máy chủ; SSE xác thực lại người gọi và dựng lại bộ lọc mỗi `AUTOXIDE_EVENTS_RECHECK_SECONDS` (10 giây): credential hỏng hay không còn event nào được nhận thì đóng luồng, quyền hẹp đi thì bộ lọc hẹp theo (`kernel/http/stream.rs`) | Thu hồi, gỡ role hay permission, hay điều kiện membership hết thoả có hiệu lực trong một chu kỳ xét lại (mặc định 10 giây), không tức thì; mỗi lần xét lại xác thực một lần cho mỗi luồng đang mở (tính vào rate limit của API key) | Thấp |
 
 ## B2. Giao thức cho agent và truy vấn: MCP, OAuth, GraphQL
 
@@ -308,7 +307,7 @@ sẻ, duyệt); job nền và tự động hoá chạy thay một người dùng
 ## B4. Khách ↔ khách và nhánh ↔ nhánh
 
 **Tài sản:** dữ liệu và file của khách; database và kho file nào giữ mỗi khách; URL kết nối của nơi đặt; ánh xạ tên
-miền → khách; cam kết nơi lưu dữ liệu; khách đang được dời, tách hay gộp; sandbox; bản xuất.
+miền → khách; khách đang được dời, tách hay gộp; sandbox; bản xuất.
 
 **Điểm vào:** mọi truy vấn cấp khách; `autoxide tenant move|split|merge` và các endpoint REST / MCP chỉ cho nền tảng về
 nơi đặt, dời và tách gộp (`kernel/data/tenancy/placements*`, `moves*`, `relocate*`; permission
@@ -332,7 +331,6 @@ nơi đặt, dời và tách gộp (`kernel/data/tenancy/placements*`, `moves*`,
 | T | Mất hay nhân đôi dữ liệu khi dời khách | Mặc định chạy thử; kiểm trước (phiên bản schema, lượt dời đang chạy); chép bằng job qua các pha trạng thái; bảng chép theo `tenant_id` với cột có kiểu (`kernel/data/tenancy/moves/`, `kernel/data/transfer/`) | Dời khi có tải và nơi đặt database riêng chưa được đợt test 2026-11 phủ | Thấp |
 | T | Tách hay gộp làm gãy tham chiếu | Mỗi module khai chính sách dời theo bảng (`Manifest::relocation`, `kernel/data/tenancy/relocate/policy.rs`); test của binary chặn bảng chưa khai | Chỉ phủ module trong repo này | Thấp |
 | I | Lộ credential của nơi đặt | URL kết nối và cấu hình kho riêng được niêm phong, gắn với id nơi đặt (`kernel/data/tenancy/registry.rs`) | Chưa thấy | Thấp |
-| I | Dữ liệu rời khỏi quốc gia đã thoả thuận | Nơi lưu dữ liệu theo khách; dời tới nơi đặt ở nước khác hay chưa rõ nước bị từ chối (`kernel/data/tenancy/residency.rs`) | Quốc gia của nơi đặt do người vận hành khai, không đo | Thấp |
 | I | Sandbox chép dữ liệu cá nhân | Sandbox chép cấu hình và, khi được yêu cầu, tối đa `AUTOXIDE_TENANCY_SANDBOX_MAX_PRODUCTS` sản phẩm (tối đa 1.000), ở cùng nơi đặt với khách nguồn và có hạn (`kernel/data/tenancy/sandbox.rs`, `sandbox/service.rs`) | Tính trọn vẹn của "chỉ cấu hình và sản phẩm" theo từng module **(cần kiểm chứng)** | Thấp |
 | S | Khách thật nhận kết quả giả của đối tác dành cho sandbox (SMS hay push báo đã gửi) | Mọi hợp đồng đối tác được kernel bọc (`kernel/data/tenancy/sandbox/partners.rs`); lớp bọc quyết theo khách trong sổ khách, không theo hình dạng của mã tham chiếu | Chưa thấy | Thấp |
 | I | Bản xuất của khách lộ secret hay dữ liệu khách khác | Bản xuất bỏ hàng đợi job, outbox và cột secret; tải về cần request đã đăng nhập hay link có ký 24 giờ; nhân sự nền tảng chỉ qua lần cấp hỗ trợ còn hiệu lực (`kernel/data/tenancy/exports.rs`) | Mọi giá trị đã niêm phong (dấu `sealed:`) ra `null` dù cột tên gì; băm một chiều vẫn bị bỏ **theo tên cột** (`_hash`, `_token`, `secret`, `sealed`, `password` trong `kernel/data/transfer.rs`), nên cột băm đặt tên khác vẫn bị xuất | Thấp |
@@ -362,7 +360,7 @@ nơi đặt, dời và tách gộp (`kernel/data/tenancy/placements*`, `moves*`,
 | ------ | ---------- | --------------- | -------------- | --- |
 | S | Module giả làm module khác để phát event hay cung cấp trait | Tên event mang tiền tố module và khai qua `Manifest::events`; trait đăng ký một lần lúc khởi động (`kernel/module/registry/`) | Trong một tiến trình đây là việc của rà soát code, không phải ranh giới lúc chạy | Thấp |
 | T | Module ghi bảng của module khác | Tiền tố tên bảng theo module, test sở hữu bảng của testkit, luật ranh giới của `cargo xtask check` | Không áp cho module ngoài trừ khi tác giả chạy `cargo autoxide check` | Thấp |
-| T | Bất biến nghiệp vụ gãy do tranh chấp (bán quá tồn kho, dùng mã giảm giá hai lần, quyết toán hai lần) | Câu update nguyên tử có cận và câu nhận có điều kiện (rà soát "Money"; M-2); test đồng thời trên cả hai database | Module nghiệp vụ là của bạn: mỗi module phải dùng cùng các cách đó và test trên cả hai database | Thấp |
+| T | Bất biến nghiệp vụ gãy do tranh chấp (bán quá tồn kho, dùng mã giảm giá hai lần, quyết toán hai lần) | Câu update nguyên tử có cận và câu nhận có điều kiện (xem mục "Tiền và số dư" của hướng dẫn viết module); test đồng thời trên cả hai database | Module nghiệp vụ là của bạn: mỗi module phải dùng cùng các cách đó và test trên cả hai database | Thấp |
 | T | Bên nhận tin mù quáng nội dung event | Bên nhận đọc lại trạng thái từ bảng của mình hay trait của bên phát; phải chịu được nhận lại | Chưa thấy | Thấp |
 | R | Thay đổi qua một module không lần ra được | `audit` nhận mọi event và nối vào chuỗi băm có khoá (`modules/audit/`) | Chưa thấy | Thấp |
 | I | Dữ liệu cá nhân còn sót sau khi xoá tài khoản hay xuất thiếu | Module đăng ký dữ liệu cá nhân của mình để xuất và xoá (`PersonalData`, M-7; `kernel/module/contribute.rs`); event xoá người dùng không bao giờ bị bỏ cuộc | Module mới phải tự đăng ký; chưa gate nào kiểm **(cần kiểm chứng)** | Thấp |
@@ -400,7 +398,7 @@ file; job xuất dữ liệu khách.
 ## B7. Core ↔ nhà cung cấp bên ngoài
 
 **Tài sản:** credential nhà cung cấp theo khách; secret của webhook ra; vị trí mạng của máy chủ (SSRF); và, trong
-module của bạn, dòng tiền (core không bao giờ giữ tiền của người mua), trạng thái vận đơn và hoá đơn thuế.
+module của bạn, dòng tiền (core không bao giờ giữ tiền của người dùng cuối), trạng thái vận đơn và hoá đơn thuế.
 
 **Điểm vào:**
 
@@ -424,7 +422,7 @@ module của bạn, dòng tiền (core không bao giờ giữ tiền của ngư�
 | S | Giả callback của nhà cung cấp | Kernel tìm khách trước từ mã định danh theo khách không đoán được trong URL (`ProviderAccounts::resolve_webhook`), và có hàm kiểm chữ ký nhà cung cấp bằng secret của khách đó, so sánh thời gian hằng (`kernel/contracts/provider.rs`) | Mỗi bộ nối của bạn phải dùng chúng; core không kèm bộ nối nào | Thấp |
 | T | Callback gửi lại | Module lưu từng callback trước khi xử lý với khoá unique (khách, nhà cung cấp, id event của nhà cung cấp) và xử lý bằng job; webhook ra mang id riêng cho từng lần giao | Chữ ký không gắn thời gian, nên một callback cũ với id event mới sẽ được nhận nếu nhà cung cấp từng ký như vậy; rà theo từng bộ nối **(cần kiểm chứng)** | Thấp |
 | I | Lộ secret của nhà cung cấp | Cấu hình secret niêm phong theo khách và dòng, chỉ ghi qua API cấu hình (`kernel/contracts/provider.rs`) | Chưa thấy | Thấp |
-| I | Chuyển hướng mở sau một luồng bên ngoài (thanh toán, xác minh danh tính) | Kernel kiểm `return_url`: `https://` trên tên miền đã xác minh của khách hay origin đã khai (P-5, L-11; `kernel/data/tenancy/return_url.rs`) | Mỗi module của bạn nhận `return_url` phải dùng nó | Thấp |
+| I | Chuyển hướng mở sau một luồng bên ngoài (thanh toán, xác minh danh tính) | Core không có: không route nào của core nhận `return_url` | Mỗi module của bạn nhận `return_url` phải chỉ nhận địa chỉ `https://` trên tên miền đã xác minh của khách hay origin đã khai | Thấp |
 | I | SSRF: máy chủ gọi tới địa chỉ nội bộ | Bộ lọc chung `kernel/security/net.rs`: IP không công khai bị từ chối lúc lưu; tên phân giải qua `PublicOnly` lúc kết nối (chống DNS rebinding), tắt chuyển hướng, bỏ qua proxy hệ thống (L-4); dùng cho webhook ra, gửi mail, OIDC, metadata client OAuth, nhà cung cấp; giao thức không phải HTTP phân giải một lần và kết nối tới đúng IP đó | 65 case SSRF mỗi database: không chạm được listener cục bộ. Webhook ra giữ 2048 byte đầu của câu trả lời bên nhận và cho người có `webhooks.manage` xem (`GET /api/v1/webhooks/deliveries/{id}`): khi đặt `AUTOXIDE_WEBHOOKS_ALLOW_PRIVATE_NETWORKS=true`, endpoint trỏ vào một dịch vụ nội bộ cho người quản lý nó đọc phần đầu câu trả lời của dịch vụ đó cho một request `POST` có chữ ký | Thấp |
 | I | Web push tới địa chỉ nội bộ | Đăng ký push chỉ nhận host công khai; hợp đồng `WebPushSender` đòi kết nối tới IP công khai (PT-10, `kernel/contracts/push.rs`) | Repo này chưa có bộ gửi web push thật | Thấp |
 | D | Lệnh gọi ra treo hay trả thân rất lớn | `http_client` có hạn giờ, không theo chuyển hướng; thân response giới hạn bởi `AUTOXIDE_PROVIDER_MAX_RESPONSE_BYTES` (I-2); webhook ra đọc tối đa 2048 byte câu trả lời, từng khúc; thân webhook giới hạn theo route | Chưa thấy | Thấp |
@@ -534,7 +532,7 @@ của chính bạn; chỉ test bản cài của chính bạn.
 4. **Cách ly khách và nhánh (B4):** SQL viết tay và quét chéo khách; tool MCP so với endpoint REST từng cái; xuất dữ
    liệu, sandbox và dời khách.
 5. **Xác định khách theo host và CORS (B1):** tên miền đã xác minh, `?site=`, tên miền đổi giữa các khách, TTL cache
-   trên nhiều máy chủ, khách đã ngừng, `Origin` của WebSocket.
+   trên nhiều máy chủ, khách đã ngừng.
 6. **Bất biến nghiệp vụ (B5):** tranh chấp trên cả hai database ở các module nền (membership, role, idempotency,
    refresh token, job).
 7. **Rủi ro còn lại ở trên:** xác nhận hay bác bỏ từng dòng Trung bình bằng một case cụ thể.

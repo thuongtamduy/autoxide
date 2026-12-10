@@ -1,6 +1,5 @@
 //! `kernel_tenants` seen from the sandbox side, as a record of the `db` layer: the shared columns plus the four
-//! sandbox columns. The table's other columns (`data_residency`) are NULL for a sandbox,
-//! so they need no field here.
+//! sandbox columns.
 
 use uuid::Uuid;
 

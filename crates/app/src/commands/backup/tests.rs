@@ -487,7 +487,7 @@ async fn backup_tu_sqlite_restore_vao_database_cua_gate() {
         let refused = run_restore(settings(&target, &scratch.0.join("files-c")), tampered).await;
         assert!(refused.unwrap_err().contains("is a symbolic link"));
         // Chính thư mục `files` là symlink (trỏ ra ngoài bản backup), hay `database.sqlite` là symlink: từ chối
-        // (rà core K4 — trước đây chỉ các mục bên trong `files/` được kiểm).
+        // (trước đây chỉ các mục bên trong `files/` được kiểm).
         let outside = scratch.0.join("outside");
         std::fs::create_dir_all(outside.join("files")).unwrap();
         std::fs::write(outside.join("files/x"), "x").unwrap();
@@ -558,7 +558,7 @@ fn copy_tree(from: &Path, to: &Path) {
 }
 
 /// Restore hỏng SAU khi database đích đã được migrate (bản sao thiếu một bảng): đích được đưa về trống, nên chạy
-/// lại với bản backup lành là được — không kẹt ở "already has Autoxide tables" (rà core K4).
+/// lại với bản backup lành là được — không kẹt ở "already has Autoxide tables".
 #[tokio::test]
 async fn restore_hong_giua_chung_dua_dich_ve_trong_chay_lai_duoc() {
     TestDatabase::run(async |test| {
@@ -604,7 +604,7 @@ async fn restore_hong_giua_chung_dua_dich_ve_trong_chay_lai_duoc() {
 
 /// Bản backup hỏng mà vẫn đủ số file: tên file kho không nhận, file bị cắt ngắn (tổng byte lệch `file_bytes`),
 /// database thiếu dòng (lệch `rows` của manifest) — từ chối khi đích còn nguyên. Không
-/// bao giờ báo "Restored" với dữ liệu hỏng (rà core K4 vòng 2).
+/// bao giờ báo "Restored" với dữ liệu hỏng.
 #[tokio::test]
 async fn ban_backup_hong_bi_tu_choi_khong_bao_restored() {
     TestDatabase::run(async |test| {
@@ -682,7 +682,7 @@ async fn ban_backup_hong_bi_tu_choi_khong_bao_restored() {
 }
 
 /// Đưa file vào kho hỏng giữa chừng (file thứ hai không ghi được): file lượt này đã đưa vào bị xoá lại, database
-/// về trống — không để file mồ côi trong kho (rà core K4 vòng 2).
+/// về trống — không để file mồ côi trong kho.
 #[tokio::test]
 async fn dua_file_hong_giua_chung_khong_de_file_mo_coi() {
     TestDatabase::run(async |test| {
@@ -714,7 +714,7 @@ async fn dua_file_hong_giua_chung_khong_de_file_mo_coi() {
 }
 
 /// Bản backup chứa chỗ của bản backup theo lịch (`kernel/backups/…`): `autoxide backup` không bao giờ chép nó, restore
-/// không được ghi đè bản backup của người vận hành — từ chối trước khi chạm đích (kiểm độc lập K4 vòng 2).
+/// không được ghi đè bản backup của người vận hành — từ chối trước khi chạm đích.
 #[tokio::test]
 async fn ban_backup_chua_cho_cua_backup_theo_lich_bi_tu_choi() {
     TestDatabase::run(async |test| {
@@ -745,7 +745,7 @@ async fn ban_backup_chua_cho_cua_backup_theo_lich_bi_tu_choi() {
 }
 
 /// File bị tráo giữa lúc kiểm và lúc đưa vào kho (file khác cùng tên, cùng cỡ — như thư mục bị thay bằng symlink ra
-/// ngoài): không đưa vào kho, báo lỗi (kiểm độc lập K4 vòng 2).
+/// ngoài): không đưa vào kho, báo lỗi.
 #[tokio::test]
 async fn file_bi_trao_sau_luc_kiem_khong_vao_kho() {
     let scratch = Scratch::new();

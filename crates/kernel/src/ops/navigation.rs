@@ -53,8 +53,8 @@ pub(crate) struct NavGroupView {
 /// One screen of a group.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub(crate) struct NavItemView {
-    /// Stable key of the screen, e.g. `content.entries`.
-    #[schema(example = "content.entries")]
+    /// Stable key of the screen, e.g. `notes.notes`.
+    #[schema(example = "notes.notes")]
     pub id: String,
     pub label: String,
     /// Label of the sub-group in the row of tabs, when there is one.
