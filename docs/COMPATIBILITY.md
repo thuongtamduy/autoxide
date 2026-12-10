@@ -338,7 +338,7 @@ autoxide-testkit = { version = "…", features = ["unstable"] }
 
 ```rust
 use autoxide_kernel::unstable::sms::SmsSender;
-use autoxide_kernel::unstable::tenancy::Site;
+use autoxide_kernel::unstable::tenancy::TenantDomains;
 ```
 
 Without the feature these paths do not exist, and the stable items that take or return experimental types

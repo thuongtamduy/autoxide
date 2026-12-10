@@ -21,6 +21,7 @@
   "field:points to a private or local network address; webhooks are sent only to public addresses unless the server sets `AUTOXIDE_WEBHOOKS_ALLOW_PRIVATE_NETWORKS=true`": "trỏ tới địa chỉ mạng riêng hay mạng cục bộ; webhook chỉ gửi tới địa chỉ công khai, trừ khi máy chủ đặt `AUTOXIDE_WEBHOOKS_ALLOW_PRIVATE_NETWORKS=true`",
   "text:A person was added (with their email).": "Một người được thêm (kèm email).",
   "text:A test event (`webhooks.test`) was sent by hand to one webhook endpoint.": "Một event thử (`webhooks.test`) được gửi bằng tay tới một endpoint webhook.",
+  "text:A thing for one person.": "Một việc dành cho một người.",
   "text:A webhook delivery was sent again by hand.": "Một lần gửi webhook được gửi lại bằng tay.",
   "text:A webhook endpoint was created.": "Một endpoint webhook được tạo.",
   "text:A webhook endpoint was deleted.": "Một endpoint webhook bị xoá.",

@@ -24,7 +24,10 @@ impl WebhookService {
         name: &str,
     ) -> Result<Option<Value>, Error> {
         let Some((module, info)) =
-            self.event_catalog().with_modules().find(|(_, info)| info.name() == name)
+            // Event chỉ tới người nhận không đi webhook: không có mẫu.
+            self.event_catalog()
+                .with_modules()
+                .find(|(_, info)| info.name() == name && !info.is_for_recipient())
         else {
             return Ok(None);
         };

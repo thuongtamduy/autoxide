@@ -89,6 +89,7 @@ impl ModuleInfo {
                         .stream_permission()
                         .map(|permission| permission.name().to_owned()),
                     stream_audience: event.stream_permission().is_some() && event.has_audience(),
+                    stream_recipient: event.is_for_recipient(),
                     personal_permission: event
                         .personal_permission()
                         .map(|permission| permission.name().to_owned()),

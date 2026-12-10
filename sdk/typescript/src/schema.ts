@@ -4719,6 +4719,11 @@ export type ModuleEvent = {
    * the event is not streamed.
    */
   stream_permission?: string | null;
+  /**
+   * The event is meant for one person (e.g. a notification arriving in their inbox): the stream sends it to
+   * that person alone, with no permission needed, and it is neither audited nor sent to webhooks.
+   */
+  stream_recipient?: boolean;
 };
 
 /** A feature a plan can turn on or off. */

@@ -9865,6 +9865,10 @@
                   "string",
                   "null"
                 ]
+              },
+              "stream_recipient": {
+                "description": "The event is meant for one person (e.g. a notification arriving in their inbox): the stream sends it to\nthat person alone, with no permission needed, and it is neither audited nor sent to webhooks.",
+                "type": "boolean"
               }
             },
             "required": [
@@ -12051,6 +12055,10 @@
                   "string",
                   "null"
                 ]
+              },
+              "stream_recipient": {
+                "description": "The event is meant for one person (e.g. a notification arriving in their inbox): the stream sends it to\nthat person alone, with no permission needed, and it is neither audited nor sent to webhooks.",
+                "type": "boolean"
               }
             },
             "required": [
