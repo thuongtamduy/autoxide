@@ -5,7 +5,7 @@ Every error response is RFC 9457 Problem Details. Its `type` is a link to this p
 
 Tiếng Việt: mỗi mã có câu tiếng Việt ở cột cuối (server trả câu này khi request gửi `Accept-Language: vi`). Cách đọc lỗi: [`guides/errors.vi.md`](guides/errors.vi.md).
 
-A code that is not listed comes from a module outside this repository: see that module's documentation. The message of a row is the English text the server sends; `{name}` is filled from the request.
+A code that is not listed comes from a module outside this repository: see that module's documentation. The message of a row is the English text the server sends; `{name}` is filled from the request. _Varies with the cause_ marks a code whose text depends on where the error happened (often a library's own text); the sentence after it says what the status means.
 
 ## What to do, by HTTP status
 
@@ -13,18 +13,26 @@ A code that is not listed comes from a module outside this repository: see that 
 - <a id="status-401"></a>**401** — Sign in again or refresh the access token (`WWW-Authenticate` says how), then retry.
 - <a id="status-403"></a>**403** — The caller lacks a permission or the action is refused for this credential. The operation's `x-permissions` (OpenAPI) or the tool description names the permission; ask an administrator. Do not retry unchanged.
 - <a id="status-404"></a>**404** — The id or path is wrong, or the record is not visible to this caller. List the collection again to find the right id.
+- <a id="status-405"></a>**405** — This path does not take this HTTP method. The `Allow` header lists the methods it takes.
+- <a id="status-406"></a>**406** — The server cannot answer in a type the `Accept` header allows. Accept `application/json` (or the type the operation documents).
+- <a id="status-408"></a>**408** — The request took too long to arrive. Retry; send the body without long pauses.
 - <a id="status-409"></a>**409** — The request conflicts with the current state. Read the record again, decide from what you read, then send a new request.
 - <a id="status-410"></a>**410** — Gone for good (for example an expired sync cursor). Start over from the beginning.
 - <a id="status-412"></a>**412** — The record changed since you read it. Read it again (the `ETag`), reapply your change, send the new `If-Match`.
+- <a id="status-411"></a>**411** — The request has a body but no `Content-Length`. Send the length of the body.
 - <a id="status-413"></a>**413** — The body is too large. Send less data (split it, or upload files directly).
+- <a id="status-414"></a>**414** — The URL is too long. Send fewer or shorter query parameters, or use an operation that takes a body.
 - <a id="status-415"></a>**415** — Send `content-type: application/json` (or the type the operation documents).
 - <a id="status-416"></a>**416** — The `Range` lies outside the content. Ask for a range within the size.
 - <a id="status-422"></a>**422** — A value is wrong. Fix every field listed in `errors` (all problems are listed at once), then send again.
 - <a id="status-428"></a>**428** — This change needs `If-Match`: read the record, send its `ETag` in `If-Match`.
 - <a id="status-429"></a>**429** — Too many calls, or a quota is used up. Wait the seconds in `Retry-After` before retrying; a quota resets at the time the message gives.
+- <a id="status-431"></a>**431** — The request headers are too large. Send fewer or smaller headers (for example fewer cookies).
 - <a id="status-451"></a>**451** — Hidden for legal reasons while a case is reviewed. Nothing to fix on the client side.
 - <a id="status-500"></a>**500** — A server error. Retry later; if it persists, report the `X-Request-Id`.
+- <a id="status-501"></a>**501** — The server does not implement this. Check the operation against the OpenAPI document.
 - <a id="status-503"></a>**503** — Temporarily unavailable. Retry after `Retry-After` (or with backoff).
+- <a id="status-504"></a>**504** — A server behind this one did not answer in time. Retry later, with backoff.
 
 ## Kernel (`crates/kernel`)
 
@@ -41,7 +49,7 @@ A code that is not listed comes from a module outside this repository: see that 
 | <a id="approval_required"></a>`approval_required` | [403](#status-403) | Tool `{tool}` needs a person's approval when an agent calls it: call its REST endpoint instead, which answers 202 with an approval request. | Tool `{tool}` cần người duyệt khi agent gọi: hãy gọi endpoint REST tương ứng, nó trả 202 kèm yêu cầu duyệt. |
 | <a id="background_failed"></a>`background_failed` | [409](#status-409) | The background work of `{tool}` ended as `{state}`: {reason} | Việc chạy nền của `{tool}` kết thúc ở trạng thái `{state}`: {reason} |
 | <a id="bad_request"></a>`bad_request` | [400](#status-400) | The request body is missing.<br>{detail}<br>The request could not be processed. | Request không xử lý được. Kiểm tra lại đường dẫn, tham số và thân request. |
-| <a id="conflict"></a>`conflict` | [409](#status-409) | — | Request trái với trạng thái hiện tại của dữ liệu. |
+| <a id="conflict"></a>`conflict` | [409](#status-409) | _Varies with the cause._ The request conflicts with the current state. | Request trái với trạng thái hiện tại của dữ liệu. |
 | <a id="currency_unknown"></a>`currency_unknown` | [422](#status-422) | `{code}` is not an ISO 4217 currency code in circulation; use a three-letter code such as `USD`, `EUR` or `VND`. | `{code}` không phải mã tiền tệ ISO 4217 đang lưu hành; hãy dùng mã ba chữ cái như `USD`, `EUR` hay `VND`. |
 | <a id="db.query_timeout"></a>`db.query_timeout` | [503](#status-503) | The query ran longer than its time limit. | Câu truy vấn chạy quá thời gian cho phép nên đã bị dừng. Hãy thu hẹp điều kiện rồi thử lại. |
 | <a id="db.tenant_key_missing"></a>`db.tenant_key_missing` | [503](#status-503) | The key of tenant {tenant} is missing from the key store, or the key store holds another key. Restore the key store from its backup; a new key is never created in its place. | Khoá của khách {tenant} không có trong kho khoá, hoặc kho khoá đang giữ một khoá khác. Hãy khôi phục kho khoá từ bản sao lưu; hệ thống không bao giờ tạo khoá mới thay vào. |
@@ -49,8 +57,8 @@ A code that is not listed comes from a module outside this repository: see that 
 | <a id="feature_flag_not_found"></a>`feature_flag_not_found` | [404](#status-404) | No feature flag `{key}` is declared by an installed module. | Không module nào đang cài khai feature flag `{key}`. |
 | <a id="feature_flag_off"></a>`feature_flag_off` | [404](#status-404) | This feature is not available to you yet (feature flag `{flag}` is off). | Tính năng này chưa mở cho bạn (feature flag `{flag}` đang tắt). |
 | <a id="feature_not_enabled"></a>`feature_not_enabled` | [403](#status-403) | Your current plan does not include the feature `{feature}`. | Gói hiện tại của bạn chưa có tính năng `{feature}`. |
-| <a id="forbidden"></a>`forbidden` | [403](#status-403) | — | Bạn không có quyền làm việc này. |
-| <a id="gateway_timeout"></a>`gateway_timeout` | [504](#status-504) | — | Máy chủ phía sau không trả lời kịp. Hãy thử lại sau. |
+| <a id="forbidden"></a>`forbidden` | [403](#status-403) | _Varies with the cause._ The caller lacks a permission or the action is refused for this credential. | Bạn không có quyền làm việc này. |
+| <a id="gateway_timeout"></a>`gateway_timeout` | [504](#status-504) | _Varies with the cause._ A server behind this one did not answer in time. | Máy chủ phía sau không trả lời kịp. Hãy thử lại sau. |
 | <a id="graphql_batch_unsupported"></a>`graphql_batch_unsupported` | [400](#status-400) | Batched GraphQL requests are not accepted: send one request (a JSON object) at a time, or select several fields in one query. | Không nhận request GraphQL gộp lô: gửi từng request (một object JSON), hoặc chọn nhiều field trong một query. |
 | <a id="graphql_budget_not_started"></a>`graphql_budget_not_started` | [413](#status-413) | Not run: earlier fields used up the size limit of the answer before this one started; nothing was done. Send it again in another request. | Chưa chạy: các field trước đã dùng hết giới hạn cỡ của câu trả lời trước khi field này bắt đầu; chưa làm gì. Hãy gửi lại trong một request khác. |
 | <a id="graphql_disabled"></a>`graphql_disabled` | [404](#status-404) | GraphQL is turned off on this server. Use the REST API (/api/v1/openapi.json), or set AUTOXIDE_GRAPHQL=true and restart. | GraphQL đang tắt trên máy chủ này. Hãy dùng REST API (/api/v1/openapi.json), hoặc đặt AUTOXIDE_GRAPHQL=true rồi khởi động lại. |
@@ -69,8 +77,8 @@ A code that is not listed comes from a module outside this repository: see that 
 | <a id="graphql_too_many_fields"></a>`graphql_too_many_fields` | [400](#status-400) | The query selects more than {max} top-level fields; split it into several requests. | Truy vấn chọn hơn {max} field ở tầng gốc; hãy tách thành nhiều request. |
 | <a id="graphql_too_many_parts"></a>`graphql_too_many_parts` | [400](#status-400) | The query writes more than {max} fields, fragments, variables, directives and arguments; split it into several requests. | Truy vấn viết hơn {max} field, fragment, biến, directive và đối số; hãy tách thành nhiều request. |
 | <a id="graphql_too_many_tokens"></a>`graphql_too_many_tokens` | [400](#status-400) | The query has more than {max} names, values and punctuation marks; split it into several requests. | Truy vấn có hơn {max} tên, giá trị và dấu câu; hãy tách thành nhiều request. |
-| <a id="headers_too_large"></a>`headers_too_large` | [431](#status-431) | — | Phần header của request quá lớn. |
-| <a id="http_error"></a>`http_error` | — | — | Request không xử lý được. |
+| <a id="headers_too_large"></a>`headers_too_large` | [431](#status-431) | _Varies with the cause._ The request headers are too large. | Phần header của request quá lớn. |
+| <a id="http_error"></a>`http_error` | — | _Varies with the cause._ | Request không xử lý được. |
 | <a id="idempotency_key_in_progress"></a>`idempotency_key_in_progress` | [409](#status-409) | A request with this `Idempotency-Key` is still running. Retry in a moment to get its result. | Một request mang `Idempotency-Key` này vẫn đang chạy. Hãy thử lại sau chốc lát để nhận kết quả của nó. |
 | <a id="idempotency_key_invalid"></a>`idempotency_key_invalid` | [400](#status-400) | The `Idempotency-Key` header must be 1 to {max} visible ASCII characters; a random UUID is a good choice. | Header `Idempotency-Key` phải dài 1 tới {max} ký tự ASCII nhìn thấy được; một UUID ngẫu nhiên là lựa chọn tốt. |
 | <a id="idempotency_key_required"></a>`idempotency_key_required` | [400](#status-400) | This request needs an `Idempotency-Key` header: send a new random UUID with each new request, and the same one when you retry it. | Request này cần header `Idempotency-Key`: gửi một UUID ngẫu nhiên mới cho mỗi request mới, và đúng UUID đó khi gửi lại. |
@@ -86,11 +94,11 @@ A code that is not listed comes from a module outside this repository: see that 
 | <a id="import_too_large"></a>`import_too_large` | [413](#status-413) | The file is larger than {max} bytes (`AUTOXIDE_IMPORT_MAX_BYTES`): split it into smaller files. | File lớn hơn {max} byte (`AUTOXIDE_IMPORT_MAX_BYTES`): hãy chia thành nhiều file nhỏ hơn. |
 | <a id="import_upload_interrupted"></a>`import_upload_interrupted` | [400](#status-400) | The upload was cut off before the whole file arrived. Send it again. | Việc tải lên bị ngắt trước khi nhận đủ file. Hãy gửi lại. |
 | <a id="input_declined"></a>`input_declined` | [400](#status-400) | The user did not give the input `{tool}` asked for, so it did not run. | Người dùng không cung cấp thông tin `{tool}` hỏi, nên tool không chạy. |
-| <a id="internal_error"></a>`internal_error` | [500](#status-500) | The server could not answer this field. | Đã có lỗi nội bộ. Hãy thử lại sau; nếu vẫn lỗi, hãy báo kèm request id. |
+| <a id="internal_error"></a>`internal_error` | [500](#status-500) | An internal error occurred. Retry later; if it persists, report the request id.<br>The server could not answer this field. | Đã có lỗi nội bộ. Hãy thử lại sau; nếu vẫn lỗi, hãy báo kèm request id. |
 | <a id="invalid_body"></a>`invalid_body` | [422](#status-422) | The request body is invalid: {detail} | Thân request không hợp lệ (thiếu trường, sai kiểu hoặc trường lạ): {detail} |
 | <a id="invalid_character"></a>`invalid_character` | [400](#status-400) | The request contains the NUL character (`\u0000` in JSON, `%00` in a URL), which no text field accepts. Remove it and send again. | Request có ký tự NUL (`\u0000` trong JSON, `%00` trong URL), mà không trường chữ nào nhận. Hãy bỏ nó rồi gửi lại. |
 | <a id="invalid_json"></a>`invalid_json` | [400](#status-400) | The request body is not valid JSON: {detail} | Thân request không phải JSON hợp lệ: {detail} |
-| <a id="invalid_request"></a>`invalid_request` | [422](#status-422) | — | Request có giá trị không hợp lệ. |
+| <a id="invalid_request"></a>`invalid_request` | [422](#status-422) | _Varies with the cause._ A value is wrong. | Request có giá trị không hợp lệ. |
 | <a id="job_module_not_found"></a>`job_module_not_found` | [404](#status-404) | Module `{module}` has no job queue. Modules with one: {modules}. | Module `{module}` không có job queue. Các module có job queue: {modules}. |
 | <a id="job_not_found"></a>`job_not_found` | [404](#status-404) | Module `{module}` has no failed job with id `{id}`. List failed jobs with `autoxide jobs failed`. | Module `{module}` không có job hỏng nào mang id `{id}`. Xem các job hỏng bằng `autoxide jobs failed`. |
 | <a id="kernel.approval_decided"></a>`kernel.approval_decided` | [409](#status-409) | Approval request `{id}` is not pending any more (it is `{status}`). | Yêu cầu duyệt `{id}` không còn chờ duyệt (đang là `{status}`). |
@@ -119,7 +127,7 @@ A code that is not listed comes from a module outside this repository: see that 
 | <a id="kernel.migration_run_not_found"></a>`kernel.migration_run_not_found` | [404](#status-404) | There is no migration run `{run}`. | Không có lượt chạy migration `{run}`. |
 | <a id="kernel.migrations_pending"></a>`kernel.migrations_pending` | [409](#status-409) | {count} migration(s) have not been applied to the database (first: {first}); run `autoxide migrate up` first, or `autoxide migrate status` to list them | Database còn {count} migration chưa áp dụng (đầu tiên: {first}); chạy `autoxide migrate up` trước, hoặc `autoxide migrate status` để xem danh sách. |
 | <a id="kernel.module_not_found"></a>`kernel.module_not_found` | [404](#status-404) | No module named `{name}` is installed. `GET /api/v1/kernel/modules` lists the installed modules. | Không có module nào tên `{name}` được cài. `GET /api/v1/kernel/modules` liệt kê các module đã cài. |
-| <a id="kernel.public_url_not_allowed"></a>`kernel.public_url_not_allowed` | — | — | Địa chỉ này không dùng được làm `kernel.public_url` của khách. |
+| <a id="kernel.public_url_not_allowed"></a>`kernel.public_url_not_allowed` | [422](#status-422) | must start with `https://`<br>`{host}` is a verified domain of another tenant<br>`{host}` is not a verified domain of this tenant: add it with `POST /api/v1/kernel/domains` and verify it first<br>use `{host}` without a port: a verified domain is trusted on its default port only<br>must start with `https://` (`http://` only for `localhost` or `127.0.0.1`) | Địa chỉ này không dùng được làm `kernel.public_url` của khách. |
 | <a id="kernel.record_history_unavailable"></a>`kernel.record_history_unavailable` | [404](#status-404) | This program keeps no audit log, so records have no activity; add the `audit` module. | Chương trình không ghi audit log nên bản ghi không có dòng hoạt động; hãy thêm module `audit`. |
 | <a id="kernel.record_not_found"></a>`kernel.record_not_found` | [404](#status-404) | There is no `{kind}` record `{id}` for you. | Không có bản ghi `{kind}` `{id}` nào bạn được xem. |
 | <a id="kernel.setting_secret_rest_only"></a>`kernel.setting_secret_rest_only` | [403](#status-403) | Setting `{name}` is secret: set it with `PUT /api/v1/kernel/settings/{name}`, not through a tool. | Cài đặt `{name}` là bí mật: đặt bằng `PUT /api/v1/kernel/settings/{name}`, không đặt qua tool. |
@@ -133,18 +141,18 @@ A code that is not listed comes from a module outside this repository: see that 
 | <a id="kernel.stream_too_many"></a>`kernel.stream_too_many` | [429](#status-429) | Too many event streams are open ({limit}). Close some before opening another. | Đang mở quá nhiều stream event ({limit}). Hãy đóng bớt rồi mở lại. |
 | <a id="kernel.stream_unknown_event"></a>`kernel.stream_unknown_event` | [422](#status-422) | Event `{name}` does not exist or cannot be streamed. The module catalog (`GET /api/v1/kernel/modules`) lists each event with its `stream_permission`. | Event `{name}` không có hoặc không stream được. Sổ module (`GET /api/v1/kernel/modules`) ghi `stream_permission` của từng event. |
 | <a id="kernel.tenant_key_not_initialized"></a>`kernel.tenant_key_not_initialized` | [503](#status-503) | Tenant {tenant} has no key yet. Run `autoxide keys init`. | Khách {tenant} chưa có khoá. Hãy chạy `autoxide keys init`. |
-| <a id="kernel.version_changed"></a>`kernel.version_changed` | [412](#status-412) | — | Bản ghi đã bị sửa từ lúc bạn đọc nó. Hãy đọc lại, áp lại thay đổi của bạn, rồi gửi `version` mới. |
-| <a id="length_required"></a>`length_required` | [411](#status-411) | — | Request cần header `content-length`. |
+| <a id="kernel.version_changed"></a>`kernel.version_changed` | [412](#status-412) | The record changed since you read it. Read it again, reapply your change, and pass the new `version`. | Bản ghi đã bị sửa từ lúc bạn đọc nó. Hãy đọc lại, áp lại thay đổi của bạn, rồi gửi `version` mới. |
+| <a id="length_required"></a>`length_required` | [411](#status-411) | _Varies with the cause._ The request has a body but no `Content-Length`. | Request cần header `content-length`. |
 | <a id="limit_exceeded"></a>`limit_exceeded` | [403](#status-403) | The limit `{limit}` is used up ({used}/{max}). Upgrade the plan or free some up. | Đã dùng hết hạn mức `{limit}` ({used}/{max}). Nâng gói hoặc giải phóng bớt. |
 | <a id="limit_hold_missing"></a>`limit_hold_missing` | [409](#status-409) | There is no hold on the limit `{limit}` for `{reference}` (it expired or was released); reserve again. | Không có chỗ giữ của hạn mức `{limit}` cho `{reference}` (đã hết hạn hay đã được trả); hãy giữ lại. |
-| <a id="method_not_allowed"></a>`method_not_allowed` | [405](#status-405) | — | Endpoint này không hỗ trợ HTTP method này. Xem header `allow`. |
+| <a id="method_not_allowed"></a>`method_not_allowed` | [405](#status-405) | _Varies with the cause._ This path does not take this HTTP method. | Endpoint này không hỗ trợ HTTP method này. Xem header `allow`. |
 | <a id="mfa_enrollment_required"></a>`mfa_enrollment_required` | [403](#status-403) | This action needs the permission `{permission}`, which comes from a role that requires two-step sign-in. Turn on two-step sign-in for your account (an authenticator app, or add a passkey), then try again. | Việc này cần permission `{permission}`, đến từ một role bắt buộc xác thực hai bước. Hãy bật xác thực hai bước cho tài khoản (ứng dụng authenticator, hay thêm passkey), rồi thử lại. |
 | <a id="mobile_push_disabled"></a>`mobile_push_disabled` | [503](#status-503) | Push notifications to mobile apps are not set up on this server. | Máy chủ chưa cấu hình thông báo đẩy tới ứng dụng di động. |
 | <a id="module_not_enabled"></a>`module_not_enabled` | [403](#status-403) | Your current plan does not include the module `{module}`. Upgrade the plan to use it. | Gói hiện tại của bạn chưa có module `{module}`. Nâng gói để dùng. |
 | <a id="network_not_allowed"></a>`network_not_allowed` | [403](#status-403) | This credential can only be used from the IP addresses it lists, and this request comes from another address. Call from an allowed network, or change the key's allowed addresses. | Credential này chỉ dùng được từ các địa chỉ IP nó khai, còn request này đến từ địa chỉ khác. Hãy gọi từ mạng được phép, hoặc sửa danh sách địa chỉ của key. |
-| <a id="not_acceptable"></a>`not_acceptable` | [406](#status-406) | — | Máy chủ không trả được nội dung theo kiểu bạn yêu cầu. |
-| <a id="not_found"></a>`not_found` | [404](#status-404) | — | Không có endpoint này. Hãy đối chiếu đường dẫn với tài liệu OpenAPI. |
-| <a id="not_implemented"></a>`not_implemented` | [501](#status-501) | — | Máy chủ chưa hỗ trợ việc này. |
+| <a id="not_acceptable"></a>`not_acceptable` | [406](#status-406) | _Varies with the cause._ The server cannot answer in a type the `Accept` header allows. | Máy chủ không trả được nội dung theo kiểu bạn yêu cầu. |
+| <a id="not_found"></a>`not_found` | [404](#status-404) | _Varies with the cause._ The id or path is wrong, or the record is not visible to this caller. | Không có endpoint này. Hãy đối chiếu đường dẫn với tài liệu OpenAPI. |
+| <a id="not_implemented"></a>`not_implemented` | [501](#status-501) | _Varies with the cause._ The server does not implement this. | Máy chủ chưa hỗ trợ việc này. |
 | <a id="not_ready"></a>`not_ready` | [503](#status-503) | The service cannot handle requests right now: the database is not answering. | Máy chủ chưa xử lý được request: database không trả lời. |
 | <a id="oauth_token_audience"></a>`oauth_token_audience` | [401](#status-401) | This access token was issued for another resource. Ask the authorization server for a token for this address (the `resource` parameter), then retry. | Access token này được cấp cho resource khác. Hãy xin máy chủ uỷ quyền token cho đúng địa chỉ này (tham số `resource`) rồi thử lại. |
 | <a id="oauth_unavailable"></a>`oauth_unavailable` | [404](#status-404) | OAuth sign-in is not set up on this server. Connect with an API key instead, or ask the operator to set AUTOXIDE_HTTP_PUBLIC_URL and the authorization server settings. | Máy chủ này chưa bật đăng nhập OAuth. Hãy kết nối bằng API key, hoặc nhờ người vận hành đặt AUTOXIDE_HTTP_PUBLIC_URL và cấu hình máy chủ uỷ quyền. |
@@ -243,11 +251,11 @@ A code that is not listed comes from a module outside this repository: see that 
 | <a id="tenant_status_final"></a>`tenant_status_final` | [409](#status-409) | The tenant is `{status}`: that status is final (its data is deleted, now belongs to another tenant, or the tenant was set aside to be deleted), so the tenant cannot be changed, reopened or put on a plan. Create a new tenant instead. | Khách đang ở trạng thái `{status}`: đây là trạng thái cuối (dữ liệu đã bị xoá, đã thuộc về khách khác, hoặc khách đã bị bỏ dở để xoá hẳn), nên không sửa, mở lại hay gán gói cho khách được nữa. Hãy tạo khách mới. |
 | <a id="tenant_status_locked"></a>`tenant_status_locked` | [409](#status-409) | The tenant is `{status}` and cannot be set to `{wanted}` by hand: a provisioning tenant becomes active only once provisioned (`autoxide tenant provision <tenant>`), or can be deleted as it is; a tenant in maintenance returns to `active` when its split / merge finishes or fails. | Khách đang ở trạng thái `{status}`, không đổi tay sang `{wanted}` được: khách đang dựng chỉ thành `active` khi dựng xong (`autoxide tenant provision <tenant>`), hoặc xoá hẳn được ngay; khách đang bảo trì trở lại `active` khi lượt tách / gộp xong hoặc thất bại. |
 | <a id="tenant_suspended"></a>`tenant_suspended` | [403](#status-403) | This tenant is suspended. Contact the service provider. | Khách hàng này đang bị tạm khoá. Liên hệ nhà cung cấp dịch vụ. |
-| <a id="too_many_requests"></a>`too_many_requests` | [429](#status-429) | — | Quá nhiều request. Hãy chờ rồi thử lại. |
-| <a id="unauthenticated"></a>`unauthenticated` | [401](#status-401) | — | Bạn cần đăng nhập để làm việc này. |
-| <a id="unavailable"></a>`unavailable` | [503](#status-503) | — | Máy chủ tạm thời không xử lý được request. Hãy thử lại sau. |
+| <a id="too_many_requests"></a>`too_many_requests` | [429](#status-429) | _Varies with the cause._ Too many calls, or a quota is used up. | Quá nhiều request. Hãy chờ rồi thử lại. |
+| <a id="unauthenticated"></a>`unauthenticated` | [401](#status-401) | _Varies with the cause._ Sign in again or refresh the access token (`WWW-Authenticate` says how), then retry. | Bạn cần đăng nhập để làm việc này. |
+| <a id="unavailable"></a>`unavailable` | [503](#status-503) | _Varies with the cause._ Temporarily unavailable. | Máy chủ tạm thời không xử lý được request. Hãy thử lại sau. |
 | <a id="unsupported_media_type"></a>`unsupported_media_type` | [415](#status-415) | The content type is not supported. Send JSON with `content-type: application/json`. | Kiểu nội dung không được hỗ trợ. Gửi JSON với `content-type: application/json`. |
-| <a id="uri_too_long"></a>`uri_too_long` | [414](#status-414) | — | Đường dẫn của request quá dài. |
+| <a id="uri_too_long"></a>`uri_too_long` | [414](#status-414) | _Varies with the cause._ The URL is too long. | Đường dẫn của request quá dài. |
 | <a id="validation_failed"></a>`validation_failed` | [422](#status-422) | The request contains invalid values. See `errors` for each field. | Request có giá trị không hợp lệ. Xem `errors` để biết từng trường sai gì. |
 | <a id="web_push_disabled"></a>`web_push_disabled` | [503](#status-503) | Web push notifications are not set up on this server. | Máy chủ chưa cấu hình thông báo đẩy trên trình duyệt. |
 
