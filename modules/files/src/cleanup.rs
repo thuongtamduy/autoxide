@@ -37,7 +37,7 @@ const BATCH: usize = 200;
 const PREFIX: &str = "files/";
 /// Nội dung tạm của lượt tải lên (`uploads.rs`): phần gửi về máy chủ, object tạm trên S3.
 const PARTS_PREFIX: &str = "files-parts/";
-/// Ảnh thu nhỏ (`variants.rs`): `files-variants/<file>/<cỡ>-<id>`, mồ côi khi file không còn dòng.
+/// Ảnh thu nhỏ (`variants.rs`): `files-variants/<file>/<cỡ>-<id dòng>`, mồ côi khi dòng không còn.
 const VARIANTS_PREFIX: &str = "files-variants/";
 
 /// Một khoá có thể mồ côi: nội dung file `files/<id>`, hay phần `files-parts/<lượt>/<id phần>`.
@@ -48,15 +48,20 @@ enum Candidate {
         upload: Uuid,
         part: Uuid,
     },
-    /// Ảnh thu nhỏ của file: mang ID của file (lúc tải lên).
-    Variant(Uuid),
+    /// Ảnh thu nhỏ `files-variants/<file>/<cỡ>-<dòng>`: mồ côi khi không còn dòng `files_variants` mang ID đó.
+    Variant {
+        file: Uuid,
+        row: Uuid,
+    },
 }
 
 impl Candidate {
     /// ID mang thời điểm tạo của nội dung.
     fn created_id(self) -> Uuid {
         match self {
-            Candidate::File(id) | Candidate::Part { part: id, .. } | Candidate::Variant(id) => id,
+            Candidate::File(id)
+            | Candidate::Part { part: id, .. }
+            | Candidate::Variant { row: id, .. } => id,
         }
     }
 }
@@ -87,10 +92,9 @@ fn parse_key(key: &str) -> Option<(TenantId, Candidate)> {
     }
     if let Some(rest) = own.strip_prefix(VARIANTS_PREFIX) {
         let (file, name) = rest.split_once('/')?;
-        if name.is_empty() {
-            return None;
-        }
-        return Some((tenant, Candidate::Variant(Uuid::parse_str(file).ok()?)));
+        let (_, row) = name.split_once('-')?;
+        let (file, row) = (Uuid::parse_str(file).ok()?, Uuid::parse_str(row).ok()?);
+        return Some((tenant, Candidate::Variant { file, row }));
     }
     let (upload, part) = own.strip_prefix(PARTS_PREFIX)?.split_once('/')?;
     let (upload, part) = (Uuid::parse_str(upload).ok()?, Uuid::parse_str(part).ok()?);
@@ -160,7 +164,7 @@ impl FileService {
                     .map(|(_, candidate)| match candidate {
                         Candidate::File(id)
                         | Candidate::Part { upload: id, .. }
-                        | Candidate::Variant(id) => *id,
+                        | Candidate::Variant { file: id, .. } => *id,
                     })
                     .collect();
                 // Thứ tự đọc là bắt buộc: lượt còn sống TRƯỚC, dòng file SAU. Một lượt chỉ đi một chiều, từ sống
@@ -194,12 +198,29 @@ impl FileService {
                     .all()
                     .await?;
                 let files: HashSet<Uuid> = rows.into_iter().map(|(id,)| id).collect();
+                // Dòng ảnh thu nhỏ còn có của các file đó: nội dung của dòng đã bỏ (xoá lỗi) là mồ côi dù file còn.
+                let variant_ids: Vec<Uuid> = chunk
+                    .iter()
+                    .filter_map(|(_, candidate)| match candidate {
+                        Candidate::Variant { row, .. } => Some(*row),
+                        _ => None,
+                    })
+                    .collect();
+                let rows: Vec<(Uuid,)> = tenant
+                    .db()
+                    .read_latest()
+                    .find::<crate::entity::VariantRow>()
+                    .filter(crate::entity::VariantRow::ID.is_in(variant_ids))
+                    .select((crate::entity::VariantRow::ID,))
+                    .all()
+                    .await?;
+                let variants: HashSet<Uuid> = rows.into_iter().map(|(id,)| id).collect();
                 for (key, candidate) in chunk {
                     let kept = match candidate {
                         Candidate::File(id) => files.contains(id) || live.contains(id),
                         Candidate::Part { upload, .. } => live.contains(upload),
-                        // File trong thùng rác giữ ảnh thu nhỏ như giữ nội dung.
-                        Candidate::Variant(file) => files.contains(file),
+                        // Dòng ảnh còn (file trong thùng rác giữ ảnh thu nhỏ như giữ nội dung).
+                        Candidate::Variant { row, .. } => variants.contains(row),
                     };
                     if kept {
                         continue;

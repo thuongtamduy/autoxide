@@ -417,15 +417,65 @@ async fn don_mo_coi_giu_anh_thu_nho_cua_file_con_dong() {
             .unwrap();
         // Ảnh của một file không còn (ID cũ hơn 24 giờ).
         let gone = Uuid::new_v7(uuid::Timestamp::from_unix(uuid::NoContext, 1_000_000_000, 0));
-        let orphan = format!("files-variants/{gone}/256-{}", Uuid::now_v7());
+        let old = |seconds| Uuid::new_v7(uuid::Timestamp::from_unix(uuid::NoContext, seconds, 0));
+        let orphan = format!("files-variants/{gone}/256-{}", old(1_000_000_001));
+        // Nội dung một dòng đã bỏ (xoá lỗi) của file còn sống: cũng mồ côi.
+        let dropped = format!("files-variants/{}/256-{}", image.id, old(1_000_000_002));
+        let stream = futures_util::stream::iter([Ok(Bytes::from_static(b"x"))]);
+        files.storage.put(&dropped, Box::pin(stream)).await.unwrap();
         let stream = futures_util::stream::iter([Ok(Bytes::from_static(b"x"))]);
         files.storage.put(&orphan, Box::pin(stream)).await.unwrap();
         let later = Timestamp::now() + autoxide_kernel::time::Duration::from_hours(25);
         let registry =
             autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone());
-        assert_eq!(files.clean_orphans(&registry, later).await.unwrap(), 1);
+        assert_eq!(files.clean_orphans(&registry, later).await.unwrap(), 2);
         assert!(files.storage.get(&orphan).await.unwrap().is_none());
+        assert!(files.storage.get(&dropped).await.unwrap().is_none());
         assert!(files.storage.get(&variant.storage_key()).await.unwrap().is_some());
+    })
+    .await
+    .unwrap();
+}
+
+/// Hai job dựng ảnh thu nhỏ cùng một file chạy cùng lúc: mỗi cỡ một dòng, nội dung của dòng còn lại tải được, hạn mức
+/// (bộ đếm đối soát) chỉ tính một lần.
+#[tokio::test]
+async fn hai_job_anh_thu_nho_cung_luc() {
+    TestDatabase::run(async |test| {
+        let (files, database) =
+            service(test, Limits { max_bytes: 1 << 20, allowed_types: None }).await;
+        let tenant = autoxide_kernel::tenancy::TenantContext::default_on(database.clone());
+        let ada = Principal::new(Uuid::now_v7(), ["files.upload".to_owned()]);
+        let source = png(1200, 800);
+        let image = upload(&files, &tenant, &ada, "a.png", "image/png", &source).await;
+        let (first, second) = tokio::join!(
+            files.make_variants(&tenant, image.id),
+            files.make_variants(&tenant, image.id)
+        );
+        first.unwrap();
+        second.unwrap();
+        let rows =
+            tenant.db().read_latest().find::<crate::entity::VariantRow>().all().await.unwrap();
+        let mut sizes: Vec<i64> = rows.iter().map(|row| row.size).collect();
+        sizes.sort_unstable();
+        assert_eq!(sizes, [256, 1024]);
+        for size in [256u32, 1024] {
+            let whole = crate::range::RangeRequest::default();
+            let download = files
+                .download(&tenant, &ada, image.id, Some(size), &whole, |_| false)
+                .await
+                .unwrap()
+                .unwrap();
+            let bytes = content(download).await;
+            assert!(image::load_from_memory(&bytes).is_ok());
+        }
+        use autoxide_kernel::unstable::entitlement::UsageCounter as _;
+        let used = crate::service::StorageCounter.count(&tenant).await.unwrap();
+        let variants: i64 = rows.iter().map(|row| row.bytes).sum();
+        assert_eq!(used, i64::try_from(source.len()).unwrap() + variants);
+        // Chỉ nội dung của các dòng còn lại nằm ở nơi lưu.
+        let keys = files.store(&tenant).keys_with_prefix("files-variants/").await.unwrap();
+        assert_eq!(keys.len(), 2, "{keys:?}");
     })
     .await
     .unwrap();

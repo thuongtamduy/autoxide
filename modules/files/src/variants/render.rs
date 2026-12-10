@@ -10,6 +10,7 @@ use image::codecs::gif::GifDecoder;
 use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::PngDecoder;
 use image::codecs::webp::{WebPDecoder, WebPEncoder};
+use image::metadata::Orientation;
 use image::{
     AnimationDecoder as _, DynamicImage, ImageDecoder as _, ImageFormat, ImageReader, Limits,
 };
@@ -59,6 +60,12 @@ pub(crate) fn render(
     }
     // Ảnh chụp mang hướng xoay trong EXIF: xoay trước để ảnh thu nhỏ đứng đúng chiều.
     let orientation = decoder.orientation().map_err(|error| error.to_string())?;
+    // Xoay theo EXIF cấp phát thêm một bản ảnh, nằm ngoài giới hạn của bộ giải mã: tính cả nó vào ngân sách (ảnh 16 bit
+    // hay ảnh cần xoay mà quá ngân sách thì bỏ, không để bộ nhớ vượt trần).
+    let copies = if orientation == Orientation::NoTransforms { 1 } else { 2 };
+    if decoder.total_bytes().saturating_mul(copies) > budget(max_pixels) {
+        return Err(format!("{width}x{height} needs more memory than thumbnails may take"));
+    }
     let mut image = DynamicImage::from_decoder(decoder).map_err(|error| error.to_string())?;
     image.apply_orientation(orientation);
     let longest = image.width().max(image.height());
@@ -70,15 +77,18 @@ pub(crate) fn render(
     Ok(made)
 }
 
-/// Giới hạn của bộ giải mã: cạnh tối đa, bộ nhớ ~4 byte mỗi pixel (RGBA 8 bit) cho ảnh giải mã và bản xoay, cộng
-/// phần đệm.
+/// Giới hạn của bộ giải mã: cạnh tối đa, bộ nhớ theo [`budget`].
 fn limits(max_pixels: u64) -> Limits {
     let mut limits = Limits::default();
     limits.max_image_width = Some(MAX_SIDE);
     limits.max_image_height = Some(MAX_SIDE);
-    // Gấp đôi: xoay theo EXIF cấp phát thêm một bản ảnh cỡ như vậy, nằm ngoài giới hạn của bộ giải mã.
-    limits.max_alloc = Some(max_pixels.saturating_mul(8).saturating_add(64 * 1024 * 1024));
+    limits.max_alloc = Some(budget(max_pixels));
     limits
+}
+
+/// Ngân sách bộ nhớ của một lần dựng: 4 byte mỗi pixel (RGBA 8 bit) cộng 64 MiB đệm.
+fn budget(max_pixels: u64) -> u64 {
+    max_pixels.saturating_mul(4).saturating_add(64 * 1024 * 1024)
 }
 
 /// Ảnh động: GIF có hơn một khung, WebP động, APNG.
