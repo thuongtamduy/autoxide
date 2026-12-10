@@ -19,7 +19,7 @@
 pub use crate::contracts::{provider, push, sms};
 // Hợp đồng giữa module với module và dịch vụ dùng chung chưa chốt hình dạng.
 pub use crate::contracts::{accounts, mail, resource, storage};
-pub use crate::data::{search, upload};
+pub use crate::data::search;
 pub use crate::ops::{doctor, task};
 pub use crate::security::{antispam, entitlement, idempotency, ip_hash, net, throttle, tokens};
 pub use crate::values::{email, phone, public_url, template};

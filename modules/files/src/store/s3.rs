@@ -11,13 +11,13 @@ use std::time::Duration;
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::unstable::storage::{
-    ByteStream, ObjectInfo, PresignedUpload, StoredFile, UploadConstraints,
+    ByteStream, ObjectInfo, PresignedUpload, StoredFile, UploadConstraints, UploadedPart,
 };
 use bytes::{Bytes, BytesMut};
 use futures_util::{StreamExt as _, TryStreamExt as _};
 use reqwest::{Method, StatusCode, header};
 use rusty_s3::actions::{
-    CompleteMultipartUpload, CreateMultipartUpload, ListObjectsV2, S3Action as _,
+    CompleteMultipartUpload, CreateMultipartUpload, ListObjectsV2, ListParts, S3Action as _,
 };
 use rusty_s3::{Bucket, Credentials, UrlStyle};
 use url::Url;
@@ -221,10 +221,9 @@ impl S3Store {
         Ok((keys, more))
     }
 
-    /// Link `PUT` ký SigV4, ký kèm `content-type` và `x-amz-checksum-sha256`: S3 từ chối request
-    /// thiếu hay sai một trong hai, và từ chối nội dung khác hash — tức khác cả cỡ. `content-length` không ký
-    /// (như trước); nó vẫn được trả để client gửi. Dịch vụ tương thích S3 có thể không kiểm hash: lệnh xác
-    /// nhận luôn đọc lại, đo cỡ và băm.
+    /// Link `PUT` ký SigV4, ký kèm `content-type` và (khi client khai) `x-amz-checksum-sha256`: S3 từ chối request
+    /// thiếu hay sai header đã ký, và từ chối nội dung khác hash. `content-length` không ký: nó vẫn được trả để
+    /// client gửi. Dịch vụ tương thích S3 có thể không kiểm hash: lệnh hoàn tất luôn đọc lại, đo cỡ và băm.
     pub(super) async fn presign_upload(
         &self,
         object: &str,
@@ -233,22 +232,152 @@ impl S3Store {
     ) -> Result<PresignedUpload, Error> {
         use base64::Engine as _;
         let credentials = self.inner.credentials.get(&self.inner.http).await?;
-        let checksum = base64::engine::general_purpose::STANDARD.encode(constraints.sha256);
         let issued = Timestamp::now();
         let mut action = self.inner.bucket.put_object(Some(&credentials), object);
         action.headers_mut().insert("content-type", constraints.content_type.clone());
-        action.headers_mut().insert("x-amz-checksum-sha256", checksum.clone());
-        let url = action.sign(ttl);
-        let headers = vec![
+        let mut headers = vec![
             ("content-length".to_owned(), constraints.size.to_string()),
             ("content-type".to_owned(), constraints.content_type.clone()),
-            ("x-amz-checksum-sha256".to_owned(), checksum),
         ];
-        let expires_at = issued
-            .checked_add(Span::from_std(ttl))
-            .ok_or_else(|| Error::internal("the upload link lifetime is out of range"))?;
-        Ok(PresignedUpload::new("PUT", url.to_string(), headers, expires_at))
+        if let Some(sha256) = &constraints.sha256 {
+            let checksum = base64::engine::general_purpose::STANDARD.encode(sha256);
+            action.headers_mut().insert("x-amz-checksum-sha256", checksum.clone());
+            headers.push(("x-amz-checksum-sha256".to_owned(), checksum));
+        }
+        let url = action.sign(ttl);
+        Ok(PresignedUpload::new("PUT", url.to_string(), headers, expires_after(issued, ttl)?))
     }
+
+    /// Bắt đầu một multipart upload do client gửi từng phần (`CreateMultipartUpload`, ký `content-type`: object ghép
+    /// xong mang loại đó). Trả ID của nó.
+    pub(super) async fn create_multipart_upload(
+        &self,
+        object: &str,
+        content_type: &str,
+    ) -> Result<String, Error> {
+        let credentials = self.inner.credentials.get(&self.inner.http).await?;
+        let mut action = CreateMultipartUpload::new(&self.inner.bucket, Some(&credentials), object);
+        action.headers_mut().insert("content-type", content_type.to_owned());
+        let url = action.sign(SIGN_FOR);
+        let headers = [("content-type", content_type.to_owned())];
+        let response = self.inner.send(Method::POST, url, &headers, None).await?;
+        let body =
+            check(response, "CreateMultipartUpload").await?.text().await.map_err(storage_error)?;
+        let created = CreateMultipartUpload::parse_response(&body).map_err(storage_error)?;
+        Ok(created.upload_id().to_owned())
+    }
+
+    /// Link `PUT` ký sẵn cho phần `number` của multipart upload `upload_id` (`UploadPart`). Không ký checksum hay
+    /// `content-length` (R2 và vài dịch vụ tương thích không nhận checksum từng phần): cỡ từng phần được kiểm bằng
+    /// `ListParts` lúc hoàn tất, cả file được đọc lại, đo cỡ và băm.
+    pub(super) async fn presign_upload_part(
+        &self,
+        object: &str,
+        upload_id: &str,
+        number: u32,
+        size: u64,
+        ttl: Duration,
+    ) -> Result<PresignedUpload, Error> {
+        let number = u16::try_from(number)
+            .map_err(|_| storage_error("a multipart upload has at most 10000 parts"))?;
+        let credentials = self.inner.credentials.get(&self.inner.http).await?;
+        let issued = Timestamp::now();
+        let action = self.inner.bucket.upload_part(Some(&credentials), object, number, upload_id);
+        let url = action.sign(ttl);
+        let headers = vec![("content-length".to_owned(), size.to_string())];
+        Ok(PresignedUpload::new("PUT", url.to_string(), headers, expires_after(issued, ttl)?))
+    }
+
+    /// Phần đã nhận của multipart upload `upload_id`, theo số thứ tự (đọc hết các trang của `ListParts`). `None`:
+    /// không còn multipart upload đó (đã ghép xong hay đã huỷ).
+    pub(super) async fn list_upload_parts(
+        &self,
+        object: &str,
+        upload_id: &str,
+    ) -> Result<Option<Vec<UploadedPart>>, Error> {
+        let mut parts = Vec::new();
+        let mut marker: Option<u16> = None;
+        loop {
+            let credentials = self.inner.credentials.get(&self.inner.http).await?;
+            let mut action =
+                ListParts::new(&self.inner.bucket, Some(&credentials), object, upload_id);
+            if let Some(marker) = marker {
+                action.set_part_number_marker(marker);
+            }
+            let url = action.sign(SIGN_FOR);
+            let response = self.inner.send(Method::GET, url, &[], None).await?;
+            if response.status() == StatusCode::NOT_FOUND {
+                return Ok(None);
+            }
+            let body = check(response, "ListParts").await?.text().await.map_err(storage_error)?;
+            let page = ListParts::parse_response(&body).map_err(storage_error)?;
+            parts.extend(page.parts.iter().map(|part| {
+                UploadedPart::new(u32::from(part.number), part.size, part.etag.clone())
+            }));
+            match page.next_part_number_marker {
+                Some(next) => marker = Some(next),
+                None => break,
+            }
+        }
+        parts.sort_by_key(|part| part.number);
+        Ok(Some(parts))
+    }
+
+    /// Ghép `parts` thành object (`CompleteMultipartUpload`).
+    pub(super) async fn complete_multipart_upload(
+        &self,
+        object: &str,
+        upload_id: &str,
+        parts: &[UploadedPart],
+    ) -> Result<(), Error> {
+        let credentials = self.inner.credentials.get(&self.inner.http).await?;
+        let action = CompleteMultipartUpload::new(
+            &self.inner.bucket,
+            Some(&credentials),
+            object,
+            upload_id,
+            parts.iter().map(|part| part.etag.as_str()),
+        );
+        let url = action.sign(SIGN_FOR);
+        let body = Bytes::from(action.body());
+        let response = self.inner.send(Method::POST, url, &[], Some(body)).await?;
+        let text = check(response, "CompleteMultipartUpload")
+            .await?
+            .text()
+            .await
+            .map_err(storage_error)?;
+        // S3 có thể trả 200 mà thân là lỗi (lỗi xảy ra sau khi đã gửi header).
+        if text.contains("<Error>") {
+            return Err(storage_error(format!("CompleteMultipartUpload: {}", s3_error(&text))));
+        }
+        Ok(())
+    }
+
+    /// Huỷ multipart upload `upload_id` cùng các phần nó giữ; không còn thì coi là xong.
+    pub(super) async fn abort_multipart_upload(
+        &self,
+        object: &str,
+        upload_id: &str,
+    ) -> Result<(), Error> {
+        let credentials = self.inner.credentials.get(&self.inner.http).await?;
+        let url = self
+            .inner
+            .bucket
+            .abort_multipart_upload(Some(&credentials), object, upload_id)
+            .sign(SIGN_FOR);
+        let response = self.inner.send(Method::DELETE, url, &[], None).await?;
+        if response.status() == StatusCode::NOT_FOUND {
+            return Ok(());
+        }
+        check(response, "AbortMultipartUpload").await.map(drop)
+    }
+}
+
+/// Lúc link ký lúc `issued` với hạn `ttl` hết hạn.
+fn expires_after(issued: Timestamp, ttl: Duration) -> Result<Timestamp, Error> {
+    issued
+        .checked_add(Span::from_std(ttl))
+        .ok_or_else(|| Error::internal("the upload link lifetime is out of range"))
 }
 
 impl Inner {

@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::unstable::storage::{
     ByteStream, PresignedUpload, Storage, StorageLocation, StorageOpener, StoredFile,
-    UploadConstraints,
+    UploadConstraints, UploadedPart,
 };
 use bytes::Bytes;
 use futures_util::{StreamExt as _, TryStreamExt as _};
@@ -24,6 +24,8 @@ pub struct MemoryStorage {
     files: Mutex<BTreeMap<String, Bytes>>,
     failing: AtomicBool,
     presigning: AtomicBool,
+    /// Multipart uploads in progress: upload id → (key, parts by number).
+    multipart: Mutex<BTreeMap<String, (String, BTreeMap<u32, Bytes>)>>,
 }
 
 impl MemoryStorage {
@@ -37,16 +39,35 @@ impl MemoryStorage {
         self.failing.store(failing, Ordering::SeqCst);
     }
 
-    /// `true`: issues fake direct-upload links like S3 — `url` is `memory://<real key>`; tests
-    /// "PUT" with [`MemoryStorage::put_presigned`]. Defaults to `false`: like a disk, no link is issued.
+    /// `true`: issues fake direct-upload links like S3 — `url` is `memory://<real key>` (a part of a multipart
+    /// upload: `memory://<real key>?upload=<id>&part=<number>`); tests "PUT" with [`MemoryStorage::put_presigned`].
+    /// Defaults to `false`: like a disk, no link is issued and no multipart upload is started.
     pub fn presign(&self, presigning: bool) {
         self.presigning.store(presigning, Ordering::SeqCst);
     }
 
-    /// Writes `content` as a client would PUT it to an issued link `url`.
+    /// Writes `content` as a client would PUT it to an issued link `url`. A part of a multipart upload that is not
+    /// there any more is dropped, as S3 refuses it.
     pub fn put_presigned(&self, url: &str, content: impl Into<Bytes>) {
-        let key = url.strip_prefix("memory://").unwrap_or(url);
-        self.lock().insert(key.to_owned(), content.into());
+        let target = url.strip_prefix("memory://").unwrap_or(url);
+        let Some((key, query)) = target.split_once('?') else {
+            self.lock().insert(target.to_owned(), content.into());
+            return;
+        };
+        let value = |name: &str| {
+            query.split('&').find_map(|pair| pair.strip_prefix(name)?.strip_prefix('='))
+        };
+        let (Some(upload), Some(number)) =
+            (value("upload"), value("part").and_then(|number| number.parse::<u32>().ok()))
+        else {
+            return;
+        };
+        let mut uploads = self.uploads();
+        if let Some((upload_key, parts)) = uploads.get_mut(upload)
+            && upload_key == key
+        {
+            parts.insert(number, content.into());
+        }
     }
 
     /// Content of `key`, if any.
@@ -54,9 +75,21 @@ impl MemoryStorage {
         self.lock().get(key).cloned()
     }
 
+    /// Number of multipart uploads started and neither completed nor aborted.
+    pub fn open_multipart_uploads(&self) -> usize {
+        self.uploads().len()
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, Bytes>> {
         // Mutex chỉ bị "nhiễm độc" khi một test đã panic lúc giữ nó; dữ liệu vẫn dùng được.
         self.files.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    #[allow(clippy::type_complexity)]
+    fn uploads(
+        &self,
+    ) -> std::sync::MutexGuard<'_, BTreeMap<String, (String, BTreeMap<u32, Bytes>)>> {
+        self.multipart.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 }
 
@@ -107,6 +140,75 @@ impl Storage for MemoryStorage {
         let ttl = autoxide_kernel::time::Duration::from_std(ttl);
         let expires_at = Timestamp::now() + ttl;
         Ok(Some(PresignedUpload::new("PUT", format!("memory://{key}"), headers, expires_at)))
+    }
+
+    async fn create_multipart_upload(
+        &self,
+        key: &str,
+        _content_type: &str,
+    ) -> Result<Option<String>, Error> {
+        if !self.presigning.load(Ordering::SeqCst) {
+            return Ok(None);
+        }
+        let id = format!("mp{}", uuid::Uuid::now_v7().simple());
+        self.uploads().insert(id.clone(), (key.to_owned(), BTreeMap::new()));
+        Ok(Some(id))
+    }
+
+    async fn presign_upload_part(
+        &self,
+        key: &str,
+        upload_id: &str,
+        number: u32,
+        size: u64,
+        ttl: std::time::Duration,
+    ) -> Result<Option<PresignedUpload>, Error> {
+        if !self.presigning.load(Ordering::SeqCst) {
+            return Ok(None);
+        }
+        let headers = vec![("content-length".to_owned(), size.to_string())];
+        let expires_at = Timestamp::now() + autoxide_kernel::time::Duration::from_std(ttl);
+        let url = format!("memory://{key}?upload={upload_id}&part={number}");
+        Ok(Some(PresignedUpload::new("PUT", url, headers, expires_at)))
+    }
+
+    async fn list_upload_parts(
+        &self,
+        key: &str,
+        upload_id: &str,
+    ) -> Result<Option<Vec<UploadedPart>>, Error> {
+        let uploads = self.uploads();
+        Ok(uploads.get(upload_id).filter(|(upload_key, _)| upload_key == key).map(|(_, parts)| {
+            parts
+                .iter()
+                .map(|(number, bytes)| UploadedPart::new(*number, bytes.len() as u64, "etag"))
+                .collect()
+        }))
+    }
+
+    async fn complete_multipart_upload(
+        &self,
+        key: &str,
+        upload_id: &str,
+        parts: &[UploadedPart],
+    ) -> Result<(), Error> {
+        let Some((_, held)) = self.uploads().remove(upload_id) else {
+            return Err(Error::internal("MemoryStorage: no such multipart upload"));
+        };
+        let mut joined = Vec::new();
+        for part in parts {
+            let bytes = held
+                .get(&part.number)
+                .ok_or_else(|| Error::internal("MemoryStorage: a listed part is missing"))?;
+            joined.extend_from_slice(bytes);
+        }
+        self.lock().insert(key.to_owned(), Bytes::from(joined));
+        Ok(())
+    }
+
+    async fn abort_multipart_upload(&self, _key: &str, upload_id: &str) -> Result<(), Error> {
+        self.uploads().remove(upload_id);
+        Ok(())
     }
 }
 

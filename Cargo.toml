@@ -183,6 +183,9 @@ argon2 = "0.6"
 # Cả bốn đã có sẵn trong cây phụ thuộc (qua sqlx, uuid, argon2).
 hmac = "0.13"
 sha2 = "0.11"
+# Loại thật của file tải lên theo magic bytes (module `files`): bảng chữ ký có sẵn, kể cả định dạng Office
+# (zip, CFB) mà tự viết thì dài. Bộ feature mặc định (`std`: nhận diện tài liệu Office cũ qua `cfb`).
+infer = "0.22"
 # Macro thủ tục của kernel (`autoxide-macros`): đọc cú pháp Rust và sinh mã.
 proc-macro2 = "1.0.107"
 quote = "1.0.47"

@@ -9,7 +9,7 @@ use std::sync::Arc;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::unstable::storage::{
     ByteStream, KeyPage, ObjectInfo, PresignedUpload, Storage, StorageLocation, StorageOpener,
-    StoragePlace, StoredFile, UploadConstraints,
+    StoragePlace, StoredFile, UploadConstraints, UploadedPart,
 };
 
 use self::local::LocalStore;
@@ -242,7 +242,7 @@ impl Storage for ObjectStorage {
         }
     }
 
-    /// Link tải thẳng: chỉ S3 cấp được; ổ đĩa trả `None` (client tải qua máy chủ).
+    /// Link tải thẳng: chỉ S3 cấp được; ổ đĩa trả `None` (module `files` cấp link của chính máy chủ).
     async fn presign_upload(
         &self,
         key: &str,
@@ -253,6 +253,68 @@ impl Storage for ObjectStorage {
         match &self.backend {
             Place::Local(_) => Ok(None),
             Place::S3(s3) => s3.presign_upload(&object, constraints, ttl).await.map(Some),
+        }
+    }
+
+    async fn create_multipart_upload(
+        &self,
+        key: &str,
+        content_type: &str,
+    ) -> Result<Option<String>, Error> {
+        let object = self.object(key)?;
+        match &self.backend {
+            Place::Local(_) => Ok(None),
+            Place::S3(s3) => s3.create_multipart_upload(&object, content_type).await.map(Some),
+        }
+    }
+
+    async fn presign_upload_part(
+        &self,
+        key: &str,
+        upload_id: &str,
+        number: u32,
+        size: u64,
+        ttl: std::time::Duration,
+    ) -> Result<Option<PresignedUpload>, Error> {
+        let object = self.object(key)?;
+        match &self.backend {
+            Place::Local(_) => Ok(None),
+            Place::S3(s3) => {
+                s3.presign_upload_part(&object, upload_id, number, size, ttl).await.map(Some)
+            }
+        }
+    }
+
+    async fn list_upload_parts(
+        &self,
+        key: &str,
+        upload_id: &str,
+    ) -> Result<Option<Vec<UploadedPart>>, Error> {
+        let object = self.object(key)?;
+        match &self.backend {
+            Place::Local(_) => Err(Error::internal("disk storage has no multipart uploads")),
+            Place::S3(s3) => s3.list_upload_parts(&object, upload_id).await,
+        }
+    }
+
+    async fn complete_multipart_upload(
+        &self,
+        key: &str,
+        upload_id: &str,
+        parts: &[UploadedPart],
+    ) -> Result<(), Error> {
+        let object = self.object(key)?;
+        match &self.backend {
+            Place::Local(_) => Err(Error::internal("disk storage has no multipart uploads")),
+            Place::S3(s3) => s3.complete_multipart_upload(&object, upload_id, parts).await,
+        }
+    }
+
+    async fn abort_multipart_upload(&self, key: &str, upload_id: &str) -> Result<(), Error> {
+        let object = self.object(key)?;
+        match &self.backend {
+            Place::Local(_) => Ok(()),
+            Place::S3(s3) => s3.abort_multipart_upload(&object, upload_id).await,
         }
     }
 }

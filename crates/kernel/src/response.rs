@@ -128,26 +128,6 @@ impl<T: Serialize> IntoResponse for AcceptedAt<T> {
     }
 }
 
-/// The result of a command that creates a record or finds it already done (completing an upload twice):
-/// [`Created`] answers 201 with `Location`, `Existing` answers 200 with `{"data": ...}`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum Saved<T> {
-    /// Created now: `201 Created`.
-    Created(Created<T>),
-    /// Already there: `200 OK`.
-    Existing(T),
-}
-
-impl<T: Serialize> IntoResponse for Saved<T> {
-    fn into_response(self) -> Response {
-        match self {
-            Saved::Created(created) => created.into_response(),
-            Saved::Existing(data) => Data { data }.into_response(),
-        }
-    }
-}
-
 /// The result of a create command: 201, a `Location` header pointing to the just-created record, body
 /// `{"data": ...}`. `path` is relative to the API root, e.g. `/auth/users/<id>` becomes
 /// `Location: /api/v1/auth/users/<id>`. The OpenAPI document declares this header for every

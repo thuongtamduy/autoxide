@@ -38,7 +38,8 @@ impl StoredFile {
 }
 
 /// Constraints of one direct upload to the storage: the storage signs them into the link, so the
-/// client cannot send a file of a different size, a different declared type or (with S3) a different hash.
+/// client cannot send a different declared type or (with S3, when given) a different hash. The size is given to
+/// the client to send; whoever completes the upload still rereads the object, since not every storage enforces it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct UploadConstraints {
@@ -46,13 +47,31 @@ pub struct UploadConstraints {
     pub size: u64,
     /// Content type (`Content-Type`) the client must send.
     pub content_type: String,
-    /// SHA-256 of the content.
-    pub sha256: [u8; 32],
+    /// SHA-256 of the content, when the client declared it.
+    pub sha256: Option<[u8; 32]>,
 }
 
 impl UploadConstraints {
-    pub fn new(size: u64, content_type: impl Into<String>, sha256: [u8; 32]) -> Self {
+    pub fn new(size: u64, content_type: impl Into<String>, sha256: Option<[u8; 32]>) -> Self {
         UploadConstraints { size, content_type: content_type.into(), sha256 }
+    }
+}
+
+/// One part of a multipart upload that the storage holds ([`Storage::list_upload_parts`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct UploadedPart {
+    /// Number of the part, from 1.
+    pub number: u32,
+    /// Number of bytes.
+    pub size: u64,
+    /// What the storage needs back to put the parts together (the S3 `ETag`).
+    pub etag: String,
+}
+
+impl UploadedPart {
+    pub fn new(number: u32, size: u64, etag: impl Into<String>) -> Self {
+        UploadedPart { number, size, etag: etag.into() }
     }
 }
 
@@ -201,8 +220,8 @@ pub trait Storage: Send + Sync {
     }
 
     /// Link for the client to upload a file directly to `key`, expiring after `ttl`, signed with
-    /// `constraints`. `None`: the storage cannot issue a link (disk) — the client uploads through the server
-    /// as before.
+    /// `constraints`. `None`: the storage cannot issue a link (disk) — the module that takes the upload gives the
+    /// client a link of its own instead.
     ///
     /// The default implementation returns `None`; storages such as S3 override it.
     async fn presign_upload(
@@ -215,6 +234,71 @@ pub trait Storage: Send + Sync {
         Ok(None)
     }
 
+    /// Starts a multipart upload to `key` (S3 `CreateMultipartUpload`) of content type `content_type`, for the client
+    /// to send in parts through [`presign_upload_part`](Self::presign_upload_part) links. Returns the storage's id
+    /// of the upload; `None`: the storage cannot (disk).
+    ///
+    /// The default implementation returns `None`.
+    async fn create_multipart_upload(
+        &self,
+        key: &str,
+        content_type: &str,
+    ) -> Result<Option<String>, Error> {
+        let _ = (key, content_type);
+        Ok(None)
+    }
+
+    /// Link for the client to send part `number` (from 1) of the multipart upload `upload_id` to `key`: `size`
+    /// bytes, before `ttl` runs out. `None`: the storage cannot issue a link.
+    ///
+    /// The default implementation returns `None`.
+    async fn presign_upload_part(
+        &self,
+        key: &str,
+        upload_id: &str,
+        number: u32,
+        size: u64,
+        ttl: std::time::Duration,
+    ) -> Result<Option<PresignedUpload>, Error> {
+        let _ = (key, upload_id, number, size, ttl);
+        Ok(None)
+    }
+
+    /// The parts the storage holds for the multipart upload `upload_id` to `key`, by number. `None`: the upload is
+    /// not there any more (completed or aborted).
+    ///
+    /// The default implementation fails: only a storage that starts multipart uploads lists their parts.
+    async fn list_upload_parts(
+        &self,
+        key: &str,
+        upload_id: &str,
+    ) -> Result<Option<Vec<UploadedPart>>, Error> {
+        let _ = (key, upload_id);
+        Err(no_multipart())
+    }
+
+    /// Puts `parts` (all of them, by number, as [`list_upload_parts`](Self::list_upload_parts) gave them) together
+    /// into the object at `key`, ending the multipart upload `upload_id`.
+    ///
+    /// The default implementation fails: only a storage that starts multipart uploads completes them.
+    async fn complete_multipart_upload(
+        &self,
+        key: &str,
+        upload_id: &str,
+        parts: &[UploadedPart],
+    ) -> Result<(), Error> {
+        let _ = (key, upload_id, parts);
+        Err(no_multipart())
+    }
+
+    /// Drops the multipart upload `upload_id` to `key` and the parts it holds. No such upload counts as done.
+    ///
+    /// The default implementation does nothing.
+    async fn abort_multipart_upload(&self, key: &str, upload_id: &str) -> Result<(), Error> {
+        let _ = (key, upload_id);
+        Ok(())
+    }
+
     /// Information about the file at `key` (without reading content), or `None` if there is none.
     ///
     /// The default implementation opens the file through [`get`](Self::get) and drops the stream; storages
@@ -222,6 +306,10 @@ pub trait Storage: Send + Sync {
     async fn head(&self, key: &str) -> Result<Option<ObjectInfo>, Error> {
         Ok(self.get(key).await?.map(|file| ObjectInfo::new(file.size)))
     }
+}
+
+fn no_multipart() -> Error {
+    Error::internal("this storage has no multipart uploads")
 }
 
 /// Keeps only the bytes in `range` of the stream `content` (read from the start of the file).
@@ -355,6 +443,46 @@ impl Storage for TenantStorage {
         ttl: std::time::Duration,
     ) -> Result<Option<PresignedUpload>, Error> {
         self.inner.presign_upload(&self.key(key)?, constraints, ttl).await
+    }
+
+    async fn create_multipart_upload(
+        &self,
+        key: &str,
+        content_type: &str,
+    ) -> Result<Option<String>, Error> {
+        self.inner.create_multipart_upload(&self.key(key)?, content_type).await
+    }
+
+    async fn presign_upload_part(
+        &self,
+        key: &str,
+        upload_id: &str,
+        number: u32,
+        size: u64,
+        ttl: std::time::Duration,
+    ) -> Result<Option<PresignedUpload>, Error> {
+        self.inner.presign_upload_part(&self.key(key)?, upload_id, number, size, ttl).await
+    }
+
+    async fn list_upload_parts(
+        &self,
+        key: &str,
+        upload_id: &str,
+    ) -> Result<Option<Vec<UploadedPart>>, Error> {
+        self.inner.list_upload_parts(&self.key(key)?, upload_id).await
+    }
+
+    async fn complete_multipart_upload(
+        &self,
+        key: &str,
+        upload_id: &str,
+        parts: &[UploadedPart],
+    ) -> Result<(), Error> {
+        self.inner.complete_multipart_upload(&self.key(key)?, upload_id, parts).await
+    }
+
+    async fn abort_multipart_upload(&self, key: &str, upload_id: &str) -> Result<(), Error> {
+        self.inner.abort_multipart_upload(&self.key(key)?, upload_id).await
     }
 
     async fn head(&self, key: &str) -> Result<Option<ObjectInfo>, Error> {
