@@ -122,6 +122,8 @@ impl ScimService {
         org_id: Uuid,
         role_id: Uuid,
     ) -> Result<(GroupMapping, SyncReport), Error> {
+        // Luật mới cấp role qua SCIM: cần tính năng gói như token SCIM (gỡ luật, xem thì không cần — chỉ bớt quyền).
+        self.entitlements.require_feature(tenant.id(), &super::SCIM_FEATURE).await?;
         let transaction = tenant.db().begin_write().await?;
         // Khoá dòng nhóm như khi ghi thành viên (`update_group`): luật mới và một lần thêm thành viên
         // nối đuôi nhau, nên lần thêm thành viên luôn thấy luật đã commit và kiểm theo nó — không còn

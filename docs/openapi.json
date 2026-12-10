@@ -31928,7 +31928,7 @@
                 }
               }
             },
-            "description": "Not signed in (see `GET /api/v1/auth/me` for the codes), or the sign-in is not recent enough: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
+            "description": "Not signed in (see `GET /api/v1/auth/me` for the codes), the session ended meanwhile (code `auth.session_ended`), or the sign-in is not recent enough: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
           },
           "403": {
             "content": {
@@ -31938,7 +31938,7 @@
                 }
               }
             },
-            "description": "Missing permission `auth.api_keys.approve` (code `permission_denied`), or the request used an API key (code `auth.api_key_cannot_approve_keys`)."
+            "description": "Missing permission `auth.api_keys.approve` (code `permission_denied`), the plan does not include `auth.api_keys` (code `feature_not_enabled`), or the request used an API key (code `auth.api_key_cannot_approve_keys`)."
           },
           "404": {
             "content": {
@@ -43195,7 +43195,7 @@
                 }
               }
             },
-            "description": "Missing permission `auth.scim.manage` (code `permission_denied`), or the role has permissions you do not have as widely as it would cover at the unit (code `auth.role_beyond_you`; `errors` names the role)."
+            "description": "Missing permission `auth.scim.manage` (code `permission_denied`), the plan does not include `auth.scim` (code `feature_not_enabled`), or the role has permissions you do not have as widely as it would cover at the unit (code `auth.role_beyond_you`; `errors` names the role)."
           },
           "404": {
             "content": {
@@ -43601,7 +43601,7 @@
                 }
               }
             },
-            "description": "Missing permission `auth.scim.manage` or `auth.read_personal` (code `permission_denied`), or a rule of the group gives a role you cannot give (code `auth.role_beyond_you`), or you approve yourself while your memberships have conditions (code `auth.own_conditions`)."
+            "description": "Missing permission `auth.scim.manage` or `auth.read_personal` (code `permission_denied`), the plan does not include `auth.scim` (code `feature_not_enabled`), or a rule of the group gives a role you cannot give (code `auth.role_beyond_you`), or you approve yourself while your memberships have conditions (code `auth.own_conditions`)."
           },
           "404": {
             "content": {

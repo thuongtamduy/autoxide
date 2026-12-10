@@ -29,6 +29,7 @@ mod groups;
 #[cfg(test)]
 mod groups_tests;
 mod mappings;
+mod member_approval;
 mod owners;
 #[cfg(test)]
 mod owners_tests;

@@ -1,6 +1,7 @@
 //! API key: cách xác thực cho máy và AI agent, không cần đăng nhập bằng mật khẩu.
 
 mod approval;
+mod authenticate;
 pub(crate) mod entity;
 mod listing;
 #[cfg(test)]
@@ -10,11 +11,11 @@ mod rules;
 mod service;
 
 pub(crate) use approval::REQUIRE_APPROVAL;
+pub(crate) use authenticate::{invalid_api_key, tenant_of};
 pub(crate) use rotate::Rotation;
 pub(crate) use rules::exists;
 pub(crate) use service::{
-    ApiKey, ApiKeyService, CreatedApiKey, KeyKind, NewApiKey, Reauth, invalid_api_key,
-    revoke_all_in, tenant_of,
+    ApiKey, ApiKeyService, CreatedApiKey, KeyKind, NewApiKey, Reauth, revoke_all_in,
 };
 
 /// Tính năng theo gói: tạo API key — khách bị gói giới hạn cần tính năng này.
