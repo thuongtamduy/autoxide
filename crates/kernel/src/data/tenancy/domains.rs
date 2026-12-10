@@ -5,7 +5,8 @@
 //! - The `kernel_tenant_domains` table belongs to the control plane (only the control database holds data); a
 //!   domain is `verified` for at most one tenant across the whole platform (partial unique index), and each
 //!   tenant has at most one row per domain. Several tenants may wait (`pending`) on the same domain: the first
-//!   to prove ownership gets it, the others' claims fail at verification (P-4 of the 2026-11 security review) - an unproven claim no longer blocks anyone.
+//!   to prove ownership gets it, the others' claims fail at verification - an unproven claim
+//!   blocks nobody, so a tenant cannot squat on someone else's domain.
 //! - Status: `pending` (waiting for the TXT record) → `verified`; `pending` for more than 7 days →
 //!   `failed`; deleted → `revoked`. A `verified` domain is rechecked daily: 3 consecutive checks that do
 //!   not find the right record (`check_failures`) → `failed`, and requests to it no longer reach the
@@ -20,8 +21,7 @@
 //! - Event `kernel.domain_added` / `kernel.domain_verified` / `kernel.domain_revoked` /
 //!   `kernel.domain_failed` / `kernel.domain_updated` are written to the `kernel` outbox in the tenant's
 //!   database (like the events of `TenantAdmin`).
-//! - A domain can be attached to a node of the tenant's organization tree (`org_id`, see the wave 2
-//!   design): the node must belong to the tenant, asked through the trait [`OrgNodes`] (published by the
+//! - A domain can be attached to a node of the tenant's organization tree (`org_id`): the node must belong to the tenant, asked through the trait [`OrgNodes`] (published by the
 //!   organization-tree module); if nobody publishes it, the domain can only be detached (`null`).
 //!   Attaching / detaching does not change the status or the 7-day deadline.
 //! - The job `kernel.verify_domains` (every 10 minutes) rechecks `pending` domains, and `verified` domains
@@ -219,7 +219,7 @@ fn owner<'p>(plane: &'p ControlPlane, row: &DomainRow) -> TenantDb<'p> {
     plane.tenant(TenantId::from_uuid(row.tenant_id.as_uuid()))
 }
 
-// Lý do ghi ở `check_error` khi khách khác xác minh tên miền trước (P-4).
+// Lý do ghi ở `check_error` khi khách khác xác minh tên miền trước.
 const TAKEN_BY_ANOTHER: &str = "Another tenant verified this domain first.";
 
 const PENDING: &str = "pending";

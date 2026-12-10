@@ -1,11 +1,11 @@
 //! Micro benchmarks for the kernel's hot paths: the small pure functions that run on nearly
-//! every request — money arithmetic, permission checks, cursor encoding and email checks.
+//! every request — currency lookup, permission checks, cursor encoding and email checks.
 //! Run with `cargo bench -p autoxide-kernel --bench hot_paths`. Numbers are for comparing before and after a
 //! change on the same machine; they are reported weekly by `.github/workflows/load.yml`, not used as a limit.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use autoxide_kernel::access::{Permission, Principal};
-use autoxide_kernel::money::{Currency, Money};
+use autoxide_kernel::currency::Currency;
 use autoxide_kernel::pagination::text_key_cursor;
 use autoxide_kernel::unstable::email;
 use divan::black_box;
@@ -18,20 +18,8 @@ fn main() {
 const READ: Permission = Permission::new("notes.read", "Read notes.");
 
 #[divan::bench]
-fn money_checked_add() -> Money {
-    let a = Money::new(black_box(1_234_567), Currency::VND);
-    a.checked_add(black_box(Money::new(7_654_321, Currency::VND))).unwrap()
-}
-
-#[divan::bench(args = [2, 3, 12])]
-fn money_allocate(parts: u64) -> Vec<Money> {
-    let ratios = vec![1u64; parts as usize];
-    Money::new(black_box(10_000_007), Currency::VND).allocate(&ratios).unwrap()
-}
-
-#[divan::bench]
-fn money_parse() -> Money {
-    Money::parse(black_box("1234567"), "VND").unwrap()
+fn currency_parse() -> Currency {
+    Currency::parse(black_box("vnd")).unwrap()
 }
 
 #[divan::bench]

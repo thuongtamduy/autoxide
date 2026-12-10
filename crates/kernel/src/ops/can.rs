@@ -32,7 +32,7 @@ const MAX_CHECKS: usize = 50;
 /// One question: may I use `permission` at `org_id`?
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 pub(crate) struct CanCheck {
-    #[schema(example = "content.publish")]
+    #[schema(example = "notes.write")]
     pub permission: String,
     /// The organization unit; omitted: the whole tenant.
     #[serde(default)]

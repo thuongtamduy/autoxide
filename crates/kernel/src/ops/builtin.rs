@@ -90,11 +90,7 @@ pub(crate) struct KernelModule {
     graphql: crate::graphql::GraphqlConfig,
     /// SSE event stream hub; available after `start`.
     stream: Option<crate::event::StreamHub>,
-    /// `AUTOXIDE_SEARCH_BACKEND`; filled at `configure`.
-    search_backend: String,
-    /// Registry of searchable document types and the search engine; available after `start`.
-    search: Option<crate::search::SearchIndex>,
-    /// Object registry and permission registry (notes on records); available after `start`.
+    /// Object registry and permission registry (activity of records); available after `start`.
     resources: Option<(crate::resource::ResourceDirectory, crate::access::PermissionCatalog)>,
     /// `AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS` (read in the kernel settings): moving a tenant waits this long
     /// for running requests to finish.
@@ -147,8 +143,6 @@ impl KernelModule {
             stream_config: Default::default(),
             graphql: Default::default(),
             stream: None,
-            search_backend: crate::search::DATABASE_BACKEND.to_owned(),
-            search: None,
             resources: None,
             request_timeout: std::time::Duration::from_secs(30),
             keys,
@@ -217,8 +211,6 @@ impl Module for KernelModule {
         // Bảng của kernel đã chuyển sang lớp `db`: kiểm với schema thật lúc khởi động như record của module.
         .records([
             crate::db::RecordInfo::of::<crate::ops::user_flags::FlagRow>(),
-            crate::db::RecordInfo::of::<crate::ops::pins::PinRow>(),
-            crate::db::RecordInfo::of::<crate::ops::views::ViewRow>(),
             crate::db::RecordInfo::of::<crate::ops::request_log::LogRow>(),
             crate::db::RecordInfo::of::<crate::tenancy::sandbox::entity::SandboxRow>(),
             crate::db::RecordInfo::of::<crate::tenancy::sandbox::mailbox::MessageRow>(),
@@ -230,8 +222,6 @@ impl Module for KernelModule {
             crate::db::RecordInfo::of::<crate::access::share::ShareRow>(),
             crate::db::RecordInfo::of::<crate::tenancy::admin::TenantRow>(),
             crate::db::RecordInfo::of::<crate::tenancy::admin::PlacementRow>(),
-            crate::db::RecordInfo::of::<crate::search::database::DocRow>(),
-            crate::db::RecordInfo::of::<crate::search::database::FilterRow>(),
             crate::db::RecordInfo::of::<crate::entitlement::plans::rows::PlanRow>(),
             crate::db::RecordInfo::of::<crate::entitlement::plans::rows::TenantPlanRow>(),
             crate::db::RecordInfo::of::<crate::entitlement::plans::rows::UsageRow>(),
@@ -274,7 +264,6 @@ impl Module for KernelModule {
             crate::tenancy::DATA_EXPORT,
             crate::tenancy::TENANTS_DELETE,
             crate::job::runs::JOBS_READ,
-            crate::ops::views::VIEWS_SHARE,
             crate::job::runs::JOBS_MANAGE,
             crate::ops::request_log::DEVTOOLS_READ,
             crate::ops::request_log::DEVTOOLS_MANAGE,
@@ -287,9 +276,7 @@ impl Module for KernelModule {
             crate::tenancy::settings::SETTING_CHANGED,
             crate::job::runs::JOB_RETRIED,
             crate::job::runs::JOB_FINISHED,
-            crate::ops::records::RECORD_NOTE_ADDED,
             crate::ops::approvals::APPROVAL_DECIDED,
-            crate::ops::approvals::THRESHOLD_SET,
             crate::ops::shares::SHARE_GRANTED,
             crate::ops::shares::SHARE_REVOKED,
             crate::privacy::SENSITIVE_DATA_READ,
@@ -320,11 +307,7 @@ impl Module for KernelModule {
             crate::http::tenant_rate_limit::API_RATE,
             crate::tenancy::SANDBOXES_LIMIT,
         ])
-        .tenant_settings([
-            crate::tenancy::PUBLIC_URL,
-            crate::tenancy::BUSINESS_MODEL,
-            crate::tenancy::sandbox::WEBHOOK_URLS,
-        ])
+        .tenant_settings([crate::tenancy::PUBLIC_URL, crate::tenancy::sandbox::WEBHOOK_URLS])
         .navigation(navigation())
         // Lịch phụ thuộc tên miền riêng và kho file: manifest được đọc lại sau `start`.
         .schedules(self.schedules())
@@ -362,19 +345,6 @@ impl Module for KernelModule {
         let graphql = crate::graphql::read_settings(reader);
         let relocation_drain = crate::tenancy::relocate::Wiring::read(reader);
         let sandbox = crate::tenancy::sandbox::Wiring::read(reader);
-        let search_backend = reader.get_with(&crate::search::SEARCH_BACKEND, |raw| {
-            let name = raw.trim();
-            let valid = !name.is_empty()
-                && name.len() <= 32
-                && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
-            if valid {
-                Ok(name.to_owned())
-            } else {
-                Err("must be `database` or the name of a search engine module (lowercase letters, \
-                     digits and `_`)"
-                    .to_owned())
-            }
-        });
         let source_timeout = crate::ops::work::read_source_timeout(reader);
         let backup_config = crate::backup::scheduled::BackupConfig::read(reader);
         let provider_bytes = crate::contracts::provider::read_setting(reader);
@@ -393,7 +363,6 @@ impl Module for KernelModule {
         self.source_timeout = source_timeout?;
         self.stream_config = stream_config?;
         self.graphql = graphql?;
-        self.search_backend = search_backend?;
         self.relocations.set(relocation_drain?);
         self.sandboxes.set(sandbox?);
         Ok(())
@@ -417,10 +386,6 @@ impl Module for KernelModule {
         self.stream = Some(hub.clone());
         context.provide::<crate::event::StreamHub>(Arc::new(hub))?;
         context.provide::<crate::graphql::GraphqlConfig>(Arc::new(self.graphql.clone()))?;
-        // Chỉ mục tìm kiếm thay được: module khai loại tài liệu, bộ máy theo cấu hình.
-        let search = crate::search::SearchIndex::new(&self.search_backend);
-        self.search = Some(search.clone());
-        context.provide::<crate::search::SearchIndex>(Arc::new(search))?;
         // Yêu cầu duyệt của agent vào hộp việc của người quyết được.
         context.contribute::<dyn crate::ops::work::WorkSource>(Arc::new(
             crate::ops::approvals::ApprovalsWork,

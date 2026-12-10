@@ -1,4 +1,4 @@
-//! `GET /api/v1/me/permissions` (UI brief A5): the caller's own permissions, with descriptions per
+//! `GET /api/v1/me/permissions`: the caller's own permissions, with descriptions per
 //! `Accept-Language` and a risk level. A person creating an API key picks permissions from here — without
 //! needing `auth.roles.read` to read the whole system's permission registry.
 

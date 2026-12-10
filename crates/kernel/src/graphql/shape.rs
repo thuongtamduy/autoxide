@@ -154,7 +154,7 @@ mod tests {
         assert!(!valid_name("__schema"));
         assert!(!valid_name("2fa"));
         assert!(!valid_name("a-b"));
-        assert_eq!(pascal("kernel_list_record_notes"), "KernelListRecordNotes");
+        assert_eq!(pascal("organizations_list_units"), "OrganizationsListUnits");
         assert_eq!(sanitize("2fa"), "p2fa");
     }
 }

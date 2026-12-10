@@ -1,4 +1,4 @@
-//! Backlog measurements (item A3): pending jobs, the age of the longest-waiting due job, jobs in the
+//! Backlog measurements: pending jobs, the age of the longest-waiting due job, jobs in the
 //! dead-letter queue, undelivered events and the age of the oldest event, database connections in use / idle
 //! — per database and module. Cumulative counters (`jobs_failed_total`…) do not show that a queue is STUCK;
 //! these gauges do.

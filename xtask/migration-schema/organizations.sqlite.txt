@@ -61,26 +61,6 @@
     column term  NOT NULL
     column pgno  NULL
     UNIQUE index (auto) (segid, term)
-+ table organizations_profile
-    column tenant_id uuid_text NOT NULL
-    column org_id uuid_text NOT NULL
-    column public boolean NOT NULL DEFAULT FALSE
-    column position integer NOT NULL DEFAULT 0
-    column display_name varchar(200) NULL
-    column address_country varchar(2) NULL
-    column address_province_code varchar(10) NULL
-    column address_province_name varchar(200) NULL
-    column address_commune_code varchar(10) NULL
-    column address_commune_name varchar(200) NULL
-    column address_line varchar(300) NULL
-    column opening_hours text NOT NULL
-    column special_days text NOT NULL
-    column pickup boolean NOT NULL DEFAULT FALSE
-    column cover_media_id uuid_text NULL
-    column updated_by uuid_text NULL
-    column updated_at timestamp_with_timezone_text NOT NULL
-    UNIQUE index (auto) (tenant_id, org_id)
-    index organizations_profile_public_page_idx (tenant_id, public, position, org_id)
 + table organizations_setting
     column tenant_id uuid_text NOT NULL
     column org_id uuid_text NOT NULL

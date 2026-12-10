@@ -7,7 +7,7 @@ use sea_orm::ConnectionTrait as _;
 
 use super::*;
 
-// Các ca của kiểm độc lập #687: lượt chờ được nhận, `--backup recent`, bảng tương thích từng placement, placement cùng
+// Các ca lỗi tìm thấy khi rà lệnh `upgrade`: lượt chờ được nhận, `--backup recent`, bảng tương thích từng placement, placement cùng
 // database, chạy lại sau `partial`.
 mod review;
 
@@ -285,7 +285,7 @@ async fn sao_luu_hong_thi_khong_migrate() {
 }
 
 /// Khoá migration mất trong lúc sao lưu (Postgres: kết nối giữ khoá bị cắt — proxy, failover): `upgrade` thấy trước khi
-/// migrate và dừng, không migrate chồng với một máy chủ vừa lấy được khoá (rà core K4). SQLite: khoá là khoá file, không
+/// migrate và dừng, không migrate chồng với một máy chủ vừa lấy được khoá. SQLite: khoá là khoá file, không
 /// mất kiểu đó — nâng bình thường.
 #[tokio::test]
 async fn khoa_mat_luc_sao_luu_thi_khong_migrate() {

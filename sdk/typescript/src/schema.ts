@@ -93,22 +93,15 @@ export type ActivationRuleResponse = {
   updated_by?: string | null;
 };
 
-/** One line of a record's activity: a note, or an event recorded about it. */
+/** One line of a record's activity: an event recorded about it. */
 export type ActivityItem = {
-  /** With `event`: its name, e.g. `content.entry_published`. */
-  action?: string | null;
+  /** The event's name, e.g. `organizations.unit_created`. */
+  action: string;
   actor_id?: string | null;
   actor_name?: string | null;
   at: string;
   id: string;
-  /** `note` or `event`. */
-  kind: string;
-  /** With `note`: users it mentions. */
-  mentions?: string[] | null;
-  /**
-   * With `event`: what happened, in the language of `Accept-Language`, when the event has a
-   * readable sentence; with `note`: the note.
-   */
+  /** What happened, in the language of `Accept-Language`, when the event has a readable sentence. */
   text?: string | null;
 };
 
@@ -521,22 +514,6 @@ export type BounceStatsResponse = {
   skipped_last_30_days: number;
   /** Addresses whose mail is suppressed. */
   suppressed: number;
-};
-
-/** The brand of a website, inherited down the organization tree. */
-export type BrandResponse = {
-  email?: string | null;
-  /** Site icon (favicon): a public media item. */
-  icon_media_id?: string | null;
-  /** Logo: the id of a public image kept by the module that stores pictures. */
-  logo_media_id?: string | null;
-  /** Brand name (setting `organizations.brand_name`, else the unit's display name). */
-  name: string;
-  phone?: string | null;
-  social_links: {
-    network: string;
-    url: string;
-  }[];
 };
 
 /** A notification that was sent. */
@@ -1772,26 +1749,6 @@ export type Data_DeliveryResponse = {
 };
 
 /** Envelope of a single result. */
-export type Data_DualControlView = {
-  /** A dual-control command and its thresholds. */
-  data: {
-    /**
-     * `true`: only amounts at or above the threshold of their currency need a second person (none set: one person
-     * is enough). `false`: every run needs a second person.
-     */
-    above_threshold: boolean;
-    /** The permission of the second person. */
-    approver: string;
-    /** The command, e.g. `orders.refund`. */
-    command: string;
-    /** What it does. */
-    description: string;
-    /** Every threshold set, newest effective date first per currency (including ones taking effect later). */
-    thresholds: ThresholdView[];
-  };
-};
-
-/** Envelope of a single result. */
 export type Data_EndUserResponse = {
   /** An end-user account of the tenant. */
   data: {
@@ -2654,29 +2611,6 @@ export type Data_PersonalDataResponse = {
 };
 
 /** Envelope of a single result. */
-export type Data_Pin = {
-  /** A shortcut the signed-in user pinned: a screen of the navigation or a record. */
-  data: {
-    created_at: string;
-    id: string;
-    /** `navigation` (a screen) or `record`. */
-    kind: string;
-    /**
-     * The screen's label in the language of `Accept-Language`, or the label sent when pinning
-     * a record.
-     */
-    label: string;
-    /** Display order, smallest first. */
-    position: number;
-    /**
-     * The screen id from `GET /api/v1/kernel/navigation` (e.g. `content.entries`), or
-     * `<record kind>:<id>` for a record (e.g. `content.entry:0190…`).
-     */
-    target: string;
-  };
-};
-
-/** Envelope of a single result. */
 export type Data_Plan = {
   /** A plan: the modules, features and limit levels a tenant on it may use. */
   data: {
@@ -2749,47 +2683,6 @@ export type Data_ProviderResponse = {
 };
 
 /** Envelope of a single result. */
-export type Data_PublicProfileResponse = {
-  /** The public profile of an organization unit, as websites show it. */
-  data: {
-    address?: Address | null;
-    /** Cover image (id in the `media` library). */
-    cover_media_id?: string | null;
-    /** Name shown to visitors; defaults to the unit's name. */
-    display_name: string;
-    opening_hours: {
-      /** Local time `HH:MM`, after `opens`. */
-      closes: string;
-      /** ISO day of the week: 1 Monday … 7 Sunday. */
-      day: number;
-      /** Local time `HH:MM` (the unit's time zone, setting `organizations.timezone`). */
-      opens: string;
-    }[];
-    /** Customers can pick up orders here. */
-    pickup: boolean;
-    /** Order among the public units (smaller first). */
-    position: number;
-    /** Shown on websites (`GET /api/v1/organizations/public/stores`). */
-    public: boolean;
-    special_days: {
-      /** Closed all day. */
-      closed?: boolean;
-      closes?: string | null;
-      /** `YYYY-MM-DD`. */
-      date: string;
-      /** Shown to visitors, up to 200 characters. */
-      note?: string | null;
-      /** When open: local time `HH:MM`. */
-      opens?: string | null;
-    }[];
-    unit_id: string;
-    unit_type: string;
-    /** `null` until the profile is first saved. */
-    updated_at?: string | null;
-  };
-};
-
-/** Envelope of a single result. */
 export type Data_PurposeResponse = {
   /** A purpose personal data is processed for, with the notice in use. */
   data: {
@@ -2826,19 +2719,6 @@ export type Data_ReauthResponse = {
      * `null` with `email_link`: the token is in the mail.
      */
     reauth_token?: string | null;
-  };
-};
-
-/** Envelope of a single result. */
-export type Data_RecordNote = {
-  /** An internal note on a record. */
-  data: {
-    author_id: string;
-    body: string;
-    created_at: string;
-    id: string;
-    /** Users the note mentions. */
-    mentions: string[];
   };
 };
 
@@ -3024,34 +2904,6 @@ export type Data_SandboxCreated = {
 };
 
 /** Envelope of a single result. */
-export type Data_SavedView = {
-  /** A saved list view. */
-  data: {
-    /** The columns shown, in order. */
-    columns: string[];
-    created_at: string;
-    /** `compact` or `comfortable`. */
-    density?: string | null;
-    group_by?: string | null;
-    id: string;
-    name: string;
-    org_id?: string | null;
-    /** Who saved it. */
-    owner: string;
-    /** The query parameters of the list (filters, `sort`, `order`). */
-    params: Record<string, unknown>;
-    /**
-     * The list, as `x-autoxide-list` of its endpoint in this document, e.g.
-     * `content.list_content_entries`.
-     */
-    resource: string;
-    /** `personal` (only its owner sees it), `node` (everyone at `org_id`) or `tenant`. */
-    scope: string;
-    updated_at: string;
-  };
-};
-
-/** Envelope of a single result. */
 export type Data_SecretResponse = {
   /** A new signing secret, shown only once. */
   data: {
@@ -3095,23 +2947,6 @@ export type Data_StartResponse = {
     browser_secret?: string | null;
     /** Seconds left to finish; after that, start again. */
     expires_in: number;
-  };
-};
-
-/** Envelope of a single result. */
-export type Data_StorefrontResponse = {
-  /** What a website shows about its store: the brand and the location. */
-  data: {
-    brand: BrandResponse;
-    /** The unit's public profile: address, opening hours, special days, pickup, cover picture. */
-    location: PublicProfileResponse;
-    /**
-     * Open right now, in the unit's time zone (special days first); `null` when no opening
-     * hours are set.
-     */
-    open_now?: boolean | null;
-    /** IANA time zone of the unit; opening hours are local times in it. */
-    timezone: string;
   };
 };
 
@@ -3679,7 +3514,7 @@ export type Data_UserFlag = {
   data: {
     /**
      * Lower-case letters, digits, `.`, `_` and `-`, up to 100 characters; group flags with a
-     * prefix, e.g. `hint.saved_views`.
+     * prefix, e.g. `hint.welcome`.
      */
     key: string;
     updated_at: string;
@@ -3808,28 +3643,6 @@ export type Data_Vec_NotificationKindPreference = {
 };
 
 /** Envelope of a single result. */
-export type Data_Vec_Pin = {
-  data: {
-    created_at: string;
-    id: string;
-    /** `navigation` (a screen) or `record`. */
-    kind: string;
-    /**
-     * The screen's label in the language of `Accept-Language`, or the label sent when pinning
-     * a record.
-     */
-    label: string;
-    /** Display order, smallest first. */
-    position: number;
-    /**
-     * The screen id from `GET /api/v1/kernel/navigation` (e.g. `content.entries`), or
-     * `<record kind>:<id>` for a record (e.g. `content.entry:0190…`).
-     */
-    target: string;
-  }[];
-};
-
-/** Envelope of a single result. */
 export type Data_Vec_RoleResponse = {
   data: {
     /**
@@ -3928,18 +3741,6 @@ export type Data_WorkCounts = {
       [key: string]: number;
     };
     incomplete: string[];
-  };
-};
-
-/** Envelope of a single result. */
-export type Data_WorkStateView = {
-  /** The state of a piece of work for you. */
-  data: {
-    /** Who it is assigned to. */
-    assignee_id?: string | null;
-    key: string;
-    /** Hidden from your inbox until then. */
-    snoozed_until?: string | null;
   };
 };
 
@@ -4053,23 +3854,6 @@ export type DeliveryResponse = {
    * message box, not sent).
    */
   status: string;
-};
-
-/** A dual-control command and its thresholds. */
-export type DualControlView = {
-  /**
-   * `true`: only amounts at or above the threshold of their currency need a second person (none set: one person
-   * is enough). `false`: every run needs a second person.
-   */
-  above_threshold: boolean;
-  /** The permission of the second person. */
-  approver: string;
-  /** The command, e.g. `orders.refund`. */
-  command: string;
-  /** What it does. */
-  description: string;
-  /** Every threshold set, newest effective date first per currency (including ones taking effect later). */
-  thresholds: ThresholdView[];
 };
 
 /** The token from the mail sent to the old address after an email change. */
@@ -4543,7 +4327,7 @@ export type LoggedRequest = {
   method: string;
   /**
    * The route template (no real ids), e.g. `/api/v1/auth/users/{id}`, or
-   * `mcp:<tool>` for a tool call, e.g. `mcp:content.publish_entry`.
+   * `mcp:<tool>` for a tool call, e.g. `mcp:notes.create_note`.
    */
   path: string;
   /** `x-request-id` of the call. */
@@ -5120,7 +4904,7 @@ export type NavGroupView = {
 export type NavItemView = {
   /** Work source of the inbox that counts pending work for this screen, when there is one. */
   counter?: string | null;
-  /** Stable key of the screen, e.g. `content.entries`. */
+  /** Stable key of the screen, e.g. `notes.notes`. */
   id: string;
   label: string;
   mobile?: MobileView | null;
@@ -5158,14 +4942,6 @@ export type NewPlan = {
   name: string;
 };
 
-/** A note to write. */
-export type NewRecordNote = {
-  /** 1 to 5000 characters. */
-  body: string;
-  /** Up to 20 users to notify; each must be able to read the record. */
-  mentions?: string[];
-};
-
 /** A new sandbox. */
 export type NewSandbox = {
   /** 1 to 200 characters. */
@@ -5195,28 +4971,6 @@ export type NewTenantDomain = {
    * `localhost` or the platform's own domain.
    */
   domain: string;
-};
-
-/** A view to save. */
-export type NewView = {
-  columns?: string[];
-  density?: string | null;
-  group_by?: string | null;
-  /** 1 to 100 characters. */
-  name: string;
-  org_id?: string | null;
-  /**
-   * Query parameters of the list; each is checked against `x-autoxide-filters` and the
-   * parameters of the endpoint.
-   */
-  params?: Record<string, unknown>;
-  /** The list, as `x-autoxide-list` of its endpoint. */
-  resource: string;
-  /**
-   * `personal` (the default), `node` (needs `org_id`) or `tenant`; the last two need
-   * `kernel.views.share`.
-   */
-  scope?: string | null;
 };
 
 /** A new version of the notice of a purpose. */
@@ -5863,20 +5617,13 @@ export type Page_ActivationResponse = {
 export type Page_ActivityItem = {
   /** The items of this page, in the requested order. */
   data: {
-    /** With `event`: its name, e.g. `content.entry_published`. */
-    action?: string | null;
+    /** The event's name, e.g. `organizations.unit_created`. */
+    action: string;
     actor_id?: string | null;
     actor_name?: string | null;
     at: string;
     id: string;
-    /** `note` or `event`. */
-    kind: string;
-    /** With `note`: users it mentions. */
-    mentions?: string[] | null;
-    /**
-     * With `event`: what happened, in the language of `Accept-Language`, when the event has a
-     * readable sentence; with `note`: the note.
-     */
+    /** What happened, in the language of `Accept-Language`, when the event has a readable sentence. */
     text?: string | null;
   }[];
   pagination: Pagination;
@@ -6305,27 +6052,6 @@ export type Page_DeliveryResponse = {
 };
 
 /** One page of a list. */
-export type Page_DualControlView = {
-  /** The items of this page, in the requested order. */
-  data: {
-    /**
-     * `true`: only amounts at or above the threshold of their currency need a second person (none set: one person
-     * is enough). `false`: every run needs a second person.
-     */
-    above_threshold: boolean;
-    /** The permission of the second person. */
-    approver: string;
-    /** The command, e.g. `orders.refund`. */
-    command: string;
-    /** What it does. */
-    description: string;
-    /** Every threshold set, newest effective date first per currency (including ones taking effect later). */
-    thresholds: ThresholdView[];
-  }[];
-  pagination: Pagination;
-};
-
-/** One page of a list. */
 export type Page_EmergencyAccountResponse = {
   /** The items of this page, in the requested order. */
   data: {
@@ -6581,7 +6307,7 @@ export type Page_LoggedRequest = {
     method: string;
     /**
      * The route template (no real ids), e.g. `/api/v1/auth/users/{id}`, or
-     * `mcp:<tool>` for a tool call, e.g. `mcp:content.publish_entry`.
+     * `mcp:<tool>` for a tool call, e.g. `mcp:notes.create_note`.
      */
     path: string;
     /** `x-request-id` of the call. */
@@ -7045,40 +6771,11 @@ export type Page_PermissionResponse = {
 };
 
 /** One page of a list. */
-export type Page_Pin = {
-  /** The items of this page, in the requested order. */
-  data: {
-    created_at: string;
-    id: string;
-    /** `navigation` (a screen) or `record`. */
-    kind: string;
-    /**
-     * The screen's label in the language of `Accept-Language`, or the label sent when pinning
-     * a record.
-     */
-    label: string;
-    /** Display order, smallest first. */
-    position: number;
-    /**
-     * The screen id from `GET /api/v1/kernel/navigation` (e.g. `content.entries`), or
-     * `<record kind>:<id>` for a record (e.g. `content.entry:0190…`).
-     */
-    target: string;
-  }[];
-  pagination: Pagination;
-};
-
-/** One page of a list. */
 export type Page_Placement = {
   /** The items of this page, in the requested order. */
   data: {
     /** `sqlite` or `postgres`. */
     backend: string;
-    /**
-     * Country of the servers (ISO 3166-1 alpha-2), for tenants that must keep their data in one
-     * country; `null` when unknown. Set with `autoxide placement country`.
-     */
-    country_code?: string | null;
     created_at: string;
     id: string;
     /** `shared` (many tenants) or `dedicated` (one tenant). */
@@ -7158,48 +6855,6 @@ export type Page_ProviderResponse = {
 };
 
 /** One page of a list. */
-export type Page_PublicProfileResponse = {
-  /** The items of this page, in the requested order. */
-  data: {
-    address?: Address | null;
-    /** Cover image (id in the `media` library). */
-    cover_media_id?: string | null;
-    /** Name shown to visitors; defaults to the unit's name. */
-    display_name: string;
-    opening_hours: {
-      /** Local time `HH:MM`, after `opens`. */
-      closes: string;
-      /** ISO day of the week: 1 Monday … 7 Sunday. */
-      day: number;
-      /** Local time `HH:MM` (the unit's time zone, setting `organizations.timezone`). */
-      opens: string;
-    }[];
-    /** Customers can pick up orders here. */
-    pickup: boolean;
-    /** Order among the public units (smaller first). */
-    position: number;
-    /** Shown on websites (`GET /api/v1/organizations/public/stores`). */
-    public: boolean;
-    special_days: {
-      /** Closed all day. */
-      closed?: boolean;
-      closes?: string | null;
-      /** `YYYY-MM-DD`. */
-      date: string;
-      /** Shown to visitors, up to 200 characters. */
-      note?: string | null;
-      /** When open: local time `HH:MM`. */
-      opens?: string | null;
-    }[];
-    unit_id: string;
-    unit_type: string;
-    /** `null` until the profile is first saved. */
-    updated_at?: string | null;
-  }[];
-  pagination: Pagination;
-};
-
-/** One page of a list. */
 export type Page_PublicProviderResponse = {
   /** The items of this page, in the requested order. */
   data: {
@@ -7241,27 +6896,13 @@ export type Page_RecordEvent = {
     actor_name?: string | null;
     at: string;
     id: string;
-    /** Name of the event, e.g. `content.entry_published`. */
+    /** Name of the event, e.g. `notes.note_created`. */
     name: string;
     /**
      * What happened, in the language of `Accept-Language`, when the event has a readable
      * sentence.
      */
     text?: string | null;
-  }[];
-  pagination: Pagination;
-};
-
-/** One page of a list. */
-export type Page_RecordNote = {
-  /** The items of this page, in the requested order. */
-  data: {
-    author_id: string;
-    body: string;
-    created_at: string;
-    id: string;
-    /** Users the note mentions. */
-    mentions: string[];
   }[];
   pagination: Pagination;
 };
@@ -7275,27 +6916,10 @@ export type Page_RecordType = {
      * record's children automatically.
      */
     has_children: boolean;
-    /** `<module>.<type>`, e.g. `content.entry`. */
+    /** `<module>.<type>`, e.g. `notes.note`. */
     kind: string;
     /** The module that owns the type. */
     module: string;
-  }[];
-  pagination: Pagination;
-};
-
-/** One page of a list. */
-export type Page_Release = {
-  /** The items of this page, in the requested order. */
-  data: {
-    /** Release day (`YYYY-MM-DD`); `null` for `unreleased`. */
-    date?: string | null;
-    /**
-     * The changes by kind, in the order of the changelog: `upgrade` (what to do when upgrading),
-     * `added`, `changed`, `deprecated`, `removed`, `fixed`, `security`. Each item is Markdown (in English).
-     */
-    sections: ReleaseSection[];
-    /** `0.14.0`, or `unreleased` for changes in this build that have no version yet. */
-    version: string;
   }[];
   pagination: Pagination;
 };
@@ -7452,35 +7076,6 @@ export type Page_SandboxMessage = {
     recipient?: string | null;
     /** Subject or short title. */
     subject?: string | null;
-  }[];
-  pagination: Pagination;
-};
-
-/** One page of a list. */
-export type Page_SavedView = {
-  /** The items of this page, in the requested order. */
-  data: {
-    /** The columns shown, in order. */
-    columns: string[];
-    created_at: string;
-    /** `compact` or `comfortable`. */
-    density?: string | null;
-    group_by?: string | null;
-    id: string;
-    name: string;
-    org_id?: string | null;
-    /** Who saved it. */
-    owner: string;
-    /** The query parameters of the list (filters, `sort`, `order`). */
-    params: Record<string, unknown>;
-    /**
-     * The list, as `x-autoxide-list` of its endpoint in this document, e.g.
-     * `content.list_content_entries`.
-     */
-    resource: string;
-    /** `personal` (only its owner sees it), `node` (everyone at `org_id`) or `tenant`. */
-    scope: string;
-    updated_at: string;
   }[];
   pagination: Pagination;
 };
@@ -7951,7 +7546,7 @@ export type Page_UserFlag = {
   data: {
     /**
      * Lower-case letters, digits, `.`, `_` and `-`, up to 100 characters; group flags with a
-     * prefix, e.g. `hint.saved_views`.
+     * prefix, e.g. `hint.welcome`.
      */
     key: string;
     updated_at: string;
@@ -8083,57 +7678,10 @@ export type PersonalDataResponse = Record<string, unknown> & {
   auth: Record<string, unknown>;
 };
 
-/** A shortcut the signed-in user pinned: a screen of the navigation or a record. */
-export type Pin = {
-  created_at: string;
-  id: string;
-  /** `navigation` (a screen) or `record`. */
-  kind: string;
-  /**
-   * The screen's label in the language of `Accept-Language`, or the label sent when pinning
-   * a record.
-   */
-  label: string;
-  /** Display order, smallest first. */
-  position: number;
-  /**
-   * The screen id from `GET /api/v1/kernel/navigation` (e.g. `content.entries`), or
-   * `<record kind>:<id>` for a record (e.g. `content.entry:0190…`).
-   */
-  target: string;
-};
-
-/** What to pin. */
-export type PinInput = {
-  /** `navigation` or `record`. */
-  kind: string;
-  /**
-   * Required for `record` (1 to 200 characters, e.g. the record's title); ignored for
-   * `navigation`, whose label comes from the navigation.
-   */
-  label?: string | null;
-  /**
-   * For `navigation`, a screen id from `GET /api/v1/kernel/navigation`; for `record`,
-   * `<record kind>:<id>`.
-   */
-  target: string;
-};
-
-/** The new order of all my pins. */
-export type PinOrder = {
-  /** Ids of every pin of the caller, in the wanted order. */
-  ids: string[];
-};
-
 /** Where tenants' data is kept: one database. Connection URLs are never shown. */
 export type Placement = {
   /** `sqlite` or `postgres`. */
   backend: string;
-  /**
-   * Country of the servers (ISO 3166-1 alpha-2), for tenants that must keep their data in one
-   * country; `null` when unknown. Set with `autoxide placement country`.
-   */
-  country_code?: string | null;
   created_at: string;
   id: string;
   /** `shared` (many tenants) or `dedicated` (one tenant). */
@@ -8381,76 +7929,6 @@ export type ProviderResponse = {
   updated_at: string;
 };
 
-/** Changes to a public profile. Omitted fields stay as they are; `null` clears. */
-export type PublicProfileRequest = {
-  address?: AddressInput | null;
-  cover_media_id?: string | null;
-  /** 1 to 200 characters; `null` goes back to the unit's name. */
-  display_name?: string | null;
-  /** Replaces every range. */
-  opening_hours?: {
-    /** Local time `HH:MM`, after `opens`. */
-    closes: string;
-    /** ISO day of the week: 1 Monday … 7 Sunday. */
-    day: number;
-    /** Local time `HH:MM` (the unit's time zone, setting `organizations.timezone`). */
-    opens: string;
-  }[] | null;
-  pickup?: boolean | null;
-  position?: number | null;
-  public?: boolean | null;
-  /** Replaces every special day. */
-  special_days?: {
-    /** Closed all day. */
-    closed?: boolean;
-    closes?: string | null;
-    /** `YYYY-MM-DD`. */
-    date: string;
-    /** Shown to visitors, up to 200 characters. */
-    note?: string | null;
-    /** When open: local time `HH:MM`. */
-    opens?: string | null;
-  }[] | null;
-};
-
-/** The public profile of an organization unit, as websites show it. */
-export type PublicProfileResponse = {
-  address?: Address | null;
-  /** Cover image (id in the `media` library). */
-  cover_media_id?: string | null;
-  /** Name shown to visitors; defaults to the unit's name. */
-  display_name: string;
-  opening_hours: {
-    /** Local time `HH:MM`, after `opens`. */
-    closes: string;
-    /** ISO day of the week: 1 Monday … 7 Sunday. */
-    day: number;
-    /** Local time `HH:MM` (the unit's time zone, setting `organizations.timezone`). */
-    opens: string;
-  }[];
-  /** Customers can pick up orders here. */
-  pickup: boolean;
-  /** Order among the public units (smaller first). */
-  position: number;
-  /** Shown on websites (`GET /api/v1/organizations/public/stores`). */
-  public: boolean;
-  special_days: {
-    /** Closed all day. */
-    closed?: boolean;
-    closes?: string | null;
-    /** `YYYY-MM-DD`. */
-    date: string;
-    /** Shown to visitors, up to 200 characters. */
-    note?: string | null;
-    /** When open: local time `HH:MM`. */
-    opens?: string | null;
-  }[];
-  unit_id: string;
-  unit_type: string;
-  /** `null` until the profile is first saved. */
-  updated_at?: string | null;
-};
-
 /** A sign-in provider people of this tenant can use. */
 export type PublicProviderResponse = {
   id: string;
@@ -8541,23 +8019,13 @@ export type RecordEvent = {
   actor_name?: string | null;
   at: string;
   id: string;
-  /** Name of the event, e.g. `content.entry_published`. */
+  /** Name of the event, e.g. `notes.note_created`. */
   name: string;
   /**
    * What happened, in the language of `Accept-Language`, when the event has a readable
    * sentence.
    */
   text?: string | null;
-};
-
-/** An internal note on a record. */
-export type RecordNote = {
-  author_id: string;
-  body: string;
-  created_at: string;
-  id: string;
-  /** Users the note mentions. */
-  mentions: string[];
 };
 
 /** A request a data subject made on another channel (letter, paper form, phone), recorded by staff. */
@@ -8581,7 +8049,7 @@ export type RecordType = {
    * record's children automatically.
    */
   has_children: boolean;
-  /** `<module>.<type>`, e.g. `content.entry`. */
+  /** `<module>.<type>`, e.g. `notes.note`. */
   kind: string;
   /** The module that owns the type. */
   module: string;
@@ -8671,30 +8139,6 @@ export type RelationInfo = {
    * permission somewhere (a share widens which records a permission reaches, it never adds a permission).
    */
   permissions: string[];
-};
-
-/** The changes of one version. */
-export type Release = {
-  /** Release day (`YYYY-MM-DD`); `null` for `unreleased`. */
-  date?: string | null;
-  /**
-   * The changes by kind, in the order of the changelog: `upgrade` (what to do when upgrading),
-   * `added`, `changed`, `deprecated`, `removed`, `fixed`, `security`. Each item is Markdown (in English).
-   */
-  sections: ReleaseSection[];
-  /** `0.14.0`, or `unreleased` for changes in this build that have no version yet. */
-  version: string;
-};
-
-/** One kind of change in a release. */
-export type ReleaseSection = {
-  /** One Markdown paragraph per change. */
-  items: string[];
-  /**
-   * `upgrade` (the "Upgrade notes": what an operator must do when upgrading), `added`, `changed`,
-   * `deprecated`, `removed`, `fixed` or `security`; another title of the changelog, lowercased.
-   */
-  kind: string;
 };
 
 /** What a tenant asks the platform staff to do. */
@@ -9127,31 +8571,6 @@ export type SandboxMessage = {
   subject?: string | null;
 };
 
-/** A saved list view. */
-export type SavedView = {
-  /** The columns shown, in order. */
-  columns: string[];
-  created_at: string;
-  /** `compact` or `comfortable`. */
-  density?: string | null;
-  group_by?: string | null;
-  id: string;
-  name: string;
-  org_id?: string | null;
-  /** Who saved it. */
-  owner: string;
-  /** The query parameters of the list (filters, `sort`, `order`). */
-  params: Record<string, unknown>;
-  /**
-   * The list, as `x-autoxide-list` of its endpoint in this document, e.g.
-   * `content.list_content_entries`.
-   */
-  resource: string;
-  /** `personal` (only its owner sees it), `node` (everyone at `org_id`) or `tenant`. */
-  scope: string;
-  updated_at: string;
-};
-
 /** A SCIM error (`urn:ietf:params:scim:api:messages:2.0:Error`, RFC 7644 §3.12). */
 export type ScimErrorBody = {
   /** What went wrong, for people. */
@@ -9481,20 +8900,6 @@ export type StartUploadSessionRequest = {
   sha256?: string | null;
   /** Exact size of the whole file in bytes. */
   size: number;
-};
-
-/** What a website shows about its store: the brand and the location. */
-export type StorefrontResponse = {
-  brand: BrandResponse;
-  /** The unit's public profile: address, opening hours, special days, pickup, cover picture. */
-  location: PublicProfileResponse;
-  /**
-   * Open right now, in the unit's time zone (special days first); `null` when no opening
-   * hours are set.
-   */
-  open_now?: boolean | null;
-  /** IANA time zone of the unit; opening hours are local times in it. */
-  timezone: string;
 };
 
 /** The data a module keeps about the subject, by module name (`auth`: profile, roles, sessions…). */
@@ -10041,27 +9446,6 @@ export type TestMailRequest = {
   to: string;
 };
 
-/** A threshold to set. */
-export type ThresholdRequest = {
-  /** Amounts at or above this, in minor units, need a second person (0: every amount). */
-  amount_minor: number;
-  /** A command declared with a threshold (see `GET /api/v1/kernel/dual-control`). */
-  command: string;
-  /** ISO 4217 code. */
-  currency: string;
-  /** From when (default: now). A later date schedules a change; the past is not rewritten. */
-  effective_from?: string | null;
-};
-
-/** A threshold from a date on. */
-export type ThresholdView = {
-  /** Amounts at or above this, in minor units, need a second person. */
-  amount_minor: number;
-  created_by?: string | null;
-  currency: string;
-  effective_from: string;
-};
-
 /** A new pair of tokens. */
 export type TokenResponse = {
   /** Send this with every request: `Authorization: Bearer <access_token>`. */
@@ -10336,7 +9720,7 @@ export type UploadSessionResponse = {
 export type UserFlag = {
   /**
    * Lower-case letters, digits, `.`, `_` and `-`, up to 100 characters; group flags with a
-   * prefix, e.g. `hint.saved_views`.
+   * prefix, e.g. `hint.welcome`.
    */
   key: string;
   updated_at: string;
@@ -10466,17 +9850,6 @@ export type ViewAsTarget = {
   realm: string;
 };
 
-/** Changes to a saved view; omitted fields stay as they are. */
-export type ViewChanges = {
-  columns?: string[] | null;
-  /** `""` clears it. */
-  density?: string | null;
-  /** `""` clears it. */
-  group_by?: string | null;
-  name?: string | null;
-  params?: Record<string, unknown> | null;
-};
-
 /** Who caused the event. */
 export type WebhookActor = {
   /** The API key used, if any. */
@@ -10524,12 +9897,6 @@ export type WebhookEventData = {
   subject?: string | null;
 };
 
-/** Who should do the work. */
-export type WorkAssignRequest = {
-  /** A user who may see the work's source; `null` removes the assignment. */
-  user_id?: string | null;
-};
-
 /** Counts for the menu. */
 export type WorkCounts = {
   /** Pending work by source (the `counter` of navigation items); `work` is the total. */
@@ -10541,34 +9908,15 @@ export type WorkCounts = {
 
 /** One piece of work. */
 export type WorkItemView = {
-  /** Who it is assigned to (`POST /api/v1/me/work/{key}/assign`). */
-  assignee_id?: string | null;
   due_at?: string | null;
   /** Stable key, `<source>:<record id>`. */
   key: string;
   severity: Severity;
-  /** Hidden from your inbox until then (only with `include_snoozed=true`). */
-  snoozed_until?: string | null;
   source: string;
   /** Where to do it: the screen of `GET /api/v1/kernel/navigation` and the record. */
   target: WorkTarget;
   /** What to do, in the language of `Accept-Language`. */
   title: string;
-};
-
-/** When to show the work again. */
-export type WorkSnoozeRequest = {
-  /** A time in the future, at most a year away. */
-  until: string;
-};
-
-/** The state of a piece of work for you. */
-export type WorkStateView = {
-  /** Who it is assigned to. */
-  assignee_id?: string | null;
-  key: string;
-  /** Hidden from your inbox until then. */
-  snoozed_until?: string | null;
 };
 
 /** Where a piece of work is done. */
@@ -13554,59 +12902,12 @@ export interface paths {
       };
     };
   };
-  "/api/v1/kernel/dual-control": {
-    /** List the commands that need a second person, with their thresholds. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
-      responses: {
-        200: Page_DualControlView;
-        401: Problem;
-        403: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/kernel/dual-control/thresholds": {
-    /** Set the threshold of a dual-control command for a currency. */
-    put: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; };
-      requestBody: ThresholdRequest;
-      responses: {
-        200: Data_DualControlView;
-        202: Record<string, unknown>;
-        401: Problem;
-        403: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
   "/api/v1/kernel/events/stream": {
     /** Stream events in real time (Server-Sent Events). */
     get: {
       parameters: { header: { "Last-Event-ID"?: string | null; "Accept-Language"?: string }; query: { names: string; last_event_id?: string }; };
       responses: {
         200: string;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        422: Problem;
-        429: Problem;
-        503: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/kernel/events/ws": {
-    /** Receive events and send live signals over a WebSocket. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { names: string; last_event_id?: string }; };
-      responses: {
-        101: void;
-        400: Problem;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -13896,7 +13197,7 @@ export interface paths {
     };
   };
   "/api/v1/kernel/records/types": {
-    /** List the types of record that menus, embeds and notes can point to. */
+    /** List the types of record that menus and embeds can point to. */
     get: {
       parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
       responses: {
@@ -13917,47 +13218,6 @@ export interface paths {
         401: Problem;
         404: Problem;
         422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/kernel/records/{kind}/{id}/notes": {
-    /** List the notes of a record. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; path: { kind: string; id: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
-      responses: {
-        200: Page_RecordNote;
-        401: Problem;
-        404: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-    /** Write a note on a record. */
-    post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { kind: string; id: string }; };
-      requestBody: NewRecordNote;
-      responses: {
-        201: Data_RecordNote;
-        401: Problem;
-        404: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/kernel/records/{kind}/{id}/notes/{note_id}": {
-    /** Delete your note on a record. */
-    delete: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { kind: string; id: string; note_id: string }; };
-      responses: {
-        202: Record<string, unknown>;
-        204: void;
-        401: Problem;
-        404: Problem;
         429: Problem;
         default: Problem;
       };
@@ -14538,22 +13798,10 @@ export interface paths {
       };
     };
   };
-  "/api/v1/kernel/whats-new": {
-    /** List what is new in this server. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { since?: string; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
-      responses: {
-        200: Page_Release;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
   "/api/v1/kernel/work": {
     /** List the work waiting for you. */
     get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { org_id?: string; limit?: number; assigned?: string; include_snoozed?: boolean }; };
+      parameters: { header: { "Accept-Language"?: string }; query: { org_id?: string; limit?: number }; };
       responses: {
         200: Data_WorkView;
         401: Problem;
@@ -14566,7 +13814,7 @@ export interface paths {
   "/api/v1/kernel/work/counts": {
     /** Count the work waiting for you, by source. */
     get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { org_id?: string; limit?: number; assigned?: string; include_snoozed?: boolean }; };
+      parameters: { header: { "Accept-Language"?: string }; query: { org_id?: string; limit?: number }; };
       responses: {
         200: Data_WorkCounts;
         401: Problem;
@@ -14778,156 +14026,6 @@ export interface paths {
         200: Page_MyPermission;
         401: Problem;
         422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/me/pins": {
-    /** List my pins. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
-      responses: {
-        200: Page_Pin;
-        401: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-    /** Pin a screen or a record. */
-    post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
-      requestBody: PinInput;
-      responses: {
-        200: Data_Pin;
-        201: Data_Pin;
-        401: Problem;
-        409: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/me/pins/order": {
-    /** Reorder my pins. */
-    put: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; };
-      requestBody: PinOrder;
-      responses: {
-        200: Data_Vec_Pin;
-        401: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/me/pins/{id}": {
-    /** Unpin. */
-    delete: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
-      responses: {
-        204: void;
-        401: Problem;
-        404: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/me/views": {
-    /** List my saved views. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { resource?: string; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
-      responses: {
-        200: Page_SavedView;
-        401: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-    /** Save a list view. */
-    post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
-      requestBody: NewView;
-      responses: {
-        201: Data_SavedView;
-        401: Problem;
-        403: Problem;
-        409: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/me/views/{id}": {
-    /** Change a saved view. */
-    patch: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
-      requestBody: ViewChanges;
-      responses: {
-        200: Data_SavedView;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-    /** Delete a saved view. */
-    delete: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
-      responses: {
-        204: void;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/me/work/{key}/assign": {
-    /** Assign a piece of work. */
-    post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { key: string }; };
-      requestBody: WorkAssignRequest;
-      responses: {
-        200: Data_WorkStateView;
-        401: Problem;
-        404: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/me/work/{key}/snooze": {
-    /** Snooze a piece of work. */
-    post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { key: string }; };
-      requestBody: WorkSnoozeRequest;
-      responses: {
-        200: Data_WorkStateView;
-        401: Problem;
-        404: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-    /** Stop snoozing a piece of work. */
-    delete: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { key: string }; };
-      responses: {
-        204: void;
-        401: Problem;
-        404: Problem;
         429: Problem;
         default: Problem;
       };
@@ -15509,45 +14607,6 @@ export interface paths {
       };
     };
   };
-  "/api/v1/organizations/public/site": {
-    /** Get the profile of the website being visited. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { site?: string }; };
-      responses: {
-        200: Data_PublicProfileResponse;
-        400: Problem;
-        404: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/organizations/public/storefront": {
-    /** Get the store information of a website (public). */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { site?: string }; };
-      responses: {
-        200: Data_StorefrontResponse;
-        400: Problem;
-        404: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/organizations/public/stores": {
-    /** List the stores of this tenant shown on its websites. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
-      responses: {
-        200: Page_PublicProfileResponse;
-        304: void;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
   "/api/v1/organizations/settings": {
     /** List the settings units can set. */
     get: {
@@ -15704,34 +14763,6 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/organizations/units/{id}/public-profile": {
-    /** Get the public profile of an organization unit. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
-      responses: {
-        200: Data_PublicProfileResponse;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-    /** Change the public profile of an organization unit. */
-    patch: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
-      requestBody: PublicProfileRequest;
-      responses: {
-        200: Data_PublicProfileResponse;
-        401: Problem;
-        403: Problem;
-        404: Problem;
         422: Problem;
         429: Problem;
         default: Problem;

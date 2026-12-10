@@ -1,4 +1,4 @@
-//! `role_id` của sandbox mới (PT2-L1): bộ xác thực biết role (`Authenticator::role_exists` trả `Some`) thì role không
+//! `role_id` của sandbox mới: bộ xác thực biết role (`Authenticator::role_exists` trả `Some`) thì role không
 //! có ở khách bị từ chối 422 `tenancy.sandbox_role_not_found`; bộ xác thực không giữ role (`None`, mặc định) thì nhận
 //! như trước.
 

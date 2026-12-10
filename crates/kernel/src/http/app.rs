@@ -241,7 +241,8 @@ pub fn build(
                 crate::ops::approvals::gate(approvals.clone(), request, next)
             }));
         }
-        // Kiểm permission trước gói, duyệt của agent và mọi extractor của handler (PT-14).
+        // Kiểm permission trước gói, duyệt của agent và mọi extractor của handler: người
+        // không có quyền không học được endpoint cần gì, trường nào sai hay bản ghi nào tồn tại.
         let permissions =
             permission_gate::rules(name, routes.get_openapi(), extras.idempotency.is_some());
         if !permissions.is_empty() && !extras.without_permission_gate {

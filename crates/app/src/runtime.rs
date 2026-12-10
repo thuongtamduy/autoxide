@@ -234,7 +234,7 @@ pub(crate) async fn require_applied(modules: &Modules, database: &Database) -> R
 mod tests {
     use super::*;
 
-    /// Lỗi lúc đóng kết nối không thay kết quả đã có của lệnh (rà core K4 vòng 2).
+    /// Lỗi lúc đóng kết nối không thay kết quả đã có của lệnh.
     #[test]
     fn loi_luc_dong_khong_che_ket_qua() {
         let done =

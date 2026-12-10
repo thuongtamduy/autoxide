@@ -16,9 +16,6 @@ impl KernelModule {
         for job in jobs {
             context.job(job)?;
         }
-        for task in self.tasks() {
-            context.task(task)?;
-        }
         for check in self.checks() {
             context.check(check)?;
         }
@@ -82,9 +79,7 @@ impl KernelModule {
 
     fn routes(&self) -> OpenApiRouter {
         let catalog = self.catalog_state().map_or_else(OpenApiRouter::new, module_catalog::routes);
-        let mut routes = catalog
-            .merge(crate::ops::whats_new::routes())
-            .merge(crate::ops::alerts::routes(self.alerts.clone()));
+        let mut routes = catalog.merge(crate::ops::alerts::routes(self.alerts.clone()));
         if let Some(state) = self.backlog_state() {
             routes = routes.merge(crate::job::backlog_api::routes(state));
         }
@@ -110,17 +105,14 @@ impl KernelModule {
         }
         if let Some(hub) = &self.stream {
             routes = routes.merge(crate::http::stream::routes(hub.clone()));
-            routes =
-                routes.merge(crate::http::ws::routes(hub.clone(), self.catalog.signal_topics()));
         }
         routes = routes.merge(crate::ops::connections::routes(
             crate::ops::connections::ConnectionsState { probes: self.catalog.connection_probes() },
         ));
-        if let (Some(outbox), Some((resources, permissions))) = (&self.outbox, &self.resources) {
+        if let Some((resources, permissions)) = &self.resources {
             routes = routes.merge(crate::ops::records::routes(crate::ops::records::RecordsState {
                 resources: resources.clone(),
                 permissions: permissions.clone(),
-                outbox: outbox.clone(),
                 history: self.catalog.history(),
             }));
         }
@@ -206,12 +198,6 @@ impl KernelModule {
 
     fn jobs(&self) -> (Vec<crate::job::JobRegistration>, usize) {
         let mut jobs = Vec::new();
-        if let Some(search) = &self.search {
-            jobs.push(crate::job::JobRegistration::new(
-                crate::search::SEARCH_SYNC,
-                Arc::new(crate::search::SyncRunner(search.clone())),
-            ));
-        }
         if let Some(registry) = &self.registry {
             jobs.extend(crate::tenancy::dormant_seeds::registrations(
                 registry,
@@ -306,15 +292,6 @@ impl KernelModule {
             None => Vec::new(),
         });
         checks
-    }
-
-    fn tasks(&self) -> Vec<crate::task::Task> {
-        match (&self.search, &self.registry) {
-            (Some(search), Some(registry)) => {
-                vec![crate::search::reindex_task(search.clone(), registry.clone())]
-            }
-            _ => Vec::new(),
-        }
     }
 
     pub(super) fn schedules(&self) -> Vec<crate::job::Schedule> {

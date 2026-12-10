@@ -422,8 +422,8 @@ pub fn http_client(timeout: Duration, target: Target) -> Result<reqwest::Client,
     builder.build().map_err(|error| Error::internal(format!("provider HTTP client: {error}")))
 }
 
-/// Largest response body read from a provider (connectors and the `ai` module), I-2 of the 2026-11
-/// security review.
+/// Largest response body read from a provider (connectors and the `ai` module), so a provider
+/// cannot exhaust the server's memory with a huge answer.
 pub(crate) const MAX_RESPONSE_BYTES: crate::config::Setting = crate::config::Setting::new(
     "AUTOXIDE_PROVIDER_MAX_RESPONSE_BYTES",
     "Largest response body, in bytes, read from an outside provider (AI, payment, shipping, SMS, \
@@ -757,7 +757,7 @@ mod tests {
         read_body(client.get(url).send().await.unwrap(), max).await
     }
 
-    // I-2 (rà soát bảo mật 2026-11): câu trả lời của nhà cung cấp lớn hơn giới hạn không được đọc hết vào
+    // Rà soát bảo mật 2026-11: câu trả lời của nhà cung cấp lớn hơn giới hạn không được đọc hết vào
     // bộ nhớ — cả khi khai `Content-Length`, lẫn khi không khai (đọc tới đâu đếm tới đó).
     #[tokio::test]
     async fn cau_tra_loi_qua_lon_bi_bo() {

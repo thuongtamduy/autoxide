@@ -102,76 +102,22 @@ impl PermissionConflict {
     }
 }
 
-/// A command that needs a second person (maker-checker): the person who asks never approves it. A module declares
-/// it ([`Manifest::dual_control`](crate::module::Manifest::dual_control)) and calls
-/// `autoxide_kernel::unstable::approvals::second_person` where the command runs. With
-/// [`above_threshold`](Self::above_threshold), only amounts at or above the tenant's threshold for the currency
-/// need a second person (thresholds are data with an effective date, `PUT /api/v1/kernel/dual-control/thresholds`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct DualControl {
-    command: &'static str,
-    description: &'static str,
-    approver: &'static str,
-    threshold: bool,
-}
-
-impl DualControl {
-    /// Command `command` (`<module>.<name>`, e.g. `orders.refund`), described in English; a second person holding
-    /// `approver` approves it.
-    pub const fn new(
-        command: &'static str,
-        description: &'static str,
-        approver: &Permission,
-    ) -> Self {
-        DualControl { command, description, approver: approver.name, threshold: false }
-    }
-
-    /// Only amounts at or above the tenant's threshold need a second person; with no threshold set, one person does.
-    #[must_use]
-    pub const fn above_threshold(mut self) -> Self {
-        self.threshold = true;
-        self
-    }
-
-    /// The command name.
-    pub fn command(&self) -> &'static str {
-        self.command
-    }
-
-    /// What the command does.
-    pub fn description(&self) -> &'static str {
-        self.description
-    }
-
-    /// The permission of the second person.
-    pub fn approver(&self) -> &'static str {
-        self.approver
-    }
-
-    /// Whether a money threshold decides.
-    pub fn has_threshold(&self) -> bool {
-        self.threshold
-    }
-}
-
 // Luật tách nhiệm vụ của mọi module.
 #[derive(Debug, Default)]
 struct Duties {
     conflicts: Vec<PermissionConflict>,
-    dual: Vec<DualControl>,
 }
 
 impl PermissionCatalog {
-    /// Adds the separation-of-duties rules of the modules (`(module, conflicts, dual-control commands)`), checking that
-    /// every permission exists and every command is named `<module>.<name>` once. Returns all problems at once.
+    /// Adds the separation-of-duties rules of the modules (`(module, conflicts)`), checking that every permission
+    /// exists. Returns all problems at once.
     pub(crate) fn with_duties(
         mut self,
-        modules: Vec<(&'static str, Vec<PermissionConflict>, Vec<DualControl>)>,
+        modules: Vec<(&'static str, Vec<PermissionConflict>)>,
     ) -> Result<Self, Vec<String>> {
         let mut problems = Vec::new();
         let mut duties = Duties::default();
-        let mut commands = BTreeSet::new();
-        for (module, conflicts, dual) in modules {
+        for (module, conflicts) in modules {
             for conflict in conflicts {
                 for name in [conflict.first, conflict.second] {
                     if !self.contains(name) {
@@ -187,32 +133,6 @@ impl PermissionCatalog {
                     ));
                 }
                 duties.conflicts.push(conflict);
-            }
-            for command in dual {
-                let mut segments = command.command.split('.');
-                let named = segments.next() == Some(module)
-                    && segments.clone().next().is_some()
-                    && segments.all(is_identifier);
-                if !named || command.command.len() > 64 {
-                    problems.push(format!(
-                        "dual-control command `{}` of module `{module}` must be named `{module}.<name>`, at most 64 \
-                         characters",
-                        command.command
-                    ));
-                }
-                if !commands.insert(command.command) {
-                    problems.push(format!(
-                        "dual-control command `{}` is declared twice",
-                        command.command
-                    ));
-                }
-                if !self.contains(command.approver) {
-                    problems.push(format!(
-                        "dual-control command `{}` names unknown permission `{}`",
-                        command.command, command.approver
-                    ));
-                }
-                duties.dual.push(command);
             }
         }
         if !problems.is_empty() {
@@ -236,16 +156,6 @@ impl PermissionCatalog {
             .copied()
             .collect()
     }
-
-    /// The dual-control command `command`, if a module declared it.
-    pub fn dual_control(&self, command: &str) -> Option<&DualControl> {
-        self.duties.dual.iter().find(|declared| declared.command == command)
-    }
-
-    /// Every dual-control command, in declaration order.
-    pub fn dual_controls(&self) -> &[DualControl] {
-        &self.duties.dual
-    }
 }
 
 #[cfg(test)]
@@ -256,28 +166,25 @@ mod tests {
     const PAY: Permission = Permission::new("demo.pay", "Approve payments.");
 
     #[test]
-    fn khai_cap_quyen_xung_dot_va_lenh_hai_nguoi() {
+    fn khai_cap_quyen_xung_dot() {
         let catalog = PermissionCatalog::new(vec![("demo", vec![SUPPLIERS, PAY])]).unwrap();
         let conflict =
             PermissionConflict::new(&SUPPLIERS, &PAY, "Fake suppliers paid by the same person.");
-        let dual = DualControl::new("demo.refund", "Refund an order.", &PAY).above_threshold();
-        let catalog = catalog.with_duties(vec![("demo", vec![conflict], vec![dual])]).unwrap();
+        let catalog = catalog.with_duties(vec![("demo", vec![conflict])]).unwrap();
         assert_eq!(catalog.conflicts_among(|name| name.starts_with("demo.")), vec![conflict]);
         assert!(catalog.conflicts_among(|name| name == "demo.pay").is_empty());
-        assert!(catalog.dual_control("demo.refund").unwrap().has_threshold());
-        // Sai: permission lạ, tên lệnh không theo module, khai hai lần.
+        // Sai: permission lạ, cặp tự xung đột với chính nó.
         const OTHER: Permission = Permission::new("demo.other", "Other.");
         let bad = PermissionCatalog::new(vec![("demo", vec![SUPPLIERS, PAY])])
             .unwrap()
             .with_duties(vec![(
                 "demo",
-                vec![PermissionConflict::new(&SUPPLIERS, &OTHER, "x")],
                 vec![
-                    DualControl::new("other.refund", "x", &PAY),
-                    DualControl::new("other.refund", "x", &PAY),
+                    PermissionConflict::new(&SUPPLIERS, &OTHER, "x"),
+                    PermissionConflict::new(&PAY, &PAY, "x"),
                 ],
             )])
             .unwrap_err();
-        assert_eq!(bad.len(), 4, "{bad:?}");
+        assert_eq!(bad.len(), 2, "{bad:?}");
     }
 }

@@ -1,5 +1,4 @@
-// Đo dữ liệu một lần lùi sẽ mất (chạy thử của `host::migration::rollback_plan`), không giữ lock lâu trên database đang chạy
-// (kiểm độc lập #586):
+// Đo dữ liệu một lần lùi sẽ mất (chạy thử của `host::migration::rollback_plan`), không giữ lock lâu trên database đang chạy:
 //
 // - SQLite: chép database bằng `VACUUM INTO` vào một thư mục riêng (0700) cạnh file database, chạy các `down` trên
 //   bản sao (0600), xoá cả thư mục (guard `Drop`). Database thật không bị khoá ghi. Lượt chạy thật (máy chủ đã dừng)

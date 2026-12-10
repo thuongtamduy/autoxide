@@ -79,7 +79,7 @@ pub(crate) struct Scan {
     pub(crate) deepest: usize,
     // Tên dài nhất (chuỗi liền chữ / số / `_`: tên operation, fragment, biến, kiểu, field, alias, directive; số cũng
     // tính — đếm thừa vô hại): câu lỗi kiểm hợp lệ lặp lại tên (tên operation trong mỗi lỗi "biến không dùng"…), nên
-    // một tên 30 KB nhân với hàng nghìn lỗi thành hàng trăm MB trước khi danh sách lỗi kịp bị cắt (PT2-L2).
+    // một tên 30 KB nhân với hàng nghìn lỗi thành hàng trăm MB trước khi danh sách lỗi kịp bị cắt.
     pub(crate) longest_name: usize,
     // Số token (tên, số, chuỗi, dấu câu, comment, xuống dòng; không tính dấu cách, tab, dấu phẩy): parser tốn CPU và
     // bộ nhớ theo số token (mỗi `[]` một nút cây, mỗi `#` hay xuống dòng một cặp nút).
@@ -242,7 +242,7 @@ fn directive_weight(list: &[Positioned<Directive>]) -> usize {
 // Số phần VIẾT RA trong query: field, fragment spread, inline fragment, biến, directive, đối số — trong mọi operation
 // và mọi định nghĩa fragment (kể cả fragment không dùng; không mở fragment), cộng bão hoà tới `cap`. Bước kiểm hợp lệ
 // của `async-graphql` báo một lỗi cho MỖI phần sai (field lạ, spread tới fragment không có, directive lạ…) và giữ hết
-// trong bộ nhớ: một query 64 KiB cho ra hàng chục nghìn lỗi mà rate limit chỉ tính một request (PT2-L2). Chặn trước
+// trong bộ nhớ: một query 64 KiB cho ra hàng chục nghìn lỗi mà rate limit chỉ tính một request. Chặn trước
 // bước đó; `expanded_size` thì đếm theo đường operation mở fragment ra (fragment bomb).
 pub(crate) fn written_parts(document: &ExecutableDocument, cap: usize) -> usize {
     let mut total = 0usize;
@@ -306,7 +306,7 @@ fn parts(set: &SelectionSet, cap: usize) -> usize {
 
 // Gọn danh sách lỗi trả về: bỏ lỗi trùng (cùng câu, cùng đường dẫn, cùng vị trí đầu) và giữ nhiều nhất `max`; trả số lỗi
 // bị bỏ vì vượt trần (lỗi trùng không tính) để endpoint thêm một lỗi báo phần bị bỏ. Một query lỗi không bao giờ làm
-// response lỗi lớn tuỳ ý (PT2-L2).
+// response lỗi lớn tuỳ ý.
 pub(crate) fn trim_errors(errors: &mut Vec<ServerError>, max: usize) -> usize {
     use std::hash::{Hash, Hasher};
     // Khử trùng bằng hash (không chép từng câu lỗi vào bộ nhớ lần nữa).

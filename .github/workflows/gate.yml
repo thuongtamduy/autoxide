@@ -1,9 +1,8 @@
 # Phần dùng chung của gate trên CI: lint, build test MỘT lần thành archive nextest, rồi test chia shard
-# trên nhiều máy. Ba nơi gọi: `ci.yml` (pull request, push main, chạy tay), `release.yml` (đẩy tag) và
-# `postgres-nightly.yml` (mỗi đêm, Postgres 16, 18, 19),
-# để cả ba chạy đúng một cách chia và không lặp cấu hình.
+# trên nhiều máy. Hai nơi gọi: `ci.yml` (push develop, pull request, push main, mỗi đêm, chạy tay) và `release.yml`
+# (đẩy tag), để cả hai chạy đúng một cách chia và không lặp cấu hình.
 #
-# Input `databases` = `sqlite` (chạy tay mặc định của ci.yml): chỉ shard SQLite, ví dụ module ngoài không chạy phần Postgres;
+# Input `databases` = `sqlite` (push develop, chạy tay mặc định của ci.yml): chỉ shard SQLite, ví dụ module ngoài không chạy phần Postgres;
 # mặc định `all` giữ đúng hành vi cũ cho mọi nơi gọi khác.
 #
 # Gọi bằng `uses: ./.github/workflows/gate.yml`; ngữ cảnh `github` là của workflow gọi (`event_name`,
@@ -110,25 +109,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # So với nhánh gốc của PR (bước `changed`).
-          fetch-depth: 0
-      # Pull request không chạm Rust: bỏ các bước dưới, job vẫn báo xong.
+      # Bản nhanh: bỏ các bước dưới, job vẫn báo xong.
       - name: changed
         id: changed
         env:
           EVENT_NAME: ${{ github.event_name }}
-          BASE_REF: ${{ github.base_ref }}
-          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
         run: |
-          if [ "$EVENT_NAME" != "pull_request" ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          elif [ "$(scripts/ci-full-run.sh "$EVENT_NAME" "origin/$BASE_REF" "$LABELS")" = false ]; then
-            # PR thường: ví dụ dựng lại cả core (~11–13 phút, một máy); push `main` chạy.
-            echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "Ordinary pull request: the external module example is built on the push to main."
-          else
-            echo "run=$(scripts/rust-changed.sh "origin/$BASE_REF")" >> "$GITHUB_OUTPUT"
-          fi
+          # Ví dụ dựng lại cả core (~11–13 phút, một máy): chỉ ở lần chạy đầy đủ (push `main`, mỗi đêm, tag, chạy tay).
+          run="$(scripts/ci-full-run.sh "$EVENT_NAME" "$GITHUB_REF")"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          [ "$run" = true ] || echo "Fast run (pull request or push to develop): the external module example is built on the push to main and nightly."
       - run: rustup toolchain install
         if: steps.changed.outputs.run == 'true'
       - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
@@ -287,8 +277,8 @@ jobs:
         # Danh sách do `cargo xtask test-shards` ở job `build tests` lập (xem `xtask/src/test_shards.rs`): gate đầy đủ
         # chia SQLite 4 phần, Postgres 6 phần (Postgres chậm hơn — mỗi test một database thật — nên nhiều phần hơn); pull request chia theo các test được chọn, tối đa SQLite 4, Postgres 8.
         # Postgres được hỗ trợ (docs/STACK.md): 16 (thấp nhất), 18, 19. `postgres-newer` tắt thì chỉ chạy bản thấp
-        # nhất (dễ hỏng nhất) để có kết quả sớm — pull request và phát hành; push lên main, PR lô (`full-ci`) và lần chạy
-        # hằng đêm (postgres-nightly.yml) thì chạy cả ba. `databases` = sqlite (chạy tay mặc định): không shard Postgres nào.
+        # nhất (dễ hỏng nhất) để có kết quả sớm — pull request và phát hành; push lên main và lần chạy
+        # hằng đêm (ci.yml) thì chạy cả ba. `databases` = sqlite (push develop, chạy tay mặc định): không shard Postgres nào.
         target: ${{ fromJSON(needs.build.outputs.matrix) }}
     services:
       # Job SQLite cũng có service Postgres (khởi động song song với checkout, không tốn thời gian)

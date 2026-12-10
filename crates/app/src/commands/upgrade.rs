@@ -374,7 +374,7 @@ async fn locked(
         return Ok(Report::refused(from, message));
     }
     // Chạy lại sau một lần tới cùng bản chưa xong: database chính đã ở bản mới, nên bản đi và chỗ sao lưu lấy từ lượt
-    // `upgrade` dở đó (kiểm độc lập #687). Database chính chưa có cột của lượt thì chưa từng có lượt như vậy.
+    // `upgrade` dở đó. Database chính chưa có cột của lượt thì chưa từng có lượt như vậy.
     // Không đọc được sổ lượt: không biết có lần nâng dở hay không — coi như có (`continues_earlier`), để không bao giờ nêu
     // bản sao lưu của lần chạy này (có thể đã ở bản mới) như bản trước nâng cấp.
     let mut ledger_unreadable = false;

@@ -1,7 +1,7 @@
 //! Cấu hình theo khách: đặt / đọc / bỏ qua REST, secret lưu mã hoá và không bao giờ
 //! trả ra (API, event), khách khác không thấy, cấu hình không ai khai bị từ chối; nhóm `connection`
-//! (lọc `?group=`, quy ước tên) và cấu hình đã đổi tên chỉ đọc theo tên mới (đối chiếu thiết kế
-//! đợt 2). Chạy trên cả SQLite và Postgres.
+//! (lọc `?group=`, quy ước tên) và cấu hình đã đổi tên chỉ đọc theo tên mới.
+//! Chạy trên cả SQLite và Postgres.
 
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -34,12 +34,27 @@ use uuid::Uuid;
 const API_KEY: TenantSetting =
     TenantSetting::new("demo.api_key", "Key of the demo partner.").secret();
 const GREETING: TenantSetting = TenantSetting::new("demo.greeting", "Greeting shown on the site.");
+/// Cài đặt có kiểm giá trị: chỉ nhận `light` hay `dark`.
+const MODE: TenantSetting =
+    TenantSetting::new("demo.mode", "Light or dark pages: `light` or `dark`.").checked(mode);
+
+fn mode(raw: &str) -> Result<(), autoxide_kernel::error::FieldError> {
+    if ["light", "dark"].contains(&raw.trim()) {
+        Ok(())
+    } else {
+        Err(autoxide_kernel::error::FieldError::new(
+            "value",
+            "invalid",
+            "must be `light` or `dark`",
+        ))
+    }
+}
 
 struct Demo;
 
 impl Module for Demo {
     fn manifest(&self) -> Manifest {
-        Manifest::new("demo", "").tenant_settings([API_KEY, GREETING])
+        Manifest::new("demo", "").tenant_settings([API_KEY, GREETING, MODE])
     }
 }
 
@@ -177,7 +192,7 @@ async fn setting_secret_khong_bao_gio_tra_ra() {
             [
                 "demo.api_key",
                 "demo.greeting",
-                "kernel.business_model",
+                "demo.mode",
                 "kernel.public_url",
                 "kernel.sandbox.webhook_urls"
             ]
@@ -195,13 +210,13 @@ async fn setting_secret_khong_bao_gio_tra_ra() {
             events.iter().all(|payload| !payload.contains(secret) && !payload.contains("Xin chào"))
         );
 
-        // `kernel.business_model` chỉ nhận các mô hình đã khai.
-        let model = "/api/v1/kernel/settings/kernel.business_model";
+        // Cài đặt có kiểm (`demo.mode`) chỉ nhận giá trị module cho phép.
+        let model = "/api/v1/kernel/settings/demo.mode";
         let (status, bad) =
-            call(&app, Method::PUT, model, "admin", Some(json!({"value": "shop"}))).await;
+            call(&app, Method::PUT, model, "admin", Some(json!({"value": "blue"}))).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{bad}");
         let (status, set) =
-            call(&app, Method::PUT, model, "admin", Some(json!({"value": "marketplace"}))).await;
+            call(&app, Method::PUT, model, "admin", Some(json!({"value": "dark"}))).await;
         assert_eq!(status, StatusCode::OK, "{set}");
         call(&app, Method::DELETE, model, "admin", None).await;
 
@@ -304,7 +319,7 @@ async fn names(database: &Database) -> Vec<String> {
     texts(database, "SELECT name FROM kernel_tenant_settings ORDER BY name").await
 }
 
-/// Đối chiếu thiết kế đợt 2: cấu hình kết nối đối tác đổi tên theo quy ước
+/// Cấu hình kết nối đối tác đổi tên theo quy ước
 /// `<module>.connection.<loại>.<trường>`. Phiên bản 0.x không giữ tên cũ: giá trị khách đặt dưới tên cũ
 /// không còn được đọc, API từ chối tên cũ (`tenant_setting_unknown`); đặt / bỏ theo tên mới.
 #[tokio::test]
@@ -360,7 +375,6 @@ async fn doi_ten_cau_hinh_chi_doc_ten_moi() {
                 ("demo.color", &Value::Null),
                 ("demo.connection.partner.account", &connection),
                 ("demo.connection.partner.key", &connection),
-                ("kernel.business_model", &Value::Null),
                 ("kernel.public_url", &Value::Null),
                 ("kernel.sandbox.webhook_urls", &Value::Null),
             ]
@@ -459,7 +473,7 @@ async fn loc_nhom_cho_nhan_su_nen_tang_va_tool_mcp() {
         assert_eq!(names, ["demo.connection.partner.account", "demo.connection.partner.key"]);
         assert_eq!(only[0]["value"], "acct-1");
         let all = client.call_tool(tool("kernel.list_settings", json!({}))).await.unwrap();
-        assert_eq!(all.structured_content.unwrap()["data"].as_array().unwrap().len(), 6);
+        assert_eq!(all.structured_content.unwrap()["data"].as_array().unwrap().len(), 5);
 
         // Tool và REST cùng tham số trang: cùng trang, cùng con trỏ; theo `next_cursor` tới hết, theo tên.
         let rest = app
@@ -477,7 +491,7 @@ async fn loc_nhom_cho_nhan_su_nen_tang_va_tool_mcp() {
         let first = first.structured_content.unwrap();
         assert_eq!(first["data"], rest["data"]);
         assert_eq!(first["pagination"], rest["pagination"]);
-        assert_eq!(first["pagination"]["total"], 6);
+        assert_eq!(first["pagination"]["total"], 5);
         let mut names: Vec<String> = Vec::new();
         let mut page = first;
         loop {
@@ -497,7 +511,7 @@ async fn loc_nhom_cho_nhan_su_nen_tang_va_tool_mcp() {
                 .unwrap();
             page = next.structured_content.unwrap();
         }
-        assert_eq!(names.len(), 6);
+        assert_eq!(names.len(), 5);
         let mut sorted = names.clone();
         sorted.sort();
         assert_eq!(names, sorted);
@@ -676,7 +690,7 @@ async fn tai_khoan_nha_cung_cap_doi_xac_thuc_lai_gan_day() {
 
 /// Cấu hình là của cả khách: `kernel.settings.manage` giữ qua membership ở một nhánh (permission không
 /// `scoped` có độ sâu `tenant` ở nút nào cũng được) hay qua API key gắn nhánh không đổi được cấu hình như
-/// `kernel.business_model`, qua cả REST lẫn tool MCP; người giữ ở nút gốc đổi được và mỗi lần đổi có
+/// `demo.mode`, qua cả REST lẫn tool MCP; người giữ ở nút gốc đổi được và mỗi lần đổi có
 /// một dòng event (nguồn của nhật ký audit) mang người làm.
 #[tokio::test]
 async fn cau_hinh_cap_khach_can_quyen_o_nut_goc() {
@@ -699,8 +713,8 @@ async fn cau_hinh_cap_khach_can_quyen_o_nut_goc() {
             .build()
             .await
             .unwrap();
-        let model = "/api/v1/kernel/settings/kernel.business_model";
-        let body = json!({"value": "marketplace"});
+        let model = "/api/v1/kernel/settings/demo.mode";
+        let body = json!({"value": "dark"});
         for who in ["branch", "fenced"] {
             let put = app.put(model).token(who).json(body.clone()).send().await.unwrap();
             assert_eq!(
@@ -712,10 +726,10 @@ async fn cau_hinh_cap_khach_can_quyen_o_nut_goc() {
             let deleted = app.delete(model).token(who).send().await.unwrap();
             assert_eq!(deleted.status_code(), StatusCode::FORBIDDEN, "{who}");
             let client = app.mcp(who).await.unwrap();
-            let args = json!({"name": "kernel.business_model", "value": "marketplace"});
+            let args = json!({"name": "demo.mode", "value": "dark"});
             let refused = client.call_tool(tool("kernel.set_setting", args)).await;
             assert!(format!("{refused:?}").contains("org_out_of_scope"), "{who}: {refused:?}");
-            let args = json!({"name": "kernel.business_model"});
+            let args = json!({"name": "demo.mode"});
             let refused = client.call_tool(tool("kernel.delete_setting", args)).await;
             assert!(format!("{refused:?}").contains("org_out_of_scope"), "{who}: {refused:?}");
             client.cancel().await.unwrap();
@@ -726,7 +740,7 @@ async fn cau_hinh_cap_khach_can_quyen_o_nut_goc() {
         let put = app.put(model).token("owner").json(body).send().await.unwrap();
         assert_eq!(put.status_code(), StatusCode::OK, "{}", put.json());
         let client = app.mcp("owner").await.unwrap();
-        let args = json!({"name": "kernel.business_model"});
+        let args = json!({"name": "demo.mode"});
         client.call_tool(tool("kernel.delete_setting", args)).await.unwrap();
         client.cancel().await.unwrap();
         let with_actor = texts(

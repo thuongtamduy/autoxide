@@ -26,7 +26,7 @@ use crate::error::Error;
 use crate::module::WeakSlot;
 use crate::tenancy::{DEFAULT_TENANT, TenantContext, TenantId};
 
-/// A feature switched on / off by plan, key `<module>.<name>` (e.g. `content.ai_suggestions`).
+/// A feature switched on / off by plan, key `<module>.<name>` (e.g. `notes.export`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Feature {
     key: &'static str,

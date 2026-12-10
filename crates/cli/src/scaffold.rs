@@ -269,7 +269,7 @@ mod tests {
     use super::*;
 
     fn existing() -> Vec<String> {
-        ["notes", "auth", "media"].iter().map(|s| (*s).to_owned()).collect()
+        ["notes", "auth", "files"].iter().map(|s| (*s).to_owned()).collect()
     }
 
     #[test]
@@ -282,7 +282,7 @@ mod tests {
             ("a-b", "ab"),
             ("a__b", "ab"),
             ("pg", "row"),
-            ("media", "item"),
+            ("files", "item"),
             ("auth_extra", "thing"),
             ("bookmarks", "bookmarks"),
             ("bookmarks", "type"),

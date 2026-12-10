@@ -163,7 +163,7 @@ mod tests {
     }
 
     /// Chép hỏng SAU khi đích đã được migrate (nguồn thiếu một bảng): đích được đưa về trống, nên chạy lại lệnh sau
-    /// khi sửa nguồn là được — không kẹt ở "already has Autoxide tables" (rà core K4).
+    /// khi sửa nguồn là được — không kẹt ở "already has Autoxide tables".
     #[tokio::test]
     async fn chep_hong_giua_chung_dua_dich_ve_trong() {
         TestDatabase::run(async |test| {
@@ -174,7 +174,7 @@ mod tests {
             migrator.up(&database).await.unwrap();
             let backend = sea_orm::ConnectionTrait::get_database_backend(database.write());
             let drop =
-                autoxide_kernel::database::statement(backend, "DROP TABLE kernel_record_notes", []);
+                autoxide_kernel::database::statement(backend, "DROP TABLE kernel_user_flags", []);
             sea_orm::ConnectionTrait::execute_raw(database.write(), drop).await.unwrap();
             database.close().await.unwrap();
 

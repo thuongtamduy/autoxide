@@ -92,7 +92,7 @@ trả lời dưới `/api/v1/<module>`.
 
 | Mảng | Module |
 | --- | --- |
-| Tài khoản và quyền | `auth` (đăng nhập, role, API key, xác thực hai bước, passkey), `organizations` (đơn vị tổ chức, cửa hàng, cài đặt), `audit`, `idempotency` |
+| Tài khoản và quyền | `auth` (đăng nhập, role, API key, xác thực hai bước, passkey), `organizations` (đơn vị tổ chức, cài đặt), `audit`, `idempotency` |
 | Nền tảng | `files`, `mail`, `notifications` (tin bảo mật và giao dịch), `webhooks`, `address` (đơn vị hành chính Việt Nam) |
 | Tuân thủ | `privacy` (mục đích xử lý và sổ đồng ý, yêu cầu của chủ thể dữ liệu với thời hạn luật định, sổ sự cố lộ lọt) |
 

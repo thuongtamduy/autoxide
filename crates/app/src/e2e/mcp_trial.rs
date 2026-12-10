@@ -1,4 +1,4 @@
-//! Lỗi của chạy thử vòng 1 qua `/mcp` (UT-5): `tools/list` ẩn tool luôn lỗi với API key, `Idempotency-Key` trùng
+//! Lỗi tìm thấy khi chạy thử qua `/mcp`: `tools/list` ẩn tool luôn lỗi với API key, `Idempotency-Key` trùng
 //! (lần gửi lại đánh `id` JSON-RPC mới vẫn nhận kết quả cũ; khác nội dung thì lỗi tool theo ngôn ngữ của client) và
 //! `precondition_failed` nói về tham số `version` bằng tiếng Anh lẫn tiếng Việt.
 //!

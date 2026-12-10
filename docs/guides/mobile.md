@@ -117,37 +117,11 @@ Each kind has a list endpoint (`path`) and a change feed (`changes`). The loop:
 
 Each write runs exactly as its REST endpoint would — same permissions, checks and answers — and gets its own result `{id, status, etag, location, body}`; a failed write does not stop the others. Sending the batch again (the answer was lost) does not repeat what was done, thanks to the kept `idempotency_key`. A result `412` means someone changed the record since: its `body.current` is the record on the server. Merge, or ask the user, and queue a new write with the new version — the server never merges for you.
 
-## 7. Real-time events and live signals
+## 7. Real-time events
 
-Screens that must refresh as things happen subscribe to events. The server must set `AUTOXIDE_EVENTS_STREAM=true` (this one does not, so both endpoints answer `404 kernel.stream_disabled`).
+Screens that must refresh as things happen subscribe to events with Server-Sent Events: `GET /api/v1/kernel/events/stream` — one-way, plain HTTP. The server must set `AUTOXIDE_EVENTS_STREAM=true` (otherwise the endpoint answers `404 kernel.stream_disabled`). See [Receiving events in real time](realtime-events.md).
 
-- **Server-Sent Events** — `GET /api/v1/kernel/events/stream`: one-way, plain HTTP, the simplest choice. See [Receiving events in real time](realtime-events.md).
-- **WebSocket** — `GET /api/v1/kernel/events/ws`: the same events, permissions and resuming, plus live signals the app sends ("typing", "online") in a topic a module opens, such as a record several people edit together. Use it for chat or a live position screen.
-
-<!-- example: websocket -->
-```bash
-curl -sS "$API/api/v1/kernel/events/ws?names=notes.*" -H "Authorization: Bearer $TOKEN"
-# expect: 404
-```
-
-Open the socket with the `Authorization` header (native WebSocket clients — `URLSessionWebSocketTask`, OkHttp, `web_socket_channel` — can set it), `names` in the query and, on reconnect, `last_event_id`. Every message is a JSON text frame:
-
-```text
-→ {"type":"subscribe","names":"notes.note_created"}
-← {"type":"subscribed","names":["notes.note_created"]}
-← {"type":"event","event":{"id":"0193f1c2-…","name":"notes.note_created","occurred_at":"2026-11-18T09:30:00Z","subject":"notes.note:0193…","actor_kind":"user","payload":{…}}}
-→ {"type":"ack","id":"0193f1c2-…"}
-→ {"type":"join","topic":"notes.note:0193f1d0-…"}
-← {"type":"joined","topic":"notes.note:0193f1d0-…","online":["0193e0aa-…"]}
-→ {"type":"typing","topic":"notes.note:0193f1d0-…"}
-← {"type":"signal","topic":"notes.note:0193f1d0-…","user_id":"0193e0aa-…","signal":"typing"}
-```
-
-- The socket only takes control messages: `subscribe`, `unsubscribe`, `ack`, `join`, `leave`, `typing`, `ping`. **Data is written over REST** (or the sync batch); anything else answers `{"type":"error","code":"kernel.ws_unknown_command"}`.
-- Delivery is at least once: skip event ids you already handled. A `reset` message means what you missed is no longer kept — reload over REST.
-- Close codes: `4401` — the credentials no longer hold (the access token expired): refresh and reconnect; `4403` — the user may no longer receive any event named; `1012` — the server restarts: reconnect with `last_event_id`. Reconnect with a growing delay (1 s, 2 s, 4 s… up to a minute).
-- Live signals are not stored. A topic `<kind>:<id>` exists only when a module opens it (`kernel.ws_unknown_topic` otherwise), and you may join it only when you may read the record.
-- On a phone, close the socket when the app goes to the background and rely on push notifications (section 4); reopen it with `last_event_id` when the app comes back.
+On a phone, close the stream when the app goes to the background and rely on push notifications (section 4); reopen it with `last_event_id` when the app comes back.
 
 ## Checklist
 
@@ -156,4 +130,4 @@ Open the socket with the `Authorization` header (native WebSocket clients — `U
 - Push token registered on every start, deleted on sign-out.
 - Large files straight to storage.
 - Offline: change feed with a kept cursor, queued writes with `if_match`, `412` handled by the app.
-- WebSocket or SSE only while the app is in the foreground; reconnect with `last_event_id`.
+- SSE only while the app is in the foreground; reconnect with `last_event_id`.

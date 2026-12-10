@@ -234,7 +234,7 @@ async fn migration_da_ap_dung_ma_mat_khoi_code_la_loi() {
         assert!(text.contains("m0002_create_draft"), "{text}");
         assert!(text.contains("rollback --to"), "nêu cách sửa: {text}");
 
-        // Kiểu lỗi riêng (bước 71 G3): người gọi phân biệt được với migration hỏng.
+        // Kiểu lỗi riêng: người gọi phân biệt được với migration hỏng.
         let newer = error.database_newer().expect("database mới hơn chương trình");
         assert_eq!(newer.module(), "notes");
         assert_eq!(newer.migrations(), ["m0002_create_draft"]);

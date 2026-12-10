@@ -1,11 +1,7 @@
-//! Notes and the activity feed on every record: one shared place instead of each
-//! module building its own notes.
+//! The activity feed of every record and the types of record the resource directory knows.
 //!
-//! - `GET /api/v1/kernel/records/{kind}/{id}/activity` — the record's internal notes and event history
-//!   (published by the audit module as `RecordHistory`), newest first.
-//! - `GET` / `POST /api/v1/kernel/records/{kind}/{id}/notes`, `DELETE …/notes/{note_id}` (author only) —
-//!   table `kernel_record_notes` (tenant level). `mentions` mention other people: each must be able to read
-//!   the record; the event `kernel.record_note_added` carries the list for the notifications module to send.
+//! - `GET /api/v1/kernel/records/{kind}/{id}/activity` — the event history of the record (published by the
+//!   audit module as `RecordHistory`), newest first.
 //!
 //! "Able to read the record": the object registry's lookup sees the record, and the caller has the
 //! permission `<module>.read` of the module that owns that kind across the whole tenant (the registry does not
@@ -15,53 +11,22 @@
 use crate::time::Timestamp;
 use std::sync::{Arc, OnceLock};
 
-use axum::Extension;
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
-use sea_orm::ConnectionTrait;
-use sea_orm::sea_query::ExprTrait as _;
-use sea_orm::sea_query::{Alias, Expr, Query as SqlQuery};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use uuid::Uuid;
 
-use crate::access::{Authenticator, PermissionCatalog, Principal};
+use crate::access::{PermissionCatalog, Principal};
 use crate::error::{Error, FieldError};
-use crate::event::{Actor, EventInfo, Outbox};
-use crate::http::ValidJson;
 use crate::i18n::Language;
 use crate::pagination::{
-    NaturalOrderPageQuery, Page, PageQuery, PageRequest, Pagination, fetch_statement_page,
-    merge_id_pages, page_of, try_map_page, with_filter_problems,
+    NaturalOrderPageQuery, Page, PageQuery, PageRequest, Pagination, page_of, with_filter_problems,
 };
 use crate::resource::{RecordHistory, ResourceDirectory};
-use crate::response::{Created, Data, Problem};
+use crate::response::Problem;
 use crate::tenancy::TenantContext;
-
-const TABLE: &str = "kernel_record_notes";
-/// A note is at most this many characters long.
-const MAX_BODY: usize = 5_000;
-/// At most this many people mentioned per note.
-const MAX_MENTIONS: usize = 20;
-
-/// Event: someone wrote a note on a record (carries the mentioned people, for the notifications module to send).
-pub(crate) const RECORD_NOTE_ADDED: EventInfo =
-    EventInfo::of::<RecordNoteAdded>("An internal note was written on a record.");
-
-/// Payload of `kernel.record_note_added`: the record (`kind`, `record_id`), the note and the people it mentions.
-#[derive(Debug, Serialize, utoipa::ToSchema)]
-struct RecordNoteAdded {
-    kind: String,
-    record_id: String,
-    note_id: Uuid,
-    mentions: Vec<Uuid>,
-}
-
-impl crate::event::Event for RecordNoteAdded {
-    const NAME: &'static str = "kernel.record_note_added";
-}
 
 /// Holder of the per-record history provider: `Modules::start` fills it after all modules have started.
 #[derive(Clone, Default)]
@@ -77,59 +42,25 @@ impl HistorySlot {
     }
 }
 
-/// An internal note on a record.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-pub(crate) struct RecordNote {
-    pub id: Uuid,
-    pub author_id: Uuid,
-    pub body: String,
-    /// Users the note mentions.
-    pub mentions: Vec<Uuid>,
-    pub created_at: Timestamp,
-}
-
-/// A note to write.
-#[derive(Debug, Clone, Deserialize, ToSchema, crate::http::Validate)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct NewRecordNote {
-    /// 1 to 5000 characters.
-    pub body: String,
-    /// Up to 20 users to notify; each must be able to read the record.
-    #[serde(default)]
-    pub mentions: Vec<Uuid>,
-}
-
-/// One line of a record's activity: a note, or an event recorded about it.
+/// One line of a record's activity: an event recorded about it.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub(crate) struct ActivityItem {
-    /// `note` or `event`.
-    #[schema(example = "event")]
-    pub kind: String,
     pub id: Uuid,
     pub at: Timestamp,
     pub actor_id: Option<Uuid>,
     pub actor_name: Option<String>,
-    /// With `event`: its name, e.g. `content.entry_published`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub action: Option<String>,
-    /// With `event`: what happened, in the language of `Accept-Language`, when the event has a
-    /// readable sentence; with `note`: the note.
+    /// The event's name, e.g. `organizations.unit_created`.
+    #[schema(example = "organizations.unit_created")]
+    pub action: String,
+    /// What happened, in the language of `Accept-Language`, when the event has a readable sentence.
     pub text: Option<String>,
-    /// With `note`: users it mentions.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub mentions: Option<Vec<Uuid>>,
 }
 
 #[derive(Clone)]
 pub(crate) struct RecordsState {
     pub resources: ResourceDirectory,
     pub permissions: PermissionCatalog,
-    pub outbox: Outbox,
     pub history: HistorySlot,
-}
-
-fn now() -> Timestamp {
-    Timestamp::now()
 }
 
 fn not_found(kind: &str, id: &str) -> Error {
@@ -175,250 +106,11 @@ impl RecordsState {
     }
 }
 
-const COLUMNS: [&str; 5] = ["id", "author_id", "body", "mentions", "created_at"];
-
-fn note(row: &sea_orm::QueryResult) -> Result<RecordNote, Error> {
-    let mentions: String = row.try_get("", "mentions")?;
-    Ok(RecordNote {
-        id: row.try_get("", "id")?,
-        author_id: row.try_get("", "author_id")?,
-        body: row.try_get("", "body")?,
-        mentions: serde_json::from_str(&mentions).unwrap_or_default(),
-        created_at: row.try_get("", "created_at")?,
-    })
-}
-
-/// One page of the notes of record `kind` / `id`, by note ID (newest first unless `order=asc`), keyset in the
-/// database on the index `(tenant_id, kind, record_id, id)`.
-async fn notes_page(
-    tenant: &TenantContext,
-    kind: &str,
-    id: &str,
-    page: &PageRequest,
-) -> Result<Page<RecordNote>, Error> {
-    let select = SqlQuery::select()
-        .columns(COLUMNS)
-        .from(Alias::new(TABLE))
-        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
-        .and_where(Expr::col(Alias::new("kind")).eq(kind))
-        .and_where(Expr::col(Alias::new("record_id")).eq(id))
-        .to_owned();
-    let rows = fetch_statement_page(
-        select,
-        Alias::new("id"),
-        |row| Ok(row.try_get("", "id")?),
-        page,
-        tenant.database().read(),
-    )
-    .await?;
-    try_map_page(rows, note)
-}
-
-/// List the notes of a record.
-///
-/// Requires being able to read the record (`<module>.read` of the module that owns `kind`, across
-/// the whole tenant). Newest first unless `order=asc`; paged with `limit` / `cursor`.
-#[utoipa::path(
-    get,
-    path = "/records/{kind}/{id}/notes",
-    extensions(("x-permissions" = json!([]))),
-    operation_id = "list_record_notes",
-    security(("bearer" = [])),
-    params(
-        ("kind" = String, Path, description = "Type of the record, e.g. `content.entry`."),
-        ("id" = String, Path, description = "Id of the record."),
-        PageQuery,
-    ),
-    responses(
-        (status = 200, description = "One page of notes, newest first.", body = Page<RecordNote>),
-        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 404, description = "No such record you may read; code `kernel.record_not_found`.", body = Problem),
-        (status = 422, description = "A paging parameter is invalid; see `errors`.", body = Problem),
-    )
-)]
-async fn list_record_notes(
-    State(state): State<Arc<RecordsState>>,
-    tenant: TenantContext,
-    principal: Principal,
-    Path((kind, id)): Path<(String, String)>,
-    Query(page): Query<PageQuery>,
-) -> Result<Page<RecordNote>, Error> {
-    state.require_read(&tenant, &principal, &kind, &id).await?;
-    let page = PageRequest::try_from(page)?;
-    notes_page(&tenant, &kind, &id, &page).await
-}
-
-/// Write a note on a record.
-///
-/// Requires being able to read the record. An internal note, seen by everyone who can read the
-/// record; `mentions` notify users (each must be able to read the record), through the event
-/// `kernel.record_note_added`.
-#[utoipa::path(
-    post,
-    path = "/records/{kind}/{id}/notes",
-    extensions(("x-permissions" = json!([]))),
-    operation_id = "create_record_note",
-    security(("bearer" = [])),
-    params(
-        ("kind" = String, Path, description = "Type of the record, e.g. `content.entry`."),
-        ("id" = String, Path, description = "Id of the record."),
-    ),
-    request_body = NewRecordNote,
-    responses(
-        (status = 201, description = "Written.", body = Data<RecordNote>),
-        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 404, description = "No such record you may read; code `kernel.record_not_found`.", body = Problem),
-        (status = 422, description = "Empty or too long, or a mentioned user cannot read the record; see `errors`.", body = Problem),
-    )
-)]
-async fn create_record_note(
-    State(state): State<Arc<RecordsState>>,
-    tenant: TenantContext,
-    principal: Principal,
-    Path((kind, id)): Path<(String, String)>,
-    // Bộ xác thực của chương trình (lớp HTTP gắn vào mọi request): tra quyền người được nhắc.
-    authenticator: Option<Extension<Arc<dyn Authenticator>>>,
-    ValidJson(input): ValidJson<NewRecordNote>,
-) -> Result<Created<RecordNote>, Error> {
-    state.require_read(&tenant, &principal, &kind, &id).await?;
-    let body = input.body.trim().to_owned();
-    let mut problems = Vec::new();
-    if body.is_empty() || body.chars().count() > MAX_BODY {
-        problems.push(
-            FieldError::new("body", "invalid", "must be 1 to {max} characters long")
-                .with_param("max", MAX_BODY),
-        );
-    }
-    let mut mentions = input.mentions.clone();
-    mentions.sort();
-    mentions.dedup();
-    if mentions.len() > MAX_MENTIONS {
-        problems.push(
-            FieldError::new("mentions", "invalid", "may name at most {max} users")
-                .with_param("max", MAX_MENTIONS),
-        );
-    } else {
-        for (index, user) in mentions.iter().enumerate() {
-            let them = match &authenticator {
-                Some(Extension(authenticator)) => {
-                    authenticator.principal_of(&tenant, *user).await?
-                }
-                None => None,
-            };
-            let readable = match them {
-                Some(them) => state.can_read(&tenant, &them, &kind, &id).await?,
-                None => false,
-            };
-            if !readable {
-                problems.push(FieldError::new(
-                    format!("mentions[{index}]"),
-                    "invalid",
-                    "is not an active user who can read this record",
-                ));
-            }
-        }
-    }
-    if !problems.is_empty() {
-        return Err(Error::validation(problems));
-    }
-    let note_id = Uuid::now_v7();
-    let created_at = now();
-    let transaction = tenant.database().begin_write().await?;
-    let insert = SqlQuery::insert()
-        .into_table(Alias::new(TABLE))
-        .columns([
-            "id",
-            "tenant_id",
-            "kind",
-            "record_id",
-            "author_id",
-            "body",
-            "mentions",
-            "created_at",
-        ])
-        .values_panic([
-            note_id.into(),
-            tenant.id().as_uuid().into(),
-            kind.clone().into(),
-            id.clone().into(),
-            principal.user_id().into(),
-            body.clone().into(),
-            serde_json::to_string(&mentions).map_err(Error::internal)?.into(),
-            created_at.into(),
-        ])
-        .to_owned();
-    transaction.execute(&insert).await?;
-    state
-        .outbox
-        .record(
-            &crate::db::Raw::of(&transaction),
-            &tenant,
-            Actor::from(&principal),
-            Some(format!("{kind}:{id}")),
-            &RecordNoteAdded {
-                kind: kind.clone(),
-                record_id: id.clone(),
-                note_id,
-                mentions: mentions.clone(),
-            },
-        )
-        .await?;
-    transaction.commit().await?;
-    let created =
-        RecordNote { id: note_id, author_id: principal.user_id(), body, mentions, created_at };
-    Ok(Created::new(format!("/api/v1/kernel/records/{kind}/{id}/notes/{note_id}"), created))
-}
-
-/// Delete your note on a record.
-///
-/// Only the note's author, who must still be able to read the record.
-///
-/// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
-    delete,
-    path = "/records/{kind}/{id}/notes/{note_id}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!([]))),
-    operation_id = "delete_record_note",
-    security(("bearer" = [])),
-    params(
-        ("kind" = String, Path, description = "Type of the record, e.g. `content.entry`."),
-        ("id" = String, Path, description = "Id of the record."),
-        ("note_id" = Uuid, Path, description = "Id of the note."),
-    ),
-    responses(
-        (status = 204, description = "Deleted."),
-        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 404, description = "No such record you may read, or no note of yours with this id; code `kernel.record_not_found` or `kernel.note_not_found`.", body = Problem),
-    )
-)]
-async fn delete_record_note(
-    State(state): State<Arc<RecordsState>>,
-    tenant: TenantContext,
-    principal: Principal,
-    Path((kind, id, note_id)): Path<(String, String, Uuid)>,
-) -> Result<StatusCode, Error> {
-    state.require_read(&tenant, &principal, &kind, &id).await?;
-    let delete = SqlQuery::delete()
-        .from_table(Alias::new(TABLE))
-        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
-        .and_where(Expr::col(Alias::new("kind")).eq(kind.as_str()))
-        .and_where(Expr::col(Alias::new("record_id")).eq(id.as_str()))
-        .and_where(Expr::col(Alias::new("id")).eq(note_id))
-        .and_where(Expr::col(Alias::new("author_id")).eq(principal.user_id()))
-        .to_owned();
-    let deleted = tenant.database().write().execute(&delete).await?;
-    if deleted.rows_affected() == 0 {
-        return Err(Error::not_found("kernel.note_not_found", "You have no note `{id}` here.")
-            .with_param("id", note_id));
-    }
-    Ok(StatusCode::NO_CONTENT)
-}
-
 /// Get the activity of a record.
 ///
-/// Requires being able to read the record. Its internal notes and the events recorded about it
-/// (when the program keeps an audit log), by when each was recorded (its ID): newest first unless
-/// `order=asc`; paged with `limit` / `cursor`.
+/// Requires being able to read the record. The events recorded about it (when the program keeps an
+/// audit log), by when each was recorded (its ID): newest first unless `order=asc`; paged with
+/// `limit` / `cursor`; empty when the program keeps no audit log.
 #[utoipa::path(
     get,
     path = "/records/{kind}/{id}/activity",
@@ -426,7 +118,7 @@ async fn delete_record_note(
     operation_id = "get_record_activity",
     security(("bearer" = [])),
     params(
-        ("kind" = String, Path, description = "Type of the record, e.g. `content.entry`."),
+        ("kind" = String, Path, description = "Type of the record, e.g. `notes.note`."),
         ("id" = String, Path, description = "Id of the record."),
         PageQuery,
     ),
@@ -447,43 +139,30 @@ async fn get_record_activity(
 ) -> Result<Page<ActivityItem>, Error> {
     state.require_read(&tenant, &principal, &kind, &id).await?;
     let page = PageRequest::try_from(page)?;
-    let notes = notes_page(&tenant, &kind, &id, &page).await?.map(|note| ActivityItem {
-        kind: "note".to_owned(),
-        id: note.id,
-        at: note.created_at,
-        actor_id: Some(note.author_id),
-        actor_name: None,
-        action: None,
-        text: Some(note.body),
-        mentions: Some(note.mentions),
-    });
-    let events = match state.history.get() {
-        Some(history) => {
-            let subject = format!("{kind}:{id}");
-            Some(history.history_page(&tenant, &subject, &page, language).await?.map(|line| {
-                ActivityItem {
-                    kind: "event".to_owned(),
-                    id: line.id,
-                    at: line.at,
-                    actor_id: line.actor_user_id,
-                    actor_name: line.actor_name,
-                    action: Some(line.action),
-                    text: line.sentence,
-                    mentions: None,
-                }
-            }))
-        }
-        None => None,
+    let Some(history) = state.history.get() else {
+        let total = page.wants_total().then_some(0);
+        return Ok(Page {
+            data: Vec::new(),
+            pagination: Pagination::new(page.limit(), None).with_total(total),
+        });
     };
-    Ok(merge_id_pages(notes, events, &page, |item| item.id))
+    let subject = format!("{kind}:{id}");
+    Ok(history.history_page(&tenant, &subject, &page, language).await?.map(|line| ActivityItem {
+        id: line.id,
+        at: line.at,
+        actor_id: line.actor_user_id,
+        actor_name: line.actor_name,
+        action: line.action,
+        text: line.sentence,
+    }))
 }
 
 /// Which record's events.
 #[derive(Debug, Default, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct RecordEventsQuery {
-    /// The record, as `<kind>:<id>`, e.g. `content.entry:0190…`.
-    #[param(example = "content.entry:0190a4c2-0000-7000-8000-000000000001")]
+    /// The record, as `<kind>:<id>`, e.g. `notes.note:0190…`.
+    #[param(example = "notes.note:0190a4c2-0000-7000-8000-000000000001")]
     object: String,
 }
 
@@ -492,8 +171,8 @@ pub(crate) struct RecordEventsQuery {
 pub(crate) struct RecordEvent {
     pub id: Uuid,
     pub at: Timestamp,
-    /// Name of the event, e.g. `content.entry_published`.
-    #[schema(example = "content.entry_published")]
+    /// Name of the event, e.g. `notes.note_created`.
+    #[schema(example = "notes.note_created")]
     pub name: String,
     pub actor_id: Option<Uuid>,
     pub actor_name: Option<String>,
@@ -543,7 +222,7 @@ async fn list_record_events(
         problems.push(FieldError::new(
             "object",
             "invalid",
-            "must be `<record kind>:<id>`, e.g. `content.entry:0190…`",
+            "must be `<record kind>:<id>`, e.g. `notes.note:0190…`",
         ));
     }
     let page = with_filter_problems(problems, PageRequest::try_from(page))?;
@@ -568,8 +247,8 @@ async fn list_record_events(
 /// A type of record in the resource directory.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub(crate) struct RecordType {
-    /// `<module>.<type>`, e.g. `content.entry`.
-    #[schema(example = "content.term")]
+    /// `<module>.<type>`, e.g. `notes.note`.
+    #[schema(example = "organizations.unit")]
     kind: String,
     /// The module that owns the type.
     module: String,
@@ -578,10 +257,10 @@ pub(crate) struct RecordType {
     has_children: bool,
 }
 
-/// List the types of record that menus, embeds and notes can point to.
+/// List the types of record that menus and embeds can point to.
 ///
 /// Any signed-in user; only the types of modules whose `<module>.read` you hold across the whole
-/// tenant (the types whose notes you can open). To find records of
+/// tenant (the types whose activity you can open). To find records of
 /// a type, use `GET /api/v1/kernel/find?q=…` with the operator `is:<type>`. By name (`order=desc`
 /// reverses it); paged with `limit` / `cursor`.
 #[utoipa::path(
@@ -631,8 +310,6 @@ pub(crate) fn routes(state: RecordsState) -> OpenApiRouter {
     OpenApiRouter::new()
         .routes(routes!(list_record_types))
         .routes(routes!(list_record_events))
-        .routes(routes!(list_record_notes, create_record_note))
-        .routes(routes!(delete_record_note))
         .routes(routes!(get_record_activity))
         .with_state(Arc::new(state))
 }

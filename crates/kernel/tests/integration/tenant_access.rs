@@ -1,7 +1,7 @@
 //! Khách tạm khoá (chặn mọi route, kể cả đọc) khác khách chỉ đọc
-//! (đọc được, lệnh ghi qua REST và tool MCP ghi bị chặn, route đánh dấu như xuất dữ liệu vẫn chạy)
-//! — A-3.11; danh sách khách có lọc và `expand` — A-c7; nhân sự nền tảng đặt cấu hình của một khách
-//! — A-b7. Chạy trên cả SQLite và Postgres.
+//! (đọc được, lệnh ghi qua REST và tool MCP ghi bị chặn, route đánh dấu như xuất dữ liệu vẫn chạy);
+//! danh sách khách có lọc và `expand`; nhân sự nền tảng đặt cấu hình của một khách.
+//! Chạy trên cả SQLite và Postgres.
 
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

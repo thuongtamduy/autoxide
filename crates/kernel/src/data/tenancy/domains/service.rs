@@ -50,23 +50,6 @@ impl TenantDomains {
         Ok(rows.map(describe))
     }
 
-    /// Host names of tenant `tenant`'s verified domains (e.g. `shop.example`), at most 1,000 - for checking
-    /// addresses an end user's browser is sent back to (e.g. the `return_url` of a payment). Always empty in
-    /// single-tenant mode, where a tenant cannot add domains.
-    pub async fn verified_hosts(&self, tenant: &TenantContext) -> Result<Vec<String>, Error> {
-        let plane = plane(self.control());
-        let rows = plane
-            .tenant(tenant.id())
-            .read()
-            .find::<DomainRow>()
-            .filter(DomainRow::STATUS.eq(VERIFIED.to_owned()))
-            .order_asc(DomainRow::ID)
-            .limit(1000)
-            .all()
-            .await?;
-        Ok(rows.into_iter().map(|row| row.domain).collect())
-    }
-
     /// Adds domain `raw` for tenant `tenant` (status `pending`, new verification token). Resubmitting
     /// a domain the tenant already has (`pending` / `verified`) returns it unchanged. A domain another tenant
     /// has verified: `tenant_domain_taken`; another tenant merely waiting on it does not block - whoever
@@ -83,7 +66,8 @@ impl TenantDomains {
         let domain = self.checked(raw)?;
         let token = crate::secret::random_token(24)?;
         // Mọi dòng của tên miền này (mỗi khách tối đa một dòng): đã có khách xác minh thì từ chối; khách khác
-        // chỉ đang chờ thì không chặn (P-4).
+        // chỉ đang chờ thì không chặn — ai chứng minh quyền sở hữu trước thì
+        // được, nhận vơ chưa chứng minh không chặn được ai.
         let claims = self.claims(&domain).await?;
         let me = TenantKey::new(tenant.id());
         let plane = plane(self.control());

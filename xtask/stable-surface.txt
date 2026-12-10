@@ -215,9 +215,8 @@ autoxide_kernel::time::Duration
 autoxide_kernel::time::TimeZone
 autoxide_kernel::time::DateTime
 autoxide_kernel::time::Weekday
-autoxide_kernel::money::Money
-autoxide_kernel::money::Currency
-autoxide_kernel::money::CURRENCIES
+autoxide_kernel::currency::Currency
+autoxide_kernel::currency::CURRENCIES
 autoxide_kernel::secret::SecretKey
 autoxide_kernel::secret::random_token
 autoxide_kernel::secret::sha256

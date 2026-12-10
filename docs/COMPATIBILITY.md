@@ -152,7 +152,7 @@ its deprecation, and the JSON Schema of its payload (`payload`, the `data.payloa
   loses or retypes one, never makes one optional, and never gains a required one (events recorded before an
   upgrade are still delivered after it, without the new field). Receivers must ignore fields they do not know.
 - An event that has to change (another name, a field removed or retyped, another scope) is published under a
-  **new name** with a version suffix (`orders.order_placed_v2`), next to the old one. The old event is declared
+  **new name** with a version suffix (`notes.note_created_v2`), next to the old one. The old event is declared
   deprecated in the module (`EventInfo::deprecated(since, successor)`) and keeps being published, with the same
   payload, until the next major release. `docs/events.json` and `GET /api/v1/webhooks/events` show the deprecation
   and the successor; subscribe to the successor.
@@ -182,7 +182,7 @@ them like the rest of the operation:
 | `x-permissions` | The permissions that allow the call | Any change is reported for review |
 | `x-sunset` | The sunset date of a deprecated operation | — |
 
-`x-autoxide-filters` and `x-autoxide-list` repeat the query parameters (checked as parameters); `x-data-class` and
+`x-data-class` and
 `x-autoxide-untrusted` label data for people and agents and are not a contract. Changes to an experimental
 operation, tool or event are reported as warnings only.
 
@@ -254,7 +254,7 @@ more:
 | `autoxide_kernel::config` | `Setting`, `ConfigReader`, `Invalid`, `parse_in_range`, `parse_bool`, `DatabaseBackend` |
 | `autoxide_kernel::i18n` | declaring translations |
 | `autoxide_kernel::tenancy` | `TenantContext`, `TenantId`, `OrgId`, `OrgTree`, `root_of`, `TenantSeed`, `TenantSetting`, `TenantSettings`, `SettingValue`, `parsed_setting`, `migration` (upgrading a table to per-tenant keys) |
-| `autoxide_kernel::{privacy, version, time, money, secret}` | `PersonalData`, `DataProcessors` (`Processor`); ETags (`IfMatch`); `Timestamp`, `Date`, `Duration`, `TimeZone`; `Money`; `SecretKey` |
+| `autoxide_kernel::{privacy, version, time, currency, secret}` | `PersonalData`, `DataProcessors` (`Processor`); ETags (`IfMatch`); `Timestamp`, `Date`, `Duration`, `TimeZone`; `Currency`, `CURRENCIES`; `SecretKey` |
 | `autoxide_testkit` | `TestDatabase`, `TestApp`, the request builders, the fakes of stable contracts |
 | `autoxide` | `Autoxide` |
 
@@ -305,14 +305,14 @@ The public Rust API has three tiers. Only the first is covered by the rules abov
 | **Internal** | The `autoxide-host` crate: what only the `autoxide` binary uses (logging setup, the Prometheus exporter and `/metrics`, trace export, and `autoxide_host::{backup, config, module, transfer, migration, tenancy, http}`: backup and restore, the binary's log / trace configuration and generated `.env.example`, choosing the modules of a process, copying data between databases, the migration lock and rollback, managing placements and their migrations and upgrades, serving the HTTP app). The last seven are code the kernel itself also runs, kept in the kernel behind the Cargo feature `host` (`autoxide_kernel::host::…`) that only `autoxide-host` turns on (and the test kit, through the feature `testing`, for its own use) | None: modules may not depend on it or name `autoxide_kernel::host` (`cargo autoxide check`, rule `host-tier`) |
 
 The unstable tier holds the contracts of provider connectors (`sms`, `push`), features whose shape is still
-settling (`sync`, the operations helpers `find`, `suggest`, `work`, `connections`, `approvals`)
-everything of multi-tenancy outside the stable list (`unstable::tenancy`: tenant administration and statuses, `DEFAULT_TENANT`, placements, `DatabaseRegistry`, splitting and merging (`Relocation`), organization-tree settings, `SiteLinks`, sandboxes, distribution, moves, domains, sites, link tokens), of the module contract (`unstable::module`: the registry `Modules`, client-configuration sections, `navigation`), of configuration (`unstable::config`: the kernel's own `Config`, `ConfigSource`, the configuration errors and value types such as `IpRange`),
+settling (`sync`, the operations helpers `find`, `work`, `connections`, `approvals`)
+everything of multi-tenancy outside the stable list (`unstable::tenancy`: tenant administration and statuses, `DEFAULT_TENANT`, placements, `DatabaseRegistry`, splitting and merging (`Relocation`), organization-tree settings, `SiteLinks`, sandboxes, moves, domains, sites, link tokens), of the module contract (`unstable::module`: the registry `Modules`, client-configuration sections, `navigation`), of configuration (`unstable::config`: the kernel's own `Config`, `ConfigSource`, the configuration errors and value types such as `IpRange`),
 and `TenantDirectory` (the door to other tenants, see [Tenant isolation](#tenant-isolation-in-the-rust-api)), and the shared services whose shape is not settled: `accounts`, `mail`, `storage`, `provider`,
 `resource`, `entitlement`, `search`, `antispam`, `throttle`, `tokens`, `net`, `ip_hash`, `idempotency`, `upload`,
 `task`, `doctor` and the value helpers `template`, `email`,
 `phone`, `public_url` (each whole path moved, for example `autoxide_kernel::unstable::search`). Of `http`, `access` and `mcp` only the
 parts above are stable: `unstable::http` holds assembling the app (`build`, `Extras`, `AppRouter`, `lint`), cache and
-download headers, uploads, raw bodies and webhooks; `unstable::access` the permission catalog, dual control, the
+download headers, uploads, raw bodies and webhooks; `unstable::access` the permission catalog, the
 `Authenticator` a sign-in module publishes, OAuth access, step-up and sharing; `unstable::mcp`
 background tools and tool deprecations. Serving the app (`serve`, the health routes) is internal
 (`autoxide_host::http`). The data paths keep their stable part in
@@ -407,7 +407,7 @@ Running untrusted code in isolation is not supported.
 The SDKs (`sdk/typescript`, `sdk/python`) are generated from `docs/openapi.json` and carry the same
 version. They follow the REST rules: a minor release adds methods and optional fields; a method or type
 disappears only in a major release. Deprecated endpoints stay in the SDKs until their sunset date. In the
-Python SDK, the names of the types made for nested objects (e.g. `OrderShipTo`) are not stable: use the
+Python SDK, the names of the types made for nested objects (e.g. `ClientConfigResponseAuth`) are not stable: use the
 types named in `docs/openapi.json`, or none.
 
 ## What is not covered

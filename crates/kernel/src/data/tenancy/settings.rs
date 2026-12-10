@@ -15,7 +15,7 @@
 //!   the event `kernel.setting_changed` carries only the name.
 //! - Managed through `GET /api/v1/kernel/settings`, `PUT` / `DELETE /api/v1/kernel/settings/{name}`
 //!   (permission `kernel.settings.manage`) and the tool `kernel.list_settings`. Platform staff set values for
-//!   any tenant through `…/kernel/tenants/{id}/settings…` (cross-check design 2).
+//!   any tenant through `…/kernel/tenants/{id}/settings…`.
 //! - A setting can declare a checker ([`TenantSetting::checked`]): an invalid value is rejected when set (422).
 //!   Modules read with [`parsed_setting`]: a stored value that is no longer valid (a stricter checker in a new
 //!   version) logs a warning and uses the shared configuration, without breaking the request.
@@ -91,35 +91,6 @@ fn origin_of(url: &str) -> Option<&str> {
         return None;
     }
     Some(&url[..url.len() - rest.len() + host_len])
-}
-
-/// Business model of a tenant: the UI picks the setup steps and default screen accordingly.
-/// What may be used is still decided by the plan; `marketplace` also turns on the seller
-/// identity check before listing.
-pub const BUSINESS_MODEL: TenantSetting = TenantSetting::new(
-    "kernel.business_model",
-    "How this tenant does business, so interfaces show the right setup steps and screens: \
-     `independent` (one shop), `multi_store` (one business, several stores), `chain` (a parent \
-     with child tenants), `marketplace` (sellers sell on the tenant's site) or `saas` (the tenant \
-     sells software by plan). What the tenant may use still comes from its plan; `marketplace` also makes \
-     `catalog` require a verified identity of a seller before listing its goods.",
-)
-.checked(business_model);
-
-/// Values accepted by `kernel.business_model`.
-pub const BUSINESS_MODELS: [&str; 5] =
-    ["independent", "multi_store", "chain", "marketplace", "saas"];
-
-fn business_model(raw: &str) -> Result<(), FieldError> {
-    if BUSINESS_MODELS.contains(&raw.trim()) {
-        Ok(())
-    } else {
-        Err(FieldError::new(
-            "value",
-            "invalid",
-            "must be `independent`, `multi_store`, `chain`, `marketplace` or `saas`",
-        ))
-    }
 }
 
 /// Event: a tenant setting was just set or removed. Carries only the name, never the value.

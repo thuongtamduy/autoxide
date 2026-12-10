@@ -360,7 +360,8 @@ pub struct HttpConfig {
     /// Drain period before connections stop being accepted: `/health/ready` returns 503, requests are
     /// still served.
     pub drain: Duration,
-    /// Most open connections on the API port; `0`: no limit (L-10 of the 2026-11 security review).
+    /// Most open connections on the API port; `0`: no limit. Caps the memory and file descriptors a
+    /// flood of idle connections can hold.
     pub max_connections: usize,
     pub api_docs: bool,
     pub metrics: bool,

@@ -63,7 +63,6 @@ pub struct Manifest {
     pub(crate) limits: Vec<crate::entitlement::Limit>,
     pub(crate) permissions: Vec<Permission>,
     pub(crate) conflicts: Vec<crate::access::PermissionConflict>,
-    pub(crate) dual_control: Vec<crate::access::DualControl>,
     pub(crate) events: Vec<EventInfo>,
     pub(crate) resource_events: Vec<crate::resource::ResourceEvent>,
     pub(crate) schedules: Vec<crate::job::Schedule>,
@@ -102,7 +101,6 @@ impl Manifest {
             limits: Vec::new(),
             permissions: Vec::new(),
             conflicts: Vec::new(),
-            dual_control: Vec::new(),
             events: Vec::new(),
             resource_events: Vec::new(),
             schedules: Vec::new(),
@@ -345,17 +343,6 @@ impl Manifest {
         conflicts: impl IntoIterator<Item = crate::access::PermissionConflict>,
     ) -> Self {
         self.conflicts.extend(conflicts);
-        self
-    }
-
-    /// Commands that need a second person (maker-checker), named `<module>.<name>`; the module calls
-    /// `autoxide_kernel::unstable::approvals::second_person` where the command runs.
-    #[autoxide_macros::unstable_pub]
-    pub fn dual_control(
-        mut self,
-        commands: impl IntoIterator<Item = crate::access::DualControl>,
-    ) -> Self {
-        self.dual_control.extend(commands);
         self
     }
 

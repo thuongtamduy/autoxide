@@ -1,5 +1,5 @@
 //! HTTP vocabulary of the test kit: [`StatusCode`] and [`Method`]. A module's tests use these instead of the
-//! types of the `http` crate, so they do not depend on a library the kernel wraps (//! item 4): a new major version of `http` or `axum` changes the test kit, not the tests.
+//! types of the `http` crate, so they do not depend on a library the kernel wraps: a new major version of `http` or `axum` changes the test kit, not the tests.
 //!
 //! ```
 //! use autoxide_testkit::http::{Method, StatusCode};

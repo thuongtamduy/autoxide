@@ -282,7 +282,7 @@ A screen that must refresh as things happen reads the event stream (`GET /api/v1
 Server-Sent Events) with `fetch`, because the browser's `EventSource` cannot send the `Authorization`
 header. The server must set `AUTOXIDE_EVENTS_STREAM=true`, and only the events modules declare streamable
 are sent (the example names the events of the sample module `notes`). Reconnecting without losing
-events, limits and the WebSocket variant: [Receiving events in real time](realtime-events.md).
+events and limits: [Receiving events in real time](realtime-events.md).
 
 ```ts
 export const API_URL = "https://api.example.com";
@@ -301,12 +301,11 @@ for (;;) {
 ## 9. Public endpoints: language and website
 
 Public endpoints need no sign-in: in the foundation modules, the administrative units
-(`/api/v1/address/…`) and the website's profile and stores (`/api/v1/organizations/public/…`).
+(`/api/v1/address/…`).
 
 - Messages follow `Accept-Language` (`language` when you create the client): `en` by default, or `vi`.
-- `site` chooses the website (an organization unit) when your pages are not served on that website's own
-  domain; on a domain bound to a unit, the domain chooses it. `GET /api/v1/organizations/public/site`
-  answers which website a domain is (its `unit_id` is the value for `site`).
+- `site` chooses the website (an organization unit) for public endpoints of your modules that take it, when
+  your pages are not served on that website's own domain; on a domain bound to a unit, the domain chooses it.
 - Without a sign-in, the tenant comes from the domain or from the `Autoxide-Tenant` header.
 
 ## 10. Which endpoint for which task

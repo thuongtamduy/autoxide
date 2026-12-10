@@ -4,7 +4,7 @@
 const SPARE_FILES: usize = 64;
 
 // Cảnh báo khi `AUTOXIDE_HTTP_MAX_CONNECTIONS` không chặn được trước giới hạn file mở của process (`ulimit -n`): khi
-// đó hết file descriptor vẫn xảy ra trước, giới hạn của Autoxide không có tác dụng (L-10). Chỉ Linux có
+// đó hết file descriptor vẫn xảy ra trước, giới hạn của Autoxide không có tác dụng. Chỉ Linux có
 // `/proc/self/limits`; nơi khác bỏ qua.
 pub(super) fn warn_if_over_open_files(max_connections: usize) {
     // `0`: người vận hành tắt giới hạn (để reverse proxy lo) — không có gì để so.

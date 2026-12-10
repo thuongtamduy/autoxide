@@ -14,11 +14,11 @@ use uuid::Uuid;
 #[tokio::test]
 async fn yeu_cau_duyet_vao_hop_viec_va_tool_mcp() {
     TestDatabase::run(async |test| {
-        let robot = Principal::new(Uuid::from_u128(9), ["kernel.views.share".to_owned()])
+        let robot = Principal::new(Uuid::from_u128(9), ["kernel.jobs.manage".to_owned()])
             .via_api_key(Uuid::from_u128(10))
             .with_actor_kind(ActorKind::Agent);
         let app = TestApp::builder(test)
-            .user("boss", 1, &["kernel.views.share"])
+            .user("boss", 1, &["kernel.jobs.manage"])
             .user("other", 2, &[])
             .principal("robot", robot)
             .build()
@@ -58,7 +58,7 @@ async fn yeu_cau_duyet_vao_hop_viec_va_tool_mcp() {
                 Uuid::from_u128(10).into(),
                 "DELETE /api/v1/shop/things/1".into(),
                 "h".into(),
-                "[\"kernel.views.share\"]".into(),
+                "[\"kernel.jobs.manage\"]".into(),
                 "pending".into(),
                 (Timestamp::now() + SignedDuration::from_hours(1)).into(),
                 Timestamp::now().into(),
@@ -190,7 +190,7 @@ async fn insert_request(
 async fn yeu_cau_duyet_phan_trang_chi_cai_duoc_xem() {
     TestDatabase::run(async |test| {
         let app = TestApp::builder(test)
-            .user("boss", 1, &["kernel.views.share"])
+            .user("boss", 1, &["kernel.jobs.manage"])
             .user("other", 2, &[])
             .build()
             .await
@@ -198,7 +198,7 @@ async fn yeu_cau_duyet_phan_trang_chi_cai_duoc_xem() {
         let mut visible = Vec::new();
         for index in 0..7 {
             // Xen kẽ: yêu cầu cần permission `boss` có, và yêu cầu cần permission khác (của người khác).
-            visible.push(insert_request(&app, 9, "kernel.views.share", "pending").await);
+            visible.push(insert_request(&app, 9, "kernel.jobs.manage", "pending").await);
             insert_request(
                 &app,
                 8,
@@ -207,7 +207,7 @@ async fn yeu_cau_duyet_phan_trang_chi_cai_duoc_xem() {
             )
             .await;
         }
-        insert_request(&app, 9, "kernel.views.share", "rejected").await;
+        insert_request(&app, 9, "kernel.jobs.manage", "rejected").await;
         let walk = async |token: &str, query: &str| -> Vec<String> {
             let mut seen = Vec::new();
             let mut cursor: Option<String> = None;
@@ -273,15 +273,15 @@ async fn yeu_cau_duyet_phan_trang_chi_cai_duoc_xem() {
 async fn nguoi_duyet_co_permission_chua_gach_duoi_thay_yeu_cau() {
     TestDatabase::run(async |test| {
         let app = TestApp::builder(test)
-            .user("fields", 1, &["kernel.dual_control.manage"])
+            .user("fields", 1, &["kernel.user_flags.manage"])
             .build()
             .await
             .unwrap();
         let mut visible = Vec::new();
         for _ in 0..3 {
-            visible.push(insert_request(&app, 9, "kernel.dual_control.manage", "pending").await);
+            visible.push(insert_request(&app, 9, "kernel.user_flags.manage", "pending").await);
         }
-        insert_request(&app, 9, "kernel.dualXcontrol.manage", "pending").await;
+        insert_request(&app, 9, "kernel.userXflags.manage", "pending").await;
         visible.reverse();
         let page = app
             .get("/api/v1/kernel/approvals?status=pending&count=true")
@@ -313,7 +313,7 @@ async fn lenh_khong_permission_do_chinh_chu_duyet() {
             .with_actor_kind(ActorKind::Agent);
         let app = TestApp::builder(test)
             .user("owner", 1, &[])
-            .user("other", 2, &["kernel.views.share"])
+            .user("other", 2, &["kernel.jobs.manage"])
             .principal("robot", robot)
             .build()
             .await
@@ -595,7 +595,7 @@ async fn duyet_lenh_rui_ro_cao_doi_xac_nhan_lai() {
         };
         let rule = Principal::new(Uuid::from_u128(1), [MOVE.to_owned()])
             .with_access(AccessPath::Automation(Uuid::now_v7()));
-        const SHARE: &str = "kernel.views.share";
+        const SHARE: &str = "kernel.jobs.manage";
         let old = StepUp::new(Some(Timestamp::now() - SignedDuration::from_mins(20)), window);
         let sharer = |step_up: StepUp| {
             Principal::new(Uuid::from_u128(2), [SHARE.to_owned()]).with_step_up(step_up)
@@ -667,16 +667,16 @@ async fn duyet_lenh_rui_ro_cao_doi_xac_nhan_lai() {
 }
 
 /// Hộp việc của người duyệt lọc trong SQL: 510 yêu cầu mới hơn mà họ không quyết được (vd một agent lặp mãi một lệnh
-/// cần permission khác) không che yêu cầu cũ hơn mà họ quyết được (rà core K4 vòng 2 — trước đây đọc 500 dòng mới
+/// cần permission khác) không che yêu cầu cũ hơn mà họ quyết được (trước đây đọc 500 dòng mới
 /// nhất của khách rồi mới lọc trong bộ nhớ).
 #[tokio::test]
 async fn yeu_cau_moi_khong_quyet_duoc_khong_che_hop_viec() {
     TestDatabase::run(async |test| {
         let app =
-            TestApp::builder(test).user("boss", 1, &["kernel.views.share"]).build().await.unwrap();
-        let mine = insert_request(&app, 9, "kernel.views.share", "pending").await;
+            TestApp::builder(test).user("boss", 1, &["kernel.jobs.manage"]).build().await.unwrap();
+        let mine = insert_request(&app, 9, "kernel.jobs.manage", "pending").await;
         for _ in 0..510 {
-            insert_request(&app, 8, "kernel.dual_control.manage", "pending").await;
+            insert_request(&app, 8, "kernel.user_flags.manage", "pending").await;
         }
         let work = app.get("/api/v1/kernel/work").token("boss").send().await.unwrap().json();
         let keys: Vec<&str> = work["data"]["items"]

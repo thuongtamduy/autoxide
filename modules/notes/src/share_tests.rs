@@ -477,7 +477,7 @@ async fn key_chi_ban_ghi_dong_o_moi_duong_khac() {
 }
 
 /// Danh sách bằng đúng tập ghi chú mở được, với chia sẻ sinh ngẫu nhiên (người, role, nút; `viewer` / `editor`),
-/// người theo nhánh, người chỉ-của-mình, key gắn nút A và key chỉ bản ghi đã chọn (P2 cho chia sẻ).
+/// người theo nhánh, người chỉ-của-mình, key gắn nút A và key chỉ bản ghi đã chọn.
 #[tokio::test]
 async fn danh_sach_khop_kiem_tung_ban_ghi_voi_chia_se_ngau_nhien() {
     TestDatabase::run(async |test| {

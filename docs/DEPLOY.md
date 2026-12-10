@@ -616,7 +616,7 @@ bounce webhooks of mail providers, are not read yet.
 
 ## A CDN in front of Autoxide
 
-Public reads (`/api/v1/address/…`, `/api/v1/organizations/public/…`, and those of your modules that use the
+Public reads (`/api/v1/address/…`, and those of your modules that use the
 kernel's public cache) answer with
 `Cache-Control: public, max-age=0, s-maxage=60, stale-while-revalidate=300`, an `ETag` and
 `Vary: Accept-Language, Accept-Encoding, Origin, autoxide-tenant`. A CDN (Cloudflare, CloudFront, Fastly…) keeps
@@ -978,12 +978,6 @@ after it, the tenant works from the new placement and only the old copy waits to
 - `GET /api/v1/kernel/tenants/{id}/moves/{move_id}` shows the `state` of the move and the `error`
   that stopped it. A move started over the API is retried by its job; starting another run while
   one is running answers `tenant_move_running`.
-
-**Data residency.** Record where each placement's servers are with `autoxide placement country
-<name> VN` (`-` for unknown; `autoxide placement list` shows it). The kernel keeps, per tenant, the
-country where its data must stay; a tenant with such a requirement cannot move to a placement in another
-country or of unknown country: the move answers `tenant_residency_violation`. The core has no endpoint to
-set the requirement any more (it belonged to the removed `compliance` module).
 
 ## Splitting a branch into its own tenant, and merging tenants
 
@@ -1742,5 +1736,4 @@ back across them is the backup taken before the upgrade.
 - [ ] SMTP configured, so password reset and email verification work
 - [ ] Backups taken on a schedule and copied to another machine; a restore tried once
 - [ ] `/health/ready` watched by your monitoring
-- [ ] Placement countries recorded (`autoxide placement country`) when tenants must keep data in Vietnam,
-      and `incident.alert_emails` set for the 72-hour breach reminders
+- [ ] `incident.alert_emails` set for the 72-hour breach reminders
