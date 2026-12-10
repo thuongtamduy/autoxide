@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Kiểm DCO (Developer Certificate of Origin, file `DCO` ở gốc repo): mỗi commit trong khoảng BASE..HEAD của một pull
+# Kiểm DCO (Developer Certificate of Origin, file `docs/DCO`): mỗi commit trong khoảng BASE..HEAD của một pull
 # request phải có dòng `Signed-off-by: Tên <email>` (git commit -s). Bỏ qua commit merge.
 # Miễn theo NGƯỜI MỞ PR, không theo email commit (email commit ai cũng đặt được): nếu login của người mở PR (GitHub xác thực)
 # là người duy trì — có `@login` trong `.github/CODEOWNERS` của nhánh base — thì cả PR được miễn: người duy trì là bên cấp license và chịu

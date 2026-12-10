@@ -11,7 +11,7 @@ mà gửi quảng cáo thì cần sổ đồng ý riêng và phải theo luật 
 
 ## Loại và nhóm
 
-Mỗi thông báo thuộc một **loại** do module khai, vd `notifications.platform_notice` hay, trong module của bạn, `orders.order_shipped`. Một loại có:
+Mỗi thông báo thuộc một **loại** do module khai, vd `notifications.platform_notice` hay, trong module của bạn, `notes.note_shared`. Một loại có:
 
 | Trường | Nghĩa |
 |---|---|
@@ -80,8 +80,6 @@ Firebase Cloud Messaging và Apple Push Notification service cần khoá của n
 - `PATCH /me/inbox/{id}` với `{"done": true}` đánh dấu xong (kèm đã đọc): tin rời hộp thư chính và số chưa
   đọc, bị xoá sau 90 ngày. `{"saved": true}` giữ tin tới khi bỏ lưu, vượt mọi hạn lưu. `{"done": false}` đưa
   tin trở lại. `{"read": false}` đánh dấu lại là chưa đọc, `{"read": true}` là đã đọc.
-- Bộ lọc đã lưu là saved view của kernel: `POST /api/v1/me/views` với resource
-  `notifications.list_my_notifications` và các tham số lọc.
 - Mỗi loại thông báo đi kênh nào là phần tuỳ chọn bên dưới.
 - `GET /me/preferences` liệt kê mọi loại với từng kênh bật hay tắt; `PUT /me/preferences` nhận
   `{"items": [{"target": "category:transactional", "channel": "email", "enabled": false}]}`. Đích là
@@ -162,32 +160,32 @@ Module của bạn khởi động sau `notifications` (module chính thức kh�
 ```rust
 use autoxide_notifications::api::{Category, Channel, Notification, NotificationKind, NotificationTemplate, Notifier, Recipient};
 
-const SHIPPED: NotificationKind = NotificationKind::new(
+const SHARED: NotificationKind = NotificationKind::new(
     Category::Transactional,
     &[Channel::Email, Channel::InApp],
     NotificationTemplate::new(
-        "orders.order_shipped",
-        "Order {code} is on its way",
-        "Your order {code} was handed to the carrier.",
-        "Order {code} shipped",
+        "notes.note_shared",
+        "A note was shared with you",
+        "{name} shared the note {title} with you.",
+        "Note {title} shared",
     ),
 );
 
 // Trong Module::start:
 let notifier = context.require::<dyn Notifier>().ok();
 if let Some(notifier) = &notifier {
-    notifier.declare(SHIPPED)?;
+    notifier.declare(SHARED)?;
 }
 
 // Trong handler event hay job:
-let notification = Notification::new(SHIPPED.key(), Recipient::User(user_id), json!({"code": code}), event.id.to_string())
-    .link(format!("/orders/{id}"));
+let notification = Notification::new(SHARED.key(), Recipient::User(user_id), json!({"name": name, "title": title}), event.id.to_string())
+    .link(format!("/notes/{id}"));
 // Tuỳ chọn: vì sao người nhận nhận tin (mặc định suy từ nhóm và người nhận).
 // let notification = notification.reason(Reason::Assigned);
 notifier.notify(tenant_id, notification).await?;
 ```
 
-Thêm `orders.order_shipped.title`, `.body` và `.short` vào `locales/vi.json` của module (`cargo xtask
+Thêm `notes.note_shared.title`, `.body` và `.short` vào `locales/vi.json` của module (`cargo xtask
 check` đòi đủ).
 
 ## Cấu hình

@@ -713,7 +713,7 @@ mod tests {
         );
     }
 
-    // Dòng gợi ý bật lại phải là một lựa chọn HỢP LỆ (kiểm độc lập #681, điểm 7): `-tên` của module mà module sắp
+    // Dòng gợi ý bật lại phải là một lựa chọn HỢP LỆ (phát hiện khi kiểm độc lập): `-tên` của module mà module sắp
     // bật cần (kể cả gián tiếp) cũng được gỡ, nếu không lựa chọn bị từ chối vì bật module mà tắt phụ thuộc của nó.
     #[test]
     fn dong_goi_y_bat_lai_go_ca_phu_thuoc_dang_bi_tat() {

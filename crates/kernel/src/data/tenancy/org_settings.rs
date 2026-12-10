@@ -83,9 +83,8 @@ impl OrgSetting {
 
     /// Changing (or deleting) the setting — directly, or by moving a unit so it inherits another value — also needs
     /// `permission` at the node, besides the permission of the service that stores settings: for a setting that is
-    /// part of a control the module guards with its own permission (e.g. the cash difference above which a second
-    /// person approves a shift close needs the permission of that second person, not merely the right to edit
-    /// settings). Startup fails when no module declares `permission` (`Manifest::permissions`).
+    /// part of a control the module guards with its own permission (e.g. a limit that decides when a review is needed
+    /// needs the reviewer's permission, not merely the right to edit settings). Startup fails when no module declares `permission` (`Manifest::permissions`).
     pub const fn guarded_by(mut self, permission: &'static crate::access::Permission) -> Self {
         self.guard = Some(permission);
         self

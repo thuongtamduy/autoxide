@@ -156,11 +156,11 @@ type ActivationRuleResponse {
 }
 
 """
-One line of a record's activity: a note, or an event recorded about it.
+One line of a record's activity: an event recorded about it.
 """
 type ActivityItem {
 	"""
-	With `event`: its name, e.g. `content.entry_published`.
+	The event's name, e.g. `organizations.unit_created`.
 	"""
 	action: String
 	actor_id: ID
@@ -168,16 +168,7 @@ type ActivityItem {
 	at: String
 	id: ID
 	"""
-	`note` or `event`.
-	"""
-	kind: String
-	"""
-	With `note`: users it mentions.
-	"""
-	mentions: [ID]
-	"""
-	With `event`: what happened, in the language of `Accept-Language`, when the event has a
-	readable sentence; with `note`: the note.
+	What happened, in the language of `Accept-Language`, when the event has a readable sentence.
 	"""
 	text: String
 }
@@ -961,35 +952,6 @@ type BounceStatsResponse {
 	Addresses whose mail is suppressed.
 	"""
 	suppressed: Int64
-}
-
-"""
-The brand of a website, inherited down the organization tree.
-"""
-type BrandResponse {
-	email: String
-	"""
-	Site icon (favicon): a public media item.
-	"""
-	icon_media_id: ID
-	"""
-	Logo: the id of a public image kept by the module that stores pictures.
-	"""
-	logo_media_id: ID
-	"""
-	Brand name (setting `organizations.brand_name`, else the unit's display name).
-	"""
-	name: String
-	phone: String
-	social_links: [BrandResponseSocialLinksItem]
-}
-
-"""
-A social profile of the brand.
-"""
-type BrandResponseSocialLinksItem {
-	network: String
-	url: String
 }
 
 """
@@ -2084,57 +2046,6 @@ type DeliveryResponseEdge {
 }
 
 """
-A dual-control command and its thresholds.
-"""
-type DualControlView {
-	"""
-	`true`: only amounts at or above the threshold of their currency need a second person (none set: one person
-	is enough). `false`: every run needs a second person.
-	"""
-	above_threshold: Boolean
-	"""
-	The permission of the second person.
-	"""
-	approver: String
-	"""
-	The command, e.g. `orders.refund`.
-	"""
-	command: String
-	"""
-	What it does.
-	"""
-	description: String
-	"""
-	Every threshold set, newest effective date first per currency (including ones taking effect later).
-	"""
-	thresholds: [ThresholdView]
-}
-
-"""
-One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
-"""
-type DualControlViewConnection {
-	edges: [DualControlViewEdge!]!
-	nodes: [DualControlView]!
-	pageInfo: PageInfo!
-	"""
-	Items matching the filters over all pages: only on the first page with `count: true`.
-	"""
-	totalCount: Int64
-}
-
-"""
-One item of a page, with where to continue after it.
-"""
-type DualControlViewEdge {
-	node: DualControlView
-	"""
-	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
-	"""
-	cursor: String
-}
-
-"""
 The token from the mail sent to the old address after an email change.
 """
 input EmailChangeReportInput {
@@ -3007,7 +2918,7 @@ type LoggedRequest {
 	method: String
 	"""
 	The route template (no real ids), e.g. `/api/v1/auth/users/{id}`, or
-	`mcp:<tool>` for a tool call, e.g. `mcp:content.publish_entry`.
+	`mcp:<tool>` for a tool call, e.g. `mcp:notes.create_note`.
 	"""
 	path: String
 	"""
@@ -5977,29 +5888,6 @@ type Mutation {
 		idempotency_key: String!,		input: NewPlanInput!
 	): Plan
 	"""
-	Write a note on a record.
-	
-	Requires being able to read the record. An internal note, seen by everyone who can read the
-	record; `mentions` notify users (each must be able to read the record), through the event
-	`kernel.record_note_added`.
-	
-	REST: `POST /api/v1/kernel/records/{kind}/{id}/notes`.
-	"""
-	kernel_create_record_note(
-		"""
-		Type of the record, e.g. `content.entry`.
-		"""
-		kind: String!,
-		"""
-		Id of the record.
-		"""
-		id: String!,
-		"""
-		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
-		"""
-		idempotency_key: String!,		input: NewRecordNoteInput!
-	): RecordNote
-	"""
 	Share a record.
 	
 	Gives a person, everyone holding a role, or everyone whose membership is at an organization unit a relation
@@ -6101,37 +5989,6 @@ type Mutation {
 		Id or code of the plan.
 		"""
 		plan: String!,
-		"""
-		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
-		"""
-		idempotency_key: String,
-		"""
-		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
-		"""
-		approval: ID
-	): Boolean
-	"""
-	Delete your note on a record.
-	
-	Only the note's author, who must still be able to read the record.
-	
-	An AI agent's call waits for a person's approval (202, see `x-approval`).
-	
-	REST: `DELETE /api/v1/kernel/records/{kind}/{id}/notes/{note_id}`.
-	"""
-	kernel_delete_record_note(
-		"""
-		Type of the record, e.g. `content.entry`.
-		"""
-		kind: String!,
-		"""
-		Id of the record.
-		"""
-		id: String!,
-		"""
-		Id of the note.
-		"""
-		note_id: ID!,
 		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
@@ -6458,25 +6315,6 @@ type Mutation {
 		idempotency_key: String!
 	): JobRunView
 	"""
-	Set the threshold of a dual-control command for a currency.
-	
-	Requires `kernel.settings.manage` and a recent confirmation of who you are (step-up). The new value takes effect
-	at `effective_from` (a raise needs `effective_from` at least 24 hours ahead, otherwise 422); earlier values stay for the past. The
-	change is kept with its author and records the event `kernel.dual_control_threshold_set` (audit).
-	
-	REST: `PUT /api/v1/kernel/dual-control/thresholds`. Permission: `kernel.settings.manage`.
-	"""
-	kernel_set_dual_control_threshold(
-		"""
-		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
-		"""
-		idempotency_key: String,
-		"""
-		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
-		"""
-		approval: ID,		input: ThresholdRequestInput!
-	): DualControlView
-	"""
 	Set a setting of a tenant (platform staff).
 	
 	Requires `kernel.tenants.manage` and an account of the platform tenant. Like
@@ -6782,25 +6620,6 @@ type Mutation {
 		idempotency_key: String!,		input: SuppressRequestInput!
 	): BounceResponse
 	"""
-	Assign a piece of work.
-	
-	Any signed-in user who sees the work's source. Assigns the work to `user_id`, who must see the
-	source too (else 422); `null` removes the assignment. Everyone who sees the work sees who it is
-	assigned to (`assignee_id` in `GET /api/v1/kernel/work`).
-	
-	REST: `POST /api/v1/me/work/{key}/assign`.
-	"""
-	me_assign_work(
-		"""
-		Key of the work, `<source>:<record id>`.
-		"""
-		key: String!,
-		"""
-		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
-		"""
-		idempotency_key: String!,		input: WorkAssignRequestInput!
-	): WorkStateView
-	"""
 	Ask what you may do, and why not.
 	
 	Any signed-in user. For each `{permission, org_id, feature?, limit?}` (up to 50), says whether
@@ -6819,36 +6638,6 @@ type Mutation {
 		idempotency_key: String!,		input: CanRequestInput!
 	): [CanAnswer]
 	"""
-	Pin a screen or a record.
-	
-	Requires signing in, no permission. Pinning a target already pinned returns that pin with
-	`200`, so sending it again is safe. A user keeps at most 20 pins per tenant. Opening a pinned
-	record still goes through the record's own permission check.
-	
-	REST: `POST /api/v1/me/pins`.
-	"""
-	me_create_my_pin(
-		"""
-		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
-		"""
-		idempotency_key: String!,		input: PinInputInput!
-	): Pin
-	"""
-	Save a list view.
-	
-	Any signed-in user for a `personal` view; `kernel.views.share` at `org_id` (or the tenant) for a
-	`node` or `tenant` view. `params` must be parameters of the list, each with a value it accepts
-	(see `x-autoxide-filters` on the list's endpoint); every problem is listed at once.
-	
-	REST: `POST /api/v1/me/views`.
-	"""
-	me_create_view(
-		"""
-		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
-		"""
-		idempotency_key: String!,		input: NewViewInput!
-	): SavedView
-	"""
 	Delete one of my interface flags.
 	
 	Requires signing in, no permission. Deleting a flag that does not exist changes nothing.
@@ -6866,53 +6655,6 @@ type Mutation {
 		idempotency_key: String
 	): Boolean
 	"""
-	Unpin.
-	
-	Requires signing in, no permission; only the caller's own pins.
-	
-	REST: `DELETE /api/v1/me/pins/{id}`.
-	"""
-	me_delete_my_pin(
-		"""
-		Id of the pin.
-		"""
-		id: ID!,
-		"""
-		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
-		"""
-		idempotency_key: String
-	): Boolean
-	"""
-	Delete a saved view.
-	
-	Your own personal view, or a shared view with `kernel.views.share` at its unit.
-	
-	REST: `DELETE /api/v1/me/views/{id}`.
-	"""
-	me_delete_view(
-		"""
-		Id of the view.
-		"""
-		id: ID!,
-		"""
-		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
-		"""
-		idempotency_key: String
-	): Boolean
-	"""
-	Reorder my pins.
-	
-	Requires signing in, no permission. Send the ids of all of your pins in the wanted order.
-	
-	REST: `PUT /api/v1/me/pins/order`.
-	"""
-	me_reorder_my_pins(
-		"""
-		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
-		"""
-		idempotency_key: String,		input: PinOrderInput!
-	): [Pin]
-	"""
 	Set one of my interface flags.
 	
 	Requires signing in, no permission. Creates the flag or replaces its value: sending it again
@@ -6922,7 +6664,7 @@ type Mutation {
 	"""
 	me_set_my_flag(
 		"""
-		Lower-case letters, digits, `.`, `_` and `-`, up to 100 characters, e.g. `hint.saved_views`.
+		Lower-case letters, digits, `.`, `_` and `-`, up to 100 characters, e.g. `hint.welcome`.
 		"""
 		key: String!,
 		"""
@@ -6930,60 +6672,6 @@ type Mutation {
 		"""
 		idempotency_key: String,		input: UserFlagValueInput!
 	): UserFlag
-	"""
-	Snooze a piece of work.
-	
-	Any signed-in user who sees the work's source. Hides the work (key `<source>:<record id>` from
-	`GET /api/v1/kernel/work`) from your inbox until `until`; others still see it. Snoozing again
-	moves the time.
-	
-	REST: `POST /api/v1/me/work/{key}/snooze`.
-	"""
-	me_snooze_work(
-		"""
-		Key of the work, `<source>:<record id>`.
-		"""
-		key: String!,
-		"""
-		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
-		"""
-		idempotency_key: String!,		input: WorkSnoozeRequestInput!
-	): WorkStateView
-	"""
-	Stop snoozing a piece of work.
-	
-	Any signed-in user. Shows the work in your inbox again; answers 204 even when it was not
-	snoozed.
-	
-	REST: `DELETE /api/v1/me/work/{key}/snooze`.
-	"""
-	me_unsnooze_work(
-		"""
-		Key of the work, `<source>:<record id>`.
-		"""
-		key: String!,
-		"""
-		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
-		"""
-		idempotency_key: String
-	): Boolean
-	"""
-	Change a saved view.
-	
-	Your own personal view, or a shared view with `kernel.views.share` at its unit.
-	
-	REST: `PATCH /api/v1/me/views/{id}`.
-	"""
-	me_update_view(
-		"""
-		Id of the view.
-		"""
-		id: ID!,
-		"""
-		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
-		"""
-		idempotency_key: String,		input: ViewChangesInput!
-	): SavedView
 	"""
 	Register this mobile device for push notifications.
 	
@@ -7641,24 +7329,6 @@ type Mutation {
 		idempotency_key: String,		input: UpdateGroupRequestInput!
 	): GroupResponse
 	"""
-	Change the public profile of an organization unit.
-	
-	Requires `organizations.profile.manage` covering the unit; the unit must be active. Websites
-	see the change at once (`GET /api/v1/organizations/public/stores`).
-	
-	REST: `PATCH /api/v1/organizations/units/{id}/public-profile`. Permission: `organizations.profile.manage`.
-	"""
-	organizations_update_unit_public_profile(
-		"""
-		Id of the unit.
-		"""
-		id: ID!,
-		"""
-		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
-		"""
-		idempotency_key: String,		input: PublicProfileRequestInput!
-	): PublicProfileResponse
-	"""
 	Rename a unit type or change its description.
 	
 	Requires `organizations.types.manage`.
@@ -8187,7 +7857,7 @@ type NavItemView {
 	"""
 	counter: String
 	"""
-	Stable key of the screen, e.g. `content.entries`.
+	Stable key of the screen, e.g. `notes.notes`.
 	"""
 	id: String
 	label: String
@@ -8245,20 +7915,6 @@ input NewPlanInput {
 }
 
 """
-A note to write.
-"""
-input NewRecordNoteInput {
-	"""
-	1 to 5000 characters.
-	"""
-	body: String!
-	"""
-	Up to 20 users to notify; each must be able to read the record.
-	"""
-	mentions: [ID]
-}
-
-"""
 A new sandbox.
 """
 input NewSandboxInput {
@@ -8307,34 +7963,6 @@ input NewTenantInput {
 	1 to 63 lower-case letters, digits and `-`, not starting or ending with `-`.
 	"""
 	slug: String!
-}
-
-"""
-A view to save.
-"""
-input NewViewInput {
-	columns: [String]
-	density: String
-	group_by: String
-	"""
-	1 to 100 characters.
-	"""
-	name: String!
-	org_id: ID
-	"""
-	Query parameters of the list; each is checked against `x-autoxide-filters` and the
-	parameters of the endpoint.
-	"""
-	params: JSON
-	"""
-	The list, as `x-autoxide-list` of its endpoint.
-	"""
-	resource: String!
-	"""
-	`personal` (the default), `node` (needs `org_id`) or `tenant`; the last two need
-	`kernel.views.share`.
-	"""
-	scope: String
 }
 
 """
@@ -9518,86 +9146,6 @@ type PermissionResponseEdge {
 }
 
 """
-A shortcut the signed-in user pinned: a screen of the navigation or a record.
-"""
-type Pin {
-	created_at: String
-	id: ID
-	"""
-	`navigation` (a screen) or `record`.
-	"""
-	kind: String
-	"""
-	The screen's label in the language of `Accept-Language`, or the label sent when pinning
-	a record.
-	"""
-	label: String
-	"""
-	Display order, smallest first.
-	"""
-	position: Int
-	"""
-	The screen id from `GET /api/v1/kernel/navigation` (e.g. `content.entries`), or
-	`<record kind>:<id>` for a record (e.g. `content.entry:0190…`).
-	"""
-	target: String
-}
-
-"""
-One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
-"""
-type PinConnection {
-	edges: [PinEdge!]!
-	nodes: [Pin]!
-	pageInfo: PageInfo!
-	"""
-	Items matching the filters over all pages: only on the first page with `count: true`.
-	"""
-	totalCount: Int64
-}
-
-"""
-One item of a page, with where to continue after it.
-"""
-type PinEdge {
-	node: Pin
-	"""
-	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
-	"""
-	cursor: String
-}
-
-"""
-What to pin.
-"""
-input PinInputInput {
-	"""
-	`navigation` or `record`.
-	"""
-	kind: String!
-	"""
-	Required for `record` (1 to 200 characters, e.g. the record's title); ignored for
-	`navigation`, whose label comes from the navigation.
-	"""
-	label: String
-	"""
-	For `navigation`, a screen id from `GET /api/v1/kernel/navigation`; for `record`,
-	`<record kind>:<id>`.
-	"""
-	target: String!
-}
-
-"""
-The new order of all my pins.
-"""
-input PinOrderInput {
-	"""
-	Ids of every pin of the caller, in the wanted order.
-	"""
-	ids: [ID]!
-}
-
-"""
 Where tenants' data is kept: one database. Connection URLs are never shown.
 """
 type Placement {
@@ -9605,11 +9153,6 @@ type Placement {
 	`sqlite` or `postgres`.
 	"""
 	backend: String
-	"""
-	Country of the servers (ISO 3166-1 alpha-2), for tenants that must keep their data in one
-	country; `null` when unknown. Set with `autoxide placement country`.
-	"""
-	country_code: String
 	created_at: String
 	id: ID
 	"""
@@ -9982,170 +9525,6 @@ type ProviderResponseEdge {
 	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
 	"""
 	cursor: String
-}
-
-"""
-Changes to a public profile. Omitted fields stay as they are; `null` clears.
-"""
-input PublicProfileRequestInput {
-	address: AddressInputInput
-	cover_media_id: ID
-	"""
-	1 to 200 characters; `null` goes back to the unit's name.
-	"""
-	display_name: String
-	"""
-	Replaces every range.
-	"""
-	opening_hours: [PublicProfileRequestOpeningHoursInputItem]
-	pickup: Boolean
-	position: Int
-	public: Boolean
-	"""
-	Replaces every special day.
-	"""
-	special_days: [PublicProfileRequestSpecialDaysInputItem]
-}
-
-"""
-Opening hours on one day of the week; a day can have several ranges.
-"""
-input PublicProfileRequestOpeningHoursInputItem {
-	"""
-	Local time `HH:MM`, after `opens`.
-	"""
-	closes: String!
-	"""
-	ISO day of the week: 1 Monday … 7 Sunday.
-	"""
-	day: Int!
-	"""
-	Local time `HH:MM` (the unit's time zone, setting `organizations.timezone`).
-	"""
-	opens: String!
-}
-
-"""
-A day with other hours than usual (holiday, event).
-"""
-input PublicProfileRequestSpecialDaysInputItem {
-	"""
-	Closed all day.
-	"""
-	closed: Boolean
-	closes: String
-	"""
-	`YYYY-MM-DD`.
-	"""
-	date: String!
-	"""
-	Shown to visitors, up to 200 characters.
-	"""
-	note: String
-	"""
-	When open: local time `HH:MM`.
-	"""
-	opens: String
-}
-
-"""
-The public profile of an organization unit, as websites show it.
-"""
-type PublicProfileResponse {
-	address: Address
-	"""
-	Cover image (id in the `media` library).
-	"""
-	cover_media_id: ID
-	"""
-	Name shown to visitors; defaults to the unit's name.
-	"""
-	display_name: String
-	opening_hours: [PublicProfileResponseOpeningHoursItem]
-	"""
-	Customers can pick up orders here.
-	"""
-	pickup: Boolean
-	"""
-	Order among the public units (smaller first).
-	"""
-	position: Int
-	"""
-	Shown on websites (`GET /api/v1/organizations/public/stores`).
-	"""
-	public: Boolean
-	special_days: [PublicProfileResponseSpecialDaysItem]
-	unit_id: ID
-	unit_type: String
-	"""
-	`null` until the profile is first saved.
-	"""
-	updated_at: String
-}
-
-"""
-One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
-"""
-type PublicProfileResponseConnection {
-	edges: [PublicProfileResponseEdge!]!
-	nodes: [PublicProfileResponse]!
-	pageInfo: PageInfo!
-	"""
-	Items matching the filters over all pages: only on the first page with `count: true`.
-	"""
-	totalCount: Int64
-}
-
-"""
-One item of a page, with where to continue after it.
-"""
-type PublicProfileResponseEdge {
-	node: PublicProfileResponse
-	"""
-	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
-	"""
-	cursor: String
-}
-
-"""
-Opening hours on one day of the week; a day can have several ranges.
-"""
-type PublicProfileResponseOpeningHoursItem {
-	"""
-	Local time `HH:MM`, after `opens`.
-	"""
-	closes: String
-	"""
-	ISO day of the week: 1 Monday … 7 Sunday.
-	"""
-	day: Int
-	"""
-	Local time `HH:MM` (the unit's time zone, setting `organizations.timezone`).
-	"""
-	opens: String
-}
-
-"""
-A day with other hours than usual (holiday, event).
-"""
-type PublicProfileResponseSpecialDaysItem {
-	"""
-	Closed all day.
-	"""
-	closed: Boolean
-	closes: String
-	"""
-	`YYYY-MM-DD`.
-	"""
-	date: String
-	"""
-	Shown to visitors, up to 200 characters.
-	"""
-	note: String
-	"""
-	When open: local time `HH:MM`.
-	"""
-	opens: String
 }
 
 """
@@ -11851,15 +11230,7 @@ type Query {
 		"""
 		At most this many items, 1 to 200. Defaults to 50.
 		"""
-		limit: Int,
-		"""
-		`me`: only work assigned to you; `nobody`: only work assigned to no one.
-		"""
-		assigned: String,
-		"""
-		`true`: also the work you snoozed (with `snoozed_until`).
-		"""
-		include_snoozed: Boolean
+		limit: Int
 	): WorkCounts
 	"""
 	Find records across modules.
@@ -12028,15 +11399,15 @@ type Query {
 	"""
 	Get the activity of a record.
 	
-	Requires being able to read the record. Its internal notes and the events recorded about it
-	(when the program keeps an audit log), by when each was recorded (its ID): newest first unless
-	`order=asc`; paged with `limit` / `cursor`.
+	Requires being able to read the record. The events recorded about it (when the program keeps an
+	audit log), by when each was recorded (its ID): newest first unless `order=asc`; paged with
+	`limit` / `cursor`; empty when the program keeps no audit log.
 	
 	REST: `GET /api/v1/kernel/records/{kind}/{id}/activity`.
 	"""
 	kernel_get_record_activity(
 		"""
-		Type of the record, e.g. `content.entry`.
+		Type of the record, e.g. `notes.note`.
 		"""
 		kind: String!,
 		"""
@@ -12151,40 +11522,6 @@ type Query {
 		id: String!
 	): TenantPlanStatus
 	"""
-	List what is new in this server.
-	
-	No sign-in needed. The changes of each version of the server that is running, newest first,
-	from its changelog (in English): what was added, changed, fixed… With `since` (e.g. the last
-	version a user saw), only the newer versions; `unreleased` lists changes in this build that
-	have no version number yet. All modules share the server's version. Newest first
-	(`order=desc` gives the oldest first); paged with `limit` / `cursor`.
-	
-	REST: `GET /api/v1/kernel/whats-new`.
-	"""
-	kernel_get_whats_new(
-		"""
-		Only versions newer than this one (e.g. the last version a user saw), and `unreleased`.
-		Omitted: every version (send `limit=5` for the five newest).
-		"""
-		since: String,
-		"""
-		How many items to return (the REST `limit`).
-		"""
-		first: Int,
-		"""
-		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
-		"""
-		after: String,
-		"""
-		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.
-		"""
-		order: String,
-		"""
-		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
-		"""
-		count: Boolean
-	): ReleaseConnection
-	"""
 	List approval requests.
 	
 	Any signed-in user: the requests of your own agents, and those you may decide (a person holding
@@ -12246,31 +11583,6 @@ type Query {
 		"""
 		count: Boolean
 	): ConnectionWebhookConnection
-	"""
-	List the commands that need a second person, with their thresholds.
-	
-	Requires `kernel.settings.manage`. In command-name order (`order=desc` reverses it).
-	
-	REST: `GET /api/v1/kernel/dual-control`. Permission: `kernel.settings.manage`.
-	"""
-	kernel_list_dual_control(
-		"""
-		How many items to return (the REST `limit`).
-		"""
-		first: Int,
-		"""
-		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
-		"""
-		after: String,
-		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
-		"""
-		order: String,
-		"""
-		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
-		"""
-		count: Boolean
-	): DualControlViewConnection
 	"""
 	List background jobs.
 	
@@ -12342,7 +11654,7 @@ type Query {
 		"""
 		api_key_id: ID,
 		"""
-		Only calls to exactly this route template or tool, e.g. `mcp:content.publish_entry`.
+		Only calls to exactly this route template or tool, e.g. `mcp:notes.create_note`.
 		"""
 		path: String,
 		"""
@@ -12496,7 +11808,7 @@ type Query {
 	"""
 	kernel_list_record_events(
 		"""
-		The record, as `<kind>:<id>`, e.g. `content.entry:0190…`.
+		The record, as `<kind>:<id>`, e.g. `notes.note:0190…`.
 		"""
 		object: String!,
 		"""
@@ -12517,44 +11829,10 @@ type Query {
 		count: Boolean
 	): RecordEventConnection
 	"""
-	List the notes of a record.
-	
-	Requires being able to read the record (`<module>.read` of the module that owns `kind`, across
-	the whole tenant). Newest first unless `order=asc`; paged with `limit` / `cursor`.
-	
-	REST: `GET /api/v1/kernel/records/{kind}/{id}/notes`.
-	"""
-	kernel_list_record_notes(
-		"""
-		Type of the record, e.g. `content.entry`.
-		"""
-		kind: String!,
-		"""
-		Id of the record.
-		"""
-		id: String!,
-		"""
-		How many items to return (the REST `limit`).
-		"""
-		first: Int,
-		"""
-		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
-		"""
-		after: String,
-		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
-		"""
-		order: String,
-		"""
-		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
-		"""
-		count: Boolean
-	): RecordNoteConnection
-	"""
-	List the types of record that menus, embeds and notes can point to.
+	List the types of record that menus and embeds can point to.
 	
 	Any signed-in user; only the types of modules whose `<module>.read` you hold across the whole
-	tenant (the types whose notes you can open). To find records of
+	tenant (the types whose activity you can open). To find records of
 	a type, use `GET /api/v1/kernel/find?q=…` with the operator `is:<type>`. By name (`order=desc`
 	reverses it); paged with `limit` / `cursor`.
 	
@@ -12941,15 +12219,7 @@ type Query {
 		"""
 		At most this many items, 1 to 200. Defaults to 50.
 		"""
-		limit: Int,
-		"""
-		`me`: only work assigned to you; `nobody`: only work assigned to no one.
-		"""
-		assigned: String,
-		"""
-		`true`: also the work you snoozed (with `snoozed_until`).
-		"""
-		include_snoozed: Boolean
+		limit: Int
 	): WorkView
 	"""
 	Get one bounce record.
@@ -13125,63 +12395,6 @@ type Query {
 		count: Boolean
 	): MyPermissionConnection
 	"""
-	List my pins.
-	
-	Requires signing in, no permission: the caller's own pins in this tenant (at most 20), in
-	display order (`order=desc` reverses it); paged with `limit` / `cursor`. A pinned screen whose
-	module is gone is left out, so a page may hold fewer pins than `limit`.
-	
-	REST: `GET /api/v1/me/pins`.
-	"""
-	me_list_my_pins(
-		"""
-		How many items to return (the REST `limit`).
-		"""
-		first: Int,
-		"""
-		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
-		"""
-		after: String,
-		"""
-		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.
-		"""
-		order: String,
-		"""
-		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
-		"""
-		count: Boolean
-	): PinConnection
-	"""
-	List my saved views.
-	
-	Any signed-in user. Your personal views, and the views shared with the whole tenant or with an
-	organization unit, newest first unless `order=asc`; paged with `limit` / `cursor`.
-	
-	REST: `GET /api/v1/me/views`.
-	"""
-	me_list_views(
-		"""
-		Only the views of this list, e.g. `content.list_content_entries`.
-		"""
-		resource: String,
-		"""
-		How many items to return (the REST `limit`).
-		"""
-		first: Int,
-		"""
-		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
-		"""
-		after: String,
-		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
-		"""
-		order: String,
-		"""
-		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
-		"""
-		count: Boolean
-	): SavedViewConnection
-	"""
 	Count your unread notifications.
 	
 	Any signed-in user. Cheap enough to poll for a badge. Notifications marked done are not counted.
@@ -13317,8 +12530,7 @@ type Query {
 	"""
 	List your in-app notifications.
 	
-	Any signed-in user; newest first. Without `state`, notifications you marked done are left out. Save a
-	filter with `POST /api/v1/me/views` (resource `notifications.list_my_notifications`).
+	Any signed-in user; newest first. Without `state`, notifications you marked done are left out.
 	
 	REST: `GET /api/v1/notifications/me/inbox`.
 	"""
@@ -13467,44 +12679,6 @@ type Query {
 		count: Boolean
 	): NotificationTemplateVersionConnection
 	"""
-	Get the store information of a website (public).
-	
-	No sign-in needed. The brand (name, logo, site icon, phone, email, social profiles) is
-	inherited down the organization tree: a chain sets it, a store overrides what it wants (manage
-	it with `PUT /api/v1/organizations/units/{id}/settings/organizations.brand_name` and the other
-	`organizations.brand_*`, `organizations.contact_*`, `organizations.social_links` settings). The
-	location is the unit's public profile.
-	
-	REST: `GET /api/v1/organizations/public/storefront`.
-	"""
-	organizations_get_public_storefront(
-		"""
-		The website (organization unit) asking, when it is not called on its own domain; a domain
-		bound to a unit chooses it already. Content of that unit and of the units above it is
-		shown. Omitted: the website of the whole tenant.
-		"""
-		site: ID
-	): StorefrontResponse
-	"""
-	Get the profile of the website being visited.
-	
-	No sign-in needed. The website is the organization unit the domain of the request is bound to
-	(see `PATCH /api/v1/kernel/domains/{id}`), or the one named with `site` when the page is not
-	served on its own domain; otherwise the whole tenant (its root unit). A store's own domain thus
-	shows the store's name, address and hours, not the head office's. Use `unit_id` as `site` in
-	other public calls (menus, content) when they are not made on that domain.
-	
-	REST: `GET /api/v1/organizations/public/site`.
-	"""
-	organizations_get_site_profile(
-		"""
-		The website (organization unit) asking, when it is not called on its own domain; a domain
-		bound to a unit chooses it already. Content of that unit and of the units above it is
-		shown. Omitted: the website of the whole tenant.
-		"""
-		site: ID
-	): PublicProfileResponse
-	"""
 	Get an organization unit.
 	
 	Requires `organizations.units.read` covering the unit; a unit outside your scope answers 404.
@@ -13530,19 +12704,6 @@ type Query {
 		"""
 		id: ID!
 	): GroupResponse
-	"""
-	Get the public profile of an organization unit.
-	
-	Requires `organizations.units.read` covering the unit.
-	
-	REST: `GET /api/v1/organizations/units/{id}/public-profile`. Permission: `organizations.units.read`.
-	"""
-	organizations_get_unit_public_profile(
-		"""
-		Id of the unit.
-		"""
-		id: ID!
-	): PublicProfileResponse
 	"""
 	Get the settings in force at an organization unit.
 	
@@ -13600,34 +12761,6 @@ type Query {
 		"""
 		count: Boolean
 	): SettingResponseConnection
-	"""
-	List the stores of this tenant shown on its websites.
-	
-	No sign-in needed; the tenant comes from the domain (or the header `Autoxide-Tenant`). Only
-	active units whose profile is public, in the order the tenant set (`position`, then the unit
-	id; `order=desc` reverses it); paged with `limit` / `cursor`. For "stores near you" and
-	choosing where to pick up an order.
-	
-	REST: `GET /api/v1/organizations/public/stores`.
-	"""
-	organizations_list_public_stores(
-		"""
-		How many items to return (the REST `limit`).
-		"""
-		first: Int,
-		"""
-		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
-		"""
-		after: String,
-		"""
-		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.
-		"""
-		order: String,
-		"""
-		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
-		"""
-		count: Boolean
-	): PublicProfileResponseConnection
 	"""
 	List the units above an organization unit.
 	
@@ -14370,7 +13503,7 @@ type RecordEvent {
 	at: String
 	id: ID
 	"""
-	Name of the event, e.g. `content.entry_published`.
+	Name of the event, e.g. `notes.note_created`.
 	"""
 	name: String
 	"""
@@ -14398,44 +13531,6 @@ One item of a page, with where to continue after it.
 """
 type RecordEventEdge {
 	node: RecordEvent
-	"""
-	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
-	"""
-	cursor: String
-}
-
-"""
-An internal note on a record.
-"""
-type RecordNote {
-	author_id: ID
-	body: String
-	created_at: String
-	id: ID
-	"""
-	Users the note mentions.
-	"""
-	mentions: [ID]
-}
-
-"""
-One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
-"""
-type RecordNoteConnection {
-	edges: [RecordNoteEdge!]!
-	nodes: [RecordNote]!
-	pageInfo: PageInfo!
-	"""
-	Items matching the filters over all pages: only on the first page with `count: true`.
-	"""
-	totalCount: Int64
-}
-
-"""
-One item of a page, with where to continue after it.
-"""
-type RecordNoteEdge {
-	node: RecordNote
 	"""
 	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
 	"""
@@ -14476,7 +13571,7 @@ type RecordType {
 	"""
 	has_children: Boolean
 	"""
-	`<module>.<type>`, e.g. `content.entry`.
+	`<module>.<type>`, e.g. `notes.note`.
 	"""
 	kind: String
 	"""
@@ -14621,64 +13716,6 @@ type RelationInfo {
 	permission somewhere (a share widens which records a permission reaches, it never adds a permission).
 	"""
 	permissions: [String]
-}
-
-"""
-The changes of one version.
-"""
-type Release {
-	"""
-	Release day (`YYYY-MM-DD`); `null` for `unreleased`.
-	"""
-	date: String
-	"""
-	The changes by kind, in the order of the changelog: `upgrade` (what to do when upgrading),
-	`added`, `changed`, `deprecated`, `removed`, `fixed`, `security`. Each item is Markdown (in English).
-	"""
-	sections: [ReleaseSection]
-	"""
-	`0.14.0`, or `unreleased` for changes in this build that have no version yet.
-	"""
-	version: String
-}
-
-"""
-One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
-"""
-type ReleaseConnection {
-	edges: [ReleaseEdge!]!
-	nodes: [Release]!
-	pageInfo: PageInfo!
-	"""
-	Items matching the filters over all pages: only on the first page with `count: true`.
-	"""
-	totalCount: Int64
-}
-
-"""
-One item of a page, with where to continue after it.
-"""
-type ReleaseEdge {
-	node: Release
-	"""
-	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
-	"""
-	cursor: String
-}
-
-"""
-One kind of change in a release.
-"""
-type ReleaseSection {
-	"""
-	One Markdown paragraph per change.
-	"""
-	items: [String]
-	"""
-	`upgrade` (the "Upgrade notes": what an operator must do when upgrading), `added`, `changed`,
-	`deprecated`, `removed`, `fixed` or `security`; another title of the changelog, lowercased.
-	"""
-	kind: String
 }
 
 """
@@ -15387,67 +14424,6 @@ type SandboxMessageEdge {
 }
 
 """
-A saved list view.
-"""
-type SavedView {
-	"""
-	The columns shown, in order.
-	"""
-	columns: [String]
-	created_at: String
-	"""
-	`compact` or `comfortable`.
-	"""
-	density: String
-	group_by: String
-	id: ID
-	name: String
-	org_id: ID
-	"""
-	Who saved it.
-	"""
-	owner: ID
-	"""
-	The query parameters of the list (filters, `sort`, `order`).
-	"""
-	params: JSON
-	"""
-	The list, as `x-autoxide-list` of its endpoint in this document, e.g.
-	`content.list_content_entries`.
-	"""
-	resource: String
-	"""
-	`personal` (only its owner sees it), `node` (everyone at `org_id`) or `tenant`.
-	"""
-	scope: String
-	updated_at: String
-}
-
-"""
-One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
-"""
-type SavedViewConnection {
-	edges: [SavedViewEdge!]!
-	nodes: [SavedView]!
-	pageInfo: PageInfo!
-	"""
-	Items matching the filters over all pages: only on the first page with `count: true`.
-	"""
-	totalCount: Int64
-}
-
-"""
-One item of a page, with where to continue after it.
-"""
-type SavedViewEdge {
-	node: SavedView
-	"""
-	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
-	"""
-	cursor: String
-}
-
-"""
 A mapping rule: members of the group hold the role at the unit.
 """
 type ScimGroupMappingResponse {
@@ -15981,26 +14957,6 @@ input StartUploadSessionRequestInput {
 	Exact size of the whole file in bytes.
 	"""
 	size: Int64!
-}
-
-"""
-What a website shows about its store: the brand and the location.
-"""
-type StorefrontResponse {
-	brand: BrandResponse
-	"""
-	The unit's public profile: address, opening hours, special days, pickup, cover picture.
-	"""
-	location: PublicProfileResponse
-	"""
-	Open right now, in the unit's time zone (special days first); `null` when no opening
-	hours are set.
-	"""
-	open_now: Boolean
-	"""
-	IANA time zone of the unit; opening hours are local times in it.
-	"""
-	timezone: String
 }
 
 """
@@ -16948,41 +15904,6 @@ input TestMailRequestInput {
 }
 
 """
-A threshold to set.
-"""
-input ThresholdRequestInput {
-	"""
-	Amounts at or above this, in minor units, need a second person (0: every amount).
-	"""
-	amount_minor: Int64!
-	"""
-	A command declared with a threshold (see `GET /api/v1/kernel/dual-control`).
-	"""
-	command: String!
-	"""
-	ISO 4217 code.
-	"""
-	currency: String!
-	"""
-	From when (default: now). A later date schedules a change; the past is not rewritten.
-	"""
-	effective_from: String
-}
-
-"""
-A threshold from a date on.
-"""
-type ThresholdView {
-	"""
-	Amounts at or above this, in minor units, need a second person.
-	"""
-	amount_minor: Int64
-	created_by: ID
-	currency: String
-	effective_from: String
-}
-
-"""
 A new pair of tokens.
 """
 type TokenResponse {
@@ -17529,7 +16450,7 @@ A flag the interface keeps for the signed-in user, e.g. a dismissed hint.
 type UserFlag {
 	"""
 	Lower-case letters, digits, `.`, `_` and `-`, up to 100 characters; group flags with a
-	prefix, e.g. `hint.saved_views`.
+	prefix, e.g. `hint.welcome`.
 	"""
 	key: String
 	updated_at: String
@@ -17760,33 +16681,6 @@ type ViewAsTarget {
 }
 
 """
-Changes to a saved view; omitted fields stay as they are.
-"""
-input ViewChangesInput {
-	columns: [String]
-	"""
-	`""` clears it.
-	"""
-	density: String
-	"""
-	`""` clears it.
-	"""
-	group_by: String
-	name: String
-	params: JSON
-}
-
-"""
-Who should do the work.
-"""
-input WorkAssignRequestInput {
-	"""
-	A user who may see the work's source; `null` removes the assignment.
-	"""
-	user_id: ID
-}
-
-"""
 Counts for the menu.
 """
 type WorkCounts {
@@ -17801,20 +16695,12 @@ type WorkCounts {
 One piece of work.
 """
 type WorkItemView {
-	"""
-	Who it is assigned to (`POST /api/v1/me/work/{key}/assign`).
-	"""
-	assignee_id: ID
 	due_at: String
 	"""
 	Stable key, `<source>:<record id>`.
 	"""
 	key: String
 	severity: String
-	"""
-	Hidden from your inbox until then (only with `include_snoozed=true`).
-	"""
-	snoozed_until: String
 	source: String
 	"""
 	Where to do it: the screen of `GET /api/v1/kernel/navigation` and the record.
@@ -17824,31 +16710,6 @@ type WorkItemView {
 	What to do, in the language of `Accept-Language`.
 	"""
 	title: String
-}
-
-"""
-When to show the work again.
-"""
-input WorkSnoozeRequestInput {
-	"""
-	A time in the future, at most a year away.
-	"""
-	until: String!
-}
-
-"""
-The state of a piece of work for you.
-"""
-type WorkStateView {
-	"""
-	Who it is assigned to.
-	"""
-	assignee_id: ID
-	key: String
-	"""
-	Hidden from your inbox until then.
-	"""
-	snoozed_until: String
 }
 
 """

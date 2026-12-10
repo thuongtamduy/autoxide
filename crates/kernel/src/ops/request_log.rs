@@ -430,7 +430,7 @@ pub(crate) struct LoggedRequest {
     #[schema(example = "POST")]
     pub method: String,
     /// The route template (no real ids), e.g. `/api/v1/auth/users/{id}`, or
-    /// `mcp:<tool>` for a tool call, e.g. `mcp:content.publish_entry`.
+    /// `mcp:<tool>` for a tool call, e.g. `mcp:notes.create_note`.
     #[schema(example = "/api/v1/auth/users/{id}")]
     pub path: String,
     /// HTTP status; for a tool call `200`, or `400` when the tool returned an error.
@@ -477,7 +477,7 @@ pub(crate) struct RequestFilter {
     pub actor_kind: Option<String>,
     /// Only calls made with this API key.
     pub api_key_id: Option<Uuid>,
-    /// Only calls to exactly this route template or tool, e.g. `mcp:content.publish_entry`.
+    /// Only calls to exactly this route template or tool, e.g. `mcp:notes.create_note`.
     pub path: Option<String>,
     /// Only calls that ended with this HTTP status.
     pub status: Option<u16>,
@@ -621,7 +621,7 @@ pub(crate) fn tools() -> Vec<Tool> {
             "request_log",
             "List the recent API and MCP calls made in this tenant (who, which route or tool, \
              status, error code), newest first. Filter by `actor_kind` (e.g. `agent`), \
-             `api_key_id`, exact `path` (e.g. `mcp:content.publish_entry`), `status` or \
+             `api_key_id`, exact `path` (e.g. `mcp:notes.create_note`), `status` or \
              `status_class` (e.g. `5xx`).",
             |tenant: TenantContext, principal: Principal, input: RequestLogInput| async move {
                 principal.require(&DEVTOOLS_READ)?;

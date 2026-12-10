@@ -41,8 +41,8 @@
 #                       phần của mọi test (`cargo xtask … --shard`); n phần cộng lại đúng bằng mọi
 #                       test, doc-test chạy ở phần 1. CI chạy mỗi phần trên một máy.
 #
-# CI trên GitHub (.github/workflows/ci.yml): pull request chạy `--pr`, push lên main chạy gate đầy
-# đủ, mỗi lần tách thành nhiều job: `--only lint`, `--only build` (archive test), rồi
+# CI trên GitHub (.github/workflows/ci.yml): pull request chạy `--pr`; push develop (chỉ SQLite), push main và mỗi đêm
+# chạy gate đầy đủ, mỗi lần tách thành nhiều job: `--only lint`, `--only build` (archive test), rồi
 # `--only sqlite|postgres --archive … --shard k/n` chạy song song;
 # gate trên máy vẫn là định nghĩa "xong", CI là lưới thứ hai.
 #
@@ -88,7 +88,7 @@
 #                        postgres://user:password@host:port/postgres — người dùng
 #                        phải có quyền CREATE DATABASE. CI dùng biến này.
 #   GATE_POSTGRES_IMAGE  image cho container (mặc định là phiên bản Postgres tối
-#                        thiểu được hỗ trợ, xem STACK.md).
+#                        thiểu được hỗ trợ, xem docs/STACK.md).
 #   GATE_S3_ENDPOINT     dùng dịch vụ tương thích S3 có sẵn thay vì dựng container,
 #                        dạng http://host:port — phải có sẵn bucket `autoxide-test` (hoặc
 #                        TEST_S3_BUCKET) và nhận TEST_S3_ACCESS_KEY_ID /
@@ -182,7 +182,7 @@ renice -n 10 -p $$ >/dev/null 2>&1 || true
 
 POSTGRES_IMAGE="${GATE_POSTGRES_IMAGE:-postgres:16-alpine}"
 S3_IMAGE="${GATE_S3_IMAGE:-motoserver/moto:5.2.5}"
-# Image gitleaks ghim theo digest ở một chỗ, CI đọc cùng dòng này (I-5).
+# Image gitleaks ghim theo digest ở một chỗ, CI đọc cùng dòng này: máy và CI không lệch phiên bản.
 GITLEAKS_IMAGE="${GATE_GITLEAKS_IMAGE:-$(sed -n 's/^FROM //p' .github/gitleaks/Dockerfile)}"
 CONTAINER=""
 S3_CONTAINER=""
@@ -310,7 +310,7 @@ if runs lint; then
   cargo xtask sdk --check
 
   # `sdk --check` chỉ so SDK với docs/openapi.json: kiểu SDK sinh ra mà hỏng (hay ví dụ TypeScript trong docs/guides
-  # gọi sai SDK) vẫn lọt tới CI (#517). Có Node thì kiểm kiểu như job `sdk` của CI: tách ví dụ của docs/guides rồi
+  # gọi sai SDK) vẫn lọt tới CI. Có Node thì kiểm kiểu như job `sdk` của CI: tách ví dụ của docs/guides rồi
   # `tsc --noEmit`. Gate nhanh chỉ chạy khi SDK, hợp đồng hay hướng dẫn đổi so với origin/main;
   # không có Node thì bỏ và nói rõ (CI vẫn chạy). Bản TypeScript thấp nhất cam kết hỗ trợ chỉ kiểm trên CI (cần tải
   # gói). Xoá ví dụ tách lần trước (ví dụ của khối đã xoá khỏi hướng dẫn không được nằm lại); cài lại node_modules khi

@@ -1,20 +1,20 @@
 //! Neutral resource registry: a module registers a kind of object (`<module>.<kind>`, e.g.
-//! `content.entry`) together with a resolver; other modules ask "does this object exist, is it public, what are
+//! `notes.note`) together with a resolver; other modules ask "does this object exist, is it public, what are
 //! its name and path" without depending on the owning module and without reading its tables.
 //!
-//! - `comments` validates the target of a comment; `newsletter` gets the title, summary and path of new articles.
-//! - Register: `context.resource_type("content.entry", resolver)?` in `Module::start`.
+//! - E.g. a module that attaches data to another module's records checks that the target exists; a module that
+//!   sends a digest gets the title, summary and path of new records.
+//! - Register: `context.resource_type("notes.note", resolver)?` in `Module::start`.
 //! - Resolve: `context.resources()` (obtained at startup and kept) then `resolve(kind, id)`. The registry also
 //!   contains kinds registered by modules that start AFTER.
 //! - Resolve many objects at once, by language: `resolve_many(kind, ids, locale)`; the children of a kind
-//!   that has a tree (e.g. categories): `children(kind, id, locale, limit)` (used by `menus`).
+//!   that has a tree (e.g. organization units): `children(kind, id, locale, limit)`.
 //!
 //! Two companions, also business-neutral:
 //!
 //! - **Lifecycle events** ([`ResourceEvent`]): the owning module declares through `Manifest::resource_events`
 //!   which event means an object "no longer accepts new interactions" ([`ResourceChange::Closed`]) or "was
-//!   removed" ([`ResourceChange::Removed`]). A module that attaches data to another module's objects (e.g.
-//!   `comments`) listens to those events without needing to know who the owning module is.
+//!   removed" ([`ResourceChange::Removed`]). A module that attaches data to another module's objects listens to those events without needing to know who the owning module is.
 //! - **Author badges** ([`BadgeResolver`]): a module registers a badge computer for a kind of object
 //!   (`context.badge_source(...)`), e.g. `owner` for the person managing a record, `verified_member` for
 //!   someone the owning module has verified. The asker receives stable badge codes and does not know which module
@@ -501,13 +501,13 @@ mod tests {
     #[tokio::test]
     async fn tra_theo_lo_va_nhom_con() {
         let directory = ResourceDirectory::default();
-        directory.register("content", "content.entry", Arc::new(Fixed)).unwrap();
+        directory.register("notes", "notes.note", Arc::new(Fixed)).unwrap();
         directory.register("shop", "shop.tree", Arc::new(Tree)).unwrap();
 
         // Mặc định: tra từng cái, bỏ ID không có, không trùng.
         let ids = vec!["1".to_owned(), "2".to_owned(), "1".to_owned()];
         let found = directory
-            .resolve_many(&crate::tenancy::test_tenant(), "content.entry", &ids, Some("vi"))
+            .resolve_many(&crate::tenancy::test_tenant(), "notes.note", &ids, Some("vi"))
             .await
             .unwrap();
         assert_eq!(found.len(), 1);
@@ -533,12 +533,12 @@ mod tests {
             .unwrap();
         assert_eq!(found["2"].title, "2@vi");
 
-        assert!(!directory.has_children("content.entry"), "default: no tree");
+        assert!(!directory.has_children("notes.note"), "default: no tree");
         assert!(directory.has_children("shop.tree"));
         assert!(!directory.has_children("forms.form"), "unknown kinds have no tree");
         assert!(
             directory
-                .children(&crate::tenancy::test_tenant(), "content.entry", "1", None, 5)
+                .children(&crate::tenancy::test_tenant(), "notes.note", "1", None, 5)
                 .await
                 .unwrap()
                 .is_empty()
@@ -570,17 +570,17 @@ mod tests {
     async fn dang_ky_va_tra() {
         let directory = ResourceDirectory::default();
         let early = directory.clone();
-        directory.register("content", "content.entry", Arc::new(Fixed)).unwrap();
-        assert!(directory.register("content", "content.entry", Arc::new(Fixed)).is_err(), "twice");
+        directory.register("notes", "notes.note", Arc::new(Fixed)).unwrap();
+        assert!(directory.register("notes", "notes.note", Arc::new(Fixed)).is_err(), "twice");
         assert!(
-            directory.register("content", "media.item", Arc::new(Fixed)).is_err(),
+            directory.register("notes", "media.item", Arc::new(Fixed)).is_err(),
             "other module"
         );
-        assert!(directory.register("content", "content.Bad", Arc::new(Fixed)).is_err());
-        assert!(early.knows("content.entry"), "clones see later registrations");
+        assert!(directory.register("notes", "notes.Bad", Arc::new(Fixed)).is_err());
+        assert!(early.knows("notes.note"), "clones see later registrations");
         assert_eq!(
             early
-                .resolve(&crate::tenancy::test_tenant(), "content.entry", "1")
+                .resolve(&crate::tenancy::test_tenant(), "notes.note", "1")
                 .await
                 .unwrap()
                 .unwrap()
@@ -589,7 +589,7 @@ mod tests {
         );
         assert!(
             early
-                .resolve(&crate::tenancy::test_tenant(), "content.entry", "2")
+                .resolve(&crate::tenancy::test_tenant(), "notes.note", "2")
                 .await
                 .unwrap()
                 .is_none()
@@ -597,18 +597,18 @@ mod tests {
         assert!(early.resolve(&crate::tenancy::test_tenant(), "forms.form", "1").await.is_err());
     }
 
-    struct Seller;
+    struct Author;
 
     #[async_trait::async_trait]
-    impl BadgeResolver for Seller {
+    impl BadgeResolver for Author {
         async fn badges(
             &self,
             _tenant: &crate::tenancy::TenantContext,
             id: &str,
             author: &Principal,
         ) -> Result<Vec<&'static str>, Error> {
-            Ok(if id == "1" && author.allows("catalog.manage") {
-                vec!["seller", "unknown"]
+            Ok(if id == "1" && author.allows("notes.write") {
+                vec!["author", "unknown"]
             } else {
                 Vec::new()
             })
@@ -632,41 +632,37 @@ mod tests {
     #[tokio::test]
     async fn nhan_gom_tu_moi_module_va_chi_nhan_da_khai() {
         let directory = ResourceDirectory::default();
+        directory.register_badges("notes", "notes.note", &["author"], Arc::new(Author)).unwrap();
         directory
-            .register_badges("catalog", "catalog.product", &["seller"], Arc::new(Seller))
-            .unwrap();
-        directory
-            .register_badges("members", "catalog.product", &["verified_member"], Arc::new(Member))
+            .register_badges("members", "notes.note", &["verified_member"], Arc::new(Member))
             .unwrap();
         assert!(
-            directory
-                .register_badges("shop", "catalog.product", &["seller"], Arc::new(Seller))
-                .is_err(),
+            directory.register_badges("shop", "notes.note", &["author"], Arc::new(Author)).is_err(),
             "one module per badge of a kind"
         );
         assert!(
-            directory.register_badges("shop", "shop.item", &["Bad"], Arc::new(Seller)).is_err()
+            directory.register_badges("shop", "shop.item", &["Bad"], Arc::new(Author)).is_err()
         );
-        assert!(directory.register_badges("shop", "shop.item", &[], Arc::new(Seller)).is_err());
-        assert_eq!(directory.badge_codes("catalog.product"), ["seller", "verified_member"]);
+        assert!(directory.register_badges("shop", "shop.item", &[], Arc::new(Author)).is_err());
+        assert_eq!(directory.badge_codes("notes.note"), ["author", "verified_member"]);
 
-        let manager = Principal::new(Uuid::now_v7(), ["catalog.manage".to_owned()]);
+        let manager = Principal::new(Uuid::now_v7(), ["notes.write".to_owned()]);
         let member = Principal::new(Uuid::now_v7(), Vec::<String>::new());
         let found = directory
-            .badges(&crate::tenancy::test_tenant(), "catalog.product", "1", &manager)
+            .badges(&crate::tenancy::test_tenant(), "notes.note", "1", &manager)
             .await
             .unwrap();
-        assert_eq!(found, ["seller", "verified_member"], "undeclared badges are dropped");
+        assert_eq!(found, ["author", "verified_member"], "undeclared badges are dropped");
         assert_eq!(
             directory
-                .badges(&crate::tenancy::test_tenant(), "catalog.product", "1", &member)
+                .badges(&crate::tenancy::test_tenant(), "notes.note", "1", &member)
                 .await
                 .unwrap(),
             ["verified_member"]
         );
         assert!(
             directory
-                .badges(&crate::tenancy::test_tenant(), "content.entry", "1", &manager)
+                .badges(&crate::tenancy::test_tenant(), "organizations.unit", "1", &manager)
                 .await
                 .unwrap()
                 .is_empty()
@@ -675,11 +671,10 @@ mod tests {
 
     #[test]
     fn chu_the_cua_event_vong_doi() {
-        let event =
-            ResourceEvent::new("content.entry_deleted", "content.entry", ResourceChange::Removed);
-        assert_eq!(event.id_in("content.entry:abc"), Some("abc"));
-        assert_eq!(event.id_in("content.entry:"), None);
-        assert_eq!(event.id_in("content.entryx:abc"), None);
+        let event = ResourceEvent::new("notes.note_deleted", "notes.note", ResourceChange::Removed);
+        assert_eq!(event.id_in("notes.note:abc"), Some("abc"));
+        assert_eq!(event.id_in("notes.note:"), None);
+        assert_eq!(event.id_in("notes.notex:abc"), None);
         assert_eq!(event.id_in("media.item:abc"), None);
     }
 }
@@ -690,7 +685,7 @@ mod tests {
 pub struct HistoryLine {
     pub id: Uuid,
     pub at: Timestamp,
-    /// Event name, e.g. `content.entry_published`.
+    /// Event name, e.g. `notes.note_created`.
     pub action: String,
     pub actor_user_id: Option<Uuid>,
     /// Name of the actor, if known.

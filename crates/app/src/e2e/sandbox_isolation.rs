@@ -131,7 +131,7 @@ async fn isolation(dedicated: bool) {
         // mail_sandbox_chi_toi_nhan_vien: chủ khách (vào được sandbox) nhận thật; người ngoài bị
         // giữ lại. Một mail tới người ngoài không chặn mail khác.
         let mailer = app.api::<dyn Mailer>().unwrap();
-        let stranger = Mail::new("Buyer <buyer@example.com>", "Order shipped", "Hello");
+        let stranger = Mail::new("Someone <someone@example.com>", "Order shipped", "Hello");
         mailer.send(&sandbox, stranger).await.unwrap();
         let staff = Mail::new("owner@shop.example", "Sandbox ready", "Hello");
         mailer.send(&sandbox, staff).await.unwrap();
@@ -145,7 +145,7 @@ async fn isolation(dedicated: bool) {
             items.iter().map(|item| item["channel"].as_str().unwrap()).collect();
         assert_eq!(channels, ["mail", "sms"], "{held}");
         assert_eq!(items[0]["reason"], "recipient_not_allowed");
-        assert_eq!(items[0]["recipient"], "Buyer <buyer@example.com>");
+        assert_eq!(items[0]["recipient"], "Someone <someone@example.com>");
         assert_eq!(items[1]["provider"], "fake");
         assert_eq!(items[1]["reason"], "simulated");
         assert_eq!(items[1]["recipient"], "+84901234567");

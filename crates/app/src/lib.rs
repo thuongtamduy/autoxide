@@ -45,11 +45,11 @@ enum Command {
     /// `autoxide restore`.
     Backup(commands::backup::BackupArguments),
 
-    /// Try Autoxide in one command: a local server with sample data and an administrator.
+    /// Try Autoxide in one command: a local server with an administrator.
     ///
     /// Needs no setup: creates a directory (default `autoxide-demo`), a SQLite database, random
     /// secrets and an administrator whose password is printed on screen, loads the reference
-    /// data (addresses, taxes, promotion limits) and serves the API with its reference page
+    /// data (administrative units of addresses) and serves the API with its reference page
     /// at `/api/docs`. Run it again to continue with the same data. Not for production.
     Demo(commands::demo::Arguments),
 

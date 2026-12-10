@@ -260,7 +260,7 @@ async fn migrate_luc_khoi_dong_nang_ca_placement() {
 }
 
 /// Không ghi được file mật khẩu tự sinh: không tạo quản trị viên (không thì mật khẩu mất, lần chạy sau thấy "đã có
-/// quản trị viên" và không làm gì); sửa đường dẫn rồi chạy lại là có quản trị viên và file (rà core K4).
+/// quản trị viên" và không làm gì); sửa đường dẫn rồi chạy lại là có quản trị viên và file.
 #[tokio::test]
 async fn khong_ghi_duoc_file_mat_khau_thi_khong_tao_quan_tri_vien() {
     TestDatabase::run(async |test| {

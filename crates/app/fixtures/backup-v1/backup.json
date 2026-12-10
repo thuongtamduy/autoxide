@@ -1,7 +1,7 @@
 {
   "format": 1,
   "autoxide": "0.0.1",
-  "created_at": "2026-12-10T00:21:15.942800Z",
+  "created_at": "2026-12-10T02:00:00.235075Z",
   "source": "sqlite",
   "tables": [
     {
@@ -89,23 +89,7 @@
       "rows": 0
     },
     {
-      "table": "kernel_saved_views",
-      "rows": 0
-    },
-    {
-      "table": "kernel_work_states",
-      "rows": 0
-    },
-    {
-      "table": "kernel_record_notes",
-      "rows": 0
-    },
-    {
       "table": "kernel_approval_requests",
-      "rows": 0
-    },
-    {
-      "table": "kernel_dual_control_thresholds",
       "rows": 0
     },
     {
@@ -113,19 +97,7 @@
       "rows": 0
     },
     {
-      "table": "kernel_pins",
-      "rows": 0
-    },
-    {
       "table": "kernel_request_log",
-      "rows": 0
-    },
-    {
-      "table": "kernel_search_docs",
-      "rows": 0
-    },
-    {
-      "table": "kernel_search_filters",
       "rows": 0
     },
     {
@@ -162,6 +134,10 @@
     },
     {
       "table": "mail_bounces",
+      "rows": 0
+    },
+    {
+      "table": "mail_messages",
       "rows": 0
     },
     {
@@ -218,10 +194,6 @@
     },
     {
       "table": "organizations_group_member",
-      "rows": 0
-    },
-    {
-      "table": "organizations_profile",
       "rows": 0
     },
     {
@@ -491,6 +463,38 @@
     {
       "table": "notifications_throttle",
       "rows": 0
+    },
+    {
+      "table": "privacy_purpose",
+      "rows": 0
+    },
+    {
+      "table": "privacy_notice",
+      "rows": 0
+    },
+    {
+      "table": "privacy_consent",
+      "rows": 0
+    },
+    {
+      "table": "privacy_consent_state",
+      "rows": 0
+    },
+    {
+      "table": "privacy_request",
+      "rows": 0
+    },
+    {
+      "table": "privacy_breach",
+      "rows": 0
+    },
+    {
+      "table": "privacy_events",
+      "rows": 0
+    },
+    {
+      "table": "privacy_jobs",
+      "rows": 0
     }
   ],
   "files": 1,
@@ -506,7 +510,8 @@
     "audit/u0001_sign_chain_heads",
     "idempotency/m0001_create_idempotency",
     "webhooks/m0001_create_webhooks",
-    "notifications/m0001_create_notifications"
+    "notifications/m0001_create_notifications",
+    "privacy/m0001_create_privacy"
   ],
   "placement": null,
   "placements": []

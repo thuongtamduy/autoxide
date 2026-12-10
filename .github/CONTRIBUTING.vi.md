@@ -3,7 +3,7 @@
 [English](CONTRIBUTING.md) · **Tiếng Việt**
 
 Cảm ơn bạn đã giúp. Hướng dẫn này dành cho người; nếu bạn làm cùng một AI agent viết code,
-hãy trỏ nó tới [`CLAUDE.md`](CLAUDE.md) (bản tiếng Anh ngắn: [`AGENTS.md`](AGENTS.md)), nơi ghi đầy đủ luật agent
+hãy trỏ nó tới [`CLAUDE.md`](../CLAUDE.md) (bản tiếng Anh ngắn: [`AGENTS.md`](../AGENTS.md)), nơi ghi đầy đủ luật agent
 làm theo. Luật dưới đây là cùng luật đó, chỉ ngắn hơn. Mọi người tham gia đều theo
 [quy tắc ứng xử](CODE_OF_CONDUCT.vi.md).
 
@@ -13,7 +13,7 @@ làm theo. Luật dưới đây là cùng luật đó, chỉ ngắn hơn. Mọi 
 - **Vấn đề bảo mật**: đừng mở issue; làm theo [`SECURITY.vi.md`](SECURITY.vi.md).
 - **Tính năng mới**: mở issue trước và mô tả vấn đề bạn muốn giải. Core giữ trung lập với
   nghiệp vụ (không có đơn hàng, kho hay bệnh nhân trong core — những thứ đó thuộc về module, và repo này không nhận
-  module nghiệp vụ: viết module của bạn ở repo riêng, xem [`docs/MODULE_ECOSYSTEM.vi.md`](docs/MODULE_ECOSYSTEM.vi.md)),
+  module nghiệp vụ: viết module của bạn ở repo riêng, xem [`docs/MODULE_ECOSYSTEM.vi.md`](../docs/MODULE_ECOSYSTEM.vi.md)),
   và thứ tự công việc do người duy trì quyết, nên trao đổi ngắn trước giúp bạn khỏi viết code không merge được.
 
 ## Chuẩn bị máy
@@ -89,7 +89,7 @@ mới không có test như vậy làm CI đỏ. Kiểm trên máy: `cargo xtask 
 
 Gate đỏ thì sửa code. Đừng nới gate, tắt lint hay bỏ qua test.
 
-Thay đổi chỉ chạm file có trong [`scripts/rust-free-paths.txt`](scripts/rust-free-paths.txt) (tài liệu, SDK
+Thay đổi chỉ chạm file có trong [`scripts/rust-free-paths.txt`](../scripts/rust-free-paths.txt) (tài liệu, SDK
 TypeScript, file mảnh changelog, quyết định) không thể đổi kết quả Rust nào: `--quick` bỏ Clippy, và ở pull request CI
 bỏ phần biên dịch và test Rust (các job vẫn báo xanh). File không có trong danh sách thì chạy đủ.
 
@@ -112,7 +112,7 @@ bỏ phần biên dịch và test Rust (các job vẫn báo xanh). File không c
   `cargo xtask regen`: một lệnh sinh lại mọi file tự động (`docs/openapi.json`, `docs/mcp-tools.json`,
   `.env.example`, schema SDK TypeScript). Gate trên máy kiểm chúng sớm (`cargo xtask regen --check`, chỉ chạy trên máy; CI do các test giữ tài liệu khớp code kiểm) và in
   đúng lệnh này khi có file lệch.
-  Khi phiên bản còn là `0.x`, được đổi phá vỡ tại chỗ ([`docs/COMPATIBILITY.vi.md`](docs/COMPATIBILITY.vi.md#phiên-bản-0x)):
+  Khi phiên bản còn là `0.x`, được đổi phá vỡ tại chỗ ([`docs/COMPATIBILITY.vi.md`](../docs/COMPATIBILITY.vi.md#phiên-bản-0x)):
   ghi vào file mảnh `changelog.d/<tên>.changed.md` hay `.removed.md`. Từ phiên bản chính ổn định đầu tiên (`1.x`), không đổi hành vi của endpoint `/api/v1` đã có theo cách phá vỡ; làm endpoint mới và đánh
   dấu endpoint cũ là deprecated.
 - **Test.** Code mới đi kèm test. Test chạm database dùng `autoxide_testkit::TestDatabase`,
@@ -121,17 +121,17 @@ bỏ phần biên dịch và test Rust (các job vẫn báo xanh). File không c
 - **Không secret trong Git.** Chỉ commit `.env.example`, không bao giờ `.env`.
 - **Tài liệu hai ngôn ngữ.** Tài liệu cho người dùng (`README`, hướng dẫn trong `docs/`, file
   này) có bản tiếng Anh và bản tiếng Việt (`*.vi.md`) cùng nội dung: sửa cả hai trong cùng
-  một commit. Tài liệu nội bộ (`CLAUDE.md`, `STACK.md`,
+  một commit. Tài liệu nội bộ (`CLAUDE.md`, `docs/STACK.md`,
   `docs/DECISIONS.md`) và comment trong code được viết tiếng Việt.
 
-Danh sách luật đầy đủ ở [`CLAUDE.md`](CLAUDE.md); các quyết định đang áp dụng, theo chủ đề, ở
-[`docs/DECISIONS.md`](docs/DECISIONS.md).
+Danh sách luật đầy đủ ở [`CLAUDE.md`](../CLAUDE.md); các quyết định đang áp dụng, theo chủ đề, ở
+[`docs/DECISIONS.md`](../docs/DECISIONS.md).
 
 ## Commit và pull request
 
 - Một pull request chỉ làm một thay đổi. Tách các thay đổi không liên quan.
 - Với mọi thứ người dùng Autoxide sẽ thấy, thêm một file nhỏ vào
-  [`changelog.d/`](changelog.d/README.md) thay vì sửa `CHANGELOG.md`: đặt tên
+  [`changelog.d/`](../changelog.d/README.md) thay vì sửa `CHANGELOG.md`: đặt tên
   `<tên>.<mục>.md` (`added`, `changed`, `deprecated`, `removed`, `fixed` hoặc `security`) và viết các gạch đầu dòng
   tiếng Anh đúng như sẽ hiện trong changelog. Chúng được gộp vào `CHANGELOG.md` lúc phát hành, nên các pull request
   song song không xung đột ở đó.
@@ -153,13 +153,13 @@ Signed-off-by: Tên Của Bạn <ban@example.com>
 - `type` là một trong `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`.
   `scope` không bắt buộc: tên module hay crate (`auth`, `kernel`).
 - Thay đổi phá vỡ đánh dấu bằng `!` sau scope (`feat(kernel)!: …`) và giải thích trong thân. Thay đổi phá vỡ của hạng hợp
-  đồng ổn định theo [`docs/COMPATIBILITY.vi.md`](docs/COMPATIBILITY.vi.md).
+  đồng ổn định theo [`docs/COMPATIBILITY.vi.md`](../docs/COMPATIBILITY.vi.md).
 - Viết bằng tiếng Anh hoặc tiếng Việt. Giải thích *vì sao* trong thân khi không hiển nhiên.
 - Tiêu đề pull request được dùng làm tiêu đề squash-merge, nên theo cùng dạng.
 
 ### Ký commit (DCO)
 
-Autoxide dùng [Developer Certificate of Origin](DCO) (DCO) thay cho thoả thuận cấp phép của người đóng góp. Thêm dòng
+Autoxide dùng [Developer Certificate of Origin](../docs/DCO) (DCO) thay cho thoả thuận cấp phép của người đóng góp. Thêm dòng
 `Signed-off-by` nghĩa là bạn cam đoan mình viết thay đổi đó hoặc có quyền gửi nó theo license của dự án. Thêm bằng `-s`:
 
 ```bash
@@ -174,7 +174,7 @@ duy trì là bên cấp license và chịu trách nhiệm về những gì họ 
 
 ### Đóng góp có AI hỗ trợ
 
-Bản thân Autoxide được xây bằng AI agent ([`CLAUDE.md`](CLAUDE.md)), nên đóng góp có AI hỗ trợ được chào đón. Các luật này
+Bản thân Autoxide được xây bằng AI agent ([`CLAUDE.md`](../CLAUDE.md)), nên đóng góp có AI hỗ trợ được chào đón. Các luật này
 để luôn có một người chịu trách nhiệm và để gánh nặng review công bằng:
 
 - **Nói rõ.** Ghi trong mô tả pull request công cụ nào đã giúp và giúp việc gì. Thêm trailer như

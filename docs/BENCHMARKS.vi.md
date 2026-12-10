@@ -14,7 +14,7 @@ so **trước và sau** một thay đổi trên cùng máy, không so giữa cá
 | Đo tải | Máy chủ thật: binary release, `autoxide serve`, TCP thật, đăng nhập thật (access token, API key), việc nền đang chạy, `oha` tạo tải | `scripts/loadtest.sh` (SQLite) · `LOADTEST_DATABASE_URL=postgres://…/empty_db scripts/loadtest.sh` |
 | Số câu SQL mỗi request | Số câu mỗi đường nóng chạy, lấy từ `pg_stat_statements`; danh sách đo ở 5 và 50 dòng để lộ N+1 | `LOADTEST_ONLY=queries LOADTEST_DATABASE_URL=postgres://…/empty_db scripts/loadtest.sh` |
 | Đo tải hằng tuần trên CI | p95 của năm đường nóng so với `docs/quality/load-baseline.json` | `.github/workflows/load.yml` (`LOADTEST_ONLY=hot`) |
-| Benchmark vi mô của kernel | Tiền, kiểm permission, cursor, UUIDv7 (divan) | `cargo bench -p autoxide-kernel --bench hot_paths` |
+| Benchmark vi mô của kernel | Mã tiền tệ, kiểm permission, cursor, kiểm email, UUIDv7 (divan) | `cargo bench -p autoxide-kernel --bench hot_paths` |
 | Giao event trên máy chủ thật | Số event 10 giây `PATCH /auth/users/{id}` sinh ra so với thời gian tới khi `audit` (bên nhận mọi event) ghi đủ | `LOADTEST_ONLY=events scripts/loadtest.sh` (thêm `LOADTEST_DATABASE_URL` cho PostgreSQL) |
 | Bộ phát event, job queue | Vòng giao event và vòng chạy job của riêng kernel, bên nhận không làm gì (chạy tay, `#[ignore]`) | `cargo test --release -p autoxide-kernel --test integration do_toc_do_ -- --ignored --nocapture` |
 
@@ -93,7 +93,7 @@ theo lô. Mọi danh sách chạy cùng số câu ở 5 và 50 dòng: **không c
 | ghi đồng thời (16 task) | 1 035 | 14,0 / 21,6 | 1 939 | 7,8 / 11,9 |
 
 SQLite chỉ có một bên ghi nên ghi đồng thời xếp hàng (thông lượng không tăng theo số task); PostgreSQL ghi đồng thời nhanh
-gấp đôi — lý do máy chủ production nhiều người ghi nên dùng PostgreSQL (`STACK.md`). List chậm hơn các lần đo trước do chia
+gấp đôi — lý do máy chủ production nhiều người ghi nên dùng PostgreSQL (`docs/STACK.md`). List chậm hơn các lần đo trước do chia
 sẻ bản ghi; sau bản sửa nhanh khoảng gấp ba (xem "Bản sửa ngày 09/12/2026").
 
 ### Việc nền

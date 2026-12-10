@@ -15,7 +15,7 @@ nói cách đặt tên, mô tả, đăng và liệt kê một module để ngư�
   [danh sách cộng đồng](#danh-sách-cộng-đồng) trước: chọn tên nói rõ module làm gì (`autoxide-shipping-ghn`, không phải
   `autoxide-best`). Nếu tên đã có module cùng việc, cân nhắc đóng góp vào đó.
 - Tên có tiền tố `autoxide-` nói "module này cắm vào Autoxide". Nó không nói "do dự án Autoxide làm hay bảo trợ": xem
-  [`TRADEMARK.vi.md`](../TRADEMARK.vi.md).
+  [`TRADEMARK.vi.md`](TRADEMARK.vi.md).
 
 ## Giúp người khác tìm thấy
 
@@ -98,4 +98,4 @@ kiểm năm điểm trên, không kiểm chất lượng mã, và có thể xoá
 Module chính thức là các module nền trong `modules/` của repo này, do người duy trì Autoxide bảo trì, qua đủ gate và gắn
 nhãn hạng hợp đồng (ổn định hay thử nghiệm). Module nghiệp vụ là module cộng đồng: tác giả tự bảo trì ở repo riêng, không
 mang cam kết nào của dự án Autoxide. Một phần nền mà nhiều module nghiệp vụ cần có thể được đề xuất đưa vào core bằng một
-[RFC](../GOVERNANCE.vi.md#đề-xuất-một-thay-đổi-quy-trình-rfc).
+[RFC](../.github/GOVERNANCE.vi.md#đề-xuất-một-thay-đổi-quy-trình-rfc).

@@ -47,8 +47,7 @@ mod sort_choice;
 pub use memory::page_of;
 pub use natural::NaturalOrderPageQuery;
 pub(crate) use raw::{
-    fetch_statement_page, fetch_statement_page_filtered, merge_id_pages, try_map_page,
-    with_filter_problems,
+    fetch_statement_page, fetch_statement_page_filtered, try_map_page, with_filter_problems,
 };
 pub use sort_choice::SortChoicePageQuery;
 /// Number of rows per page when the client gives no `limit`.

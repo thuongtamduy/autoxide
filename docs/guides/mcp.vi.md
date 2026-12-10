@@ -244,7 +244,7 @@ kèm header `Autoxide-Approval: <id>`.
 
 Ai duyệt: người có một trong các permission của lệnh, trong phiên đăng nhập của chính họ. Lệnh không đòi permission nào
 (một việc trên dữ liệu của chính người gọi) do chính chủ của agent duyệt. Agent không bao giờ tự duyệt yêu cầu của mình. Thu
-hồi credential và sửa dữ liệu nhỏ của chính người gọi (ghim, bộ lọc đã lưu) không phải chờ.
+hồi credential và sửa dữ liệu nhỏ của chính người gọi không phải chờ.
 
 ## 4. Resource và prompt
 

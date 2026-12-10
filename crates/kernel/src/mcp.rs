@@ -190,8 +190,7 @@ pub struct Tool {
     /// Declared explicitly: anyone signed in may call it (the service limits itself to their own data).
     any_signed_in: bool,
     not_for_api_keys: bool,
-    /// Risky command: when an agent calls it, it is rejected and pointed to REST to ask for approval (step
-    /// 51 P12).
+    /// Risky command: when an agent calls it, it is rejected and pointed to REST to ask for approval.
     approval_for_agent: bool,
     /// The tool starts work in the background, followed as an MCP task.
     background: Option<Background>,

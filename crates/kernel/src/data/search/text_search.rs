@@ -208,14 +208,21 @@ impl<R: Record> TextSearch<R> {
 /// indexed.
 pub fn create_text_index(plan: &mut Plan, table: &'static str, column: &'static str) {
     let target = TextColumn { table, column, order: "id" };
-    text_index(super::database::db_backend(plan.backend())).create(plan, target);
+    text_index(db_backend(plan.backend())).create(plan, target);
 }
 
 /// Adds the steps that remove what [`create_text_index`] made to `plan` (migration `down`, before dropping the
 /// table).
 pub fn drop_text_index(plan: &mut Plan, table: &'static str, column: &'static str) {
     let target = TextColumn { table, column, order: "id" };
-    text_index(super::database::db_backend(plan.backend())).drop(plan, target);
+    text_index(db_backend(plan.backend())).drop(plan, target);
+}
+
+fn db_backend(backend: crate::config::DatabaseBackend) -> sea_orm::DbBackend {
+    match backend {
+        crate::config::DatabaseBackend::Sqlite => sea_orm::DbBackend::Sqlite,
+        crate::config::DatabaseBackend::Postgres => sea_orm::DbBackend::Postgres,
+    }
 }
 
 #[cfg(test)]

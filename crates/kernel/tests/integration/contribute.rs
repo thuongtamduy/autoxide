@@ -1,5 +1,5 @@
 //! `StartContext::contribute::<dyn Trait>` là một đường cắm vào điểm mở rộng của kernel: seed
-//! cho khách mới, dữ liệu mẫu, dữ liệu cá nhân… đóng góp trong `start` đến đúng registry như hàm đăng ký cũ; module làm
+//! cho khách mới, dữ liệu cá nhân… đóng góp trong `start` đến đúng registry như hàm đăng ký cũ; module làm
 //! cả hai cách cho một khái niệm thì khởi động lỗi. Chạy trên cả SQLite và Postgres.
 
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.
@@ -14,36 +14,27 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::PersonalData;
-use autoxide_kernel::tenancy::{TenantContext, TenantId, TenantSeed};
+use autoxide_kernel::tenancy::{TenantContext, TenantSeed};
 use autoxide_kernel::unstable::config::{Config, ConfigSource};
 use autoxide_kernel::unstable::module::Modules;
 use autoxide_kernel::unstable::tenancy::sandbox::{CopyContext, SandboxCopy};
 use autoxide_kernel::unstable::tenancy::{
-    DatabaseRegistry, NewTenant, SampleData, TenancyConfig, TenancyMode, TenantAdmin,
+    DatabaseRegistry, NewTenant, TenancyConfig, TenancyMode, TenantAdmin,
 };
 use autoxide_testkit::TestDatabase;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-/// Đếm số lần seed / dữ liệu mẫu chạy.
+/// Đếm số lần seed chạy.
 #[derive(Default)]
 struct Counter {
     seeds: AtomicUsize,
-    samples: AtomicUsize,
 }
 
 #[async_trait::async_trait]
 impl TenantSeed for Counter {
     async fn seed(&self, _tenant: &TenantContext) -> Result<(), Error> {
         self.seeds.fetch_add(1, Ordering::SeqCst);
-        Ok(())
-    }
-}
-
-#[async_trait::async_trait]
-impl SampleData for Counter {
-    async fn sample(&self, _tenant: &TenantContext) -> Result<(), Error> {
-        self.samples.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
 }
@@ -74,7 +65,6 @@ impl Module for Garden {
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
         context.contribute::<dyn TenantSeed>(self.0.clone())?;
-        context.contribute::<dyn SampleData>(self.0.clone())?;
         context.contribute::<dyn PersonalData>(self.0.clone())?;
         context.contribute::<dyn SandboxCopy>(Arc::new(NoCopy))
     }
@@ -169,15 +159,8 @@ async fn dong_gop_bang_contribute_den_dung_registry_cua_kernel() {
         let admin = modules.api::<TenantAdmin>().unwrap();
         let input: NewTenant =
             serde_json::from_value(json!({"slug": "acme", "name": "Acme"})).unwrap();
-        let tenant = admin.create(Actor::system(), input).await.unwrap();
+        admin.create(Actor::system(), input).await.unwrap();
         assert_eq!(counter.seeds.load(Ordering::SeqCst), 1);
-        assert_eq!(counter.samples.load(Ordering::SeqCst), 0);
-
-        // Dữ liệu mẫu: module có tên trong danh sách và chạy khi được gọi.
-        assert_eq!(admin.sample_modules(), ["garden"]);
-        let seeded = admin.seed_samples(TenantId::from_uuid(tenant.id), &["garden"]).await.unwrap();
-        assert_eq!(seeded, ["garden"]);
-        assert_eq!(counter.samples.load(Ordering::SeqCst), 1);
 
         // Dữ liệu cá nhân vào registry xuất dữ liệu như `StartContext::contribute::<dyn PersonalData>`.
         assert!(modules.personal_data().modules().unwrap().contains(&"garden"));

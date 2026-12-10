@@ -418,10 +418,6 @@ impl Routes {
     pub(crate) fn as_router(&self) -> &OpenApiRouter {
         &self.router
     }
-
-    pub(crate) fn document_mut(&mut self) -> &mut utoipa::openapi::OpenApi {
-        self.router.get_openapi_mut()
-    }
 }
 
 // Hạng thử nghiệm (feature `unstable`), như `AppRouter::from_axum`: test của kernel dựng route bằng `#[utoipa::path]`

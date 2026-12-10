@@ -34,17 +34,17 @@ It has three levels: passing, silver and gold. Steps:
    | Criterion                         | Evidence in this repository                              |
    | --------------------------------- | -------------------------------------------------------- |
    | Project website, description      | `README.md`                                              |
-   | How to contribute                 | `CONTRIBUTING.md`, `GOVERNANCE.md`                       |
+   | How to contribute                 | `.github/CONTRIBUTING.md`, `.github/GOVERNANCE.md`                       |
    | FLOSS license                     | `LICENSE-MIT`, `LICENSE-APACHE` (dual-licensed)          |
    | Documentation                     | `docs/`, the OpenAPI contract `docs/openapi.json`        |
    | HTTPS for the project site        | GitHub Pages and github.com                              |
    | Public version-controlled source  | GitHub                                                   |
    | Unique version numbers, release notes | SemVer tags, `CHANGELOG.md`                          |
-   | Bug-reporting process             | `.github/ISSUE_TEMPLATE/`, `SUPPORT.md`                  |
-   | Vulnerability reporting process   | `SECURITY.md` (private reporting, response times)        |
+   | Bug-reporting process             | `.github/ISSUE_TEMPLATE/`, `.github/SUPPORT.md`                  |
+   | Vulnerability reporting process   | `.github/SECURITY.md` (private reporting, response times)        |
    | Working build system              | `cargo build`; reproducible build in `docs/COMPATIBILITY.md` |
    | Automated test suite              | `./gate.sh`, `.github/workflows/ci.yml`                  |
-   | New functionality has tests       | Rule in `CONTRIBUTING.md`, checked in review             |
+   | New functionality has tests       | Rule in `.github/CONTRIBUTING.md`, checked in review             |
    | Warning flags / linters           | Clippy, `cargo xtask check`, zizmor, actionlint          |
    | Static analysis                   | CodeQL (`codeql.yml`), Clippy                            |
    | Dynamic analysis, fuzzing         | `fuzz/` and `.github/workflows/fuzz.yml`                 |

@@ -17,21 +17,11 @@
 //! "Contains" cannot use an index: the database scans the rows left after the other filters. That suffices
 //! for a small table. A list that can grow large uses [`TextSearch`] instead: word search on a [`word_key`]
 //! column with a "contains" index ([`create_text_index`]), ranked, with keyset pages, the same on both
-//! databases. Search across several kinds of records, possibly in an external engine, is [`SearchIndex`]:
-//! the module declares document kinds, and the engine is the default [`DatabaseSearch`] or an external one.
+//! databases.
 
-mod backend;
-pub(crate) mod database;
-mod index;
 pub(crate) mod text_index;
 mod text_search;
 
-pub use backend::{
-    SearchBackend, SearchDoc, SearchHit, SearchHits, SearchKind, SearchRequest, SearchSource,
-};
-pub(crate) use index::DATABASE_BACKEND;
-pub use index::SearchIndex;
-pub(crate) use index::{SEARCH_BACKEND, SEARCH_SYNC, SyncRunner, reindex_task};
 pub use text_search::{TextQuery, TextSearch, create_text_index, drop_text_index, word_key};
 
 use unicode_normalization::UnicodeNormalization as _;

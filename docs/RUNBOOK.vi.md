@@ -228,4 +228,4 @@ thích `action` nói phải làm gì; thêm định tuyến (mức `page` đánh
 
 Trong một tuần viết một bản rà soát ngắn: chuyện gì xảy ra và lúc nào, phát hiện thế nào, đã làm gì, tốn gì, và đổi gì để không
 lặp lại (một cảnh báo, một kiểm tra, một bước thêm vào trang này). Sửa runbook ở chỗ thực tế khác nó. Lỗ hổng trong chính
-Autoxide đi theo [`SECURITY.vi.md`](../SECURITY.vi.md), không qua issue công khai.
+Autoxide đi theo [`SECURITY.vi.md`](../.github/SECURITY.vi.md), không qua issue công khai.

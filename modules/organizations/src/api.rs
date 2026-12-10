@@ -8,7 +8,6 @@
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
-use autoxide_kernel::time::TimeOfDay;
 
 /// Status of a node. Only an `active` node (with every node above it `active`) can write data.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -100,22 +99,6 @@ impl EffectiveSetting {
     }
 }
 
-/// Opening hours of one weekday, in the node's local time (public profile).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct OpeningRange {
-    /// Weekday per ISO: 1 Monday … 7 Sunday.
-    pub day: u8,
-    pub opens: TimeOfDay,
-    pub closes: TimeOfDay,
-}
-
-impl OpeningRange {
-    pub fn new(day: u8, opens: TimeOfDay, closes: TimeOfDay) -> Self {
-        OpeningRange { day, opens, closes }
-    }
-}
-
 /// Lookup of nodes in the organization tree.
 //
 // `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
@@ -154,16 +137,6 @@ pub trait OrgDirectory: Send + Sync {
         id: OrgId,
         key: &str,
     ) -> Result<Option<EffectiveSetting>, Error>;
-
-    /// Opening hours in the public profile of node `id`; `None` when the node has not declared any (the
-    /// caller uses its own default hours). Default: `None`.
-    async fn opening_hours(
-        &self,
-        _tenant: &TenantContext,
-        _id: OrgId,
-    ) -> Result<Option<Vec<OpeningRange>>, Error> {
-        Ok(None)
-    }
 }
 
 /// Node groups outside the tree: `organizations` publishes them, `reporting` gets them with

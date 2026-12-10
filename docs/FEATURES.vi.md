@@ -53,15 +53,14 @@ Core gồm những gì, theo thứ tự dựng:
     backup và restore, một lệnh kiểm tra (`./gate.sh`)
 12. Passkey; 13–14. quản lý tài khoản, webhook, hợp đồng API chặt hơn
 15. Tổ chức và danh tính: cây tổ chức trong mỗi khách (trụ sở, vùng, cửa hàng…) với quyền theo một
-    nút hay một nhánh, cài đặt kế thừa theo cây, website riêng của từng nút, hồ sơ công khai của cửa
-    hàng; tài khoản người dùng cuối tách khỏi nhân sự, lời mời, đăng nhập bằng link, uỷ quyền theo chuỗi
+    nút hay một nhánh, cài đặt kế thừa theo cây, website riêng của từng nút; tài khoản người dùng cuối tách khỏi nhân sự, lời mời, đăng nhập bằng link, uỷ quyền theo chuỗi
     khách, quyền vào hỗ trợ có thời hạn; danh mục đơn vị hành chính Việt Nam cho địa chỉ
     ([`docs/ADDRESS.vi.md`](ADDRESS.vi.md))
 16. Thông báo: tin bảo mật và giao dịch qua email, SMS, push web và di động và hộp thư trong
     ứng dụng, có mẫu, thương hiệu và tuỳ chọn nhận của từng người
     ([`docs/NOTIFICATIONS.vi.md`](NOTIFICATIONS.vi.md))
 
-Module nghiệp vụ (catalog, orders, content, media, plans…) không thuộc core, các hợp đồng chỉ chúng
+Module nghiệp vụ (catalog, orders, content, media…) không thuộc core, các hợp đồng chỉ chúng
 dùng (thanh toán, hoá đơn điện tử, khối của trang…) cũng vậy: module của bạn tự khai hợp đồng loại đó. Core giữ các hợp đồng chung (SMS, push, mail, lưu file). Core không gọi nhà cung cấp AI nào: AI agent làm việc với nó như client API và MCP.
 
 ## Chi tiết về tài khoản, file, mail và webhook

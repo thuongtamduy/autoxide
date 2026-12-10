@@ -82,16 +82,6 @@ pub(crate) fn tenant_placement_behind(placement: &str) -> Error {
     .with_param("placement", placement)
 }
 
-pub(crate) fn tenant_residency_violation(country: &str) -> Error {
-    Error::conflict(
-        "tenant_residency_violation",
-        "The tenant must keep its data in {country}; this placement does not meet that (its \
-         country is unknown or different). Set the placement's country with `autoxide \
-         placement country`, or choose a placement in {country}.",
-    )
-    .with_param("country", country)
-}
-
 pub fn tenant_slug_taken(slug: &str) -> Error {
     Error::conflict("tenant_slug_taken", "Another tenant already uses the slug `{slug}`.")
         .with_param("slug", slug)

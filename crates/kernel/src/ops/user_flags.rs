@@ -1,5 +1,4 @@
-//! Per-user flags: the UI remembers "seen this hint", "read up to the What's new
-//! v0.13 marker" per **account**, not per browser — switching devices does not show old hints again.
+//! Per-user flags: the UI remembers "seen this hint", "dismissed this banner" per **account**, not per browser — switching devices does not show old hints again.
 //!
 //! - The table `kernel_user_flags` of the internal `kernel` module: a tenant-level table, (`tenant_id`,
 //!   `user_id`, `key`) unique, the value is a short string. Every query filters by tenant.
@@ -70,8 +69,8 @@ pub(crate) struct FlagRow {
 #[schema(as = UserFlag)]
 pub(crate) struct Flag {
     /// Lower-case letters, digits, `.`, `_` and `-`, up to 100 characters; group flags with a
-    /// prefix, e.g. `hint.saved_views`.
-    #[schema(example = "hint.saved_views")]
+    /// prefix, e.g. `hint.welcome`.
+    #[schema(example = "hint.welcome")]
     pub key: String,
     /// Up to 200 characters, e.g. `dismissed` or the last version whose news were seen.
     #[schema(example = "dismissed")]
@@ -293,10 +292,7 @@ impl PersonalData for UserFlags {
             .all()
             .await?;
         let flags: Vec<Flag> = rows.into_iter().map(Flag::from).collect();
-        // View đã lưu là thiết lập giao diện của người dùng như cờ: xuất cùng chỗ.
-        let views = crate::ops::views::export_user(tenant, user_id).await?;
-        let pins = crate::ops::pins::export_user(tenant, user_id).await?;
-        Ok(json!({ "user_flags": flags, "saved_views": views, "pins": pins }))
+        Ok(json!({ "user_flags": flags }))
     }
 }
 
@@ -306,9 +302,6 @@ impl EventHandler for UserFlags {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         if let Some(user_id) = deleted_user(event) {
             let count = self.forget(&event.tenant, user_id).await?;
-            crate::ops::views::forget_user(event.tenant.database().write(), &event.tenant, user_id)
-                .await?;
-            crate::ops::pins::forget_user(&event.tenant, user_id).await?;
             // Chia sẻ bản ghi cho người bị xoá.
             let write = event.tenant.db().begin_write().await?;
             let subject = crate::access::ShareSubject::User(user_id);
@@ -380,7 +373,7 @@ async fn list_flags(
     extensions(("x-permissions" = json!([]))),
     operation_id = "set_my_flag",
     security(("bearer" = [])),
-    params(("key" = String, Path, description = "Lower-case letters, digits, `.`, `_` and `-`, up to 100 characters, e.g. `hint.saved_views`.")),
+    params(("key" = String, Path, description = "Lower-case letters, digits, `.`, `_` and `-`, up to 100 characters, e.g. `hint.welcome`.")),
     request_body = FlagValue,
     responses(
         (status = 200, description = "The flag as stored.", body = Data<Flag>),
@@ -469,11 +462,11 @@ mod tests {
         TestDatabase::run(async |test| {
             let (flags, tenant) = service(test, 500).await;
             let ada = user();
-            flags.put(&tenant, &ada, "whats_new", "v0.12").await.unwrap();
-            flags.put(&tenant, &ada, "whats_new", "v0.13").await.unwrap();
+            flags.put(&tenant, &ada, "tour", "step-2").await.unwrap();
+            flags.put(&tenant, &ada, "tour", "step-3").await.unwrap();
             let found = flags.list(&tenant, &ada, None).await.unwrap();
             assert_eq!(found.len(), 1);
-            assert_eq!(found[0].value, "v0.13");
+            assert_eq!(found[0].value, "step-3");
         })
         .await
         .unwrap();
@@ -485,11 +478,11 @@ mod tests {
             let (flags, tenant) = service(test, 500).await;
             let (ada, bob) = (user(), user());
             flags.put(&tenant, &ada, "hint.views", "dismissed").await.unwrap();
-            flags.put(&tenant, &bob, "hint.pins", "dismissed").await.unwrap();
+            flags.put(&tenant, &bob, "hint.inbox", "dismissed").await.unwrap();
             assert_eq!(keys(&flags.list(&tenant, &ada, None).await.unwrap()), ["hint.views"]);
             assert_eq!(
                 keys(&flags.list(&tenant, &bob, Some("hint.")).await.unwrap()),
-                ["hint.pins"]
+                ["hint.inbox"]
             );
             // Xoá cùng khoá của người khác không đụng tới cờ của mình.
             flags.delete(&tenant, &bob, "hint.views").await.unwrap();
@@ -631,7 +624,7 @@ mod tests {
             for round in 0..8 {
                 let (flags, ada, tenant) = (Arc::clone(&flags), ada.clone(), tenant.clone());
                 tasks.push(tokio::spawn(async move {
-                    flags.put(&tenant, &ada, "whats_new", &format!("v{round}")).await
+                    flags.put(&tenant, &ada, "tour", &format!("step-{round}")).await
                 }));
             }
             for task in tasks {
@@ -639,7 +632,7 @@ mod tests {
             }
             let found = flags.list(&tenant, &ada, None).await.unwrap();
             assert_eq!(found.len(), 1);
-            assert!(found[0].value.starts_with('v'));
+            assert!(found[0].value.starts_with("step-"));
         })
         .await
         .unwrap();

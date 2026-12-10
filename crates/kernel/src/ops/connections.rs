@@ -1,4 +1,4 @@
-//! Settings that connect to external services (A-c10, A-c11): a tenant's own mail server, SMS provider,
+//! Settings that connect to external services: a tenant's own mail server, SMS provider,
 //! payment gateway, ... - the `connection` settings group, named `<module>.connection.<kind>.<field>`.
 //!
 //! - A module reports each use of a connection with [`ConnectionStatus::record`] (last use, last error);

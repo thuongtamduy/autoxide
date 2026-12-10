@@ -1,6 +1,5 @@
 //! Phần còn lại của kernel dùng được qua API như quản trị viên thật (cả SQLite và Postgres): token chống
-//! spam, xoá file, xoá ghi chú trên bản ghi, góc nhìn riêng, hộp việc (hoãn, giao việc), địa chỉ webhook của
-//! kết nối. Loại bản ghi là của module thử [`trial`](super::trial) — không module nào trong binary góp các điểm
+//! spam, xoá file, hoạt động của bản ghi, hộp việc, địa chỉ webhook của kết nối. Loại bản ghi là của module thử [`trial`](super::trial) — không module nào trong binary góp các điểm
 //! mở rộng này.
 
 use std::sync::Arc;
@@ -8,7 +7,7 @@ use std::sync::Arc;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
 
-use super::kit::{ANONYMOUS, call, call_tool, id, real_app_with};
+use super::kit::{ANONYMOUS, call, call_tool, real_app_with};
 use super::trial;
 
 /// Gọi và đòi mã thành công (dưới 400); trả thân JSON.
@@ -19,15 +18,13 @@ async fn ok(app: &TestApp, method: &str, path: &str, who: &str, body: Option<Val
 }
 
 #[tokio::test]
-async fn ghi_chu_goc_nhin_va_hop_viec() {
+async fn hoat_dong_ban_ghi_va_hop_viec() {
     TestDatabase::run(async |test| {
         let store = Arc::new(trial::Store::default());
         let module = trial::module(store.clone());
         let real = real_app_with(test, &[], |builder| builder.module(module)).await;
         let (app, admin) = (&real.app, real.admin.as_str());
         let tenant = app.default_tenant().id();
-        let me = ok(app, "GET", "/api/v1/auth/me", admin, None).await;
-        let my_id = me["data"]["id"].as_str().unwrap_or_else(|| panic!("{me}")).to_owned();
 
         // Token chống spam cho một biểu mẫu công khai: không cần đăng nhập.
         ok(app, "GET", "/api/v1/antispam/token?scope=trial:contact", ANONYMOUS, None).await;
@@ -38,32 +35,17 @@ async fn ghi_chu_goc_nhin_va_hop_viec() {
         let file = file["id"].as_str().unwrap_or_else(|| panic!("{file}")).to_owned();
         ok(app, "DELETE", &format!("/api/v1/files/{file}"), admin, None).await;
 
-        // Ghi chú trên bản ghi: thêm rồi tác giả xoá.
+        // Hoạt động của bản ghi: trang event (có thể rỗng) của một bản ghi đọc được.
         let item = store.add(tenant, "Hello");
-        let notes = format!("/api/v1/kernel/records/{}/{item}/notes", trial::ITEM);
-        let note = ok(app, "POST", &notes, admin, Some(json!({"body": "Typo in the title"}))).await;
-        ok(app, "DELETE", &format!("{notes}/{}", id(&note)), admin, None).await;
+        let activity = format!("/api/v1/kernel/records/{}/{item}/activity", trial::ITEM);
+        let page = ok(app, "GET", &activity, admin, None).await;
+        assert!(page["data"].is_array(), "{page}");
 
-        // Góc nhìn riêng trên một danh sách: tạo, đổi tên, xoá.
-        let view = json!({"name": "Recent", "resource": "audit.list_entries", "params": {}});
-        let view = ok(app, "POST", "/api/v1/me/views", admin, Some(view)).await;
-        let view = format!("/api/v1/me/views/{}", id(&view));
-        ok(app, "PATCH", &view, admin, Some(json!({"name": "Latest"}))).await;
-        ok(app, "DELETE", &view, admin, None).await;
-
-        // Hộp việc: một bản nháp chờ duyệt; hoãn, bỏ hoãn, giao cho chính mình.
+        // Hộp việc: một bản nháp chờ duyệt.
         let draft = store.add(tenant, "Draft");
         store.set_draft(tenant, draft, "Draft (new)");
         let work = ok(app, "GET", "/api/v1/kernel/work", admin, None).await;
-        let key = format!("{}:{draft}", trial::WORK);
-        assert!(work.to_string().contains(&draft.to_string()), "{work}");
-        let snooze = format!("/api/v1/me/work/{key}/snooze");
-        let until = autoxide_kernel::time::Timestamp::now()
-            + autoxide_kernel::time::Duration::from_hours(24);
-        ok(app, "POST", &snooze, admin, Some(json!({"until": until}))).await;
-        ok(app, "DELETE", &snooze, admin, None).await;
-        let assign = format!("/api/v1/me/work/{key}/assign");
-        ok(app, "POST", &assign, admin, Some(json!({"user_id": my_id}))).await;
+        assert!(work.to_string().contains(&format!("{}:{draft}", trial::WORK)), "{work}");
 
         // Địa chỉ webhook của các kết nối đối tác (không kết nối nào: danh sách rỗng).
         call_tool(app, admin, "kernel.list_connection_webhooks", json!({})).await;

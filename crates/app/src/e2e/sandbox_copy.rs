@@ -89,8 +89,8 @@ async fn sao_cau_hinh_vao_sandbox() {
         let (status, _) = call(
             &app,
             Method::PUT,
-            "/kernel/settings/kernel.business_model",
-            Some(json!({"value": "chain"})),
+            "/kernel/settings/trial.greeting",
+            Some(json!({"value": "Hello"})),
         )
         .await;
         assert_eq!(status, StatusCode::OK);
@@ -118,7 +118,7 @@ async fn sao_cau_hinh_vao_sandbox() {
 
         // sao_cau_hinh_khong_sao_du_lieu_ca_nhan: cài đặt, role, mẫu, bản ghi có; người dùng thì không.
         let settings = "SELECT COUNT(*) AS n FROM kernel_tenant_settings WHERE tenant_id = $1 \
-                        AND name = 'kernel.business_model' AND value = 'chain'";
+                        AND name = 'trial.greeting' AND value = 'Hello'";
         assert_eq!(count(&sandbox, settings).await, 1);
         let roles = "SELECT COUNT(*) AS n FROM auth_role WHERE tenant_id = $1 AND name = 'editor'";
         assert_eq!(count(&sandbox, roles).await, 1);

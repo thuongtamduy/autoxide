@@ -1,5 +1,5 @@
-//! Ghi chú và hoạt động của bản ghi (`/kernel/records/…`) không lọt qua phạm vi nhánh (rà core K4): permission `.scoped()` mà người gọi chỉ giữ ở một nhánh thì không đọc / ghi được bản
-//! ghi của nhánh khác. Sổ tài nguyên không cho kernel biết nhánh của bản ghi, nên kernel đòi permission ở độ sâu
+//! Hoạt động của bản ghi (`/kernel/records/…/activity`) không lọt qua phạm vi nhánh: permission `.scoped()` mà người
+//! gọi chỉ giữ ở một nhánh thì không đọc được bản ghi của nhánh khác. Sổ tài nguyên không cho kernel biết nhánh của bản ghi, nên kernel đòi permission ở độ sâu
 //! cả khách; permission không `scoped` (luôn có hiệu lực cả khách) giữ nguyên.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -14,7 +14,6 @@ use autoxide_kernel::unstable::resource::{Resource, ResourceResolver};
 use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use serde_json::json;
 use uuid::Uuid;
 
 const READ: Permission = Permission::new("probe.read", "Read probes in your scope.").scoped();
@@ -54,7 +53,7 @@ fn at(org: OrgId, scope: Scope) -> Principal {
 }
 
 #[tokio::test]
-async fn nguoi_chi_co_quyen_mot_nhanh_khong_cham_duoc_ghi_chu_cua_ban_ghi() {
+async fn nguoi_chi_co_quyen_mot_nhanh_khong_doc_duoc_hoat_dong_cua_ban_ghi() {
     TestDatabase::run(async |test| {
         let root = root_of(DEFAULT_TENANT);
         let branch = OrgId::from_uuid(Uuid::now_v7());
@@ -67,52 +66,19 @@ async fn nguoi_chi_co_quyen_mot_nhanh_khong_cham_duoc_ghi_chu_cua_ban_ghi() {
             .build()
             .await
             .unwrap();
-        let record = "/api/v1/kernel/records/probe.item/x1";
+        let activity = "/api/v1/kernel/records/probe.item/x1/activity";
 
         for token in ["branch", "subtree"] {
-            for path in ["notes", "activity"] {
-                let answer = app
-                    .get(&format!("{record}/{path}"))
-                    .token(token)
-                    .unchecked()
-                    .send()
-                    .await
-                    .unwrap();
-                assert_eq!(answer.status_code(), StatusCode::NOT_FOUND, "{token} {path}");
-                assert_eq!(answer.json()["code"], "kernel.record_not_found");
-            }
-            let note = app
-                .post(&format!("{record}/notes"))
-                .token(token)
-                .json(json!({"body": "hello"}))
-                .unchecked()
-                .send()
-                .await
-                .unwrap();
-            assert_eq!(note.status_code(), StatusCode::NOT_FOUND, "{token}: {}", note.text());
+            let answer = app.get(activity).token(token).unchecked().send().await.unwrap();
+            assert_eq!(answer.status_code(), StatusCode::NOT_FOUND, "{token}");
+            assert_eq!(answer.json()["code"], "kernel.record_not_found");
         }
 
-        // Quyền cả khách (độ sâu `tenant`, hay `subtree` ở nút gốc): đọc, ghi chú được.
+        // Quyền cả khách (độ sâu `tenant`, hay `subtree` ở nút gốc): đọc được.
         for token in ["tenant", "root_subtree"] {
-            for path in ["notes", "activity"] {
-                let answer =
-                    app.get(&format!("{record}/{path}")).token(token).send().await.unwrap();
-                assert_eq!(
-                    answer.status_code(),
-                    StatusCode::OK,
-                    "{token} {path}: {}",
-                    answer.text()
-                );
-            }
+            let answer = app.get(activity).token(token).send().await.unwrap();
+            assert_eq!(answer.status_code(), StatusCode::OK, "{token}: {}", answer.text());
         }
-        let note = app
-            .post(&format!("{record}/notes"))
-            .token("tenant")
-            .json(json!({"body": "hello"}))
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(note.status_code(), StatusCode::CREATED, "{}", note.text());
     })
     .await
     .unwrap();

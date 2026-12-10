@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use autoxide_kernel::access::{OrgTarget, Permission, Principal};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
-use autoxide_kernel::tenancy::{TenantContext, TenantId};
+use autoxide_kernel::tenancy::{TenantContext, TenantId, TenantSetting};
 use autoxide_kernel::unstable::resource::{Resource, ResourceResolver};
 use autoxide_kernel::unstable::tenancy::sandbox::{CopyContext, SandboxCopy, copied, link_copy};
 use autoxide_kernel::unstable::work::{Severity, WorkItem, WorkSource};
@@ -23,6 +23,9 @@ pub(crate) const ITEM: &str = "trial.item";
 pub(crate) const WORK: &str = "trial.drafts";
 const READ: Permission = Permission::new("trial.read", "See trial items.");
 const WRITE: Permission = Permission::new("trial.write", "Change trial items.");
+/// Cài đặt của khách (sao vào sandbox như mọi cài đặt không phải kết nối).
+const GREETING: TenantSetting =
+    TenantSetting::new("trial.greeting", "Greeting of the trial pages.");
 
 /// Một bản ghi: `title` là bản đang dùng; `draft` là bản nháp chờ duyệt.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -88,6 +91,7 @@ impl Module for Trial {
             "Test-only module: one record kind using the kernel's extension points.",
         )
         .permissions([READ, WRITE])
+        .tenant_settings([GREETING])
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {

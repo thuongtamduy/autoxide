@@ -111,12 +111,10 @@ pub fn run(arguments: &Arguments) -> ExitCode {
         arguments.database_url.as_deref(),
         arguments.keep_external_services,
     );
-    let mut settings = match settings::read_with(&source, crate::registry::all()) {
+    let settings = match settings::read_with(&source, crate::registry::all()) {
         Ok(settings) => settings,
         Err(errors) => return report_invalid_configuration(&errors),
     };
-    // Dữ liệu mẫu (menu `main`…) qua service của từng module; chỉ demo bật, `serve` thì không.
-    settings.startup.sample_data = true;
     // Banner dựng từ cấu hình ĐÃ NẠP, không từ giá trị demo định đặt: người dùng ghi đè email hay mật khẩu
     // quản trị thì banner nói đúng thứ đang chạy.
     let database_existed =
@@ -334,7 +332,7 @@ fn random_token(bytes: usize) -> Result<String, String> {
 mod tests {
     use super::*;
 
-    /// File trạng thái đọc lỗi (ở đây: không phải UTF-8) thì báo lỗi, không sinh bí mật mới đè lên (rà core K4).
+    /// File trạng thái đọc lỗi (ở đây: không phải UTF-8) thì báo lỗi, không sinh bí mật mới đè lên.
     #[test]
     fn file_trang_thai_doc_loi_thi_khong_ghi_de() {
         let dir =
@@ -479,9 +477,7 @@ mod tests {
             Some(&url),
             false,
         );
-        let mut settings = settings::read_with(&source, crate::registry::all()).unwrap();
-        // Như `run`: demo nạp dữ liệu mẫu của mọi module lúc khởi động; lỗi ở bước đó làm `serve` trả lỗi.
-        settings.startup.sample_data = true;
+        let settings = settings::read_with(&source, crate::registry::all()).unwrap();
         let result = crate::commands::block_on(super::super::serve::serve(settings, async {
             tokio::time::sleep(std::time::Duration::from_millis(500)).await;
         }));
@@ -496,7 +492,7 @@ mod tests {
         let expected = format!("${{AUTOXIDE_MODULES:-{}}}", crate::modules::SAMPLE_MODULES);
         for (path, text) in [
             ("compose.yml", include_str!("../../../../compose.yml")),
-            ("compose.quickstart.yml", include_str!("../../../../compose.quickstart.yml")),
+            ("compose.quickstart.yml", include_str!("../../../../deploy/compose.quickstart.yml")),
         ] {
             assert!(text.contains(&expected), "{path} must default AUTOXIDE_MODULES to {expected}");
         }

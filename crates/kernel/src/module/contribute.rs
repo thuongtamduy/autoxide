@@ -1,8 +1,8 @@
 //! Contributions to the kernel's own extension points through [`StartContext::contribute`]: one registration call
 //! for every "many modules plug in an implementation" concept - [`TenantSeed`](crate::tenancy::TenantSeed),
-//! [`SampleData`](crate::tenancy::SampleData), `SandboxCopy` (experimental), [`SwitchHook`](crate::tenancy::SwitchHook),
+//! `SandboxCopy` (experimental), [`SwitchHook`](crate::tenancy::SwitchHook),
 //! [`PersonalData`](crate::privacy::PersonalData), [`DataProcessors`](crate::privacy::DataProcessors), `WorkSource`,
-//! `FinderSource`, `SuggestSource`, `ConnectionProbe`.
+//! `FinderSource`, `ConnectionProbe`.
 
 // Cài đặt: `contribute::<T>` là hàm generic, `T` biết lúc biên dịch. `Arc<T>` được xem như `dyn Any` rồi thử ép
 // về từng `Arc<dyn Trait>` của kernel (`downcast_ref` so `TypeId`, sai kiểu trả `None` — không có gì không an
@@ -35,7 +35,6 @@ impl StartContext<'_> {
             dyn crate::privacy::DataProcessors => self.processors;
             dyn crate::ops::work::WorkSource => self.work;
             dyn crate::ops::find::FinderSource => self.finders;
-            dyn crate::ops::suggest::SuggestSource => self.suggestions;
             dyn crate::ops::connections::ConnectionProbe => self.probes;
         }
         None

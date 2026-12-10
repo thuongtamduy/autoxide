@@ -205,12 +205,6 @@ impl TenantRelocations {
                         blockers.push(tenancy::tenant_slug_taken(&slug));
                     }
                 }
-                if let Err(error) = crate::tenancy::residency::check_target(
-                    source.data_residency.as_deref(),
-                    target_placement.country_code.as_deref(),
-                ) {
-                    blockers.push(error);
-                }
                 if let Ok(database) = &source_db
                     && (org == source.id
                         || !crate::tenancy::OrgTree::is_within(

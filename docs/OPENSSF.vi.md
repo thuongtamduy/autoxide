@@ -32,17 +32,17 @@ chứng. Có ba mức: passing, silver, gold. Các bước:
    | Tiêu chí                          | Bằng chứng trong repo                                    |
    | --------------------------------- | -------------------------------------------------------- |
    | Trang dự án, mô tả                | `README.md`                                              |
-   | Cách đóng góp                     | `CONTRIBUTING.md`, `GOVERNANCE.md`                       |
+   | Cách đóng góp                     | `.github/CONTRIBUTING.md`, `.github/GOVERNANCE.md`                       |
    | Giấy phép FLOSS                   | `LICENSE-MIT`, `LICENSE-APACHE` (hai giấy phép)          |
    | Tài liệu                          | `docs/`, hợp đồng OpenAPI `docs/openapi.json`            |
    | HTTPS cho trang dự án             | GitHub Pages và github.com                               |
    | Mã nguồn công khai có version control | GitHub                                               |
    | Số phiên bản duy nhất, release notes | Tag SemVer, `CHANGELOG.md`                            |
-   | Quy trình báo lỗi                 | `.github/ISSUE_TEMPLATE/`, `SUPPORT.md`                  |
-   | Quy trình báo lỗ hổng             | `SECURITY.md` (báo riêng, thời hạn phản hồi)             |
+   | Quy trình báo lỗi                 | `.github/ISSUE_TEMPLATE/`, `.github/SUPPORT.md`                  |
+   | Quy trình báo lỗ hổng             | `.github/SECURITY.md` (báo riêng, thời hạn phản hồi)             |
    | Hệ thống build chạy được          | `cargo build`; build tái lập ở `docs/COMPATIBILITY.md`   |
    | Bộ test tự động                   | `./gate.sh`, `.github/workflows/ci.yml`                  |
-   | Tính năng mới có test             | Luật trong `CONTRIBUTING.md`, kiểm khi review            |
+   | Tính năng mới có test             | Luật trong `.github/CONTRIBUTING.md`, kiểm khi review            |
    | Cờ cảnh báo / linter              | Clippy, `cargo xtask check`, zizmor, actionlint          |
    | Phân tích tĩnh                    | CodeQL (`codeql.yml`), Clippy                            |
    | Phân tích động, fuzzing           | `fuzz/` và `.github/workflows/fuzz.yml`                  |

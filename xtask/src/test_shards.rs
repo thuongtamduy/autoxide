@@ -176,7 +176,7 @@ pub fn matrix(selected: Option<Selected>, postgres_mode: Postgres) -> String {
     for k in 1..=sqlite {
         entries.push(entry(&format!("sqlite {k}/{sqlite}"), "sqlite", k, sqlite, "16"));
     }
-    // Bản thấp nhất được hỗ trợ (16) chạy trừ khi `--sqlite-only`; `--postgres-newer` thêm các bản mới hơn (STACK.md).
+    // Bản thấp nhất được hỗ trợ (16) chạy trừ khi `--sqlite-only`; `--postgres-newer` thêm các bản mới hơn (docs/STACK.md).
     let versions: &[&str] = match postgres_mode {
         Postgres::None => &[],
         Postgres::Minimum => &["16"],

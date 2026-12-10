@@ -21,8 +21,7 @@ pub fn all() -> Vec<Box<dyn Module>> {
         Box::new(autoxide_mail::module()),
         // Lưu file: các module lưu file cần nó, nên đứng trước chúng.
         Box::new(autoxide_files::module()),
-        // Đơn vị hành chính dùng chung: `organizations` cần
-        // `dyn AdministrativeUnits` để kiểm địa chỉ của nút, nên đứng trước nó.
+        // Đơn vị hành chính dùng chung (địa chỉ); không cần trait của module nào.
         Box::new(autoxide_address::module()),
         // Cây tổ chức của mỗi khách: `auth` cần `dyn OrgDirectory` để kiểm nút khi cấp
         // membership, nên đứng trước `auth`; không cần gì của `auth`.

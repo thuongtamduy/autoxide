@@ -1,7 +1,7 @@
 //! Tên miền riêng của khách: thêm → bản ghi TXT phải đặt; xác minh bằng DNS giả;
 //! `GET /domains/allowed` cho Caddy; tên miền sai / của khách khác; thu hồi; request theo `Host`;
 //! job `kernel.verify_domains`; khách khác không đụng được tên miền của mình; gắn tên miền với một
-//! nút của cây tổ chức (`PATCH /domains/{id}`, đối chiếu thiết kế đợt 2). Chạy trên cả SQLite và
+//! nút của cây tổ chức (`PATCH /domains/{id}`). Chạy trên cả SQLite và
 //! Postgres.
 
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.
@@ -228,7 +228,7 @@ async fn ten_mien_sai_hay_cua_khach_khac() {
         assert_eq!(status, StatusCode::CREATED, "{body}");
         let id = body["data"]["id"].as_str().unwrap().to_owned();
         let record_a = body["data"]["record"].clone();
-        // P-4 (pentest 2026-11): `a` mới chờ, chưa chứng minh gì — không chặn `b`; mỗi khách một mã riêng.
+        // Pentest 2026-11: `a` mới chờ, chưa chứng minh gì — không chặn `b`; mỗi khách một mã riêng.
         let (status, body) = add(&app, "admin-b", "SHARED.test").await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
         assert_eq!(body["data"]["status"], "pending");
@@ -767,7 +767,7 @@ async fn chua_co_cay_to_chuc_thi_chi_nhan_null() {
     .unwrap();
 }
 
-/// P-4 (kiểm độc lập #512): hai khách cùng chờ một tên miền và cùng xác minh ĐỒNG THỜI (cả hai bản ghi TXT có
+/// Hai khách cùng chờ một tên miền và cùng xác minh ĐỒNG THỜI (cả hai bản ghi TXT có
 /// thật): đúng một bên `verified`, bên kia nhận kết quả thua (`failed`, lý do rõ), không lỗi 500. Khách thứ ba
 /// không có bản ghi nào xác minh sau đó cũng thua ngay, không phải chờ thêm.
 #[tokio::test]

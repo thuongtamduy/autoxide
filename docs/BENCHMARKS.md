@@ -15,7 +15,7 @@ same machine, never across machines. Older measurements live in the git history 
 | Load test | The real server: release binary, `autoxide serve`, real TCP, real sign-in (access token, API key), background workers running, `oha` as load generator | `scripts/loadtest.sh` (SQLite) · `LOADTEST_DATABASE_URL=postgres://…/empty_db scripts/loadtest.sh` |
 | SQL statements per request | Statements each hot path runs, from `pg_stat_statements`, with lists at 5 and 50 rows to expose N+1 | `LOADTEST_ONLY=queries LOADTEST_DATABASE_URL=postgres://…/empty_db scripts/loadtest.sh` |
 | Weekly CI load test | p95 of five hot paths compared with `docs/quality/load-baseline.json` | `.github/workflows/load.yml` (`LOADTEST_ONLY=hot`) |
-| Kernel micro benchmarks | Money, permission checks, cursors, UUIDv7 (divan) | `cargo bench -p autoxide-kernel --bench hot_paths` |
+| Kernel micro benchmarks | Currency codes, permission checks, cursors, email checks, UUIDv7 (divan) | `cargo bench -p autoxide-kernel --bench hot_paths` |
 | Event delivery on the real server | Events produced by 10 s of `PATCH /auth/users/{id}` against the time until `audit` (which receives every event) has recorded them all | `LOADTEST_ONLY=events scripts/loadtest.sh` (add `LOADTEST_DATABASE_URL` for PostgreSQL) |
 | Event dispatcher, job queue | The kernel's own delivery and job loop with handlers that do nothing (manual, `#[ignore]`) | `cargo test --release -p autoxide-kernel --test integration do_toc_do_ -- --ignored --nocapture` |
 
@@ -96,7 +96,7 @@ written later in batches. Every list runs the same number of statements at 5 and
 | concurrent write (16 tasks) | 1 035 | 14.0 / 21.6 | 1 939 | 7.8 / 11.9 |
 
 SQLite has one writer, so concurrent writes queue (throughput does not grow with tasks); PostgreSQL writes concurrently
-about twice as fast — the reason a production server with many writers should use PostgreSQL (`STACK.md`). The list
+about twice as fast — the reason a production server with many writers should use PostgreSQL (`docs/STACK.md`). The list
 is slower than in earlier measurements because of record sharing; it is about three times faster after the fix (see
 "Fixes of 09/12/2026").
 

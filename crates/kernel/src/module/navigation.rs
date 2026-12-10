@@ -94,7 +94,7 @@ pub struct MobileHint {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct NavItem {
-    /// `content.entries` - also the UI's screen key; unique across the whole program.
+    /// `notes.notes` - also the UI's screen key; unique across the whole program.
     pub id: &'static str,
     pub group: &'static str,
     /// The English label of the sub-group in the tab row, when there is one.

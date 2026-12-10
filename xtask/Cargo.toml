@@ -18,9 +18,6 @@ autoxide-cli.workspace = true
 jiff.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-# Đọc cú pháp Rust cho luật `record-registered` (derive viết nhiều dòng, `cfg_attr`, module lồng).
-syn.workspace = true
-quote.workspace = true
 
 [lints]
 workspace = true

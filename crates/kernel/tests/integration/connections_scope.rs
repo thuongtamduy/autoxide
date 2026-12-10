@@ -1,5 +1,5 @@
 //! Thử kết nối đối tác (`POST /kernel/settings/{name}/test`) dùng secret của cả khách và ghi trạng thái chung: cần
-//! `kernel.settings.manage` ở nút gốc như khi đổi cấu hình đó (rà core K4) — grant ở một nhánh không đủ.
+//! `kernel.settings.manage` ở nút gốc như khi đổi cấu hình đó — grant ở một nhánh không đủ.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 

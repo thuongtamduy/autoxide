@@ -134,10 +134,10 @@ class ActivationRuleResponse(TypedDict):
 
 
 class ActivityItem(TypedDict):
-    """One line of a record's activity: a note, or an event recorded about it."""
+    """One line of a record's activity: an event recorded about it."""
 
-    #: With `event`: its name, e.g. `content.entry_published`.
-    action: NotRequired[str | None]
+    #: The event's name, e.g. `organizations.unit_created`.
+    action: str
 
     actor_id: NotRequired[str | None]
 
@@ -147,14 +147,7 @@ class ActivityItem(TypedDict):
 
     id: str
 
-    #: `note` or `event`.
-    kind: str
-
-    #: With `note`: users it mentions.
-    mentions: NotRequired[list[str] | None]
-
-    #: With `event`: what happened, in the language of `Accept-Language`, when the event has a
-    #: readable sentence; with `note`: the note.
+    #: What happened, in the language of `Accept-Language`, when the event has a readable sentence.
     text: NotRequired[str | None]
 
 
@@ -660,33 +653,6 @@ class BounceStatsResponse(TypedDict):
 
     #: Addresses whose mail is suppressed.
     suppressed: int
-
-
-class BrandResponseSocialLinksItem(TypedDict):
-    """A social profile of the brand."""
-
-    network: str
-
-    url: str
-
-
-class BrandResponse(TypedDict):
-    """The brand of a website, inherited down the organization tree."""
-
-    email: NotRequired[str | None]
-
-    #: Site icon (favicon): a public media item.
-    icon_media_id: NotRequired[str | None]
-
-    #: Logo: the id of a public image kept by the module that stores pictures.
-    logo_media_id: NotRequired[str | None]
-
-    #: Brand name (setting `organizations.brand_name`, else the unit's display name).
-    name: str
-
-    phone: NotRequired[str | None]
-
-    social_links: list[BrandResponseSocialLinksItem]
 
 
 class BreachNotificationRequest(TypedDict):
@@ -1737,13 +1703,6 @@ class Data_DeliveryResponse(TypedDict):
     data: DeliveryResponse
 
 
-class Data_DualControlView(TypedDict):
-    """Envelope of a single result."""
-
-    #: A dual-control command and its thresholds.
-    data: DualControlView
-
-
 class Data_EndUserResponse(TypedDict):
     """Envelope of a single result."""
 
@@ -2062,13 +2021,6 @@ class Data_PersonalDataResponse(TypedDict):
     data: PersonalDataResponse
 
 
-class Data_Pin(TypedDict):
-    """Envelope of a single result."""
-
-    #: A shortcut the signed-in user pinned: a screen of the navigation or a record.
-    data: Pin
-
-
 class Data_Plan(TypedDict):
     """Envelope of a single result."""
 
@@ -2090,13 +2042,6 @@ class Data_ProviderResponse(TypedDict):
     data: ProviderResponse
 
 
-class Data_PublicProfileResponse(TypedDict):
-    """Envelope of a single result."""
-
-    #: The public profile of an organization unit, as websites show it.
-    data: PublicProfileResponse
-
-
 class Data_PurposeResponse(TypedDict):
     """Envelope of a single result."""
 
@@ -2109,13 +2054,6 @@ class Data_ReauthResponse(TypedDict):
 
     #: A confirmation token.
     data: ReauthResponse
-
-
-class Data_RecordNote(TypedDict):
-    """Envelope of a single result."""
-
-    #: An internal note on a record.
-    data: RecordNote
 
 
 class Data_RecoverResponse(TypedDict):
@@ -2176,13 +2114,6 @@ class Data_SandboxCreated(TypedDict):
     data: SandboxCreated
 
 
-class Data_SavedView(TypedDict):
-    """Envelope of a single result."""
-
-    #: A saved list view.
-    data: SavedView
-
-
 class Data_SecretResponse(TypedDict):
     """Envelope of a single result."""
 
@@ -2202,13 +2133,6 @@ class Data_StartResponse(TypedDict):
 
     #: Where to send the browser.
     data: StartResponse
-
-
-class Data_StorefrontResponse(TypedDict):
-    """Envelope of a single result."""
-
-    #: What a website shows about its store: the brand and the location.
-    data: StorefrontResponse
 
 
 class Data_SubjectDataResponse(TypedDict):
@@ -2411,12 +2335,6 @@ class Data_Vec_NotificationKindPreference(TypedDict):
     data: list[NotificationKindPreference]
 
 
-class Data_Vec_Pin(TypedDict):
-    """Envelope of a single result."""
-
-    data: list[Pin]
-
-
 class Data_Vec_RoleResponse(TypedDict):
     """Envelope of a single result."""
 
@@ -2449,13 +2367,6 @@ class Data_WorkCounts(TypedDict):
 
     #: Counts for the menu.
     data: WorkCounts
-
-
-class Data_WorkStateView(TypedDict):
-    """Envelope of a single result."""
-
-    #: The state of a piece of work for you.
-    data: WorkStateView
 
 
 class Data_WorkView(TypedDict):
@@ -2612,26 +2523,6 @@ class DeliveryResponse(TypedDict):
     #: (in a sandbox, to a URL not listed in `kernel.sandbox.webhook_urls`: kept in the sandbox
     #: message box, not sent).
     status: str
-
-
-class DualControlView(TypedDict):
-    """A dual-control command and its thresholds."""
-
-    #: `true`: only amounts at or above the threshold of their currency need a second person (none set: one person
-    #: is enough). `false`: every run needs a second person.
-    above_threshold: bool
-
-    #: The permission of the second person.
-    approver: str
-
-    #: The command, e.g. `orders.refund`.
-    command: str
-
-    #: What it does.
-    description: str
-
-    #: Every threshold set, newest effective date first per currency (including ones taking effect later).
-    thresholds: list[ThresholdView]
 
 
 class EmailChangeReport(TypedDict):
@@ -3234,7 +3125,7 @@ class LoggedRequest(TypedDict):
     method: str
 
     #: The route template (no real ids), e.g. `/api/v1/auth/users/{id}`, or
-    #: `mcp:<tool>` for a tool call, e.g. `mcp:content.publish_entry`.
+    #: `mcp:<tool>` for a tool call, e.g. `mcp:notes.create_note`.
     path: str
 
     #: `x-request-id` of the call.
@@ -3965,7 +3856,7 @@ class NavItemView(TypedDict):
     #: Work source of the inbox that counts pending work for this screen, when there is one.
     counter: NotRequired[str | None]
 
-    #: Stable key of the screen, e.g. `content.entries`.
+    #: Stable key of the screen, e.g. `notes.notes`.
     id: str
 
     label: str
@@ -4011,16 +3902,6 @@ class NewPlan(TypedDict):
     name: str
 
 
-class NewRecordNote(TypedDict):
-    """A note to write."""
-
-    #: 1 to 5000 characters.
-    body: str
-
-    #: Up to 20 users to notify; each must be able to read the record.
-    mentions: NotRequired[list[str]]
-
-
 class NewSandbox(TypedDict):
     """A new sandbox."""
 
@@ -4056,32 +3937,6 @@ class NewTenantDomain(TypedDict):
     #: The domain, e.g. `shop.example` (punycode for international names). Not an IP address,
     #: `localhost` or the platform's own domain.
     domain: str
-
-
-class NewView(TypedDict):
-    """A view to save."""
-
-    columns: NotRequired[list[str]]
-
-    density: NotRequired[str | None]
-
-    group_by: NotRequired[str | None]
-
-    #: 1 to 100 characters.
-    name: str
-
-    org_id: NotRequired[str | None]
-
-    #: Query parameters of the list; each is checked against `x-autoxide-filters` and the
-    #: parameters of the endpoint.
-    params: NotRequired[dict[str, Any]]
-
-    #: The list, as `x-autoxide-list` of its endpoint.
-    resource: str
-
-    #: `personal` (the default), `node` (needs `org_id`) or `tenant`; the last two need
-    #: `kernel.views.share`.
-    scope: NotRequired[str | None]
 
 
 class NoticeRequest(TypedDict):
@@ -4961,10 +4816,6 @@ Page_DeliveryResponse: TypeAlias = 'Page[DeliveryResponse]'
 
 
 # One page of a list.
-Page_DualControlView: TypeAlias = 'Page[DualControlView]'
-
-
-# One page of a list.
 Page_EmergencyAccountResponse: TypeAlias = 'Page[EmergencyAccountResponse]'
 
 
@@ -5089,10 +4940,6 @@ Page_PermissionResponse: TypeAlias = 'Page[PermissionResponse]'
 
 
 # One page of a list.
-Page_Pin: TypeAlias = 'Page[Pin]'
-
-
-# One page of a list.
 Page_Placement: TypeAlias = 'Page[Placement]'
 
 
@@ -5102,10 +4949,6 @@ Page_Plan: TypeAlias = 'Page[Plan]'
 
 # One page of a list.
 Page_ProviderResponse: TypeAlias = 'Page[ProviderResponse]'
-
-
-# One page of a list.
-Page_PublicProfileResponse: TypeAlias = 'Page[PublicProfileResponse]'
 
 
 # One page of a list.
@@ -5121,15 +4964,7 @@ Page_RecordEvent: TypeAlias = 'Page[RecordEvent]'
 
 
 # One page of a list.
-Page_RecordNote: TypeAlias = 'Page[RecordNote]'
-
-
-# One page of a list.
 Page_RecordType: TypeAlias = 'Page[RecordType]'
-
-
-# One page of a list.
-Page_Release: TypeAlias = 'Page[Release]'
 
 
 # One page of a list.
@@ -5154,10 +4989,6 @@ Page_Sandbox: TypeAlias = 'Page[Sandbox]'
 
 # One page of a list.
 Page_SandboxMessage: TypeAlias = 'Page[SandboxMessage]'
-
-
-# One page of a list.
-Page_SavedView: TypeAlias = 'Page[SavedView]'
 
 
 # One page of a list.
@@ -5328,59 +5159,11 @@ class PersonalDataResponse(TypedDict):
     auth: dict[str, Any]
 
 
-class Pin(TypedDict):
-    """A shortcut the signed-in user pinned: a screen of the navigation or a record."""
-
-    created_at: str
-
-    id: str
-
-    #: `navigation` (a screen) or `record`.
-    kind: str
-
-    #: The screen's label in the language of `Accept-Language`, or the label sent when pinning
-    #: a record.
-    label: str
-
-    #: Display order, smallest first.
-    position: int
-
-    #: The screen id from `GET /api/v1/kernel/navigation` (e.g. `content.entries`), or
-    #: `<record kind>:<id>` for a record (e.g. `content.entry:0190…`).
-    target: str
-
-
-class PinInput(TypedDict):
-    """What to pin."""
-
-    #: `navigation` or `record`.
-    kind: str
-
-    #: Required for `record` (1 to 200 characters, e.g. the record's title); ignored for
-    #: `navigation`, whose label comes from the navigation.
-    label: NotRequired[str | None]
-
-    #: For `navigation`, a screen id from `GET /api/v1/kernel/navigation`; for `record`,
-    #: `<record kind>:<id>`.
-    target: str
-
-
-class PinOrder(TypedDict):
-    """The new order of all my pins."""
-
-    #: Ids of every pin of the caller, in the wanted order.
-    ids: list[str]
-
-
 class Placement(TypedDict):
     """Where tenants' data is kept: one database. Connection URLs are never shown."""
 
     #: `sqlite` or `postgres`.
     backend: str
-
-    #: Country of the servers (ISO 3166-1 alpha-2), for tenants that must keep their data in one
-    #: country; `null` when unknown. Set with `autoxide placement country`.
-    country_code: NotRequired[str | None]
 
     created_at: str
 
@@ -5696,92 +5479,6 @@ class ProviderResponse(TypedDict):
     updated_at: str
 
 
-class PublicProfileRequestOpeningHoursItem(TypedDict):
-    """Opening hours on one day of the week; a day can have several ranges."""
-
-    #: Local time `HH:MM`, after `opens`.
-    closes: str
-
-    #: ISO day of the week: 1 Monday … 7 Sunday.
-    day: int
-
-    #: Local time `HH:MM` (the unit's time zone, setting `organizations.timezone`).
-    opens: str
-
-
-class PublicProfileRequestSpecialDaysItem(TypedDict):
-    """A day with other hours than usual (holiday, event)."""
-
-    #: Closed all day.
-    closed: NotRequired[bool]
-
-    closes: NotRequired[str | None]
-
-    #: `YYYY-MM-DD`.
-    date: str
-
-    #: Shown to visitors, up to 200 characters.
-    note: NotRequired[str | None]
-
-    #: When open: local time `HH:MM`.
-    opens: NotRequired[str | None]
-
-
-class PublicProfileRequest(TypedDict):
-    """Changes to a public profile. Omitted fields stay as they are; `null` clears."""
-
-    address: NotRequired[AddressInput | None]
-
-    cover_media_id: NotRequired[str | None]
-
-    #: 1 to 200 characters; `null` goes back to the unit's name.
-    display_name: NotRequired[str | None]
-
-    #: Replaces every range.
-    opening_hours: NotRequired[list[PublicProfileRequestOpeningHoursItem] | None]
-
-    pickup: NotRequired[bool | None]
-
-    position: NotRequired[int | None]
-
-    public: NotRequired[bool | None]
-
-    #: Replaces every special day.
-    special_days: NotRequired[list[PublicProfileRequestSpecialDaysItem] | None]
-
-
-class PublicProfileResponse(TypedDict):
-    """The public profile of an organization unit, as websites show it."""
-
-    address: NotRequired[Address | None]
-
-    #: Cover image (id in the `media` library).
-    cover_media_id: NotRequired[str | None]
-
-    #: Name shown to visitors; defaults to the unit's name.
-    display_name: str
-
-    opening_hours: list[PublicProfileRequestOpeningHoursItem]
-
-    #: Customers can pick up orders here.
-    pickup: bool
-
-    #: Order among the public units (smaller first).
-    position: int
-
-    #: Shown on websites (`GET /api/v1/organizations/public/stores`).
-    public: bool
-
-    special_days: list[PublicProfileRequestSpecialDaysItem]
-
-    unit_id: str
-
-    unit_type: str
-
-    #: `null` until the profile is first saved.
-    updated_at: NotRequired[str | None]
-
-
 class PublicProviderResponse(TypedDict):
     """A sign-in provider people of this tenant can use."""
 
@@ -5900,27 +5597,12 @@ class RecordEvent(TypedDict):
 
     id: str
 
-    #: Name of the event, e.g. `content.entry_published`.
+    #: Name of the event, e.g. `notes.note_created`.
     name: str
 
     #: What happened, in the language of `Accept-Language`, when the event has a readable
     #: sentence.
     text: NotRequired[str | None]
-
-
-class RecordNote(TypedDict):
-    """An internal note on a record."""
-
-    author_id: str
-
-    body: str
-
-    created_at: str
-
-    id: str
-
-    #: Users the note mentions.
-    mentions: list[str]
 
 
 class RecordRequestBody(TypedDict):
@@ -5950,7 +5632,7 @@ class RecordType(TypedDict):
     #: record's children automatically.
     has_children: bool
 
-    #: `<module>.<type>`, e.g. `content.entry`.
+    #: `<module>.<type>`, e.g. `notes.note`.
     kind: str
 
     #: The module that owns the type.
@@ -6041,31 +5723,6 @@ class RelationInfo(TypedDict):
     #: The permissions it gives on the shared record. The person receiving the share must still hold each
     #: permission somewhere (a share widens which records a permission reaches, it never adds a permission).
     permissions: list[str]
-
-
-class Release(TypedDict):
-    """The changes of one version."""
-
-    #: Release day (`YYYY-MM-DD`); `null` for `unreleased`.
-    date: NotRequired[str | None]
-
-    #: The changes by kind, in the order of the changelog: `upgrade` (what to do when upgrading),
-    #: `added`, `changed`, `deprecated`, `removed`, `fixed`, `security`. Each item is Markdown (in English).
-    sections: list[ReleaseSection]
-
-    #: `0.14.0`, or `unreleased` for changes in this build that have no version yet.
-    version: str
-
-
-class ReleaseSection(TypedDict):
-    """One kind of change in a release."""
-
-    #: One Markdown paragraph per change.
-    items: list[str]
-
-    #: `upgrade` (the "Upgrade notes": what an operator must do when upgrading), `added`, `changed`,
-    #: `deprecated`, `removed`, `fixed` or `security`; another title of the changelog, lowercased.
-    kind: str
 
 
 class RelocationAsk(TypedDict):
@@ -6583,41 +6240,6 @@ class SandboxMessage(TypedDict):
     subject: NotRequired[str | None]
 
 
-class SavedView(TypedDict):
-    """A saved list view."""
-
-    #: The columns shown, in order.
-    columns: list[str]
-
-    created_at: str
-
-    #: `compact` or `comfortable`.
-    density: NotRequired[str | None]
-
-    group_by: NotRequired[str | None]
-
-    id: str
-
-    name: str
-
-    org_id: NotRequired[str | None]
-
-    #: Who saved it.
-    owner: str
-
-    #: The query parameters of the list (filters, `sort`, `order`).
-    params: dict[str, Any]
-
-    #: The list, as `x-autoxide-list` of its endpoint in this document, e.g.
-    #: `content.list_content_entries`.
-    resource: str
-
-    #: `personal` (only its owner sees it), `node` (everyone at `org_id`) or `tenant`.
-    scope: str
-
-    updated_at: str
-
-
 class ScimErrorBody(TypedDict):
     """A SCIM error (`urn:ietf:params:scim:api:messages:2.0:Error`, RFC 7644 §3.12)."""
 
@@ -7014,22 +6636,6 @@ class StartUploadSessionRequest(TypedDict):
 
     #: Exact size of the whole file in bytes.
     size: int
-
-
-class StorefrontResponse(TypedDict):
-    """What a website shows about its store: the brand and the location."""
-
-    brand: BrandResponse
-
-    #: The unit's public profile: address, opening hours, special days, pickup, cover picture.
-    location: PublicProfileResponse
-
-    #: Open right now, in the unit's time zone (special days first); `null` when no opening
-    #: hours are set.
-    open_now: NotRequired[bool | None]
-
-    #: IANA time zone of the unit; opening hours are local times in it.
-    timezone: str
 
 
 class SubjectDataResponse(TypedDict):
@@ -7670,35 +7276,6 @@ class TestMailRequest(TypedDict):
     to: str
 
 
-class ThresholdRequest(TypedDict):
-    """A threshold to set."""
-
-    #: Amounts at or above this, in minor units, need a second person (0: every amount).
-    amount_minor: int
-
-    #: A command declared with a threshold (see `GET /api/v1/kernel/dual-control`).
-    command: str
-
-    #: ISO 4217 code.
-    currency: str
-
-    #: From when (default: now). A later date schedules a change; the past is not rewritten.
-    effective_from: NotRequired[str | None]
-
-
-class ThresholdView(TypedDict):
-    """A threshold from a date on."""
-
-    #: Amounts at or above this, in minor units, need a second person.
-    amount_minor: int
-
-    created_by: NotRequired[str | None]
-
-    currency: str
-
-    effective_from: str
-
-
 class TokenResponse(TypedDict):
     """A new pair of tokens."""
 
@@ -8054,7 +7631,7 @@ class UserFlag(TypedDict):
     """A flag the interface keeps for the signed-in user, e.g. a dismissed hint."""
 
     #: Lower-case letters, digits, `.`, `_` and `-`, up to 100 characters; group flags with a
-    #: prefix, e.g. `hint.saved_views`.
+    #: prefix, e.g. `hint.welcome`.
     key: str
 
     updated_at: str
@@ -8203,22 +7780,6 @@ class ViewAsTarget(TypedDict):
     realm: str
 
 
-class ViewChanges(TypedDict):
-    """Changes to a saved view; omitted fields stay as they are."""
-
-    columns: NotRequired[list[str] | None]
-
-    #: `""` clears it.
-    density: NotRequired[str | None]
-
-    #: `""` clears it.
-    group_by: NotRequired[str | None]
-
-    name: NotRequired[str | None]
-
-    params: NotRequired[dict[str, Any] | None]
-
-
 class WebhookActor(TypedDict):
     """Who caused the event."""
 
@@ -8271,13 +7832,6 @@ class WebhookEventData(TypedDict):
     subject: NotRequired[str | None]
 
 
-class WorkAssignRequest(TypedDict):
-    """Who should do the work."""
-
-    #: A user who may see the work's source; `null` removes the assignment.
-    user_id: NotRequired[str | None]
-
-
 class WorkCounts(TypedDict):
     """Counts for the menu."""
 
@@ -8290,18 +7844,12 @@ class WorkCounts(TypedDict):
 class WorkItemView(TypedDict):
     """One piece of work."""
 
-    #: Who it is assigned to (`POST /api/v1/me/work/{key}/assign`).
-    assignee_id: NotRequired[str | None]
-
     due_at: NotRequired[str | None]
 
     #: Stable key, `<source>:<record id>`.
     key: str
 
     severity: Severity
-
-    #: Hidden from your inbox until then (only with `include_snoozed=true`).
-    snoozed_until: NotRequired[str | None]
 
     source: str
 
@@ -8310,25 +7858,6 @@ class WorkItemView(TypedDict):
 
     #: What to do, in the language of `Accept-Language`.
     title: str
-
-
-class WorkSnoozeRequest(TypedDict):
-    """When to show the work again."""
-
-    #: A time in the future, at most a year away.
-    until: str
-
-
-class WorkStateView(TypedDict):
-    """The state of a piece of work for you."""
-
-    #: Who it is assigned to.
-    assignee_id: NotRequired[str | None]
-
-    key: str
-
-    #: Hidden from your inbox until then.
-    snoozed_until: NotRequired[str | None]
 
 
 class WorkTarget(TypedDict):

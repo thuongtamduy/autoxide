@@ -23,7 +23,6 @@ use autoxide_host::migration::MigrationLock;
 use autoxide_host::tenancy::PlacementMigrationQueue;
 use autoxide_kernel::config::{ConfigReader, Invalid, Setting};
 use autoxide_kernel::database::Database;
-use autoxide_kernel::unstable::tenancy::TenantAdmin;
 
 use crate::runtime::Runtime;
 use crate::settings::Settings;
@@ -125,9 +124,6 @@ pub struct StartupConfig {
     pub tasks: Vec<String>,
     /// `autoxide doctor` hỏi có bản phát hành mới hơn không (`AUTOXIDE_UPDATE_CHECK`).
     pub update_check: bool,
-    /// Nạp dữ liệu mẫu của mọi module (`SampleData`) vào khách mặc định, sau các task. Không đọc từ biến môi trường:
-    /// chỉ `autoxide demo` bật, nên `serve` không bao giờ tự ghi dữ liệu mẫu vào database thật.
-    pub sample_data: bool,
     /// Placement được khởi động mà không xem khi không kết nối được (`AUTOXIDE_UNCHECKED_PLACEMENTS`).
     pub unchecked_placements: Vec<String>,
 }
@@ -221,14 +217,13 @@ impl StartupConfig {
             admin,
             tasks: tasks.unwrap_or_default(),
             update_check,
-            sample_data: false,
             unchecked_placements,
         })
     }
 
     /// Có việc nào phải làm dưới khoá không.
     fn has_work(&self) -> bool {
-        self.migrate || self.admin.is_some() || !self.tasks.is_empty() || self.sample_data
+        self.migrate || self.admin.is_some() || !self.tasks.is_empty()
     }
 }
 
@@ -304,11 +299,7 @@ pub async fn after_start(
         if let Some(admin) = &startup.admin {
             bootstrap_admin(runtime, admin).await?;
         }
-        run_tasks(runtime, &startup.tasks).await?;
-        if startup.sample_data {
-            seed_sample_data(runtime).await?;
-        }
-        Ok(())
+        run_tasks(runtime, &startup.tasks).await
     }
     .await;
     release(prepared).await;
@@ -443,26 +434,6 @@ fn read_password_file(path: &std::path::Path) -> Result<String, String> {
         ));
     }
     Ok(line.to_owned())
-}
-
-/// Dữ liệu mẫu của mọi module có (`SampleData`) vào khách mặc định, qua đúng đường cấp phát khách theo gói dùng.
-/// Mỗi module tự bảo đảm chạy lại không tạo bản trùng, nên chạy demo lần nữa không nhân đôi dữ liệu.
-async fn seed_sample_data(runtime: &Runtime) -> Result<(), String> {
-    let Some(tenants) = runtime.modules.api::<TenantAdmin>() else {
-        return Err("the modules were not started with a tenant service".to_owned());
-    };
-    let registry = runtime
-        .modules
-        .tenancy()
-        .ok_or_else(|| "the modules were not started with a tenancy registry".to_owned())?;
-    let tenant = registry.default_tenant().id();
-    let modules = tenants.sample_modules();
-    let seeded = tenants
-        .seed_samples(tenant, &modules)
-        .await
-        .map_err(|error| format!("cannot load the sample data: {}", describe(&error)))?;
-    tracing::info!(modules = ?seeded, "sample data loaded");
-    Ok(())
 }
 
 async fn run_tasks(runtime: &Runtime, names: &[String]) -> Result<(), String> {

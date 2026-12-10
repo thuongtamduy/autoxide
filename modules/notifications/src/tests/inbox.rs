@@ -187,36 +187,6 @@ async fn ly_do_suy_ra_quan_tri_vien_va_gui_tay() {
     .unwrap();
 }
 
-/// Bộ lọc đã lưu là saved view chung của kernel: bộ lọc mới của hộp thư nằm trong `x-autoxide-filters` nên lưu
-/// được (giá trị `reason` / `category` kiểm theo enum), tham số lạ bị từ chối.
-#[tokio::test]
-async fn bo_loc_da_luu_la_saved_view_cua_kernel() {
-    TestDatabase::run(async |test| {
-        let fx = fixture(test).await;
-        let save = async |params: Value| {
-            let answer = fx
-                .app
-                .request(Method::POST, "/api/v1/me/views")
-                .token("alice")
-                .json(json!({"resource": "notifications.list_my_notifications", "name": "Mine",
-                    "params": params}))
-                .send()
-                .await
-                .unwrap();
-            (answer.status_code(), answer.json())
-        };
-        let (status, saved) =
-            save(json!({"state": "saved", "reason": "assigned", "unread": "true"})).await;
-        assert_eq!(status, StatusCode::CREATED, "{saved}");
-        let (status, problem) = save(json!({"reason": "spam"})).await;
-        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
-        let (status, problem) = save(json!({"filter_id": "x"})).await;
-        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
-    })
-    .await
-    .unwrap();
-}
-
 fn row(created_at: Timestamp, done_at: Option<Timestamp>, saved: bool) -> Inbox {
     Inbox {
         id: Uuid::now_v7(),

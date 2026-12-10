@@ -9,7 +9,7 @@
 //!   `sdk/python/pyproject.toml` bằng `version` của workspace.
 //! - Cùng lệnh sinh SDK Python (`sdk/python/src/autoxide_sdk/schema.py`, `operations.py`): xem `sdk_python.rs`.
 //! - `--extract-examples <thư mục>`: chép các khối ```ts của `docs/guides/*.md` (bản EN) ra file,
-//!   để CI chạy `tsc --noEmit` trên chúng cùng SDK (A5).
+//!   để CI chạy `tsc --noEmit` trên chúng cùng SDK.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -381,7 +381,7 @@ pub fn run(root: &Path, check: bool, workspace_version: &str) -> Result<bool, St
     Ok(ok)
 }
 
-const QUICKSTART: &str = "compose.quickstart.yml";
+const QUICKSTART: &str = "deploy/compose.quickstart.yml";
 const PYPROJECT: &str = "sdk/python/pyproject.toml";
 
 /// `version = "…"` của bảng `[project]` trong `pyproject.toml` (đủ cho file do repo viết).

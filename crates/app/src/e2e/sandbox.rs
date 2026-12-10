@@ -255,7 +255,7 @@ async fn sandbox_vong_doi_database_rieng() {
     lifecycle(true).await;
 }
 
-/// PT-8 / PT2-L1: `role_id` không phải role của khách (ID bịa, role của khách khác) bị từ chối rõ (422
+/// `role_id` không phải role của khách (ID bịa, role của khách khác) bị từ chối rõ (422
 /// `tenancy.sandbox_role_not_found`) qua cả REST lẫn tool MCP — trước đây sandbox vẫn được tạo mà không ai vào được.
 /// Role của chính khách thì tạo được.
 #[tokio::test]
