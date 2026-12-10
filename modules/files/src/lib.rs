@@ -12,19 +12,23 @@ pub mod api;
 mod cleanup;
 mod config;
 mod doctor;
+mod downloads;
 mod entity;
 mod events;
 mod http;
 mod migration;
 mod permissions;
 mod processors;
+mod range;
 mod scan;
 mod service;
+mod share;
 mod sniff;
 mod store;
 mod tools;
 mod trash;
 mod uploads;
+mod variants;
 
 use std::sync::Arc;
 
@@ -90,12 +94,14 @@ impl Module for FilesModule {
             RecordInfo::of::<entity::FileRow>(),
             RecordInfo::of::<entity::UploadRow>(),
             RecordInfo::of::<entity::PartRow>(),
+            RecordInfo::of::<entity::ShareLinkRow>(),
+            RecordInfo::of::<entity::VariantRow>(),
         ])
         // Tách / gộp khách: file không gắn nút, ở lại khách nguồn
         // khi tách; file của thứ đi theo (media…) được kernel chép theo khoá `tenants/<khách>/<module>/<id>/…`.
         .relocation(
             Relocation::new()
-                .stay(&["files_file"])
+                .stay(&["files_file", "files_share_links", "files_variants"])
                 .ephemeral(&["files_uploads", "files_upload_parts"]),
         )
         .permissions(permissions::all())
@@ -112,7 +118,12 @@ impl Module for FilesModule {
             // Thùng rác: xoá vĩnh viễn file quá hạn giữ (job của kernel, mỗi database một lần mỗi ngày).
             autoxide_kernel::db::trash::Trash::schedule(PURGE_TRASH),
         ])
-        .cross_tenant([PURGE_TRASH_REASON, uploads::LINK_REASON])
+        .cross_tenant([
+            PURGE_TRASH_REASON,
+            uploads::LINK_REASON,
+            downloads::DOWNLOAD_LINK_REASON,
+            share::SHARE_LINK_REASON,
+        ])
     }
 
     fn configure(&mut self, reader: &mut ConfigReader<'_>) -> Result<(), Invalid> {
@@ -155,6 +166,8 @@ impl Module for FilesModule {
                 .clone(),
         };
         service.jobs = context.kernel()?;
+        service.link_limits = config.links;
+        service.thumbnails = config.thumbnails.clone();
         service.trash = context.kernel()?;
         if let Some(scan) = &config.scan {
             tracing::info!(address = %scan.address, "uploaded files are scanned for viruses with clamd");
@@ -209,6 +222,14 @@ impl Module for FilesModule {
                 Arc::new(scan::ScanFile { service: service.clone() }),
             )
             .timeout(scan_limit),
+        )?;
+        // Giải mã ảnh có timeout riêng (`variants.rs`); job thêm thời gian đọc nội dung và ghi kết quả.
+        context.job(
+            JobRegistration::new(
+                variants::MAKE_VARIANTS,
+                Arc::new(variants::MakeVariants { service: service.clone() }),
+            )
+            .timeout(std::time::Duration::from_secs(600)),
         )?;
         context.job(JobRegistration::new(
             uploads::REMOVE_CONTENT,

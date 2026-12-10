@@ -211,7 +211,7 @@ async fn xoa_theo_tai_khoan() {
         files.handle(&deleted).await.unwrap();
         assert_eq!(
             files.export(&tenant, ada.user_id()).await.unwrap(),
-            json!({"files": [], "uploads": []})
+            json!({"files": [], "uploads": [], "share_links": []})
         );
         assert!(storage.keys_with_prefix("files-parts/").await.unwrap().is_empty());
         assert_eq!(storage.open_multipart_uploads(), 0);

@@ -24,6 +24,56 @@ pub(crate) const FILE_INFECTED: EventInfo = EventInfo::of::<FileInfected>(
 )
 .about_tenant();
 
+pub(crate) const SHARE_LINK_CREATED: EventInfo = EventInfo::of::<ShareLinkCreated>(
+    "A public share link of a file was created (the link itself is never in the event).",
+)
+.about_tenant();
+pub(crate) const SHARE_LINK_REVOKED: EventInfo =
+    EventInfo::of::<ShareLinkRevoked>("A public share link of a file was revoked.").about_tenant();
+pub(crate) const SHARE_LINK_DOWNLOADED: EventInfo = EventInfo::of::<ShareLinkDownloaded>(
+    "Someone downloaded a file through a public share link; `downloads` counts this one.",
+)
+.about_tenant();
+
+/// A public share link, as events tell it (never its token).
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct ShareLinkSnapshot {
+    pub link_id: Uuid,
+    /// The shared file.
+    pub file_id: Uuid,
+    /// The user who created the link.
+    pub created_by: Uuid,
+    pub expires_at: autoxide_kernel::time::Timestamp,
+    /// Most downloads the link allows; absent: no limit.
+    pub max_downloads: Option<i64>,
+    /// Downloads served so far.
+    pub downloads: i64,
+}
+
+/// Payload of `files.share_link_created`.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct ShareLinkCreated(pub ShareLinkSnapshot);
+
+impl Event for ShareLinkCreated {
+    const NAME: &'static str = "files.share_link_created";
+}
+
+/// Payload of `files.share_link_revoked`.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct ShareLinkRevoked(pub ShareLinkSnapshot);
+
+impl Event for ShareLinkRevoked {
+    const NAME: &'static str = "files.share_link_revoked";
+}
+
+/// Payload of `files.share_link_downloaded`.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct ShareLinkDownloaded(pub ShareLinkSnapshot);
+
+impl Event for ShareLinkDownloaded {
+    const NAME: &'static str = "files.share_link_downloaded";
+}
+
 /// A stored file, as events tell it.
 #[derive(Debug, Serialize, Schema)]
 pub(crate) struct FileSnapshot {
@@ -85,7 +135,16 @@ impl Event for FileInfected {
 }
 
 pub(crate) fn all() -> Vec<EventInfo> {
-    vec![FILE_UPLOADED, FILE_DELETED, FILE_RESTORED, FILE_PURGED, FILE_INFECTED]
+    vec![
+        FILE_UPLOADED,
+        FILE_DELETED,
+        FILE_RESTORED,
+        FILE_PURGED,
+        FILE_INFECTED,
+        SHARE_LINK_CREATED,
+        SHARE_LINK_REVOKED,
+        SHARE_LINK_DOWNLOADED,
+    ]
 }
 
 /// Chủ thể (subject) của event về file `id`.

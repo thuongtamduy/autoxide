@@ -133,7 +133,7 @@ pub mod http {
     pub use crate::http::raw_body::RawBody;
     pub use crate::http::reply::Reply;
     pub use crate::http::security_headers::{API_CSP, DOCS_CSP};
-    pub use crate::http::upload::{StreamedDownload, Upload, UploadFailure};
+    pub use crate::http::upload::{IsHead, StreamedDownload, Upload, UploadFailure};
     pub use crate::http::webhook::Webhook;
 }
 

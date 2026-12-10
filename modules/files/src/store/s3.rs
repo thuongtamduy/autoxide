@@ -11,7 +11,8 @@ use std::time::Duration;
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::unstable::storage::{
-    ByteStream, ObjectInfo, PresignedUpload, StoredFile, UploadConstraints, UploadedPart,
+    ByteStream, DownloadHeaders, ObjectInfo, PresignedDownload, PresignedUpload, StoredFile,
+    UploadConstraints, UploadedPart,
 };
 use bytes::{Bytes, BytesMut};
 use futures_util::{StreamExt as _, TryStreamExt as _};
@@ -248,6 +249,26 @@ impl S3Store {
         }
         let url = action.sign(ttl);
         Ok(PresignedUpload::new("PUT", url.to_string(), headers, expires_after(issued, ttl)?))
+    }
+
+    /// Link tải thẳng `GetObject` có hạn `ttl`: S3 trả `Content-Type` và `Content-Disposition` theo `headers`
+    /// (tham số `response-content-type` / `response-content-disposition`, nằm trong chữ ký nên client không đổi
+    /// được), không theo thứ đã lưu cùng object. Range do S3 tự xử lý.
+    pub(super) async fn presign_download(
+        &self,
+        object: &str,
+        headers: &DownloadHeaders,
+        ttl: Duration,
+    ) -> Result<PresignedDownload, Error> {
+        let credentials = self.inner.credentials.get(&self.inner.http).await?;
+        let issued = Timestamp::now();
+        let mut action = self.inner.bucket.get_object(Some(&credentials), object);
+        action.query_mut().insert("response-content-type", headers.content_type.clone());
+        action
+            .query_mut()
+            .insert("response-content-disposition", headers.content_disposition.clone());
+        let url = action.sign(ttl);
+        Ok(PresignedDownload::new(url.to_string(), expires_after(issued, ttl)?))
     }
 
     /// Bắt đầu một multipart upload do client gửi từng phần (`CreateMultipartUpload`, ký `content-type`: object ghép

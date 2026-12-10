@@ -122,6 +122,47 @@ A file larger than `part_size` (8 MiB by default, `AUTOXIDE_FILES_UPLOAD_PART_BY
 
 An upload must be completed within `AUTOXIDE_FILES_UPLOAD_HOURS` (24 by default) of its start; after that it is removed with what was sent, by an hourly job. `DELETE /api/v1/files/uploads/{id}` cancels it earlier. The largest file is `AUTOXIDE_FILES_MAX_BYTES` (5 GiB by default, up to 64 GiB).
 
+## Downloading
+
+`GET /api/v1/files/{id}/content` sends the file (your own with `files.upload`, anyone's with `files.manage`), with its type, its size and its name as `attachment`. Only files the virus scanner cleared (or that were never scanned) can be downloaded.
+
+- **Part of a file**: send `Range: bytes=start-end` (one range; `bytes=100-` and `bytes=-100` work too). The answer is `206` with `Content-Range`; a range outside the file answers `416 files.range_not_satisfiable` with `Content-Range: bytes */<size>`. Add `If-Range: <etag>` to get the whole file instead when it changed. Several ranges in one request get the whole file.
+- **Without this API in between**: `GET /api/v1/files/{id}/download-url` gives an address that works for a few minutes (`AUTOXIDE_FILES_DOWNLOAD_LINK_SECONDS`, 5 by default) without sign-in — for a browser download, an `<img>` or a video player. On S3 or R2 it is a signed URL of the bucket and the bytes never pass through the server; on disk it is `GET /api/v1/files/{id}/download?token=…` of this API. Both take `Range`. Like a presigned S3 URL it cannot be revoked, only expire; on disk it also stops working as soon as the file is moved to the trash or quarantined.
+
+<!-- example: download-range -->
+```bash
+curl -sS "$API/api/v1/files/$FILE/content" -H "Authorization: Bearer $TOKEN" -H 'Range: bytes=0-4'
+# expect: 206
+```
+
+<!-- example: download-url -->
+```bash
+curl -sS "$API/api/v1/files/$FILE/download-url" -H "Authorization: Bearer $TOKEN"
+# expect: 200
+# save: DOWNLOAD=.data.url
+```
+
+<!-- example: download-by-url -->
+```bash
+curl -sS "$API$DOWNLOAD"
+# expect: 200
+```
+
+## Sharing with a public link
+
+Someone with `files.share` who may see a file can share it with a link that needs no sign-in. The link must end (`expires_at`, at most `AUTOXIDE_FILES_SHARE_LINK_MAX_DAYS` days away, 30 by default) and may allow only so many downloads (`max_downloads`; then every request counts as a whole download and `Range` is ignored):
+
+```bash
+curl -sS "$API/api/v1/files/$FILE/share-links" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
+  --json '{"expires_at":"2026-12-31T00:00:00Z","max_downloads":5}'
+```
+
+The answer (`201`) holds the link in `url` — `/api/v1/files/shared/<token>` — **once**: the server keeps only a hash of the token. Anyone with it downloads the file with a plain `GET`. `GET /api/v1/files/{id}/share-links` lists a file's links with their `status` (`active`, `expired`, `used_up`, `revoked`) and `downloads`; `DELETE /api/v1/files/{id}/share-links/{link_id}` revokes one at once. Moving the file to the trash, or a virus found in it, revokes all its links (restoring the file does not bring them back). Creating, revoking and every download are recorded in the audit log. A dead link answers `410` (`files.share_link_revoked`, `files.share_link_expired`, `files.share_link_used_up`); an unknown one `404 files.share_link_not_found`.
+
+## Thumbnails
+
+Once an image (JPEG, PNG, WebP, still GIF) can be downloaded, the server makes thumbnails in the background, in the sizes of `AUTOXIDE_FILES_THUMBNAIL_SIZES` (longest side `256` and `1024` by default; `off` turns them off): never larger than the image, JPEG (WebP when the image has transparency). `GET /api/v1/files/{id}/variants` lists those made; `GET /api/v1/files/{id}/content?variant=256` (and `download-url?variant=256`) downloads one. Images that cannot be read, are larger than `AUTOXIDE_FILES_THUMBNAIL_MAX_PIXELS` or are animated get none; the file itself is not affected. Thumbnails count against the storage quota (a tenant without room left gets none) and go away with the file.
+
 ## Errors
 
 | Status | `code` | What to do |
@@ -134,10 +175,15 @@ An upload must be completed within `AUTOXIDE_FILES_UPLOAD_HOURS` (24 by default)
 | 415 | `files.type_not_allowed` | The real type is not accepted here |
 | 422 | `files.part_mismatch` | Send that part again with the right bytes |
 | 422 | `files.upload_mismatch`, `files.type_mismatch` | The upload failed: start again with the right file and type |
+| 403 | `files.download_link_invalid`, `files.download_link_expired` | Get a fresh address: `GET /api/v1/files/{id}/download-url` |
+| 404 | `files.variant_not_found` | No thumbnail of that size (yet): see `GET /api/v1/files/{id}/variants` |
+| 404 | `files.share_link_not_found` | The share link is wrong |
+| 410 | `files.share_link_revoked`, `files.share_link_expired`, `files.share_link_used_up` | Ask whoever shared the file for a new link |
+| 416 | `files.range_not_satisfiable` | Ask for a range inside the file (`Content-Range` gives its size) |
 
 ## For AI agents (MCP)
 
-The tools `files.start_upload`, `files.list_upload_parts`, `files.complete_upload`, `files.get_upload` and `files.cancel_upload` do the same with the same permissions; file bytes never travel through MCP. The agent sends the bytes to the `target` itself (an HTTP `PUT`), then calls `files.complete_upload`.
+The tools `files.start_upload`, `files.list_upload_parts`, `files.complete_upload`, `files.get_upload` and `files.cancel_upload` do the same with the same permissions; file bytes never travel through MCP. The agent sends the bytes to the `target` itself (an HTTP `PUT`), then calls `files.complete_upload`. `files.get_download_url` gives a download address for a file of any size (or a thumbnail, `variant`); `files.create_share_link`, `files.list_share_links` and `files.revoke_share_link` manage share links; `files.list_file_variants` lists thumbnails.
 
 ## Set up the bucket (S3, R2)
 

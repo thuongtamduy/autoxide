@@ -17,6 +17,7 @@ base64.workspace = true
 bytes.workspace = true
 futures-util.workspace = true
 hmac.workspace = true
+image.workspace = true
 infer.workspace = true
 metrics.workspace = true
 reqwest.workspace = true

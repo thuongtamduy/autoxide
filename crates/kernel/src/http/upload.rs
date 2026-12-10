@@ -59,6 +59,22 @@ impl<S: Send + Sync> FromRequest<S> for Upload {
     }
 }
 
+/// Whether the request is a `HEAD` (the router answers `HEAD` with the `GET` handler and drops the body): a download
+/// handler that counts or records each download takes it so a `HEAD` is not counted as one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IsHead(pub bool);
+
+impl<S: Send + Sync> axum::extract::FromRequestParts<S> for IsHead {
+    type Rejection = std::convert::Infallible;
+
+    async fn from_request_parts(
+        parts: &mut axum::http::request::Parts,
+        _state: &S,
+    ) -> Result<Self, Self::Rejection> {
+        Ok(IsHead(parts.method == axum::http::Method::HEAD))
+    }
+}
+
 /// A file to download, sent as a stream: its media type, size, name (`Content-Disposition: attachment`, or
 /// [`inline`](Self::inline)), and optionally an `ETag` and `Cache-Control`; or [`not_modified`](Self::not_modified)
 /// (304) when the client already has this version (`version::none_match`). For byte ranges (RFC 9110 §14):

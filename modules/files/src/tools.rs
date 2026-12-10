@@ -31,6 +31,16 @@ pub(crate) struct FileId {
     pub(crate) id: Uuid,
 }
 
+/// A file (or one of its thumbnails) to download.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DownloadUrlInput {
+    /// Id of the file.
+    id: Uuid,
+    /// A thumbnail size (from `files.list_file_variants`) instead of the file itself.
+    variant: Option<u32>,
+}
+
 /// A file with its content.
 #[derive(Debug, Serialize, Schema)]
 pub(crate) struct FileContent {
@@ -41,8 +51,8 @@ pub(crate) struct FileContent {
 }
 
 pub(crate) fn all(service: &Arc<FileService>) -> Vec<Tool> {
-    let (list, get, read, delete) =
-        (service.clone(), service.clone(), service.clone(), service.clone());
+    let (list, get, read, delete, link) =
+        (service.clone(), service.clone(), service.clone(), service.clone(), service.clone());
     vec![
         Tool::new(
             "list_files",
@@ -85,19 +95,44 @@ pub(crate) fn all(service: &Arc<FileService>) -> Vec<Tool> {
                     if u64::try_from(file.size).unwrap_or(u64::MAX) > MAX_TOOL_BYTES {
                         return Err(too_large_for_tool(input.id));
                     }
+                    let whole = crate::range::RangeRequest::default();
                     let download = service
-                        .download(&tenant, &principal, input.id, |_| false)
+                        .download(&tenant, &principal, input.id, None, &whole, |_| false)
                         .await?
+                        .and_then(|download| download.content.map(|content| (download.file, content)))
                         .ok_or_else(|| Error::internal("a download without a known version"))?;
-                    let chunks: Vec<Bytes> = download.content.try_collect().await?;
+                    let (file, content) = download;
+                    let chunks: Vec<Bytes> = content.try_collect().await?;
                     let content_base64 = STANDARD.encode(chunks.concat());
-                    Ok(FileContent { file: download.file.into(), content_base64 })
+                    Ok(FileContent { file: file.into(), content_base64 })
                 }
             },
         )
         .requires(FILES_UPLOAD)
         .or_requires(FILES_MANAGE)
         .read_only(),
+        Tool::new(
+            "get_download_url",
+            "Get an address to download a file (or, with `variant`, one of its thumbnails) without signing in, \
+             valid for a few minutes: for files of any size, and straight from S3-compatible storage when files \
+             are kept there. Same access as `get_file`.",
+            move |tenant: TenantContext, principal: Principal, input: DownloadUrlInput| {
+                let service = link.clone();
+                async move {
+                    let link =
+                        service.download_url(&tenant, &principal, input.id, input.variant).await?;
+                    Ok::<_, Error>(crate::http::DownloadUrlResponse {
+                        url: link.url,
+                        expires_at: link.expires_at,
+                    })
+                }
+            },
+        )
+        .requires(FILES_UPLOAD)
+        .or_requires(FILES_MANAGE)
+        .read_only()
+        // Địa chỉ mang quyền tải: không cache.
+        .returns_secret(),
         Tool::new(
             "delete_file",
             "Move a file to the trash; restore it with `restore_file` until the daily purge deletes it for good \
@@ -118,6 +153,8 @@ pub(crate) fn all(service: &Arc<FileService>) -> Vec<Tool> {
     .chain(crate::trash::tools(service))
     .chain(crate::scan::http::tools(service))
     .chain(crate::uploads::tools::all(service))
+    .chain(crate::share::http::tools(service))
+    .chain(crate::variants::http::tools(service))
     .collect()
 }
 

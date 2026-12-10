@@ -1013,6 +1013,20 @@ export type CreateScimTokenRequest = {
   name: string;
 };
 
+/** A public share link to create. */
+export type CreateShareLinkRequest = {
+  /**
+   * When the link stops working: in the future, and at most `AUTOXIDE_FILES_SHARE_LINK_MAX_DAYS` days (30 by
+   * default) from now.
+   */
+  expires_at: string;
+  /**
+   * How many downloads the link allows (1 to 1000000); absent: any number until it expires. With a limit, every
+   * request counts as one download of the whole file (`Range` is not honoured).
+   */
+  max_downloads?: number | null;
+};
+
 /** A new unit. */
 export type CreateUnitRequest = {
   /** Internal code, 1 to 64 characters, unique in the tenant. */
@@ -1745,6 +1759,21 @@ export type Data_DeliveryResponse = {
      * message box, not sent).
      */
     status: string;
+  };
+};
+
+/** Envelope of a single result. */
+export type Data_DownloadUrlResponse = {
+  /** An address to download a file from without signing in, for a short time. */
+  data: {
+    /** The URL stops working at this time; ask for a fresh one. */
+    expires_at: string;
+    /**
+     * Send `GET` to this URL (with a `Range` header if you want part of the file) before `expires_at`. A signed URL
+     * of the storage, or of this API; it may be relative to this API (it starts with `/api/v1/`) when the server has
+     * no public URL set: then send it to the address you call.
+     */
+    url: string;
   };
 };
 
@@ -2978,6 +3007,37 @@ export type Data_Share = {
 };
 
 /** Envelope of a single result. */
+export type Data_ShareLinkResponse = {
+  /** A public share link of a file. */
+  data: {
+    created_at: string;
+    /** The user who created the link. */
+    created_by: string;
+    /** Downloads served so far. */
+    downloads: number;
+    expires_at: string;
+    /** The shared file. */
+    file_id: string;
+    id: string;
+    last_download_at?: string | null;
+    /** Most downloads the link allows; absent: no limit. */
+    max_downloads?: number | null;
+    revoked_at?: string | null;
+    /**
+     * `active`, `expired`, `used_up` (no downloads left) or `revoked` (by hand, or because the file was moved to
+     * the trash or quarantined).
+     */
+    status: string;
+    /**
+     * The link to hand out: whoever has it downloads the file without signing in. Only in the answer that creates
+     * the link (the server keeps only a hash of it); it may be relative to this API (it starts with `/api/v1/`) when
+     * the server has no public URL set.
+     */
+    url?: string | null;
+  };
+};
+
+/** Envelope of a single result. */
 export type Data_StartResponse = {
   /** Where to send the browser. */
   data: {
@@ -3878,6 +3938,18 @@ export type DeliveryResponse = {
    * message box, not sent).
    */
   status: string;
+};
+
+/** An address to download a file from without signing in, for a short time. */
+export type DownloadUrlResponse = {
+  /** The URL stops working at this time; ask for a fresh one. */
+  expires_at: string;
+  /**
+   * Send `GET` to this URL (with a `Range` header if you want part of the file) before `expires_at`. A signed URL
+   * of the storage, or of this API; it may be relative to this API (it starts with `/api/v1/`) when the server has
+   * no public URL set: then send it to the address you call.
+   */
+  url: string;
 };
 
 /** The token from the mail sent to the old address after an email change. */
@@ -7318,6 +7390,38 @@ export type Page_ShareKindInfo = {
 };
 
 /** One page of a list. */
+export type Page_ShareLinkResponse = {
+  /** The items of this page, in the requested order. */
+  data: {
+    created_at: string;
+    /** The user who created the link. */
+    created_by: string;
+    /** Downloads served so far. */
+    downloads: number;
+    expires_at: string;
+    /** The shared file. */
+    file_id: string;
+    id: string;
+    last_download_at?: string | null;
+    /** Most downloads the link allows; absent: no limit. */
+    max_downloads?: number | null;
+    revoked_at?: string | null;
+    /**
+     * `active`, `expired`, `used_up` (no downloads left) or `revoked` (by hand, or because the file was moved to
+     * the trash or quarantined).
+     */
+    status: string;
+    /**
+     * The link to hand out: whoever has it downloads the file without signing in. Only in the answer that creates
+     * the link (the server keeps only a hash of it); it may be relative to this API (it starts with `/api/v1/`) when
+     * the server has no public URL set.
+     */
+    url?: string | null;
+  }[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
 export type Page_SupportGrantResponse = {
   /** The items of this page, in the requested order. */
   data: {
@@ -7682,6 +7786,28 @@ export type Page_UserResponse = {
     /** The user's roles, by name. Only with `include=roles` on the user list. */
     roles?: UserRole[] | null;
     updated_at: string;
+  }[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
+export type Page_VariantResponse = {
+  /** The items of this page, in the requested order. */
+  data: {
+    /** Size of the thumbnail in bytes. */
+    bytes: number;
+    /** `image/jpeg`, or `image/webp` for an image with transparency. */
+    content_type: string;
+    created_at: string;
+    height: number;
+    /** SHA-256 of the thumbnail, as 64 hex digits. */
+    sha256: string;
+    /**
+     * The size asked for: the longest side, in pixels. Download it with
+     * `GET /api/v1/files/{id}/content?variant=<size>`.
+     */
+    size: number;
+    width: number;
   }[];
   pagination: Pagination;
 };
@@ -8924,6 +9050,34 @@ export type ShareKindInfo = {
   relations: RelationInfo[];
 };
 
+/** A public share link of a file. */
+export type ShareLinkResponse = {
+  created_at: string;
+  /** The user who created the link. */
+  created_by: string;
+  /** Downloads served so far. */
+  downloads: number;
+  expires_at: string;
+  /** The shared file. */
+  file_id: string;
+  id: string;
+  last_download_at?: string | null;
+  /** Most downloads the link allows; absent: no limit. */
+  max_downloads?: number | null;
+  revoked_at?: string | null;
+  /**
+   * `active`, `expired`, `used_up` (no downloads left) or `revoked` (by hand, or because the file was moved to
+   * the trash or quarantined).
+   */
+  status: string;
+  /**
+   * The link to hand out: whoever has it downloads the file without signing in. Only in the answer that creates
+   * the link (the server keeps only a hash of it); it may be relative to this API (it starts with `/api/v1/`) when
+   * the server has no public URL set.
+   */
+  url?: string | null;
+};
+
 /** Proof that you are the account owner. */
 export type StartPasskeyRegistrationRequest = {
   /** Your current password: a stolen access token alone must not add a passkey. */
@@ -9908,6 +10062,24 @@ export type UserRole = {
 export type UserRolesRequest = {
   /** Ids of the roles. Replaces every role the user had; `[]` removes all. */
   role_ids: string[];
+};
+
+/** A thumbnail of an image file. */
+export type VariantResponse = {
+  /** Size of the thumbnail in bytes. */
+  bytes: number;
+  /** `image/jpeg`, or `image/webp` for an image with transparency. */
+  content_type: string;
+  created_at: string;
+  height: number;
+  /** SHA-256 of the thumbnail, as 64 hex digits. */
+  sha256: string;
+  /**
+   * The size asked for: the longest side, in pixels. Download it with
+   * `GET /api/v1/files/{id}/content?variant=<size>`.
+   */
+  size: number;
+  width: number;
 };
 
 /** The token from a verification mail. */
@@ -12574,6 +12746,23 @@ export interface paths {
       };
     };
   };
+  "/api/v1/files/shared/{token}": {
+    /** Download a shared file. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { token: string }; };
+      responses: {
+        200: Blob;
+        206: Blob;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        410: Problem;
+        416: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
   "/api/v1/files/trash": {
     /** List the files in the trash. */
     get: {
@@ -12727,9 +12916,42 @@ export interface paths {
   "/api/v1/files/{id}/content": {
     /** Download the content of a file. */
     get: {
-      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; query: { variant?: number }; };
       responses: {
         200: Blob;
+        206: Blob;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        416: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/files/{id}/download": {
+    /** Download a file through a download address. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; query: { variant?: number; token: string }; };
+      responses: {
+        200: Blob;
+        206: Blob;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        416: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/files/{id}/download-url": {
+    /** Get an address to download a file from without signing in. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; query: { variant?: number }; };
+      responses: {
+        200: Data_DownloadUrlResponse;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -12763,6 +12985,65 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/files/{id}/share-links": {
+    /** List the share links of a file. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      responses: {
+        200: Page_ShareLinkResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Share a file with a public link. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
+      requestBody: CreateShareLinkRequest;
+      responses: {
+        201: Data_ShareLinkResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/files/{id}/share-links/{link_id}": {
+    /** Revoke a share link. */
+    delete: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string; link_id: string }; };
+      responses: {
+        204: void;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/files/{id}/variants": {
+    /** List the thumbnails of an image file. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      responses: {
+        200: Page_VariantResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        422: Problem;
         429: Problem;
         default: Problem;
       };

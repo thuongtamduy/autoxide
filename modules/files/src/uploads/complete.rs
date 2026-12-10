@@ -339,6 +339,10 @@ impl FileService {
         }
         transaction.insert(file.clone()).exec().await?;
         self.queue_scan(&transaction, tenant, file).await?;
+        // Không quét: file tải được ngay, dựng ảnh thu nhỏ luôn (có quét thì đợi kết quả sạch, `scan.rs`).
+        if crate::scan::ensure_downloadable(file).is_ok() {
+            self.queue_variants(&transaction, tenant, file).await?;
+        }
         let completed_at = now();
         transaction
             .update::<UploadRow>()

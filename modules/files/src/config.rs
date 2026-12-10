@@ -102,6 +102,35 @@ pub(crate) const UPLOAD_LINK_SECONDS: Setting = Setting::new(
 )
 .with_default("3600");
 
+pub(crate) const DOWNLOAD_LINK_SECONDS: Setting = Setting::new(
+    "AUTOXIDE_FILES_DOWNLOAD_LINK_SECONDS",
+    "How long an address from `GET /api/v1/files/{id}/download-url` stays valid, in seconds (60 to 86400). \
+     Whoever has the address can download the file until then, without signing in.",
+)
+.with_default("300");
+
+pub(crate) const SHARE_LINK_MAX_DAYS: Setting = Setting::new(
+    "AUTOXIDE_FILES_SHARE_LINK_MAX_DAYS",
+    "Longest a public share link of a file may last, in days (1 to 365). Every share link has an end; asking \
+     for a later one is refused.",
+)
+.with_default("30");
+
+pub(crate) const THUMBNAIL_SIZES: Setting = Setting::new(
+    "AUTOXIDE_FILES_THUMBNAIL_SIZES",
+    "Sizes of the thumbnails made for each uploaded image (JPEG, PNG, WebP, still GIF), as the longest side in \
+     pixels, comma-separated (16 to 4096, at most 8 sizes). An image smaller than a size gets no thumbnail of \
+     that size. `off`: no thumbnails.",
+)
+.with_default("256,1024");
+
+pub(crate) const THUMBNAIL_MAX_PIXELS: Setting = Setting::new(
+    "AUTOXIDE_FILES_THUMBNAIL_MAX_PIXELS",
+    "Largest image (width times height, 1 to 268435456) thumbnails are made for; larger images get none. \
+     Bounds the memory one thumbnail job takes (about 4 bytes per pixel).",
+)
+.with_default("50000000");
+
 pub(crate) const SCAN_CLAMD_ADDRESS: Setting = Setting::new(
     "AUTOXIDE_FILES_SCAN_CLAMD_ADDRESS",
     "Scan every uploaded file for viruses with ClamAV: the `host:port` where clamd listens on TCP \
@@ -156,6 +185,76 @@ pub(crate) struct FilesConfig {
     pub uploads: Uploads,
     /// `None`: không quét virus.
     pub scan: Option<ScanConfig>,
+    /// Link tải xuống ký sẵn và link chia sẻ công khai.
+    pub links: LinkLimits,
+    /// Ảnh thu nhỏ.
+    pub thumbnails: Thumbnails,
+}
+
+/// Hạn của link tải xuống ký sẵn (`downloads.rs`) và trần hạn của link chia sẻ (`share.rs`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct LinkLimits {
+    pub download_ttl: std::time::Duration,
+    pub share_max: autoxide_kernel::time::Duration,
+}
+
+impl Default for LinkLimits {
+    fn default() -> Self {
+        LinkLimits {
+            download_ttl: std::time::Duration::from_secs(300),
+            share_max: autoxide_kernel::time::Duration::from_hours(30 * 24),
+        }
+    }
+}
+
+/// Ảnh thu nhỏ (`variants.rs`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Thumbnails {
+    /// Cạnh dài của từng cỡ, tăng dần, không trùng; rỗng: tắt.
+    pub sizes: Vec<u32>,
+    /// Ảnh lớn hơn chừng này pixel không có ảnh thu nhỏ.
+    pub max_pixels: u64,
+}
+
+impl Default for Thumbnails {
+    fn default() -> Self {
+        Thumbnails { sizes: vec![256, 1024], max_pixels: 50_000_000 }
+    }
+}
+
+/// Cạnh nhỏ / lớn nhất của một cỡ ảnh thu nhỏ, và số cỡ tối đa.
+const THUMBNAIL_MIN: u32 = 16;
+const THUMBNAIL_MAX: u32 = 4096;
+const THUMBNAIL_SIZES_MAX: usize = 8;
+
+/// Đọc danh sách cỡ ảnh thu nhỏ: `off` (hay rỗng) là tắt.
+fn parse_sizes(raw: &str) -> Result<Vec<u32>, String> {
+    let raw = raw.trim();
+    if raw.is_empty() || raw.eq_ignore_ascii_case("off") {
+        return Ok(Vec::new());
+    }
+    let mut sizes = raw
+        .split(',')
+        .map(|item| {
+            item.trim()
+                .parse::<u32>()
+                .ok()
+                .filter(|size| (THUMBNAIL_MIN..=THUMBNAIL_MAX).contains(size))
+                .ok_or_else(|| {
+                    format!(
+                        "`{}` is not a size from {THUMBNAIL_MIN} to {THUMBNAIL_MAX}; give sizes like `256,1024`, \
+                         or `off`",
+                        item.trim()
+                    )
+                })
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    sizes.sort_unstable();
+    sizes.dedup();
+    if sizes.len() > THUMBNAIL_SIZES_MAX {
+        return Err(format!("at most {THUMBNAIL_SIZES_MAX} sizes"));
+    }
+    Ok(sizes)
 }
 
 /// Lượt tải lên (`uploads.rs`): chạy giống nhau trên mọi nơi lưu.
@@ -286,6 +385,13 @@ impl FilesConfig {
         });
         let scan_seconds =
             reader.get_with(&SCAN_TIMEOUT_SECONDS, |raw| parse_in_range(raw, 1u64, 6 * 3600));
+        let download_seconds =
+            reader.get_with(&DOWNLOAD_LINK_SECONDS, |raw| parse_in_range(raw, 60u64, 24 * 3600));
+        let share_days =
+            reader.get_with(&SHARE_LINK_MAX_DAYS, |raw| parse_in_range(raw, 1i64, 365));
+        let thumbnail_sizes = reader.get_with(&THUMBNAIL_SIZES, parse_sizes);
+        let max_pixels =
+            reader.get_with(&THUMBNAIL_MAX_PIXELS, |raw| parse_in_range(raw, 1u64, 16384 * 16384));
         let (dir, bucket, prefix, region, endpoint) = (dir?, bucket?, prefix?, region?, endpoint?);
         let part_bytes = part_bytes?;
         // S3 nhận phần (trừ phần cuối) từ 5 MiB: nhỏ hơn thì tải nhiều phần hỏng lúc hoàn tất, nên báo ngay lúc khởi động.
@@ -319,7 +425,12 @@ impl FilesConfig {
         };
         let scan_timeout = std::time::Duration::from_secs(scan_seconds?);
         let scan = scan_address?.map(|address| ScanConfig { address, timeout: scan_timeout });
-        Ok(FilesConfig { backend, limits, uploads, scan })
+        let links = LinkLimits {
+            download_ttl: std::time::Duration::from_secs(download_seconds?),
+            share_max: autoxide_kernel::time::Duration::from_hours(share_days? * 24),
+        };
+        let thumbnails = Thumbnails { sizes: thumbnail_sizes?, max_pixels: max_pixels? };
+        Ok(FilesConfig { backend, limits, uploads, scan, links, thumbnails })
     }
 }
 

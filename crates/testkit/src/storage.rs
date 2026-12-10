@@ -8,8 +8,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::unstable::storage::{
-    ByteStream, PresignedUpload, Storage, StorageLocation, StorageOpener, StoredFile,
-    UploadConstraints, UploadedPart,
+    ByteStream, DownloadHeaders, PresignedDownload, PresignedUpload, Storage, StorageLocation,
+    StorageOpener, StoredFile, UploadConstraints, UploadedPart,
 };
 use bytes::Bytes;
 use futures_util::{StreamExt as _, TryStreamExt as _};
@@ -139,6 +139,19 @@ impl Storage for MemoryStorage {
         let ttl = autoxide_kernel::time::Duration::from_std(ttl);
         let expires_at = Timestamp::now() + ttl;
         Ok(Some(PresignedUpload::new("PUT", format!("memory://{key}"), headers, expires_at)))
+    }
+
+    async fn presign_download(
+        &self,
+        key: &str,
+        _headers: &DownloadHeaders,
+        ttl: std::time::Duration,
+    ) -> Result<Option<PresignedDownload>, Error> {
+        if !self.presigning.load(Ordering::SeqCst) {
+            return Ok(None);
+        }
+        let expires_at = Timestamp::now() + autoxide_kernel::time::Duration::from_std(ttl);
+        Ok(Some(PresignedDownload::new(format!("memory://{key}?download"), expires_at)))
     }
 
     async fn create_multipart_upload(
