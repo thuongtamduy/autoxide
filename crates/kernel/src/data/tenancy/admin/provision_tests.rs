@@ -1,11 +1,12 @@
-// Lease của lượt dựng khách: lượt gieo lâu vẫn làm mới dấu `updated_at` (xoá hẳn không coi là đã dừng), và khách bị
-// bỏ dở giữa lúc gieo thì lượt dựng dừng ngay. Chạy trên cả SQLite và Postgres.
+// Lease của lượt dựng khách: lượt gieo lâu vẫn làm mới dấu `updated_at` (xoá hẳn không coi là đã dừng), một lần sửa tên
+// hay một lượt dựng khác chen giữa không làm hỏng lượt dựng, và khách bị bỏ dở giữa lúc gieo thì lượt dựng dừng ngay.
+// Chạy trên cả SQLite và Postgres. Đồng bộ bằng `Notify` và chờ điều kiện, không dựa vào máy chạy nhanh hay chậm.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use autoxide_testkit::TestDatabase;
-use tokio::sync::Notify;
+use tokio::sync::{Notify, Semaphore};
 use uuid::Uuid;
 
 use super::{Seeds, TenantAdmin, TenantRow, plane};
@@ -21,17 +22,18 @@ use crate::tenancy::{
 };
 use crate::time::Timestamp;
 
-// Bộ gieo chậm: báo `started` rồi ngủ `takes`; `in_transaction`: ngủ trong một transaction ghi đang mở (trên SQLite
-// giữ kết nối ghi duy nhất suốt lúc đó).
+// Bộ gieo chậm: báo `started` rồi chờ tới khi test `release` (mỗi lượt gieo lấy một permit; permit cấp trước khi lượt
+// gieo kịp chờ vẫn không mất).
+// `in_transaction`: thay vào đó giữ một transaction ghi mở trong khoảng đó (trên SQLite giữ kết nối ghi duy nhất).
 struct Slow {
     started: Notify,
-    takes: Duration,
-    in_transaction: bool,
+    release: Semaphore,
+    in_transaction: Option<Duration>,
 }
 
 impl Slow {
-    fn new(takes: Duration) -> Self {
-        Slow { started: Notify::new(), takes, in_transaction: false }
+    fn new() -> Self {
+        Slow { started: Notify::new(), release: Semaphore::new(0), in_transaction: None }
     }
 }
 
@@ -39,12 +41,16 @@ impl Slow {
 impl TenantSeed for Slow {
     async fn seed(&self, tenant: &TenantContext) -> Result<(), Error> {
         self.started.notify_one();
-        if self.in_transaction {
+        if let Some(takes) = self.in_transaction {
             let tx = tenant.db().begin_write().await?;
-            tokio::time::sleep(self.takes).await;
+            tokio::time::sleep(takes).await;
             tx.commit().await?;
         } else {
-            tokio::time::sleep(self.takes).await;
+            self.release
+                .acquire()
+                .await
+                .map_err(|_| Error::internal("seed released twice"))?
+                .forget();
         }
         Ok(())
     }
@@ -110,10 +116,29 @@ async fn stamp(registry: &DatabaseRegistry, id: Uuid) -> (String, Timestamp) {
     (row.status, row.updated_at)
 }
 
+// Chờ tới khi dấu `updated_at` của khách `id` mới hơn `after` (lượt dựng đã làm mới lease ít nhất một lần).
+async fn renewed_after(
+    registry: &DatabaseRegistry,
+    id: Uuid,
+    after: Timestamp,
+) -> (String, Timestamp) {
+    tokio::time::timeout(Duration::from_secs(60), async {
+        loop {
+            let (status, at) = stamp(registry, id).await;
+            if at > after {
+                return (status, at);
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap()
+}
+
 #[tokio::test]
 async fn luot_gieo_lau_van_lam_moi_dau() {
     TestDatabase::run(async |test| {
-        let seed = Arc::new(Slow::new(Duration::from_millis(900)));
+        let seed = Arc::new(Slow::new());
         let (admin, registry) = admin(test, &seed).await;
         let id = provisioning(&registry).await;
         let run = tokio::spawn({
@@ -121,30 +146,59 @@ async fn luot_gieo_lau_van_lam_moi_dau() {
             async move { admin.provision(Actor::system(), &id.to_string()).await }
         });
         seed.started.notified().await;
-        // Đổi tên khách giữa lúc dựng (cũng đổi `updated_at`): lượt dựng không coi đó là lượt dựng khác chen vào.
+        // Đổi tên khách giữa lúc dựng (cũng đổi `updated_at`, có thể đua với lần làm mới dấu): lần sửa tên không bị
+        // từ chối, và lượt dựng không coi đó là lượt dựng khác chen vào.
         let rename = crate::tenancy::TenantChanges {
             name: Some("Renamed".to_owned()),
             ..Default::default()
         };
         admin.update(Actor::system(), id, rename, None).await.unwrap();
         let (_, first) = stamp(&registry, id).await;
-        tokio::time::sleep(Duration::from_millis(450)).await;
-        let (status, later) = stamp(&registry, id).await;
+        let (status, _) = renewed_after(&registry, id, first).await;
         assert_eq!(status, "provisioning");
-        assert!(later > first, "the stamp is renewed while seeding: {first} → {later}");
+        seed.release.add_permits(1);
         let tenant = run.await.unwrap().unwrap();
         assert_eq!(tenant.status, "active");
+        assert_eq!(tenant.name, "Renamed");
     })
     .await
     .unwrap();
 }
 
+// Hai lượt dựng cùng một khách chạy chồng nhau (lượt sau bắt đầu khi lượt trước còn gieo và đang làm mới dấu): cả hai
+// xong, khách `active`.
+#[tokio::test]
+async fn hai_luot_dung_chong_nhau_deu_xong() {
+    TestDatabase::run(async |test| {
+        let seed = Arc::new(Slow::new());
+        let (admin, registry) = admin(test, &seed).await;
+        let id = provisioning(&registry).await;
+        let spawn = || {
+            let admin = admin.clone();
+            tokio::spawn(async move { admin.provision(Actor::system(), &id.to_string()).await })
+        };
+        let first = spawn();
+        seed.started.notified().await;
+        let (_, at) = stamp(&registry, id).await;
+        renewed_after(&registry, id, at).await;
+        let second = spawn();
+        seed.started.notified().await;
+        let (_, at) = stamp(&registry, id).await;
+        renewed_after(&registry, id, at).await;
+        seed.release.add_permits(2);
+        assert_eq!(first.await.unwrap().unwrap().status, "active");
+        assert_eq!(second.await.unwrap().unwrap().status, "active");
+        assert_eq!(stamp(&registry, id).await.0, "active");
+    })
+    .await
+    .unwrap();
+}
 // Khách bị bỏ dở (xoá hẳn đổi trạng thái) giữa lúc gieo: lần làm mới dấu thất bại, lượt dựng dừng ngay (không gieo
 // tiếp tới hết) và không kích hoạt khách.
 #[tokio::test]
 async fn khach_bi_bo_do_giua_luc_gieo_thi_luot_dung_dung_ngay() {
     TestDatabase::run(async |test| {
-        let seed = Arc::new(Slow::new(Duration::from_secs(30)));
+        let seed = Arc::new(Slow::new());
         let (admin, registry) = admin(test, &seed).await;
         let id = provisioning(&registry).await;
         let run = tokio::spawn({
@@ -173,7 +227,8 @@ async fn khach_bi_bo_do_giua_luc_gieo_thi_luot_dung_dung_ngay() {
 #[tokio::test]
 async fn lam_moi_dau_khong_ket_khi_gieo_giu_transaction() {
     TestDatabase::run(async |test| {
-        let seed = Arc::new(Slow { in_transaction: true, ..Slow::new(Duration::from_millis(600)) });
+        let seed =
+            Arc::new(Slow { in_transaction: Some(Duration::from_millis(600)), ..Slow::new() });
         let (admin, registry) = admin(test, &seed).await;
         let id = provisioning(&registry).await;
         let provisioned = tokio::time::timeout(
