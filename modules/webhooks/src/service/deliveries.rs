@@ -209,10 +209,14 @@ impl WebhookService {
             .next()
             .map(|(endpoint,)| endpoint)
             .ok_or_else(|| delivery_not_found(id))?;
-        let url = self
-            .check_manages(tenant, principal, endpoint_id)
-            .await
-            .map_err(|_| delivery_not_found(id))?;
+        // Endpoint ngoài phạm vi: 404 của lần gửi (không lộ endpoint); lỗi khác (database, quyền) giữ nguyên.
+        let url = self.check_manages(tenant, principal, endpoint_id).await.map_err(|error| {
+            if error.code() == "webhooks.endpoint_not_found" {
+                delivery_not_found(id)
+            } else {
+                error
+            }
+        })?;
         throttle(
             tenant,
             "redeliver",

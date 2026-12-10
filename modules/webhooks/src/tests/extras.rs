@@ -129,7 +129,10 @@ async fn header_tuy_bien_toi_ben_nhan_khong_lo_gia_tri() {
              AND payload LIKE '%\"headers_replaced\":true%'",
         )
         .await;
-        assert_eq!(replaced, 3, "dropped by the move, set again on the way back, then the new value");
+        assert_eq!(
+            replaced, 3,
+            "dropped by the move, set again on the way back, then the new value"
+        );
         let leaked = count_rows(
             &setup.database,
             "SELECT COUNT(*) FROM webhooks_events WHERE payload LIKE '%rotated-value%'",

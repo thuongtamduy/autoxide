@@ -21,17 +21,31 @@ use crate::tenancy::{
 };
 use crate::time::Timestamp;
 
-/// Bộ gieo chậm: báo `started` rồi ngủ `takes`.
+/// Bộ gieo chậm: báo `started` rồi ngủ `takes`; `in_transaction`: ngủ trong một transaction ghi đang mở (trên SQLite
+/// giữ kết nối ghi duy nhất suốt lúc đó).
 struct Slow {
     started: Notify,
     takes: Duration,
+    in_transaction: bool,
+}
+
+impl Slow {
+    fn new(takes: Duration) -> Self {
+        Slow { started: Notify::new(), takes, in_transaction: false }
+    }
 }
 
 #[async_trait::async_trait]
 impl TenantSeed for Slow {
-    async fn seed(&self, _tenant: &TenantContext) -> Result<(), Error> {
+    async fn seed(&self, tenant: &TenantContext) -> Result<(), Error> {
         self.started.notify_one();
-        tokio::time::sleep(self.takes).await;
+        if self.in_transaction {
+            let tx = tenant.db().begin_write().await?;
+            tokio::time::sleep(self.takes).await;
+            tx.commit().await?;
+        } else {
+            tokio::time::sleep(self.takes).await;
+        }
         Ok(())
     }
 }
@@ -99,7 +113,7 @@ async fn stamp(registry: &DatabaseRegistry, id: Uuid) -> (String, Timestamp) {
 #[tokio::test]
 async fn luot_gieo_lau_van_lam_moi_dau() {
     TestDatabase::run(async |test| {
-        let seed = Arc::new(Slow { started: Notify::new(), takes: Duration::from_millis(900) });
+        let seed = Arc::new(Slow::new(Duration::from_millis(900)));
         let (admin, registry) = admin(test, &seed).await;
         let id = provisioning(&registry).await;
         let run = tokio::spawn({
@@ -108,6 +122,12 @@ async fn luot_gieo_lau_van_lam_moi_dau() {
         });
         seed.started.notified().await;
         let (_, first) = stamp(&registry, id).await;
+        // Đổi tên khách giữa lúc dựng (cũng đổi `updated_at`): lượt dựng không coi đó là lượt dựng khác chen vào.
+        let rename = crate::tenancy::TenantChanges {
+            name: Some("Renamed".to_owned()),
+            ..Default::default()
+        };
+        admin.update(Actor::system(), id, rename, None).await.unwrap();
         tokio::time::sleep(Duration::from_millis(450)).await;
         let (status, later) = stamp(&registry, id).await;
         assert_eq!(status, "provisioning");
@@ -124,7 +144,7 @@ async fn luot_gieo_lau_van_lam_moi_dau() {
 #[tokio::test]
 async fn khach_bi_bo_do_giua_luc_gieo_thi_luot_dung_dung_ngay() {
     TestDatabase::run(async |test| {
-        let seed = Arc::new(Slow { started: Notify::new(), takes: Duration::from_secs(30) });
+        let seed = Arc::new(Slow::new(Duration::from_secs(30)));
         let (admin, registry) = admin(test, &seed).await;
         let id = provisioning(&registry).await;
         let run = tokio::spawn({
@@ -143,6 +163,27 @@ async fn khach_bi_bo_do_giua_luc_gieo_thi_luot_dung_dung_ngay() {
         let refused = tokio::time::timeout(Duration::from_secs(5), run).await.unwrap().unwrap();
         assert_eq!(refused.unwrap_err().code(), "tenant_status_locked");
         assert_eq!(stamp(&registry, id).await.0, "abandoned");
+    })
+    .await
+    .unwrap();
+}
+
+/// Bộ gieo giữ transaction ghi lâu hơn vài kỳ làm mới dấu: lần làm mới chờ kết nối ghi trong khi việc gieo vẫn chạy tiếp
+/// (không kẹt trên kết nối ghi duy nhất của SQLite), lượt dựng xong bình thường.
+#[tokio::test]
+async fn lam_moi_dau_khong_ket_khi_gieo_giu_transaction() {
+    TestDatabase::run(async |test| {
+        let seed = Arc::new(Slow { in_transaction: true, ..Slow::new(Duration::from_millis(600)) });
+        let (admin, registry) = admin(test, &seed).await;
+        let id = provisioning(&registry).await;
+        let provisioned = tokio::time::timeout(
+            Duration::from_secs(20),
+            admin.provision(Actor::system(), &id.to_string()),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(provisioned.status, "active");
     })
     .await
     .unwrap();

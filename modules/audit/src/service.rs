@@ -567,11 +567,18 @@ impl AuditService {
     }
 }
 
-/// Phần `details` còn cho người không được đọc dữ liệu cá nhân của dòng: chỉ `access` (bộ ghi thêm: loại và ID của
-/// lượt uỷ quyền / hỗ trợ — không phải dữ liệu cá nhân); phần còn lại của payload bị bỏ.
+/// Phần `details` còn cho người không được đọc dữ liệu cá nhân của dòng: chỉ `access` (bộ ghi thêm: đường vào khách và
+/// ID của lượt uỷ quyền / hỗ trợ / tự động hoá / grant OAuth — không phải dữ liệu cá nhân); phần còn lại bị bỏ.
 fn access_only(details: Option<&str>) -> Option<String> {
     let access = serde_json::from_str::<serde_json::Value>(details?).ok()?.get("access")?.clone();
-    Some(serde_json::json!({ "access": access }).to_string())
+    // Chỉ đúng dạng bộ ghi thêm (`{"kind": <đường vào khách>, "id": …}`): trường `access` của chính payload
+    // một module (có thể mang dữ liệu cá nhân) không lọt qua.
+    let fields = access.as_object()?;
+    let kind = fields.get("kind")?.as_str()?;
+    let known = ["delegation", "support", "automation", "oauth_grant"].contains(&kind)
+        && fields.get("id").is_some_and(serde_json::Value::is_string)
+        && fields.len() == 2;
+    known.then(|| serde_json::json!({ "access": access }).to_string())
 }
 
 /// Lịch sử theo bản ghi (dòng hoạt động của kernel, `GET /kernel/records/{kind}/{id}/activity`): event có chủ thể
@@ -634,6 +641,9 @@ mod masking_tests {
             serde_json::from_str(&access_only(Some(details)).unwrap()).unwrap();
         assert_eq!(kept, serde_json::json!({"access": {"kind": "support", "id": "x"}}));
         assert_eq!(access_only(Some(r#"{"referrer":"bob@example.com"}"#)), None);
+        // `access` của chính payload (không phải dạng bộ ghi thêm): bỏ.
+        assert_eq!(access_only(Some(r#"{"access":{"email":"bob@example.com"}}"#)), None);
+        assert_eq!(access_only(Some(r#"{"access":"bob@example.com"}"#)), None);
         assert_eq!(access_only(Some("[1,2]")), None);
         assert_eq!(access_only(None), None);
     }

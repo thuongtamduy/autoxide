@@ -43,6 +43,13 @@
     index audit_entry_subject_action_idx (tenant_id, subject, action)
     index audit_entry_subject_idx (tenant_id, subject, id)
     index audit_entry_tenant_list_idx (tenant_id, id)
++ table audit_forgotten
+    column tenant_id uuid NOT NULL
+    column subject character varying(200) NOT NULL
+    column key_id uuid NOT NULL
+    column mac character varying(64) NOT NULL
+    column created_at timestamp with time zone NOT NULL
+    UNIQUE index (auto) (tenant_id, subject)
 + table audit_jobs
     column tenant_id uuid NOT NULL
     column id uuid NOT NULL

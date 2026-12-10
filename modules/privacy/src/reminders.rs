@@ -163,8 +163,8 @@ fn action(status: TenantStatus) -> Action {
             Action::Later
         }
         // Khách đã gộp vào khách khác hay đã xoá hẳn: dòng ở đây không còn là của khách nào đang chạy (bản ở khách nhận
-        // có lịch nhắc riêng) — bỏ lịch nhắc của dòng.
-        TenantStatus::Merged | TenantStatus::Deleted => Action::Forget,
+        // có lịch nhắc riêng) — bỏ lịch nhắc của dòng. Khách dựng dở bị bỏ (`abandoned`) chỉ còn chờ xoá hẳn.
+        TenantStatus::Merged | TenantStatus::Deleted | TenantStatus::Abandoned => Action::Forget,
         // Đang chạy hay bị tạm khoá: hạn luật định vẫn chạy, vẫn nhắc.
         _ => Action::Remind,
     }

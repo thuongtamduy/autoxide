@@ -580,7 +580,8 @@ async fn khach_nguon_tach_con_moving_giua_switch_va_clean() {
 }
 
 /// Gộp xong (bước `cleaned`), khách nguồn `merged` không còn file nào dưới `tenants/<id>/`: file của dòng đã đi sang
-/// khách nhận, file còn lại (bản xuất, file của bảng không đi theo) bị dọn như khi xoá hẳn khách.
+/// khách nhận (chép trước khi xoá), file còn lại (bản xuất, file của bảng không đi theo) bị dọn như khi xoá hẳn khách;
+/// file của khách nhận không bị chạm.
 #[tokio::test]
 async fn gop_xong_don_file_con_lai_cua_khach_nguon() {
     TestDatabase::run(async |test| {
@@ -605,12 +606,20 @@ async fn gop_xong_don_file_con_lai_cua_khach_nguon() {
         shared.put(&format!("{prefix}shop/{item}/photo.jpg"), body("photo")).await.unwrap();
         shared.put(&format!("{prefix}exports/old.zip"), body("export")).await.unwrap();
         assert_eq!(shared.keys_with_prefix(&prefix).await.unwrap().len(), 2);
+        let receiving = format!("tenants/{}/", tenant(&app, "a").await.id());
+        let own = format!("{receiving}shop/{}/keep.jpg", Uuid::now_v7());
+        shared.put(&own, body("own")).await.unwrap();
 
         let root = OrgId::from_uuid(tenant(&app, "a").await.id().as_uuid());
         let started = service.start(Actor::system(), &merge(root), None, false).await.unwrap();
         assert_eq!(service.run(started.id, "test").await.unwrap().state, "done");
         assert_eq!(tenant(&app, "a-north").await.status().as_str(), "merged");
         assert_eq!(shared.keys_with_prefix(&prefix).await.unwrap(), Vec::<String>::new());
+        let mut kept = shared.keys_with_prefix(&receiving).await.unwrap();
+        kept.sort();
+        let mut wanted = vec![own, format!("{receiving}shop/{item}/photo.jpg")];
+        wanted.sort();
+        assert_eq!(kept, wanted, "the moved file was copied, the receiving tenant's own file kept");
     })
     .await
     .unwrap();

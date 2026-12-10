@@ -266,9 +266,13 @@ impl TenantAdmin {
         transaction.commit().await?;
         let mut files = 0;
         if let Some(store) = &copy.store {
-            files = delete_files(&**store, &format!("tenants/{}/", tenant.as_uuid()))
-                .await
-                .map_err(|error| unreachable(error.message()))?;
+            files = delete_files(
+                &**store,
+                &format!("tenants/{}/", tenant.as_uuid()),
+                &Default::default(),
+            )
+            .await
+            .map_err(|error| unreachable(error.message()))?;
         }
         // Bản sao đã mất: lượt dời cũ thôi đánh dấu nơi đó — xoá hẳn hỏng ở bước sau thì gọi lại không đòi nơi đó nữa.
         crate::tenancy::moves::copy_gone(self.registry().control(), tenant.as_uuid(), copy.id)

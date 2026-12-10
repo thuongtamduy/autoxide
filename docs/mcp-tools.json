@@ -706,7 +706,7 @@
                 "description": "State before the change, when it applies. `null` for an event whose payload carries personal data\n(`personal_permission` in `GET /api/v1/kernel/modules`) when you lack that permission."
               },
               "details": {
-                "description": "Other facts about the change."
+                "description": "Other facts about the change. Like `before`, an event that carries personal data shows only `access` (how\nthe actor reached the tenant: delegation or support) when you lack its `personal_permission`."
               },
               "id": {
                 "description": "Id of the event that recorded the change; ids sort by time.",
@@ -920,7 +920,7 @@
                 "description": "State before the change, when it applies. `null` for an event whose payload carries personal data\n(`personal_permission` in `GET /api/v1/kernel/modules`) when you lack that permission."
               },
               "details": {
-                "description": "Other facts about the change."
+                "description": "Other facts about the change. Like `before`, an event that carries personal data shows only `access` (how\nthe actor reached the tenant: delegation or support) when you lack its `personal_permission`."
               },
               "id": {
                 "description": "Id of the event that recorded the change; ids sort by time.",
@@ -10677,7 +10677,7 @@
                 "type": "string"
               },
               "status": {
-                "description": "`provisioning`, `active`, `suspended` (every request is refused with\n`403 tenant_suspended`), `maintenance`, `moving` or `deleted` (its data was deleted; every\nrequest answers `404 tenant_not_found`).",
+                "description": "`provisioning`, `active`, `suspended` (every request is refused with\n`403 tenant_suspended`), `maintenance`, `moving`, `abandoned` (provisioning never finished and the tenant\nis waiting to be deleted: it can only be deleted), `merged` or `deleted` (its data was deleted; every\nrequest answers `404 tenant_not_found`).",
                 "example": "active",
                 "type": "string"
               },
@@ -13663,7 +13663,7 @@
                 "type": "string"
               },
               "status": {
-                "description": "`provisioning`, `active`, `suspended` (every request is refused with\n`403 tenant_suspended`), `maintenance`, `moving` or `deleted` (its data was deleted; every\nrequest answers `404 tenant_not_found`).",
+                "description": "`provisioning`, `active`, `suspended` (every request is refused with\n`403 tenant_suspended`), `maintenance`, `moving`, `abandoned` (provisioning never finished and the tenant\nis waiting to be deleted: it can only be deleted), `merged` or `deleted` (its data was deleted; every\nrequest answers `404 tenant_not_found`).",
                 "example": "active",
                 "type": "string"
               },

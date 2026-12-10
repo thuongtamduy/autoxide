@@ -160,9 +160,18 @@ pub(crate) async fn prune(
     batch: u64,
 ) -> Result<u64, Error> {
     // Khoá lấy trước transaction: không gọi nhà cung cấp khoá khi đang giữ transaction ghi.
-    let key = chain::active_key(keys).await?;
     let known = chain::keys_of(keys).await?;
+    let key = signing_key(keys, &known).await?;
     prune_from(tenant, keys, key, known, cutoff, batch).await
+}
+
+/// Khoá ký đầu chuỗi và bằng chứng: khoá đang hoạt động trong danh sách `known` vừa nạp — bản nhớ đệm của
+/// `active_key` có thể vẫn là khoá vừa nghỉ (ký bằng nó thì đầu chuỗi thành "ký bằng khoá đã nghỉ").
+async fn signing_key(keys: &DataKeysOn, known: &ChainKeys) -> Result<DataKey, Error> {
+    match known.values().find(|key| !key.is_retired()) {
+        Some(active) => Ok(active.clone()),
+        None => chain::active_key(keys).await,
+    }
 }
 
 /// [`prune`] với khoá đã nạp (`key`, `known`). Khoá bị xoay giữa hai lô (đầu chuỗi ký bằng khoá chưa nạp): nạp lại mọi
@@ -181,12 +190,7 @@ async fn prune_from(
             Some(done) => done,
             None => {
                 known = chain::keys_of(keys).await?;
-                // Khoá đang hoạt động đọc từ chính danh sách vừa nạp: bản nhớ đệm của `active_key` có thể vẫn là khoá
-                // vừa nghỉ (ký bằng nó thì đầu chuỗi thành "ký bằng khoá đã nghỉ").
-                key = match known.values().find(|key| !key.is_retired()) {
-                    Some(active) => active.clone(),
-                    None => chain::active_key(keys).await?,
-                };
+                key = signing_key(keys, &known).await?;
                 prune_batch(tenant, &key, &known, cutoff, batch)
                     .await?
                     .ok_or_else(|| chain::head_refused(chain::HeadState::UnknownKey))?

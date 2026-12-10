@@ -6823,7 +6823,7 @@ class Operations:
         Requires `webhooks.manage` at the endpoint's unit. Queues again the deliveries that failed for good since
         `since`, oldest first, at most 100 per call (`more`: call again), with their original body and `webhook-id`.
         Turn the endpoint on first. Recorded in the audit log (`webhooks.deliveries_recovered`). At most 60 calls per hour
-        for one endpoint.
+        for the endpoints sending to one address (`scheme://host:port`).
         """
         return cast(
             'RecoverResponse',
@@ -6840,7 +6840,8 @@ class Operations:
 
         Requires `webhooks.manage`. Reopens a delivery that succeeded or failed for good and sends it
         again with the same body and `webhook-id` (receivers can drop it if they already handled it),
-        retrying as usual. Recorded in the audit log.
+        retrying as usual. Recorded in the audit log. At most 60 calls per minute for the endpoints sending to one
+        address (`scheme://host:port`).
         """
         return cast(
             'DeliveryResponse',
@@ -6877,7 +6878,8 @@ class Operations:
         Requires `webhooks.manage` at the endpoint's unit. Sends an event of type `webhooks.test` to this endpoint only,
         signed and retried like any other, whatever events it subscribes to; its payload carries no data
         (`endpoint_id`, `message`). Follow it with `GET /api/v1/webhooks/deliveries/{id}`. Recorded in the audit log
-        (`webhooks.test_sent`). At most 10 tests per minute for one endpoint.
+        (`webhooks.test_sent`). At most 10 tests per minute for the endpoints sending to one address
+        (`scheme://host:port`).
         """
         return cast(
             'DeliveryResponse',

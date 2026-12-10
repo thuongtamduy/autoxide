@@ -376,26 +376,50 @@ impl TenantAdmin {
         Ok(TenantRow { updated_at: at, ..row.clone() })
     }
 
-    /// Runs `work` while renewing the provisioning stamp of `row` every `provision_renew`: an erasure waits for a
-    /// live provisioning however long it takes. A renewal that fails (the tenant was set aside, or another
-    /// provisioning took over) stops `work` and returns that error.
+    /// Runs `work` while renewing the provisioning stamp of tenant `id` every `provision_renew`: an erasure waits for
+    /// a live provisioning however long it takes. A renewal that finds the tenant no longer provisioning (set aside to
+    /// be erased) stops `work` and returns the refusal of [`Self::provisioned`].
     //
-    // `select!` chờ cái nào xong trước: `work` xong thì trả kết quả; tới hạn thì đóng dấu lại rồi chờ tiếp. Bỏ
-    // (drop) `work` giữa chừng huỷ nó — transaction đang mở của nó tự rollback.
+    // `select!` chạy song song cả hai: `work` vẫn được chạy tiếp trong lúc lần làm mới chờ kết nối ghi (SQLite chỉ có
+    // một kết nối ghi — dừng `work` lúc nó đang giữ transaction thì lần làm mới chờ mãi). `work` xong thì trả kết quả;
+    // lần làm mới thất bại thì bỏ (drop) `work` — huỷ nó, transaction đang mở của nó tự rollback.
     async fn renewing<T>(
         &self,
-        mut row: TenantRow,
+        id: Uuid,
         work: impl Future<Output = Result<T, Error>>,
     ) -> Result<T, Error> {
-        let mut work = std::pin::pin!(work);
-        loop {
-            tokio::select! {
-                done = &mut work => return done,
-                () = tokio::time::sleep(self.provision_renew) => {
-                    row = self.hold_provisioning(&row).await?;
+        let renew = async {
+            loop {
+                tokio::time::sleep(self.provision_renew).await;
+                if let Err(error) = self.renew_provisioning(id).await {
+                    return Err::<T, Error>(error);
                 }
             }
+        };
+        tokio::select! {
+            done = work => done,
+            failed = renew => failed,
         }
+    }
+
+    /// Stamps `updated_at` of tenant `id` again while it is still `provisioning` (whoever stamped it last: a `PATCH`
+    /// of its name meanwhile does not stop the provisioning). Not provisioning any more: the refusal of
+    /// [`Self::provisioned`].
+    async fn renew_provisioning(&self, id: Uuid) -> Result<(), Error> {
+        let tx = plane(self.control()).begin_write().await?;
+        let held = tx
+            .update::<TenantRow>()
+            .set(TenantRow::UPDATED_AT, now())
+            .filter(TenantRow::ID.eq(id))
+            .filter(TenantRow::STATUS.eq(TenantStatus::Provisioning.as_str().to_owned()))
+            .exec()
+            .await?;
+        tx.commit().await?;
+        if held == 0 {
+            self.provisioned(self.latest(id).await?).await?;
+            return Err(Error::internal("tenant provisioned meanwhile"));
+        }
+        Ok(())
     }
 
     /// `None`: tenant `row` is still provisioning. An active tenant is already provisioned (returned as is); any other
@@ -536,16 +560,16 @@ impl TenantAdmin {
         self.provisioned(before.clone()).await?;
         // Khách đang dựng: giữ "lease" (đóng dấu `updated_at`, làm mới định kỳ trong lúc gieo) — xoá hẳn không bỏ
         // dở khách có dấu mới (`PROVISION_LEASE`), và lượt dựng không chạy tiếp khi khách đã bị bỏ dở.
-        let held = if before.status == TenantStatus::Provisioning.as_str() {
-            Some(self.hold_provisioning(&before).await?)
-        } else {
-            None
-        };
+        let provisioning = before.status == TenantStatus::Provisioning.as_str();
+        if provisioning {
+            self.hold_provisioning(&before).await?;
+        }
         let context = self.registry.tenant(tenant_id).await?;
         let seeding = self.seeds.seed_tenant(&self.registry, &context, |_, error| error);
-        match held {
-            Some(held) => self.renewing(held, seeding).await?,
-            None => seeding.await?,
+        if provisioning {
+            self.renewing(id, seeding).await?;
+        } else {
+            seeding.await?;
         }
         let row = self.latest(id).await?;
         let row = match self.provisioned(row.clone()).await? {
