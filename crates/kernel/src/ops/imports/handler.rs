@@ -118,7 +118,11 @@ pub struct ImportBatch {
 
 impl ImportBatch {
     pub(crate) fn new(import_id: Uuid, first_row: u64, rows: usize) -> Self {
-        ImportBatch { reference: format!("kernel.import:{import_id}:{first_row}:{rows}"), first_row, rows }
+        ImportBatch {
+            reference: format!("kernel.import:{import_id}:{first_row}:{rows}"),
+            first_row,
+            rows,
+        }
     }
 
     /// A stable name of this batch (the run, its first row and how many rows it writes), the same when a resumed
@@ -225,24 +229,29 @@ fn parse_bool(value: &str) -> Option<bool> {
 /// The problem with `value` for the type of `column`, if any.
 fn kind_problem(column: &ImportColumn, value: &str) -> Option<FieldError> {
     let name = column.name();
-    let fits = match column.kind() {
-        ColumnKind::Text => true,
-        ColumnKind::Integer => value.parse::<i64>().is_ok(),
-        ColumnKind::Boolean => parse_bool(value).is_some(),
-        ColumnKind::Date => value.parse::<Date>().is_ok(),
-        ColumnKind::Timestamp => Timestamp::parse_rfc3339(value).is_ok(),
-        ColumnKind::Uuid => Uuid::parse_str(value).is_ok(),
+    let code = column.kind().as_str();
+    let problem = match column.kind() {
+        ColumnKind::Text => None,
+        ColumnKind::Integer => value
+            .parse::<i64>()
+            .is_err()
+            .then(|| FieldError::new(name, code, "must be a whole number")),
+        ColumnKind::Boolean => parse_bool(value)
+            .is_none()
+            .then(|| FieldError::new(name, code, "must be `true` or `false`")),
+        ColumnKind::Date => value
+            .parse::<Date>()
+            .is_err()
+            .then(|| FieldError::new(name, code, "must be a date, `YYYY-MM-DD`")),
+        ColumnKind::Timestamp => Timestamp::parse_rfc3339(value).is_err().then(|| {
+            FieldError::new(name, code, "must be a moment in time, e.g. `2026-12-10T08:30:00Z`")
+        }),
+        ColumnKind::Uuid => {
+            Uuid::parse_str(value).is_err().then(|| FieldError::new(name, code, "must be a UUID"))
+        }
     };
-    if !fits {
-        let message = match column.kind() {
-            ColumnKind::Text => "is not valid text",
-            ColumnKind::Integer => "must be a whole number",
-            ColumnKind::Boolean => "must be `true` or `false`",
-            ColumnKind::Date => "must be a date, `YYYY-MM-DD`",
-            ColumnKind::Timestamp => "must be a moment in time, e.g. `2026-12-10T08:30:00Z`",
-            ColumnKind::Uuid => "must be a UUID",
-        };
-        return Some(FieldError::new(name, column.kind().as_str(), message));
+    if problem.is_some() {
+        return problem;
     }
     let limit = column.limit()?;
     (value.chars().count() > limit as usize).then(|| {

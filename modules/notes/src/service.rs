@@ -54,7 +54,7 @@ pub(crate) struct PreparedNote {
 }
 
 /// Kiểm `input` của `principal` (độ dài, nút mặc định) — không đọc database.
-fn prepare(
+pub(crate) fn prepare(
     tenant: &TenantContext,
     principal: &Principal,
     input: NewNote,
@@ -227,44 +227,22 @@ impl NoteService {
             .map_err(|error| title_conflict(error, &title))?;
         let event = events::NoteCreated(Change { before: None, after: Some(snapshot(&note)) });
         self.outbox
-            .record(transaction, tenant, Actor::from(principal), events::note_subject(note.id), &event)
+            .record(
+                transaction,
+                tenant,
+                Actor::from(principal),
+                events::note_subject(note.id),
+                &event,
+            )
             .await?;
         self.sync.changed(transaction, tenant, &NOTES_SYNC, note.id, target(tenant, &note)).await?;
         Ok(note)
     }
 
-    /// Kiểm một ghi chú sẽ nhập (không ghi): độ dài, nút, quyền ghi ở nút (chưa khoá nút), tên chưa trùng với ghi
-    /// chú đã có của người nhập. Trùng trong cùng file thì lúc ghi mới thấy (`notes.title_taken`).
-    pub(crate) async fn check_import(
-        &self,
-        tenant: &TenantContext,
-        principal: &Principal,
-        input: NewNote,
-    ) -> Result<PreparedNote, Error> {
-        let prepared = prepare(tenant, principal, input, Uuid::now_v7())?;
-        // Kiểm sớm, không khoá: lúc ghi `insert_in` kiểm lại quyền trong transaction và index unique chặn tên trùng.
-        let read = tenant.db().read();
-        principal
-            .require_write_at_unlocked(&read, &NOTES_WRITE, at(prepared.org, prepared.owner))
-            .await?;
-        let taken = read
-            .find::<Note>()
-            .filter(Note::OWNER_ID.eq(prepared.owner))
-            .filter(Note::TITLE.eq(prepared.title.clone()))
-            .exists()
-            .await?;
-        if taken {
-            return Err(Error::conflict(
-                "notes.title_taken",
-                "You already have a note titled `{title}`. Choose another title.",
-            )
-            .with_param("title", prepared.title.clone()));
-        }
-        Ok(prepared)
-    }
-
     /// Quyền dùng theo gói (giữ chỗ hạn mức cho một lô nhập).
-    pub(crate) fn entitlements(&self) -> &autoxide_kernel::unstable::entitlement::EntitlementsHandle {
+    pub(crate) fn entitlements(
+        &self,
+    ) -> &autoxide_kernel::unstable::entitlement::EntitlementsHandle {
         &self.entitlements
     }
 
@@ -674,7 +652,7 @@ fn target(tenant: &TenantContext, note: &Note) -> OrgTarget {
     OrgTarget::new(org, Some(note.owner_id))
 }
 
-fn at(org: OrgId, owner: Uuid) -> OrgTarget {
+pub(crate) fn at(org: OrgId, owner: Uuid) -> OrgTarget {
     OrgTarget::new(org, Some(owner))
 }
 
@@ -762,15 +740,16 @@ fn check(title: Option<&str>, body: Option<&str>) -> Result<Option<String>, Erro
 
 /// Vi phạm index unique (chủ, tên) thành lỗi 409 dễ hiểu; lỗi khác giữ nguyên.
 fn title_conflict(error: Error, title: &str) -> Error {
-    if is_unique_violation(&error) {
-        Error::conflict(
-            "notes.title_taken",
-            "You already have a note titled `{title}`. Choose another title.",
-        )
-        .with_param("title", title)
-    } else {
-        error
-    }
+    if is_unique_violation(&error) { title_taken(title) } else { error }
+}
+
+/// Người gọi đã có ghi chú tên `title`.
+pub(crate) fn title_taken(title: &str) -> Error {
+    Error::conflict(
+        "notes.title_taken",
+        "You already have a note titled `{title}`. Choose another title.",
+    )
+    .with_param("title", title)
 }
 
 fn not_found(id: Uuid) -> Error {

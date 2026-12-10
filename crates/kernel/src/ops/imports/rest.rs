@@ -33,7 +33,7 @@ struct CreateImportQuery {
     format: Option<String>,
     /// Name of the file, kept with the import for your reference.
     name: Option<String>,
-    /// JSON object from headers of the file to columns of the importer, e.g. `{"Tiêu đề": "title"}`. Without it a
+    /// JSON object from headers of the file to columns of the importer, e.g. `{"Note title": "title"}`. Without it a
     /// header matches the column of the same name (any letter case).
     mapping: Option<String>,
 }

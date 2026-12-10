@@ -132,9 +132,7 @@ struct Lab {
 
 impl Module for Lab {
     fn manifest(&self) -> Manifest {
-        Manifest::new("lab", "")
-            .permissions([LAB_WRITE])
-            .importers(self.importers.clone())
+        Manifest::new("lab", "").permissions([LAB_WRITE]).importers(self.importers.clone())
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {

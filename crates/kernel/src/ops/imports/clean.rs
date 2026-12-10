@@ -50,7 +50,10 @@ pub(crate) struct CleanImports {
 #[async_trait::async_trait]
 impl JobHandler for CleanImports {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let tenant = job.tenant.as_ref().ok_or_else(|| Error::internal("an import cleanup without a tenant"))?;
+        let tenant = job
+            .tenant
+            .as_ref()
+            .ok_or_else(|| Error::internal("an import cleanup without a tenant"))?;
         let now = Timestamp::now();
         let (expired, stale) = (now - self.retention, now - STALE_UPLOAD);
         let mut deleted = 0;
@@ -82,9 +85,21 @@ impl JobHandler for CleanImports {
                 break;
             }
             let transaction = tenant.db().begin_write().await?;
-            transaction.delete::<ErrorRow>().filter(ErrorRow::IMPORT_ID.is_in(ids.clone())).exec().await?;
-            transaction.delete::<ChunkRow>().filter(ChunkRow::IMPORT_ID.is_in(ids.clone())).exec().await?;
-            deleted += transaction.delete::<ImportRunRow>().filter(ImportRunRow::ID.is_in(ids)).exec().await?;
+            transaction
+                .delete::<ErrorRow>()
+                .filter(ErrorRow::IMPORT_ID.is_in(ids.clone()))
+                .exec()
+                .await?;
+            transaction
+                .delete::<ChunkRow>()
+                .filter(ChunkRow::IMPORT_ID.is_in(ids.clone()))
+                .exec()
+                .await?;
+            deleted += transaction
+                .delete::<ImportRunRow>()
+                .filter(ImportRunRow::ID.is_in(ids))
+                .exec()
+                .await?;
             transaction.commit().await?;
             if !full {
                 break;

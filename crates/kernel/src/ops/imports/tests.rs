@@ -6,7 +6,7 @@ use super::source::Format;
 use super::{ColumnKind, ImportColumn, ImportRegistry, ImportRow, Importer};
 use crate::access::Permission;
 
-/// Mọi bản ghi của `bytes` khi đọc theo khối `size` byte.
+// Mọi bản ghi của `bytes` khi đọc theo khối `size` byte.
 fn records(bytes: &[u8], size: usize) -> Vec<(u64, Vec<String>)> {
     let mut reader = CsvReader::new();
     let mut out = Vec::new();
@@ -148,6 +148,8 @@ fn kiem_kieu_cot_gom_moi_loi_cua_dong() {
     assert_eq!(empty.integer("qty"), None);
 }
 
+// `cfg(test)` thừa (file đã là test) để bộ quét bản dịch của `xtask` bỏ qua mô tả permission giả.
+#[cfg(test)]
 #[test]
 fn khai_importer_sai_bi_bao() {
     const WRITE: Permission = Permission::new("lab.write", "Write.");

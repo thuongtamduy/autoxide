@@ -6677,6 +6677,150 @@
     {
       "audience": false,
       "deprecation": null,
+      "description": "A bulk import was cancelled before it ended (`import_id`).",
+      "module": "kernel",
+      "name": "kernel.import_cancelled",
+      "payload": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `kernel.import_cancelled`.",
+        "properties": {
+          "import_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "importer": {
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "import_id",
+          "importer"
+        ],
+        "title": "ImportCancelled",
+        "type": "object"
+      },
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A bulk import was started (`import_id`, `importer`, `dry_run`, `file_name`, `file_size`).",
+      "module": "kernel",
+      "name": "kernel.import_created",
+      "payload": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `kernel.import_created`.",
+        "properties": {
+          "dry_run": {
+            "type": "boolean"
+          },
+          "file_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "file_size": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "import_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "importer": {
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "import_id",
+          "importer",
+          "dry_run",
+          "file_size"
+        ],
+        "title": "ImportCreated",
+        "type": "object"
+      },
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A bulk import ended (`status` `succeeded` or `failed`, with the counts of rows read, valid, failed and written).",
+      "module": "kernel",
+      "name": "kernel.import_finished",
+      "payload": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `kernel.import_finished`.",
+        "properties": {
+          "dry_run": {
+            "type": "boolean"
+          },
+          "error_code": {
+            "description": "Why the whole run failed, if it did.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "import_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "importer": {
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "rows_failed": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "rows_read": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "rows_valid": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "rows_written": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "description": "`succeeded` or `failed`.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "import_id",
+          "importer",
+          "status",
+          "dry_run",
+          "rows_read",
+          "rows_valid",
+          "rows_failed",
+          "rows_written"
+        ],
+        "title": "ImportFinished",
+        "type": "object"
+      },
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
       "description": "A background job someone asked for finished or failed for good.",
       "module": "kernel",
       "name": "kernel.job_finished",

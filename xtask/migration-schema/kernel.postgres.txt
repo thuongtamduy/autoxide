@@ -115,6 +115,48 @@
     column updated_by uuid NULL
     column updated_at timestamp with time zone NOT NULL
     UNIQUE index (auto) (key)
++ table kernel_import_chunks
+    column tenant_id uuid NOT NULL
+    column import_id uuid NOT NULL
+    column seq integer NOT NULL
+    column data bytea NOT NULL
+    UNIQUE index (auto) (tenant_id, import_id, seq)
++ table kernel_import_errors
+    column tenant_id uuid NOT NULL
+    column import_id uuid NOT NULL
+    column seq bigint NOT NULL
+    column row_number bigint NOT NULL
+    column column_name character varying(128) NULL
+    column code character varying(128) NOT NULL
+    column message text NOT NULL
+    UNIQUE index (auto) (tenant_id, import_id, seq)
++ table kernel_imports
+    column id uuid NOT NULL
+    column tenant_id uuid NOT NULL
+    column importer character varying(128) NOT NULL
+    column status character varying(16) NOT NULL
+    column dry_run boolean NOT NULL
+    column format character varying(8) NOT NULL
+    column file_name character varying(255) NULL
+    column file_size bigint NOT NULL
+    column mapping text NOT NULL
+    column created_by uuid NOT NULL
+    column total_rows bigint NULL
+    column rows_read bigint NOT NULL
+    column rows_valid bigint NOT NULL
+    column rows_failed bigint NOT NULL
+    column rows_written bigint NOT NULL
+    column errors_stored bigint NOT NULL
+    column error_code character varying(128) NULL
+    column error_message text NULL
+    column created_at timestamp with time zone NOT NULL
+    column updated_at timestamp with time zone NOT NULL
+    column started_at timestamp with time zone NULL
+    column finished_at timestamp with time zone NULL
+    UNIQUE index (auto) (id)
+    index kernel_imports_creator_idx (tenant_id, created_by, id)
+    index kernel_imports_tenant_idx (tenant_id, id)
+    index kernel_imports_updated_idx (tenant_id, updated_at, id)
 + table kernel_job_runs
     column id uuid NOT NULL
     column tenant_id uuid NOT NULL

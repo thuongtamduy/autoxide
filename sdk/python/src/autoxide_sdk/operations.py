@@ -3435,6 +3435,22 @@ class Operations:
             self._call('post', '/api/v1/kernel/approvals/{id}/approve', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
+    def kernel_cancel_import(
+        self,
+        id: str,
+        *,
+        idempotency_key: str | None = None,
+    ) -> Import:
+        """`POST /api/v1/kernel/imports/{id}/cancel`: Cancel a bulk import.
+
+        Your own import, or any with `kernel.imports.manage`. It stops before its next batch: rows already written stay
+        written. The file is deleted.
+        """
+        return cast(
+            'Import',
+            self._call('post', '/api/v1/kernel/imports/{id}/cancel', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
+        )
+
     def kernel_cancel_tenant_export(
         self,
         id: str,
@@ -3485,6 +3501,31 @@ class Operations:
         return cast(
             'WorkCounts',
             self._call('get', '/api/v1/kernel/work/counts', query={'org_id': org_id, 'limit': limit}),
+        )
+
+    def kernel_create_import(
+        self,
+        *,
+        body: bytes,
+        importer: str,
+        dry_run: bool | None = None,
+        format: str | None = None,
+        name: str | None = None,
+        mapping: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> Import:
+        """`POST /api/v1/kernel/imports`: Start a bulk import.
+
+        Needs the permission of the importer (each row is then checked as the importer's module checks it, e.g. at the
+        row's unit). Send the raw file as the body (not a multipart form): CSV (UTF-8, with or without a BOM, `,` or `;`
+        between cells, column names in the first row) or Excel `.xlsx` (the first sheet). At most
+        `AUTOXIDE_IMPORT_MAX_BYTES` bytes and `AUTOXIDE_IMPORT_MAX_ROWS` rows. The import runs in the background: follow it
+        with `GET /kernel/imports/{id}`, then read its errors. With `dry_run=true` nothing is written. Retry safely with an
+        `Idempotency-Key` header.
+        """
+        return cast(
+            'Import',
+            self._call('post', '/api/v1/kernel/imports', query={'importer': importer, 'dry_run': dry_run, 'format': format, 'name': name, 'mapping': mapping}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/octet-stream'),
         )
 
     def kernel_create_plan(
@@ -3676,6 +3717,33 @@ class Operations:
             self._call('delete', '/api/v1/kernel/settings/{name}', path_params={'name': name}, headers={'Idempotency-Key': idempotency_key}),
         )
 
+    def kernel_download_import_errors(
+        self,
+        id: str,
+    ) -> str:
+        """`GET /api/v1/kernel/imports/{id}/errors/download`: Download the row errors of a bulk import as CSV.
+
+        Your own import, or any with `kernel.imports.manage`. Columns `row`, `column`, `code`, `message`; a cell a
+        spreadsheet would run as a formula starts with `'`.
+        """
+        return cast(
+            'str',
+            self._call('get', '/api/v1/kernel/imports/{id}/errors/download', path_params={'id': id}),
+        )
+
+    def kernel_download_import_template(
+        self,
+        key: str,
+    ) -> str:
+        """`GET /api/v1/kernel/imports/importers/{key}/template`: Download the CSV template of an importer.
+
+        Needs the permission of the importer. One header line with the columns it reads; fill in rows below it.
+        """
+        return cast(
+            'str',
+            self._call('get', '/api/v1/kernel/imports/importers/{key}/template', path_params={'key': key}),
+        )
+
     def kernel_download_tenant_export(
         self,
         id: str,
@@ -3805,6 +3873,19 @@ class Operations:
         return cast(
             'CurrentTenant',
             self._call('get', '/api/v1/kernel/tenant'),
+        )
+
+    def kernel_get_import(
+        self,
+        id: str,
+    ) -> Import:
+        """`GET /api/v1/kernel/imports/{id}`: Get a bulk import.
+
+        Your own import, or any import of your tenant with `kernel.imports.manage`: its status and progress.
+        """
+        return cast(
+            'Import',
+            self._call('get', '/api/v1/kernel/imports/{id}', path_params={'id': id}),
         )
 
     def kernel_get_job(
@@ -4073,6 +4154,59 @@ class Operations:
         return cast(
             'Page_FeatureFlag',
             self._call('get', '/api/v1/kernel/flags', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+        )
+
+    def kernel_list_import_errors(
+        self,
+        id: str,
+        *,
+        limit: int | None = None,
+        cursor: str | None = None,
+        order: Literal["asc", "desc"] | None = None,
+        count: bool | None = None,
+    ) -> Page_ImportRowError:
+        """`GET /api/v1/kernel/imports/{id}/errors`: List the row errors of a bulk import.
+
+        Your own import, or any with `kernel.imports.manage`. In row order; at most `AUTOXIDE_IMPORT_MAX_ERRORS` are kept.
+        """
+        return cast(
+            'Page_ImportRowError',
+            self._call('get', '/api/v1/kernel/imports/{id}/errors', path_params={'id': id}, query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+        )
+
+    def kernel_list_importers(
+        self,
+        *,
+        limit: int | None = None,
+        cursor: str | None = None,
+        order: Literal["asc", "desc"] | None = None,
+        count: bool | None = None,
+    ) -> Page_Importer:
+        """`GET /api/v1/kernel/imports/importers`: List the importers you may run.
+
+        Any signed-in caller: the importers of the installed modules whose permission you have, by key, with the columns
+        each reads.
+        """
+        return cast(
+            'Page_Importer',
+            self._call('get', '/api/v1/kernel/imports/importers', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+        )
+
+    def kernel_list_imports(
+        self,
+        *,
+        limit: int | None = None,
+        cursor: str | None = None,
+        order: Literal["asc", "desc"] | None = None,
+        count: bool | None = None,
+    ) -> Page_Import:
+        """`GET /api/v1/kernel/imports`: List bulk imports.
+
+        Any signed-in caller: your own imports, or every import of your tenant with `kernel.imports.manage`; newest first.
+        """
+        return cast(
+            'Page_Import',
+            self._call('get', '/api/v1/kernel/imports', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
     def kernel_list_jobs(

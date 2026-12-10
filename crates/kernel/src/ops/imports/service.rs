@@ -527,8 +527,12 @@ impl ImportService {
         let mut seq = 0;
         while !piece.is_empty() {
             let transaction = tenant.db().begin_write().await?;
-            let chunk =
-                ChunkRow { tenant_id: TenantKey::new(tenant.id()), import_id: id, seq, data: piece };
+            let chunk = ChunkRow {
+                tenant_id: TenantKey::new(tenant.id()),
+                import_id: id,
+                seq,
+                data: piece,
+            };
             transaction.insert(chunk).exec().await?;
             transaction.commit().await?;
             seq += 1;

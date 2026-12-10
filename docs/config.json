@@ -910,6 +910,42 @@
       "tier": "stable"
     },
     {
+      "default": "20971520",
+      "description": "Largest file a bulk import accepts, in bytes (1024 to 1073741824). The file is kept in the tenant's database until the import ends.",
+      "name": "AUTOXIDE_IMPORT_MAX_BYTES",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "10000",
+      "description": "Most row errors kept per bulk import for download (0 to 1000000); rows past it still count as failed.",
+      "name": "AUTOXIDE_IMPORT_MAX_ERRORS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "100000",
+      "description": "Most data rows one bulk import reads (1 to 10000000); a larger file fails before any row is written.",
+      "name": "AUTOXIDE_IMPORT_MAX_ROWS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "30",
+      "description": "Days a bulk import and the errors of its rows are kept before a daily job deletes them (1 to 365).",
+      "name": "AUTOXIDE_IMPORT_RETENTION_DAYS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
       "default": "3600",
       "description": "When a job belongs to a module the tenant's plan no longer includes, or the tenant is read-only, wait this long before looking at it again (60 to 86400 seconds). Such a wait does not count as a failed attempt.",
       "name": "AUTOXIDE_JOBS_BLOCKED_DELAY_SECONDS",

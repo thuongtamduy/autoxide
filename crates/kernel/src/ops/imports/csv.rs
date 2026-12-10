@@ -1,8 +1,8 @@
 //! CSV, both ways: a streaming reader for imported files (RFC 4180, UTF-8 with or without a BOM, `,` or `;` found
 //! from the header line) and the cell writer of the CSV the kernel sends back (errors, templates), which defuses
 //! cells a spreadsheet would run as a formula.
-//!
-//! Tự viết thay vì thêm thư viện `csv`: đọc theo khối byte từ database (không có `Read` đồng bộ), vài chục dòng là đủ.
+
+// Tự viết thay vì thêm thư viện `csv`: đọc theo khối byte từ database (không có `Read` đồng bộ), vài chục dòng là đủ.
 
 use std::collections::VecDeque;
 
@@ -96,8 +96,11 @@ impl CsvReader {
         }
         if self.in_quotes && !self.quote_pending {
             return Err(bad_file(
-                "csv_quote",
-                "a quoted cell in row {row} is never closed",
+                crate::error::FieldError::new(
+                    "file",
+                    "csv_quote",
+                    "a quoted cell in row {row} is never closed",
+                ),
                 self.records_read + 1,
             ));
         }
@@ -121,8 +124,11 @@ impl CsvReader {
             self.record_bytes += 1;
             if self.record_bytes > MAX_RECORD_BYTES {
                 return Err(bad_file(
-                    "csv_record_too_long",
-                    "row {row} is longer than 1 MiB: check that its quotes are closed",
+                    crate::error::FieldError::new(
+                        "file",
+                        "csv_record_too_long",
+                        "row {row} is longer than 1 MiB: check that its quotes are closed",
+                    ),
                     self.records_read + 1,
                 ));
             }
@@ -160,16 +166,22 @@ impl CsvReader {
         let bytes = std::mem::take(&mut self.field);
         let text = String::from_utf8(bytes).map_err(|_| {
             bad_file(
-                "csv_not_utf8",
-                "row {row} is not UTF-8 text: save the file as \"CSV UTF-8\"",
+                crate::error::FieldError::new(
+                    "file",
+                    "csv_not_utf8",
+                    "row {row} is not UTF-8 text: save the file as \"CSV UTF-8\"",
+                ),
                 self.records_read + 1,
             )
         })?;
         self.record.push(text);
         if self.record.len() > MAX_FIELDS {
             return Err(bad_file(
-                "csv_too_many_columns",
-                "row {row} has more than 1000 columns",
+                crate::error::FieldError::new(
+                    "file",
+                    "csv_too_many_columns",
+                    "row {row} has more than 1000 columns",
+                ),
                 self.records_read + 1,
             ));
         }
@@ -202,10 +214,8 @@ fn first_line_end(bytes: &[u8]) -> Option<usize> {
 }
 
 /// The file cannot be read: a 422 naming the row, kept as the run's error.
-fn bad_file(code: &'static str, message: &'static str, row: u64) -> Error {
-    Error::validation(vec![
-        crate::error::FieldError::new("file", code, message).with_param("row", row),
-    ])
+fn bad_file(problem: crate::error::FieldError, row: u64) -> Error {
+    Error::validation(vec![problem.with_param("row", row)])
 }
 
 /// One CSV cell. Values come from users: a cell starting with `=`, `+`, `-`, `@`, a tab or a carriage return is read

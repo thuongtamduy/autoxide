@@ -10,18 +10,24 @@
 
 use std::sync::Arc;
 
-use autoxide_kernel::db::TenantTx;
+use autoxide_kernel::db::{Queries as _, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::unstable::imports::{
     ColumnKind, ImportBatch, ImportColumn, ImportContext, ImportHandler, ImportRow, Importer,
 };
 
 use crate::permissions::NOTES_WRITE;
-use crate::service::{NOTES_LIMIT, NewNote, NoteService, PreparedNote};
+use uuid::Uuid;
+
+use crate::service::{
+    NOTES_LIMIT, NewNote, Note, NoteService, PreparedNote, at, prepare, title_taken,
+};
 
 /// Cột của file nhập ghi chú. Độ dài khai ở đây để kernel báo sớm; service vẫn kiểm lại như REST.
 const COLUMNS: [ImportColumn; 3] = [
-    ImportColumn::text("title", "Title of the note, unique among your notes.").required().max_length(200),
+    ImportColumn::text("title", "Title of the note, unique among your notes.")
+        .required()
+        .max_length(200),
     ImportColumn::text("body", "Text of the note.").max_length(10_000),
     ImportColumn::new(
         "org_id",
@@ -51,7 +57,24 @@ impl ImportHandler for NotesImport {
             body: row.text("body").unwrap_or_default().to_owned(),
             org_id: row.uuid("org_id"),
         };
-        self.0.check_import(context.tenant(), context.principal(), input).await
+        // Kiểm sớm bằng chính hàm kiểm của service (độ dài, nút mặc định), rồi quyền ghi ở nút và tên chưa trùng — không
+        // khoá: lúc ghi, `insert_in` kiểm lại quyền trong transaction và index unique chặn tên trùng (cả trùng trong file).
+        let (tenant, principal) = (context.tenant(), context.principal());
+        let prepared = prepare(tenant, principal, input, Uuid::now_v7())?;
+        let read = tenant.db().read();
+        principal
+            .require_write_at_unlocked(&read, &NOTES_WRITE, at(prepared.org, prepared.owner))
+            .await?;
+        let taken = read
+            .find::<Note>()
+            .filter(Note::OWNER_ID.eq(prepared.owner))
+            .filter(Note::TITLE.eq(prepared.title.clone()))
+            .exists()
+            .await?;
+        if taken {
+            return Err(title_taken(&prepared.title));
+        }
+        Ok(prepared)
     }
 
     // Hạn mức số ghi chú: giữ chỗ cả lô một lần, TRƯỚC transaction ghi (SQLite chỉ một bên ghi), theo tên lô ổn định
@@ -63,7 +86,10 @@ impl ImportHandler for NotesImport {
         rows: &[PreparedNote],
     ) -> Result<(), Error> {
         let amount = i64::try_from(rows.len()).unwrap_or(i64::MAX);
-        self.0.entitlements().reserve(context.tenant().id(), &NOTES_LIMIT, amount, batch.reference()).await
+        self.0
+            .entitlements()
+            .reserve(context.tenant().id(), &NOTES_LIMIT, amount, batch.reference())
+            .await
     }
 
     async fn write(
@@ -78,7 +104,12 @@ impl ImportHandler for NotesImport {
         Ok(())
     }
 
-    async fn after_write(&self, context: &ImportContext, batch: &ImportBatch, committed: bool) -> Result<(), Error> {
+    async fn after_write(
+        &self,
+        context: &ImportContext,
+        batch: &ImportBatch,
+        committed: bool,
+    ) -> Result<(), Error> {
         let entitlements = self.0.entitlements();
         let tenant = context.tenant().id();
         if committed {

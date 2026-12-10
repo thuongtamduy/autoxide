@@ -131,7 +131,10 @@ impl Module for NotesModule {
         ))?;
         // Ghi chú chia sẻ được: `POST /api/v1/kernel/shares` với `object_kind = notes.note`.
         context.shareable(permissions::NOTE_SHARES, service.clone())?;
-        context.import_handler(&import::NOTES_IMPORT, Arc::new(import::NotesImport(service.clone())))?;
+        context.import_handler(
+            &import::NOTES_IMPORT,
+            Arc::new(import::NotesImport(service.clone())),
+        )?;
         context.routes(http::routes(service.clone()))?;
         context.tools(tools::all(&service))?;
         context.provide::<dyn api::Notes>(service)

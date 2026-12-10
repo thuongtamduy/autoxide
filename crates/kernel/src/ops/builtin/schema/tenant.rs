@@ -342,13 +342,17 @@ fn imports(plan: &mut Plan) {
             .column(schema::timestamp_with_time_zone_null("finished_at")),
     );
     // Danh sách lượt của khách (quản trị) và của một người, mới trước.
-    plan.create_index(Index::new("kernel_imports_tenant_idx").on("kernel_imports", ["tenant_id", "id"]));
     plan.create_index(
-        Index::new("kernel_imports_creator_idx").on("kernel_imports", ["tenant_id", "created_by", "id"]),
+        Index::new("kernel_imports_tenant_idx").on("kernel_imports", ["tenant_id", "id"]),
+    );
+    plan.create_index(
+        Index::new("kernel_imports_creator_idx")
+            .on("kernel_imports", ["tenant_id", "created_by", "id"]),
     );
     // Job dọn của khách tìm lượt quá hạn lưu.
     plan.create_index(
-        Index::new("kernel_imports_updated_idx").on("kernel_imports", ["tenant_id", "updated_at", "id"]),
+        Index::new("kernel_imports_updated_idx")
+            .on("kernel_imports", ["tenant_id", "updated_at", "id"]),
     );
     // `kernel_import_chunks`: File của lượt nhập, cắt thành khối; xoá khi lượt kết thúc.
     plan.create_table(

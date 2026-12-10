@@ -38,8 +38,8 @@ mod wiring;
 #[cfg(test)]
 mod tests;
 
-pub use handler::{ImportBatch, ImportContext, ImportHandler, ImportRow};
 pub(crate) use handler::{Erased, erase};
+pub use handler::{ImportBatch, ImportContext, ImportHandler, ImportRow};
 pub(crate) use service::{IMPORT_CANCELLED, IMPORT_CREATED, IMPORT_FINISHED, IMPORTS_MANAGE};
 pub(crate) use wiring::{ImportSettings, Wiring};
 
@@ -193,7 +193,10 @@ impl Importer {
                 ));
             }
             if column.description.trim().is_empty() {
-                problems.push(format!("importer `{key}` has column `{}` without a description", column.name));
+                problems.push(format!(
+                    "importer `{key}` has column `{}` without a description",
+                    column.name
+                ));
             }
             if !seen.insert(column.name) {
                 problems.push(format!("importer `{key}` declares column `{}` twice", column.name));
@@ -267,11 +270,15 @@ impl ImportRegistry {
     }
 
     /// The declared importer `key` and its handler; `None` when no started module serves it.
-    pub(crate) fn get(&self, key: &str) -> Result<Option<(CatalogImporter, Arc<dyn Erased>)>, Error> {
+    pub(crate) fn get(
+        &self,
+        key: &str,
+    ) -> Result<Option<(CatalogImporter, Arc<dyn Erased>)>, Error> {
         if self.inner.released.load(Ordering::SeqCst) {
             return Err(crate::module::stopped());
         }
-        let Some(found) = self.inner.catalog.get().and_then(|catalog| catalog.get(key)).copied() else {
+        let Some(found) = self.inner.catalog.get().and_then(|catalog| catalog.get(key)).copied()
+        else {
             return Ok(None);
         };
         let handlers = self.inner.handlers.read().unwrap_or_else(PoisonError::into_inner);
