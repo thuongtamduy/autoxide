@@ -91,7 +91,7 @@
   "field:must be between {min} and {max} characters long": "phải dài từ {min} đến {max} ký tự",
   "field:must be exactly {equal} characters long": "phải dài đúng {equal} ký tự",
   "field:must be one line of at most 998 characters": "phải là một dòng, tối đa 998 ký tự",
-  "field:must be one of provisioning, active, suspended, maintenance, moving, deleted": "phải là một trong provisioning, active, suspended, maintenance, moving, deleted",
+  "field:must be one of provisioning, active, suspended, maintenance, moving, abandoned, merged, deleted": "phải là một trong provisioning, active, suspended, maintenance, moving, abandoned, merged, deleted",
   "field:must be one of ready, behind, migrating": "phải là một trong ready, behind, migrating",
   "field:must be one of trialing, active, past_due, suspended, canceled, deleted": "phải là một trong trialing, active, past_due, suspended, canceled, deleted",
   "field:must be one of {allowed}": "phải là một trong {allowed}",

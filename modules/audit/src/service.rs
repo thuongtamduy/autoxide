@@ -576,7 +576,10 @@ fn access_only(details: Option<&str>) -> Option<String> {
     let fields = access.as_object()?;
     let kind = fields.get("kind")?.as_str()?;
     let known = ["delegation", "support", "automation", "oauth_grant"].contains(&kind)
-        && fields.get("id").is_some_and(serde_json::Value::is_string)
+        && fields
+            .get("id")
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|id| id.parse::<Uuid>().is_ok())
         && fields.len() == 2;
     known.then(|| serde_json::json!({ "access": access }).to_string())
 }
@@ -636,10 +639,15 @@ mod masking_tests {
 
     #[test]
     fn che_details_chi_giu_access() {
-        let details = r#"{"referrer":"bob@example.com","access":{"kind":"support","id":"x"}}"#;
+        let details = r#"{"referrer":"bob@example.com","access":{"kind":"support","id":"0190a5f4-3b7c-7d1e-8a2b-3c4d5e6f7a8b"}}"#;
         let kept: serde_json::Value =
             serde_json::from_str(&access_only(Some(details)).unwrap()).unwrap();
-        assert_eq!(kept, serde_json::json!({"access": {"kind": "support", "id": "x"}}));
+        assert_eq!(
+            kept,
+            serde_json::json!({"access": {"kind": "support", "id": "0190a5f4-3b7c-7d1e-8a2b-3c4d5e6f7a8b"}})
+        );
+        let spoofed = r#"{"access":{"kind":"support","id":"bob@example.com"}}"#;
+        assert_eq!(access_only(Some(spoofed)), None);
         assert_eq!(access_only(Some(r#"{"referrer":"bob@example.com"}"#)), None);
         // `access` của chính payload (không phải dạng bộ ghi thêm): bỏ.
         assert_eq!(access_only(Some(r#"{"access":{"email":"bob@example.com"}}"#)), None);

@@ -21,8 +21,8 @@ use crate::tenancy::{
 };
 use crate::time::Timestamp;
 
-/// Bộ gieo chậm: báo `started` rồi ngủ `takes`; `in_transaction`: ngủ trong một transaction ghi đang mở (trên SQLite
-/// giữ kết nối ghi duy nhất suốt lúc đó).
+// Bộ gieo chậm: báo `started` rồi ngủ `takes`; `in_transaction`: ngủ trong một transaction ghi đang mở (trên SQLite
+// giữ kết nối ghi duy nhất suốt lúc đó).
 struct Slow {
     started: Notify,
     takes: Duration,
@@ -121,13 +121,13 @@ async fn luot_gieo_lau_van_lam_moi_dau() {
             async move { admin.provision(Actor::system(), &id.to_string()).await }
         });
         seed.started.notified().await;
-        let (_, first) = stamp(&registry, id).await;
         // Đổi tên khách giữa lúc dựng (cũng đổi `updated_at`): lượt dựng không coi đó là lượt dựng khác chen vào.
         let rename = crate::tenancy::TenantChanges {
             name: Some("Renamed".to_owned()),
             ..Default::default()
         };
         admin.update(Actor::system(), id, rename, None).await.unwrap();
+        let (_, first) = stamp(&registry, id).await;
         tokio::time::sleep(Duration::from_millis(450)).await;
         let (status, later) = stamp(&registry, id).await;
         assert_eq!(status, "provisioning");
@@ -139,8 +139,8 @@ async fn luot_gieo_lau_van_lam_moi_dau() {
     .unwrap();
 }
 
-/// Khách bị bỏ dở (xoá hẳn đổi trạng thái) giữa lúc gieo: lần làm mới dấu thất bại, lượt dựng dừng ngay (không gieo
-/// tiếp tới hết) và không kích hoạt khách.
+// Khách bị bỏ dở (xoá hẳn đổi trạng thái) giữa lúc gieo: lần làm mới dấu thất bại, lượt dựng dừng ngay (không gieo
+// tiếp tới hết) và không kích hoạt khách.
 #[tokio::test]
 async fn khach_bi_bo_do_giua_luc_gieo_thi_luot_dung_dung_ngay() {
     TestDatabase::run(async |test| {
@@ -168,8 +168,8 @@ async fn khach_bi_bo_do_giua_luc_gieo_thi_luot_dung_dung_ngay() {
     .unwrap();
 }
 
-/// Bộ gieo giữ transaction ghi lâu hơn vài kỳ làm mới dấu: lần làm mới chờ kết nối ghi trong khi việc gieo vẫn chạy tiếp
-/// (không kẹt trên kết nối ghi duy nhất của SQLite), lượt dựng xong bình thường.
+// Bộ gieo giữ transaction ghi lâu hơn vài kỳ làm mới dấu: lần làm mới chờ kết nối ghi trong khi việc gieo vẫn chạy tiếp
+// (không kẹt trên kết nối ghi duy nhất của SQLite), lượt dựng xong bình thường.
 #[tokio::test]
 async fn lam_moi_dau_khong_ket_khi_gieo_giu_transaction() {
     TestDatabase::run(async |test| {

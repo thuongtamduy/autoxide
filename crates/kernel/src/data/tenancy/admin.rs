@@ -259,6 +259,16 @@ pub(crate) const PROVISION_LEASE: std::time::Duration = std::time::Duration::fro
 /// never looks stopped however long its seeding takes.
 const PROVISION_RENEW: std::time::Duration = std::time::Duration::from_secs(120);
 
+/// What renewing a provisioning lease found.
+enum Renewed {
+    /// Still provisioning: stamped again.
+    Held,
+    /// Provisioned meanwhile (another provisioning finished).
+    Active,
+    /// Set aside or otherwise no longer provisioning: the refusal.
+    Refused(Error),
+}
+
 pub(super) fn is_slug(slug: &str) -> bool {
     (1..=63).contains(&slug.len())
         && !slug.starts_with('-')
@@ -364,7 +374,8 @@ impl TenantAdmin {
         if held == 0 {
             let now = self.latest(row.id).await?;
             if now.status == TenantStatus::Provisioning.as_str() {
-                // Một lượt dựng khác vừa đóng dấu: hai lượt không chạy chồng.
+                // Một lượt dựng khác vừa đóng dấu cùng lúc: lượt này không bắt đầu (lượt bắt đầu sau lúc đó vẫn có thể
+                // chạy chồng — gieo chạy lại an toàn).
                 return Err(errors::tenant_status_locked(
                     &now.status,
                     TenantStatus::Active.as_str(),
@@ -377,12 +388,13 @@ impl TenantAdmin {
     }
 
     /// Runs `work` while renewing the provisioning stamp of tenant `id` every `provision_renew`: an erasure waits for
-    /// a live provisioning however long it takes. A renewal that finds the tenant no longer provisioning (set aside to
-    /// be erased) stops `work` and returns the refusal of [`Self::provisioned`].
+    /// a live provisioning however long it takes. A renewal that finds the tenant set aside (to be erased) stops
+    /// `work` and returns the refusal of [`Self::provisioned`]; one that fails for another reason (database busy) is
+    /// retried at the next tick — the lease lasts several ticks.
     //
     // `select!` chạy song song cả hai: `work` vẫn được chạy tiếp trong lúc lần làm mới chờ kết nối ghi (SQLite chỉ có
     // một kết nối ghi — dừng `work` lúc nó đang giữ transaction thì lần làm mới chờ mãi). `work` xong thì trả kết quả;
-    // lần làm mới thất bại thì bỏ (drop) `work` — huỷ nó, transaction đang mở của nó tự rollback.
+    // lần làm mới thấy khách bị bỏ dở thì bỏ (drop) `work` — huỷ nó, transaction đang mở của nó tự rollback.
     async fn renewing<T>(
         &self,
         id: Uuid,
@@ -391,8 +403,14 @@ impl TenantAdmin {
         let renew = async {
             loop {
                 tokio::time::sleep(self.provision_renew).await;
-                if let Err(error) = self.renew_provisioning(id).await {
-                    return Err::<T, Error>(error);
+                match self.renew_provisioning(id).await {
+                    Ok(Renewed::Held) => {}
+                    // Lượt dựng khác vừa xong: không còn gì để giữ; chờ `work` xong (gieo chạy lại an toàn).
+                    Ok(Renewed::Active) => std::future::pending::<()>().await,
+                    Ok(Renewed::Refused(error)) => return Err::<T, Error>(error),
+                    Err(error) => {
+                        tracing::warn!(tenant_id = %id, code = error.code(), "renewing a provisioning lease failed; retrying");
+                    }
                 }
             }
         };
@@ -403,9 +421,8 @@ impl TenantAdmin {
     }
 
     /// Stamps `updated_at` of tenant `id` again while it is still `provisioning` (whoever stamped it last: a `PATCH`
-    /// of its name meanwhile does not stop the provisioning). Not provisioning any more: the refusal of
-    /// [`Self::provisioned`].
-    async fn renew_provisioning(&self, id: Uuid) -> Result<(), Error> {
+    /// of its name, or another provisioning of it, does not stop this one — seeding is safe to run again).
+    async fn renew_provisioning(&self, id: Uuid) -> Result<Renewed, Error> {
         let tx = plane(self.control()).begin_write().await?;
         let held = tx
             .update::<TenantRow>()
@@ -415,11 +432,13 @@ impl TenantAdmin {
             .exec()
             .await?;
         tx.commit().await?;
-        if held == 0 {
-            self.provisioned(self.latest(id).await?).await?;
-            return Err(Error::internal("tenant provisioned meanwhile"));
+        if held > 0 {
+            return Ok(Renewed::Held);
         }
-        Ok(())
+        Ok(match self.provisioned(self.latest(id).await?).await {
+            Ok(_) => Renewed::Active,
+            Err(refused) => Renewed::Refused(refused),
+        })
     }
 
     /// `None`: tenant `row` is still provisioning. An active tenant is already provisioned (returned as is); any other
