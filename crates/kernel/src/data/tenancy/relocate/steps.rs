@@ -461,16 +461,30 @@ impl TenantRelocations {
                 .map_err(transfer)?;
             let own = format!("kernel.relocation:{}", row.id);
             for (table, kind) in tables.queues() {
-                let unfinished = match kind {
+                let mut unfinished = match kind {
                     crate::transfer::TableKind::Jobs => {
-                        Expr::col(Alias::new("completed_at")).is_null()
+                        Condition::all().add(Expr::col(Alias::new("completed_at")).is_null())
                     }
-                    _ => Expr::col(Alias::new("delivered_at")).is_null().and(
+                    _ => Condition::all().add(Expr::col(Alias::new("delivered_at")).is_null()),
+                };
+                // Outbox có `subject`; bảng giao theo người nhận (`kernel_event_deliveries`) trỏ `event_id` về outbox
+                // `kernel_events`, nơi event của lượt gộp nằm.
+                if tables.has_column(table, "subject") {
+                    unfinished = unfinished.add(
                         Condition::any()
                             .add(Expr::col(Alias::new("subject")).is_null())
                             .add(Expr::col(Alias::new("subject")).ne(own.clone())),
-                    ),
-                };
+                    );
+                } else if tables.has_column(table, "event_id") {
+                    let own_events = Query::select()
+                        .column(Alias::new("id"))
+                        .from(Alias::new(crate::event::table_name("kernel")))
+                        .cond_where(tenant_is(context.source_tenant()))
+                        .and_where(Expr::col(Alias::new("subject")).eq(own.clone()))
+                        .to_owned();
+                    unfinished = unfinished
+                        .add(Expr::col(Alias::new("event_id")).not_in_subquery(own_events));
+                }
                 let update = Query::update()
                     .table(Alias::new(table))
                     .value(Alias::new("failed_at"), now())
