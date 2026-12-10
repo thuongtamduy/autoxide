@@ -112,6 +112,12 @@ async fn file_nho_tai_len_doc_va_xoa_bang_tool() {
         expect(&app, "POST", &restore, ADMIN, None, 404).await;
         // Tool xoá vĩnh viễn, trên một file khác.
         let other = upload_by_tool(&app, ADMIN, "bye.txt", "text/plain", b"bye").await;
+        // Lượt bỏ dở huỷ bằng tool: không còn nữa.
+        let start = json!({"name": "drop.txt", "content_type": "text/plain", "size": 4});
+        let dropped = call_tool(&app, ADMIN, "files.start_upload", start).await;
+        call_tool(&app, ADMIN, "files.cancel_upload", json!({"id": dropped["id"]})).await;
+        let gone = format!("/api/v1/files/uploads/{}", dropped["id"].as_str().unwrap());
+        expect(&app, "GET", &gone, ADMIN, None, 404).await;
         let other_id = other["id"].as_str().unwrap_or_else(|| panic!("{other}")).to_owned();
         call_tool(&app, ADMIN, "files.delete_file", json!({"id": other_id})).await;
         call_tool(&app, ADMIN, "files.purge_file", json!({"id": other_id})).await;
