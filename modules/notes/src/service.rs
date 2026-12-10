@@ -123,8 +123,8 @@ impl NoteService {
         let note = self.get(tenant, principal, id).await?;
         let text = format!("{} {}", note.title, note.body);
         let words = u64::try_from(text.split_whitespace().count()).unwrap_or(u64::MAX);
-        let characters =
-            u64::try_from(note.title.chars().count() + note.body.chars().count()).unwrap_or(u64::MAX);
+        let characters = u64::try_from(note.title.chars().count() + note.body.chars().count())
+            .unwrap_or(u64::MAX);
         Ok(NoteStats { words, characters })
     }
 

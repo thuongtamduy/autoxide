@@ -259,7 +259,8 @@ impl Modules {
             crate::entitlement::EntitlementCatalog::build(declared);
         problems.extend(entitlement_problems);
         let entitlements = crate::entitlement::EntitlementsHandle::new(entitlement_catalog);
-        let declared = modules.iter().map(|module| (module.name(), module.manifest().flags)).collect();
+        let declared =
+            modules.iter().map(|module| (module.name(), module.manifest().flags)).collect();
         let (flag_catalog, flag_problems) = crate::ops::flags::FlagCatalog::build(declared);
         problems.extend(flag_problems);
         let flags = crate::ops::flags::FeatureFlags::default();

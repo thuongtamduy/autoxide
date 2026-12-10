@@ -2699,7 +2699,8 @@ class FeatureFlagRollout(TypedDict):
     #: Platform-wide default replacing the declared one; `null` or left out: the declared default.
     enabled: NotRequired[bool | None]
 
-    #: Share of users (0 to 100) to turn the flag on for; `null` or left out: no percentage rollout.
+    #: Share of users (0 to 100) to turn the flag on for; `null` or left out: no percentage rollout. While set, it
+    #: decides for every user without a tenant override, so `enabled` applies only once it is cleared.
     rollout_percent: NotRequired[int | None]
 
 

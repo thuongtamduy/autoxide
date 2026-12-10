@@ -11266,7 +11266,7 @@
             ]
           },
           "rollout_percent": {
-            "description": "Share of users (0 to 100) to turn the flag on for; `null` or left out: no percentage rollout.",
+            "description": "Share of users (0 to 100) to turn the flag on for; `null` or left out: no percentage rollout. While set, it\ndecides for every user without a tenant override, so `enabled` applies only once it is cleared.",
             "format": "int32",
             "maximum": 100,
             "minimum": 0,

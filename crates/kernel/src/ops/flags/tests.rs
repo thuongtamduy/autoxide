@@ -16,7 +16,7 @@ fn nhom_co_dinh_qua_moi_ban() {
     assert_eq!(pinned, PINNED);
 }
 
-/// Nhóm của `lab.beta` cho người dùng 0..5 (`Uuid::from_u128`).
+// Nhóm của `lab.beta` cho người dùng 0..5 (`Uuid::from_u128`).
 const PINNED: [u8; 5] = [60, 6, 23, 38, 22];
 
 #[test]
@@ -28,7 +28,10 @@ fn nhom_phan_bo_deu_va_doc_lap_giua_cac_flag() {
     }
     assert!(counts.iter().all(|count| (50..=150).contains(count)), "{counts:?}");
     // Cùng người, hai flag khác nhau: không cùng nhóm cho mọi người (ai cũng là "người thử đầu tiên" thì sai).
-    let same = users.iter().filter(|user| bucket("lab.beta", **user) == bucket("lab.gamma", **user)).count();
+    let same = users
+        .iter()
+        .filter(|user| bucket("lab.beta", **user) == bucket("lab.gamma", **user))
+        .count();
     assert!(same < 300, "{same}");
 }
 

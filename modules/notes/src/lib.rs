@@ -99,13 +99,15 @@ impl Module for NotesModule {
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
         // `kernel::<…>()`: một cách lấy mọi handle của kernel; kiểu đích cho trình biên dịch biết lấy handle nào.
         let trash: Trash = context.kernel()?;
-        let service = Arc::new(NoteService::new(
-            context.kernel()?,
-            context.kernel()?,
-            context.kernel()?,
-            trash.clone(),
-        )
-        .with_flags(context.kernel()?));
+        let service = Arc::new(
+            NoteService::new(
+                context.kernel()?,
+                context.kernel()?,
+                context.kernel()?,
+                trash.clone(),
+            )
+            .with_flags(context.kernel()?),
+        );
         // Job dọn thùng rác của kernel: tìm ghi chú quá hạn rồi gọi `Purge` của service ở khách của từng ghi chú.
         context.job(trash.purge_job::<entity::Note>(
             PURGE_TRASH,

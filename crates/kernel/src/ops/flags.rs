@@ -120,8 +120,11 @@ impl From<&TenantContext> for FlagSubject {
 // Vì sao không `std::hash`: `DefaultHasher` không hứa cho cùng kết quả giữa các bản Rust, nên người dùng có thể đổi
 // nhóm sau khi nâng cấp. SHA-256 cố định mãi.
 pub(crate) fn bucket(key: &str, unit: Uuid) -> u8 {
-    let digest =
-        Sha256::new().chain_update(key.as_bytes()).chain_update([0]).chain_update(unit.as_bytes()).finalize();
+    let digest = Sha256::new()
+        .chain_update(key.as_bytes())
+        .chain_update([0])
+        .chain_update(unit.as_bytes())
+        .finalize();
     let mut first = [0u8; 8];
     first.copy_from_slice(&digest[..8]);
     // `% 100` luôn < 100 nên ép về `u8` không mất gì.

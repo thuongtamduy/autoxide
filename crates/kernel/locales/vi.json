@@ -396,5 +396,10 @@
   "currency_unknown": "`{code}` không phải mã tiền tệ ISO 4217 đang lưu hành; hãy dùng mã ba chữ cái như `USD`, `EUR` hay `VND`.",
   "field:must be `<record kind>:<id>`, e.g. `notes.note:0190…`": "phải có dạng `<loại bản ghi>:<id>`, vd `notes.note:0190…`",
   "feature_flag_off": "Tính năng này chưa mở cho bạn (feature flag `{flag}` đang tắt).",
-  "feature_flag_not_found": "Không module nào đang cài khai feature flag `{key}`."
+  "feature_flag_not_found": "Không module nào đang cài khai feature flag `{key}`.",
+  "field:must be from 0 to 100": "phải từ 0 đến 100",
+  "text:A tenant turned a feature flag on or off for itself, or removed its override.": "Một khách tự bật hay tắt một feature flag cho mình, hay bỏ ghi đè của mình.",
+  "text:See the feature flags of the installed modules and turn them on or off for your tenant.": "Xem feature flag của các module đã cài và bật hay tắt chúng cho khách của bạn.",
+  "text:Set the platform-wide default and rollout percentage of a feature flag, for every tenant (platform staff only).": "Đặt mặc định toàn hệ thống và phần trăm rollout của một feature flag cho mọi khách (chỉ nhân sự nền tảng).",
+  "text:The platform-wide default or rollout percentage of a feature flag changed (`before`, `after`).": "Mặc định toàn hệ thống hay phần trăm rollout của một feature flag đã đổi (`before`, `after`)."
 }

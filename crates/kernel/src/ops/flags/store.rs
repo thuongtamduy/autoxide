@@ -87,7 +87,8 @@ pub(crate) struct RolloutInput {
     /// Platform-wide default replacing the declared one; `null` or left out: the declared default.
     #[serde(default)]
     pub enabled: Option<bool>,
-    /// Share of users (0 to 100) to turn the flag on for; `null` or left out: no percentage rollout.
+    /// Share of users (0 to 100) to turn the flag on for; `null` or left out: no percentage rollout. While set, it
+    /// decides for every user without a tenant override, so `enabled` applies only once it is cleared.
     #[serde(default)]
     #[schema(minimum = 0, maximum = 100)]
     pub rollout_percent: Option<u8>,
@@ -252,7 +253,8 @@ impl FlagService {
         }
         let generation = self.cache.generation();
         let read_at = Instant::now();
-        let rows = self.plane().read().find::<SystemFlagRow>().all().await?;
+        // `read_latest`: bản sao trễ có thể trả giá trị trước lần ghi vừa xoá cache, rồi giữ nó trọn một TTL.
+        let rows = self.plane().read_latest().find::<SystemFlagRow>().all().await?;
         let state: SystemState =
             Arc::new(rows.iter().map(|row| (row.key.clone(), Rollout::of(row))).collect());
         self.cache.put_system(generation, read_at, state.clone());
@@ -266,7 +268,8 @@ impl FlagService {
         }
         let generation = self.cache.generation();
         let read_at = Instant::now();
-        let rows = tenant.db().read().find::<TenantFlagRow>().all().await?;
+        // `read_latest`: như trạng thái toàn hệ thống, không nạp cache từ bản sao trễ.
+        let rows = tenant.db().read_latest().find::<TenantFlagRow>().all().await?;
         let state: TenantState =
             Arc::new(rows.into_iter().map(|row| (row.key, row.enabled)).collect());
         self.cache.put_tenant(generation, tenant.id(), read_at, state.clone());
