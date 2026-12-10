@@ -28,10 +28,10 @@ patched.
 | Older releases (and `0.x` once `1.x` is out)  | No                                      |
 
 Fixes ship as patch releases (`1.5.2` → `1.5.3`), which change nothing else, so they are safe to
-install right away ([`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md) says what a patch release may
+install right away ([`docs/COMPATIBILITY.md`](../docs/COMPATIBILITY.md) says what a patch release may
 contain). Update to the latest release of your line before reporting, and say in your report which
 version you tested. The `CHANGELOG.md` lists every release. How a fix reaches an older supported line (the
-backport process) is described in [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md#support).
+backport process) is described in [`docs/COMPATIBILITY.md`](../docs/COMPATIBILITY.md#support).
 
 ## Security reviews
 
@@ -41,7 +41,7 @@ party**. The findings were fixed in the code; the detailed report is not kept in
 Classes of issue still open are listed in the threat model below.
 
 The threat model of the core — trust boundaries, the controls at each one, open items and suggested focus areas
-for outside testers — is in [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md).
+for outside testers — is in [`docs/THREAT_MODEL.md`](../docs/THREAT_MODEL.md).
 
 ## Reporting a vulnerability
 
@@ -107,19 +107,19 @@ The steps the maintainers follow, so that reporters know what happens and a seco
    kernel, security, money or tax code gets an independent review before it is merged, like any such change. Keep the fix
    small, and do not mention the problem in commit messages before the release.
 4. **Release.** Ship the fix as a patch release of the current line and of every supported older line
-   ([backporting](docs/COMPATIBILITY.md#support)). The changelog entry goes in the **Security** section. Critical and high
+   ([backporting](../docs/COMPATIBILITY.md#support)). The changelog entry goes in the **Security** section. Critical and high
    severity: immediately and out of the normal schedule; medium and low: in the next patch release, or sooner.
 5. **Publish.** With the release, publish the advisory: affected and fixed versions, severity, a plain description of the
    impact, workarounds for people who cannot update at once, and credit to the reporter (unless they decline). Request the
    CVE from GitHub in the same advisory ("Request CVE ID") for accepted reports that affect a released version.
 6. **Learn.** Search the code for the same mistake elsewhere, add a gate rule or a test that keeps it from coming back, and
    fix the runbook or the documentation if it misled someone. For exposure of personal data, the operators' duties are in
-   [`docs/DEPLOY.md`](docs/DEPLOY.md#personal-data-breaches).
+   [`docs/DEPLOY.md`](../docs/DEPLOY.md#personal-data-breaches).
 
 ## Verifying a release
 
 Releases are signed without long-lived keys (Sigstore, through GitHub Actions) and carry build provenance:
-[`docs/VERIFYING.md`](docs/VERIFYING.md) shows how to check the Docker image and the release files before you run
+[`docs/VERIFYING.md`](../docs/VERIFYING.md) shows how to check the Docker image and the release files before you run
 them. A failed check is a security report.
 
 ## What is not a vulnerability

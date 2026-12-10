@@ -9954,7 +9954,7 @@
                 "type": "string"
               },
               "key": {
-                "example": "content.ai_suggestions",
+                "example": "notes.export",
                 "type": "string"
               }
             },
@@ -10560,13 +10560,6 @@
               "backend": {
                 "description": "`sqlite` or `postgres`.",
                 "type": "string"
-              },
-              "country_code": {
-                "description": "Country of the servers (ISO 3166-1 alpha-2), for tenants that must keep their data in one\ncountry; `null` when unknown. Set with `autoxide placement country`.",
-                "type": [
-                  "string",
-                  "null"
-                ]
               },
               "created_at": {
                 "format": "date-time",
@@ -11970,7 +11963,7 @@
                 "type": "string"
               },
               "key": {
-                "example": "content.ai_suggestions",
+                "example": "notes.export",
                 "type": "string"
               }
             },
@@ -13286,13 +13279,6 @@
                 "description": "`sqlite` or `postgres`.",
                 "type": "string"
               },
-              "country_code": {
-                "description": "Country of the servers (ISO 3166-1 alpha-2), for tenants that must keep their data in one\ncountry; `null` when unknown. Set with `autoxide placement country`.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
               "created_at": {
                 "format": "date-time",
                 "type": "string"
@@ -14266,8 +14252,8 @@
                 ]
               },
               "id": {
-                "description": "Stable key of the screen, e.g. `content.entries`.",
-                "example": "content.entries",
+                "description": "Stable key of the screen, e.g. `notes.notes`.",
+                "example": "notes.notes",
                 "type": "string"
               },
               "label": {
@@ -14719,7 +14705,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "List the recent API and MCP calls made in this tenant (who, which route or tool, status, error code), newest first. Filter by `actor_kind` (e.g. `agent`), `api_key_id`, exact `path` (e.g. `mcp:content.publish_entry`), `status` or `status_class` (e.g. `5xx`).",
+      "description": "List the recent API and MCP calls made in this tenant (who, which route or tool, status, error code), newest first. Filter by `actor_kind` (e.g. `agent`), `api_key_id`, exact `path` (e.g. `mcp:notes.create_note`), `status` or `status_class` (e.g. `5xx`).",
       "input_schema": {
         "additionalProperties": false,
         "description": "Which calls to list (the same filters as the REST endpoint).",
@@ -14862,7 +14848,7 @@
                 "type": "string"
               },
               "path": {
-                "description": "The route template (no real ids), e.g. `/api/v1/auth/users/{id}`, or\n`mcp:<tool>` for a tool call, e.g. `mcp:content.publish_entry`.",
+                "description": "The route template (no real ids), e.g. `/api/v1/auth/users/{id}`, or\n`mcp:<tool>` for a tool call, e.g. `mcp:notes.create_note`.",
                 "example": "/api/v1/auth/users/{id}",
                 "type": "string"
               },
@@ -21234,6 +21220,10 @@
                 "format": "uuid",
                 "type": "string"
               },
+              "inherited": {
+                "description": "The notice in use was published by a tenant that was merged into this one: publish your own notice version\nbefore asking for consent.",
+                "type": "boolean"
+              },
               "key": {
                 "description": "Stable key other modules ask consent by, unique in the tenant.",
                 "example": "marketing.email",
@@ -21258,6 +21248,7 @@
               "name",
               "description",
               "active",
+              "inherited",
               "notice",
               "created_at",
               "updated_at"

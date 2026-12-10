@@ -22,10 +22,9 @@
 
 pub(crate) mod admin;
 pub(crate) mod config;
+pub(crate) mod country;
 mod current;
 pub(crate) mod directory;
-#[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
-pub(crate) mod distribution;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub(crate) mod domains;
 pub(crate) mod dormant_seeds;
@@ -45,10 +44,6 @@ pub(crate) mod placements;
 pub(crate) mod registry;
 pub(crate) mod relocate;
 pub(crate) mod request;
-pub(crate) mod residency;
-#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
-pub(crate) mod return_url;
-pub(crate) mod sample;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub(crate) mod sandbox;
 pub(crate) mod settings;
@@ -105,10 +100,8 @@ pub(crate) use registry::{DatabaseRegistry, PLACEMENT_URL};
 pub(crate) use registry::{PLACEMENT_READ_URL, PLACEMENT_STORAGE};
 pub(crate) use relocate::{RELOCATIONS_REQUEST, Relocation, SwitchHook, TENANTS_RELOCATE};
 pub(crate) use request::{SignedInTenant, TENANT_HEADER, TenantHint};
-pub(crate) use sample::{SampleData, SampleSeed};
 pub(crate) use sandbox::{SANDBOXES_LIMIT, SANDBOXES_MANAGE, SANDBOXES_READ, TenantKind};
-pub(crate) use settings::{BUSINESS_MODEL, PUBLIC_URL, SETTINGS_MANAGE, SettingSystem, SiteLinks};
-pub(crate) use site::Site;
+pub(crate) use settings::{PUBLIC_URL, SETTINGS_MANAGE, SettingSystem, SiteLinks};
 pub(crate) use status::{
     DEFAULT_TENANT, MAIN_PLACEMENT, NO_TENANT, PlacementId, PlacementKind, TenancyMode,
     TenantStatus, ensure_serving,
@@ -155,8 +148,7 @@ impl From<TenantId> for Uuid {
     }
 }
 
-/// The ID of a node in a tenant's organization tree. A domain can be attached to a node (see
-/// the wave 2 design).
+/// The ID of a node in a tenant's organization tree. A domain can be attached to a node.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct OrgId(Uuid);

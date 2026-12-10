@@ -22,7 +22,6 @@ pub(crate) mod deliveries;
 pub(crate) mod dispatcher;
 pub(crate) mod migration;
 mod outbox;
-pub(crate) mod signals;
 pub(crate) mod stream;
 
 use crate::time::Timestamp;
@@ -36,7 +35,6 @@ use crate::tenancy::TenantContext;
 pub(crate) use catalog::EventCatalog;
 pub(crate) use dispatcher::{Dispatcher, MAX_ATTEMPTS};
 pub use outbox::Outbox;
-pub(crate) use signals::SignalTopics;
 pub(crate) use stream::StreamHub;
 
 /// A kind of event, declared by the module that emits it.

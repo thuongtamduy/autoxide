@@ -27,7 +27,7 @@ older curl, replace `--json '…'` with `-H 'Content-Type: application/json' -H 
 - [Mail: test mails, bounces and the suppression list](mail.md): checking delivery, why someone gets no mail, provider bounces and complaints
 - [Trying changes in a sandbox](sandbox.md): a test copy of your tenant, simulated partners, a fake mailbox
 - [Plans and limits for tenants](plans.md): plans as data, putting a tenant on a plan, its own levels, what a tenant sees when a limit is used up
-- [Building a mobile or desktop app](mobile.md): SDKs, tokens and PKCE, push, offline sync, WebSocket
+- [Building a mobile or desktop app](mobile.md): SDKs, tokens and PKCE, push, offline sync, real-time events
 - [Writing a provider adapter](provider-adapters.md): SMS, push or mail adapters of your own: per-tenant accounts, secrets, webhooks, testing without the network (for developers)
 
 For developers who extend the core:

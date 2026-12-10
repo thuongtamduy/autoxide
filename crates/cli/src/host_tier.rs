@@ -5,7 +5,7 @@
 //! cargo gộp feature (binary kéo `autoxide-host`, crate này bật `host`) nên module viết `autoxide_kernel::host::…` vẫn
 //! biên dịch được — chỉ đọc chữ mới bắt được. Vì thế mọi thứ của hạng này là item gọi bằng đường (hàm tự do, kiểu),
 //! không phải phương thức gắn vào kiểu ổn định. Binary đi qua `autoxide_host::…`. Testkit (feature `testing` của kernel
-//! kéo theo `host`) dựng app có placement và mở cho test của module vài hàm bọc (`TestApp::set_placement_country`…);
+//! kéo theo `host`) dựng app có placement và mở cho test của module vài hàm bọc (`TestApp::set_placement_storage`…);
 //! test của kernel dùng thẳng. `cargo autoxide check` áp luật này cho module ngoài repo.
 
 use std::fs;

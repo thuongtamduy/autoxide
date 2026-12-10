@@ -140,10 +140,12 @@ fn create_attempts(plan: &mut Plan) {
                     .on_delete(ForeignKeyAction::Cascade),
             ),
     );
-    // Danh sách lần thử của một lần gửi (lọc + sắp theo id). `delivery_id` đứng đầu: xoá lần gửi thì Postgres tìm lần
-    // thử theo khoá ngoại (`ON DELETE CASCADE`) bằng chính index này, không quét cả bảng.
+    // Danh sách lần thử của một lần gửi (lọc + sắp theo id). `delivery_id` đứng đầu: job dọn (quét mọi khách của
+    // database) xoá lần gửi thì Postgres tìm lần thử theo khoá ngoại (`ON DELETE CASCADE`, chỉ theo `delivery_id`)
+    // bằng chính index này, không quét cả bảng — nên là index quét toàn database (`…_sweep_idx`), không bắt đầu bằng
+    // `tenant_id`. Danh sách của một khách vẫn dùng nó (`delivery_id` + `tenant_id` + `id`).
     plan.create_index(
-        Index::new("webhooks_attempt_delivery_idx")
+        Index::new("webhooks_attempt_delivery_sweep_idx")
             .on("webhooks_attempt", ["delivery_id", "tenant_id", "id"]),
     );
     // Lịch dọn xoá theo thời điểm thử.

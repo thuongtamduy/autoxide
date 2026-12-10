@@ -1,10 +1,10 @@
-//! Configuration for the UI (UI brief C): `GET /api/v1/kernel/client-config` gathers the
+//! Configuration for the UI: `GET /api/v1/kernel/client-config` gathers the
 //! section each module declares through [`StartContext::client_config`](crate::module::StartContext::client_config) — only
 //! non-secret values the UI needs so it does not have to guess the core's defaults (language, upload
 //! limits, public address…).
 //!
 //! Values are read once at startup (configuration does not change while the program runs). A module with
-//! per-tenant settings (e.g. the language of `content`, cross-checked with design 2 A-b7) attaches an extra
+//! per-tenant settings (e.g. the language of `content`) attaches an extra
 //! [`TenantClientSection`]: when the request identifies the tenant, the fields the tenant has set replace the
 //! shared values. The OpenAPI schema of the response is assembled from each section's schema (the module's
 //! `T: ToSchema`), so the documentation describes every field fully without the kernel knowing which modules

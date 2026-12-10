@@ -67,6 +67,27 @@ impl Module for PrivacyModule {
         // Sổ sự cố có dữ liệu vị trí / sinh trắc học phải giữ tối thiểu 5 năm sau khi khắc phục xong (Nghị định
         // 356/2025 Điều 29 khoản 1 điểm c): giữ cả khi khách bị xoá hẳn.
         .retained_tables(["privacy_breach"])
+        // Tách / gộp khách (bảng của module không theo nút tổ chức — dữ liệu này của cả khách, tức bên kiểm soát):
+        // - `privacy_purpose`, `privacy_notice`, `privacy_consent`, `privacy_request`, `privacy_breach`: tách thì Ở LẠI
+        //   khách nguồn, gộp thì CHUYỂN sang khách nhận, không bao giờ bị bỏ. Mục đích và thông báo KHÔNG chép sang khách
+        //   mới: nội dung thông báo nêu tên bên kiểm soát cũ, và đồng ý chỉ có hiệu lực với bên kiểm soát người đó biết
+        //   rõ (Luật 91/2025 Điều 9 khoản 2 điểm b) — khách mới tự khai mục đích, tự xin đồng ý. Nhờ vậy hai bên không
+        //   bao giờ dùng chung một ID mục đích: gộp lại không lệch phiên bản, không lẫn đồng ý / rút đồng ý của hai bên.
+        //   Hai bên cùng khai một `key` thì kế hoạch gộp báo trùng; đổi `key` một bên (`PATCH /privacy/purposes/{id}`)
+        //   rồi gộp. Sổ đồng ý, yêu cầu, sự cố là hồ sơ của bên kiểm soát đã nhận: khách nhận kế tục, hạn còn mở vẫn nhắc.
+        // - `privacy_consent_state` (trạng thái đồng ý hiện tại): không đi đâu. Đồng ý cho khách đã gộp không thành đồng
+        //   ý cho khách nhận: mặc định "chưa đồng ý" là chặt (im lặng không là đồng ý); lịch sử vẫn đi theo sổ đồng ý.
+        .relocation(
+            autoxide_kernel::unstable::tenancy::Relocation::new()
+                .stay(&[
+                    "privacy_purpose",
+                    "privacy_notice",
+                    "privacy_consent",
+                    "privacy_request",
+                    "privacy_breach",
+                ])
+                .ephemeral(&["privacy_consent_state"]),
+        )
         .retention([
             RetentionPolicy::new(
                 "privacy.consents",

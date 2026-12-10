@@ -269,7 +269,7 @@ xem được trên trang công khai thuộc về một module của bạn, modul
 Màn hình cần làm mới ngay khi có việc xảy ra thì đọc luồng event (`GET /api/v1/kernel/events/stream`,
 Server-Sent Events) bằng `fetch`, vì `EventSource` của trình duyệt không gửi được header `Authorization`.
 Máy chủ phải đặt `AUTOXIDE_EVENTS_STREAM=true`, và chỉ event mà module khai là stream được mới được gửi (ví dụ
-nêu event của module mẫu `notes`). Nối lại không mất event, giới hạn và bản WebSocket:
+nêu event của module mẫu `notes`). Nối lại không mất event và giới hạn:
 [Nhận event theo thời gian thực](realtime-events.vi.md).
 
 ```ts
@@ -288,13 +288,11 @@ for (;;) {
 
 ## 9. Endpoint công khai: ngôn ngữ và website
 
-Endpoint công khai không cần đăng nhập: trong các module nền là đơn vị hành chính (`/api/v1/address/…`)
-và hồ sơ website, cửa hàng (`/api/v1/organizations/public/…`).
+Endpoint công khai không cần đăng nhập: trong các module nền là đơn vị hành chính (`/api/v1/address/…`).
 
 - Thông báo theo `Accept-Language` (`language` khi tạo client): mặc định `en`, hoặc `vi`.
-- `site` chọn website (một đơn vị tổ chức) khi trang của bạn không chạy trên tên miền riêng của website đó;
-  trên tên miền đã gắn với một đơn vị thì tên miền chọn. `GET /api/v1/organizations/public/site` cho biết một
-  tên miền là website nào (`unit_id` của nó là giá trị cho `site`).
+- `site` chọn website (một đơn vị tổ chức) cho endpoint công khai của module bạn có nhận nó, khi trang của bạn
+  không chạy trên tên miền riêng của website đó; trên tên miền đã gắn với một đơn vị thì tên miền chọn.
 - Khi không đăng nhập, khách được xác định theo tên miền hay header `Autoxide-Tenant`.
 
 ## 10. Việc nào gọi endpoint nào

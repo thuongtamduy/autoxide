@@ -176,7 +176,7 @@ pub fn descriptions(text: &str) -> Vec<(usize, FieldMessage)> {
     found.extend(call_arguments(text, "EventInfo::new(", 1));
     // Event khai từ kiểu payload: bỏ phần `::<Kiểu>` để đọc tham số như một lời gọi thường.
     found.extend(call_arguments(&without_turbofish(text, "EventInfo::of::<"), "EventInfo::of(", 0));
-    // Câu kết quả kiểm SEO của `content` (câu mẫu).
+    // Câu kết quả kiểm (`Finding::new`, tham số thứ tư).
     found.extend(call_arguments(text, "Finding::new(", 3));
     // Nhãn của sổ điều hướng: nhóm, mục, nhóm con trong hàng tab.
     found.extend(call_arguments(text, "NavGroup::new(", 1));
@@ -211,7 +211,7 @@ pub fn descriptions(text: &str) -> Vec<(usize, FieldMessage)> {
             offset += open + end + 1;
             rest = &after[end + 1..];
         }
-        // Tên event là hằng công khai của `api` (`crate::api::KYC_VERIFIED, "mô tả"`): tên khai một lần ở `api`,
+        // Tên event là hằng công khai của `api` (`crate::api::NOTE_VERIFIED, "mô tả"`): tên khai một lần ở `api`,
         // mô tả vẫn phải có bản dịch.
         for (position, description, _) in &literals {
             let before = source[..*position].trim_end();
@@ -572,11 +572,11 @@ const WELCOME: MailTemplate = MailTemplate::new(
     "Welcome",
     "Hello.",
 );
-const SHIPPED: NotificationTemplate = NotificationTemplate::new(
-    "orders.order_shipped",
-    "Shipped",
-    "Your order shipped.",
-    "Shipped",
+const SHARED: NotificationTemplate = NotificationTemplate::new(
+    "notes.note_shared",
+    "Shared",
+    "A note was shared with you.",
+    "Shared",
 );
 "#;
         assert_eq!(
@@ -590,9 +590,9 @@ const SHIPPED: NotificationTemplate = NotificationTemplate::new(
                 "internal_error",
                 "notes.mail.welcome.subject",
                 "notes.mail.welcome.text",
-                "orders.order_shipped.title",
-                "orders.order_shipped.body",
-                "orders.order_shipped.short"
+                "notes.note_shared.title",
+                "notes.note_shared.body",
+                "notes.note_shared.short"
             ]
         );
     }
@@ -652,8 +652,8 @@ fn after() -> Error { Error::not_found("notes.after", "x") }
     fn mo_ta_event_sau_ten_la_hang_cua_api() {
         let source = r#"
 events! {
-    KYC_SUBMITTED, KycSubmitted, "compliance.kyc_submitted", "Started.";
-    KYC_VERIFIED, KycVerified, crate::api::KYC_VERIFIED, "Verified.";
+    NOTE_SUBMITTED, NoteSubmitted, "notes.note_submitted", "Started.";
+    NOTE_VERIFIED, NoteVerified, crate::api::NOTE_VERIFIED, "Verified.";
 }
 "#;
         let found: Vec<String> = descriptions(source)

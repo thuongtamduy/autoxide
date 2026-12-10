@@ -5,7 +5,7 @@
 > **What this is:** the maintainers' model of what an attacker could aim at in an Autoxide server, which controls
 > exist today and what is still open. It was written with AI assistance from the code, as input for a round of
 > penetration testing by people outside the project. It is **not** an audit and does not claim that Autoxide is free
-> of vulnerabilities. To report a problem, follow [`SECURITY.md`](../SECURITY.md).
+> of vulnerabilities. To report a problem, follow [`SECURITY.md`](../.github/SECURITY.md).
 
 - **Date:** 2026-12-04, the `develop` branch before the first release, 0.0.1 (first version of this document 2026-11-26)
 - **Updated:** 2026-12-04 — six Medium rows now have controls and are Low: branch-scoped outbound webhooks,
@@ -109,10 +109,10 @@ run by the project.
 
 | Actor | Credential | What they are trusted with |
 | ----- | ---------- | -------------------------- |
-| Anonymous visitor | none | public routes of one tenant (storefront, published content, forms, comments, public search) |
+| Anonymous visitor | none | public routes of one tenant (sign-up and sign-in, public reads, public routes of your modules) |
 | End user | access token of an end-user account | their own records; never staff data |
 | Tenant staff | access token, optionally TOTP / passkey; permissions from roles, possibly scoped to an organization unit and to conditions (IP range, time window) | what their permissions allow, inside their tenant and branch |
-| Tenant administrator | as staff, holding admin-equivalent permissions | everything in their tenant; **not** other tenants (see [`SECURITY.md`](../SECURITY.md), "What is not a vulnerability") |
+| Tenant administrator | as staff, holding admin-equivalent permissions | everything in their tenant; **not** other tenants (see [`SECURITY.md`](../.github/SECURITY.md), "What is not a vulnerability") |
 | Machine / AI agent | API key `axk1_…` (scope ∩ owner's current rights, optional IP fence, optional record list) | the key's scope; never more than the owner |
 | MCP client (OAuth) | OAuth access token `axo1_…` from the built-in authorization server | the grant's permissions ∩ the user's current rights, for one resource (`/mcp`, `/mcp/<module>`, `/api/v1`) |
 | SCIM client | SCIM token bound to its creator's rights now: refused outright once the creator cannot manage SCIM | provisioning within its creator's reach |
@@ -132,7 +132,7 @@ flowchart TB
   end
   RP["Reverse proxy<br/>(TLS, operator's)"]
   subgraph Server["Autoxide process"]
-    H["B1 HTTP layer<br/>REST, public routes, SSE / WebSocket,<br/>uploads, offline sync"]
+    H["B1 HTTP layer<br/>REST, public routes, SSE,<br/>uploads, offline sync"]
     A["B2 MCP, OAuth server,<br/>GraphQL"]
     K["B3 identity and access<br/>(kernel + auth module)"]
     M["B5 modules<br/>(own tables, traits, events)"]
@@ -188,12 +188,11 @@ share one process and, by default, one database.
 **Assets:** availability of the API; the mapping request → tenant; credentials in transit; tenant data in responses;
 browser sessions of tenants' websites.
 
-**Entry points:** every REST route under `/api/v1/` (`docs/openapi.json`: 383 operations, 41 of them public);
+**Entry points:** every REST route under `/api/v1/` (`docs/openapi.json`: 357 operations, 47 of them public);
 `/api/v1/openapi.json`, `/api/v1/openapi/{file}`, `/api/docs` (opt-in), `/llms.txt`, `/llms-full.txt`,
 `/.well-known/api-catalog`, `/`; `/health/*`; `/metrics` (`AUTOXIDE_HTTP_METRICS`, optionally on its own port with
-`AUTOXIDE_HTTP_METRICS_ADDRESS`); `GET /api/v1/kernel/events/stream` (SSE) and `/api/v1/kernel/events/ws`
-(WebSocket); uploads through the server or straight to S3; `POST /api/v1/kernel/sync/batch` (offline sync); public
-reads (administrative units, a website's profile and stores); the anti-spam service for public
+`AUTOXIDE_HTTP_METRICS_ADDRESS`); `GET /api/v1/kernel/events/stream` (SSE); uploads through the server or straight to S3; `POST /api/v1/kernel/sync/batch` (offline sync); public
+reads (administrative units); the anti-spam service for public
 forms of your modules; signed-link downloads (tenant data exports); `GET /api/v1/kernel/domains/allowed`; SCIM
 routes (public in OpenAPI, authenticated by SCIM token); inbound provider webhooks (B7); headers
 `Host`, `Origin`, `Autoxide-Tenant`, `Authorization`, `Idempotency-Key`, `If-Match`, `traceparent`, the
@@ -226,7 +225,7 @@ client-address header.
 | D | Flood the domain lookup with random `Host` values | The per-`Host` cache was removed; lookups use the verified-domain snapshot shared with CORS (`kernel/data/tenancy/registry.rs`, `verified_domains.rs`) | Above about 100,000 verified domains, a `Host` outside the snapshot queries the database each time | Low |
 | D | Proof-of-work and anti-spam cost on public forms | Honeypot, signed form token, single-use nonce, limits by hashed address; ALTCHA work on a blocking thread (`kernel/security/antispam/`) | None known | Low |
 | E | Call an endpoint without the right permission | `Principal::require` in every handler (rule 7) plus the shared `x-permissions` gate; 2,691 PERM cases per database passed | None known | Low |
-| E | Use the event stream to see other tenants' or branches' events | `StreamHub` filters by tenant, permission and reach (`kernel/event/stream.rs`); limits per user (5), tenant (200) and server; WebSocket checks `Origin` (`kernel.ws_origin_not_allowed`); SSE and WebSocket re-authenticate the caller and rebuild the filter every `AUTOXIDE_EVENTS_RECHECK_SECONDS` (10 s): broken credentials or nothing left to receive close the stream (WebSocket 4401 / 4403), narrower permissions narrow the filter (`kernel/http/stream.rs`, `kernel/http/ws.rs`) | A revocation, a removed role or permission, or a membership condition that stops holding takes effect within one re-check interval (10 s by default), not at once; each re-check authenticates once per open stream (counted against an API key's rate limit) | Low |
+| E | Use the event stream to see other tenants' or branches' events | `StreamHub` filters by tenant, permission and reach (`kernel/event/stream.rs`); limits per user (5), tenant (200) and server; SSE re-authenticates the caller and rebuilds the filter every `AUTOXIDE_EVENTS_RECHECK_SECONDS` (10 s): broken credentials or nothing left to receive close the stream, narrower permissions narrow the filter (`kernel/http/stream.rs`) | A revocation, a removed role or permission, or a membership condition that stops holding takes effect within one re-check interval (10 s by default), not at once; each re-check authenticates once per open stream (counted against an API key's rate limit) | Low |
 
 ## B2. Agent and query protocols: MCP, OAuth, GraphQL
 
@@ -310,7 +309,7 @@ invitations, OIDC, SCIM, API keys, roles, delegations, support grants and reques
 ## B4. Tenant ↔ tenant and branch ↔ branch
 
 **Assets:** tenant data and files; which database and file store hold each tenant; placement connection URLs; domain
-→ tenant mapping; data residency promises; tenants during a move, split or merge; sandboxes; exports.
+→ tenant mapping; tenants during a move, split or merge; sandboxes; exports.
 
 **Entry points:** every tenant-level query; `autoxide tenant move|split|merge` and the platform-only REST / MCP
 endpoints for placements, moves and relocations (`kernel/data/tenancy/placements*`, `moves*`, `relocate*`;
@@ -334,7 +333,6 @@ tenant; sandboxes (`kernel/data/tenancy/sandbox*`); tenant exports (`kernel/data
 | T | Data lost or duplicated during a move | Dry run by default; preflight checks (schema version, running moves); copy as a job through state phases; tables copied by `tenant_id` with typed columns (`kernel/data/tenancy/moves/`, `kernel/data/transfer/`) | Moves under load and the dedicated-database placement were not covered by the 2026-11 test | Low |
 | T | A split or merge breaks references | Each module declares a relocation policy per table (`Manifest::relocation`, `kernel/data/tenancy/relocate/policy.rs`); the binary's test blocks undeclared tables | Covers modules in this repository only | Low |
 | I | Placement credentials disclosed | Connection URLs and own-storage settings sealed, bound to the placement id (`kernel/data/tenancy/registry.rs`) | None known | Low |
-| I | Data leaves the agreed country | Per-tenant residency; moves to a placement in another or unknown country are refused (`kernel/data/tenancy/residency.rs`) | The country of a placement is declared by the operator, not measured | Low |
 | I | A sandbox copies personal data | A sandbox copies configuration and, if asked, up to `AUTOXIDE_TENANCY_SANDBOX_MAX_PRODUCTS` products (at most 1,000), stays on the source tenant's placement and expires (`kernel/data/tenancy/sandbox.rs`, `sandbox/service.rs`) | Completeness of "configuration and products only" per module **(to verify)** | Low |
 | S | A real tenant receives a sandbox's fake partner result (an SMS or push reported as sent) | Every partner contract is wrapped by the kernel (`kernel/data/tenancy/sandbox/partners.rs`); the wrapper decides by the tenant in the tenant registry, never by the shape of a reference | None known | Low |
 | I | Tenant export leaks secrets or other tenants' data | Export omits the job queue, outbox and secret columns; download needs a signed-in request or a 24-hour signed link; platform staff only through a valid support grant (`kernel/data/tenancy/exports.rs`) | Every sealed value (`sealed:` marker) is written as `null` whatever its column is called; one-way hashes are still left out **by column name** (`_hash`, `_token`, `secret`, `sealed`, `password` in `kernel/data/transfer.rs`), so a hash column named otherwise is exported | Low |
@@ -365,7 +363,7 @@ tenant; sandboxes (`kernel/data/tenancy/sandbox*`); tenant exports (`kernel/data
 | ------ | ------ | ---------------- | ------------- | ----- |
 | S | A module pretends to be another to publish events or provide a trait | Event names carry the module prefix and are declared through `Manifest::events`; traits are registered once at start (`kernel/module/registry/`) | Inside one process this is a code-review matter, not a runtime boundary | Low |
 | T | A module writes another module's tables | Table-name prefix per module, the ownership test of the testkit, boundary rules of `cargo xtask check` | Not enforced for external modules unless their author runs `cargo autoxide check` | Low |
-| T | Business invariants broken by races (overselling, double use of a coupon, double settlement) | Atomic bounded updates and conditional claims (review "Money"; M-2); concurrency tests on both databases | Business modules are yours: each must use the same patterns and test them on both databases | Low |
+| T | Business invariants broken by races (overselling, double use of a coupon, double settlement) | Atomic bounded updates and conditional claims (see "Money and balances" in the module guide); concurrency tests on both databases | Business modules are yours: each must use the same patterns and test them on both databases | Low |
 | T | Event payloads trusted blindly by a subscriber | Subscribers re-read state from their own tables or the publisher's trait; must tolerate redelivery | None known | Low |
 | R | Changes made through a module are not traceable | `audit` subscribes to every event and appends to a keyed hash chain (`modules/audit/`) | None known | Low |
 | I | Personal data left behind after an account is deleted or exported partially | Modules register their personal data for export and deletion (`PersonalData`, M-7; `kernel/module/contribute.rs`); `privacy.user_deleted` is never given up on | Each new module must register; no gate checks it **(to verify)** | Low |
@@ -404,7 +402,7 @@ scheduled backups to the file store; the tenant export job.
 ## B7. Core ↔ external providers
 
 **Assets:** per-tenant provider credentials; outbound webhook secrets; the server's network position (SSRF); and, in
-modules of yours, money flows (the core never holds buyers' money), shipment state and tax invoices.
+modules of yours, money flows (the core never holds end users' money), shipment state and tax invoices.
 
 **Entry points:**
 
@@ -429,7 +427,7 @@ modules of yours, money flows (the core never holds buyers' money), shipment sta
 | S | Forged provider callbacks | The kernel finds the tenant first from an unguessable per-tenant identifier in the URL (`ProviderAccounts::resolve_webhook`), and gives helpers to check the provider signature with that tenant's secret, in constant time (`kernel/contracts/provider.rs`) | Each connector of yours must use them; no connector ships with the core | Low |
 | T | Replayed callbacks | A module stores each callback before processing with a unique key (tenant, provider, provider event id) and processes it by a job; outbound webhooks carry a unique id per delivery | Signatures do not bind a time, so an old callback with a new event id would be accepted if the provider ever signed one; per-connector review **(to verify)** | Low |
 | I | Provider secrets leak | Secret settings sealed per tenant and row, write-only through the settings API (`kernel/contracts/provider.rs`) | None known | Low |
-| I | Open redirect after an outside flow (payment, identity check) | The kernel checks a `return_url`: `https://` on a verified domain of the tenant or a listed origin (P-5, L-11; `kernel/data/tenancy/return_url.rs`) | Each module of yours that takes a `return_url` must use it | Low |
+| I | Open redirect after an outside flow (payment, identity check) | None in the core: no core route takes a `return_url` | Each module of yours that takes a `return_url` must allow only `https://` addresses on a verified domain of the tenant or a listed origin | Low |
 | I | SSRF: the server calls internal addresses | Shared filter `kernel/security/net.rs`: non-public IPs refused at save; names resolved through `PublicOnly` at connect time (DNS rebinding), redirects off, system proxy ignored (L-4); used by outbound webhooks, mail transport, OIDC, OAuth client metadata, providers; non-HTTP protocols resolve once and connect to that IP | 65 SSRF cases per database: nothing reached the local listener. Outbound webhooks keep the first 2048 bytes of the receiver's answer and show them to `webhooks.manage` (`GET /api/v1/webhooks/deliveries/{id}`): with `AUTOXIDE_WEBHOOKS_ALLOW_PRIVATE_NETWORKS=true`, an endpoint pointed at an internal service lets its manager read the start of that service's answers to a signed `POST` | Low |
 | I | Web push to internal addresses | Push subscriptions accept public hosts only; the `WebPushSender` contract requires public-IP connections (PT-10, `kernel/contracts/push.rs`) | No real web push sender ships in this repository | Low |
 | D | Outbound calls hang or return huge bodies | `http_client` with timeout and no redirects; response bodies capped by `AUTOXIDE_PROVIDER_MAX_RESPONSE_BYTES` (I-2); outbound webhooks read at most 2048 bytes of an answer, chunk by chunk; webhook bodies capped per route | None known | Low |
@@ -472,7 +470,7 @@ The operator is trusted, so this boundary is about **mistakes** and about **what
 ## Out of scope
 
 - The operator: anyone with a shell, the environment, the database, the file store or the backups. Misconfigurations
-  that [`SECURITY.md`](../SECURITY.md) lists (CORS `*`, public `/metrics`, rate limits at `0`, client-address header
+  that [`SECURITY.md`](../.github/SECURITY.md) lists (CORS `*`, public `/metrics`, rate limits at `0`, client-address header
   without a proxy, unset secrets).
 - Volumetric denial of service; cheap single-request amplification **is** in scope.
 - Administrators doing what administrators may do inside their own tenant.
@@ -510,7 +508,7 @@ These controls are not in the server; several rows above count on them. [`docs/D
 
 Rows above with level **Medium**. None is High at the time of writing. The maintainers track the status of every
 item; only classes are named here — details of an open issue are shared privately, through
-the channel in [`SECURITY.md`](../SECURITY.md).
+the channel in [`SECURITY.md`](../.github/SECURITY.md).
 
 | # | Risk | Boundary | Why not Low |
 | - | ---- | -------- | ----------- |
@@ -540,14 +538,14 @@ sandbox account you own; test only your own installation.
 4. **Tenant and branch isolation (B4):** hand-written SQL and cross-tenant sweeps; MCP tools against their REST
    endpoints one by one; exports, sandboxes and moves.
 5. **Host-based tenant resolution and CORS (B1):** verified domains, `?site=`, domain changes between tenants, cache
-   TTLs across several servers, suspended tenants, WebSocket `Origin`.
+   TTLs across several servers, suspended tenants.
 6. **Business invariants (B5):** races on both databases in the foundation modules (memberships, roles, idempotency,
    refresh tokens, jobs).
 7. **Residual risks above:** confirm or refute each Medium row with a concrete case.
 8. **Each control marked (to verify)** below.
 
 **Reporting.** Rate severity with [CVSS v4.0](https://www.first.org/cvss/v4-0/) (Critical, High, Medium, Low) and use the
-private channel in [`SECURITY.md`](../SECURITY.md). Name the boundary (B1–B9) and STRIDE category from this document.
+private channel in [`SECURITY.md`](../.github/SECURITY.md). Name the boundary (B1–B9) and STRIDE category from this document.
 
 ## Controls to verify
 

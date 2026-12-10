@@ -33,8 +33,8 @@ with a real account.
 ## The modules
 
 `Needs` lists the modules a module cannot start without; they are turned on with it. A module also
-*uses* other modules when they are on (for example `organizations` checks the address of a unit with
-`address`), and simply offers less when they are off.
+*uses* other modules when they are on (for example `auth` reads the organization tree of
+`organizations`), and simply offers less when they are off.
 
 <!-- modules:begin -->
 | Module | Tier | Needs | What it does |

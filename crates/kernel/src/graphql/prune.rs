@@ -1,4 +1,4 @@
-// Gọn document trước bước kiểm hợp lệ của `async-graphql` (PT2-L2, kiểm độc lập lần 3). Thư viện không có trần số lỗi:
+// Gọn document trước bước kiểm hợp lệ của `async-graphql` (phát hiện khi kiểm độc lập). Thư viện không có trần số lỗi:
 // mỗi lỗi kiểm hợp lệ được giữ trong bộ nhớ tới cuối, và nhiều rule chạy trên CẢ document (mọi operation, mọi fragment,
 // kể cả fragment không dùng) hay theo từng cặp field. Hai việc ở đây chặn các đường khuếch đại đó:
 //

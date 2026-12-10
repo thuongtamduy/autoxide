@@ -27,13 +27,12 @@ pub(super) fn create(plan: &mut Plan) {
             .column(schema::string_len("schema_state", 16))
             .column(schema::timestamp_with_time_zone_null("schema_checked_at"))
             .column(schema::timestamp_with_time_zone("created_at"))
-            .column(schema::timestamp_with_time_zone("updated_at"))
-            .column(schema::string_len_null("country_code", 2)),
+            .column(schema::timestamp_with_time_zone("updated_at")),
     );
     plan.create_index(
         Index::unique("kernel_placements_name_unique").on("kernel_placements", ["name"]),
     );
-    // `kernel_tenants`: Sổ khách: khách cha (không foreign key), placement, chỉ đọc, nơi lưu dữ liệu, khách thử nghiệm (sandbox).
+    // `kernel_tenants`: Sổ khách: khách cha (không foreign key), placement, chỉ đọc, khách thử nghiệm (sandbox).
     plan.create_table(
         Table::new("kernel_tenants")
             .column(schema::pk_uuid("id"))
@@ -46,7 +45,6 @@ pub(super) fn create(plan: &mut Plan) {
             .column(schema::timestamp_with_time_zone("created_at"))
             .column(schema::timestamp_with_time_zone("updated_at"))
             .column(schema::boolean("read_only").default(false))
-            .column(schema::string_len_null("data_residency", 2))
             .column(schema::string_len("kind", 16).default("production"))
             .column(schema::uuid_null("sandbox_of"))
             .column(schema::timestamp_with_time_zone_null("sandbox_expires_at"))

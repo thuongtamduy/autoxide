@@ -83,8 +83,6 @@ pub(crate) struct OrgService {
     config: OrganizationsConfig,
     /// Cài đặt theo nút mọi module đã khai.
     pub(crate) catalog: autoxide_kernel::unstable::tenancy::OrgSettingCatalog,
-    /// Kiểm địa chỉ của hồ sơ công khai (module `address`); `None`: app không có module đó.
-    pub(crate) units: Option<std::sync::Arc<dyn autoxide_address::api::AdministrativeUnits>>,
     /// Hạn mức số nút theo gói.
     pub(crate) entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle,
     /// Hệ cài đặt của kernel: đọc giá trị hiệu lực qua cache, kiểm luật chéo lúc
@@ -98,22 +96,7 @@ impl OrgService {
         config: OrganizationsConfig,
         catalog: autoxide_kernel::unstable::tenancy::OrgSettingCatalog,
     ) -> Self {
-        OrgService {
-            outbox,
-            config,
-            catalog,
-            units: None,
-            entitlements: Default::default(),
-            settings: None,
-        }
-    }
-
-    pub(crate) fn with_units(
-        mut self,
-        units: Option<std::sync::Arc<dyn autoxide_address::api::AdministrativeUnits>>,
-    ) -> Self {
-        self.units = units;
-        self
+        OrgService { outbox, config, catalog, entitlements: Default::default(), settings: None }
     }
 
     /// Nút gốc của khách; tạo (cùng loại `tenant`) nếu còn thiếu. Chạy lại được, kể cả hai lời gọi
@@ -763,7 +746,7 @@ pub(crate) const UNITS_LIMIT: autoxide_kernel::unstable::entitlement::Limit =
         "organizations.units",
         "Organization units a tenant can have, besides its root (archived units do not count).",
     )
-    // Gói đặt thêm được mức theo loại nút: `organizations.units.<loại>` (A-3.12).
+    // Gói đặt thêm được mức theo loại nút: `organizations.units.<loại>`.
     .per("unit type");
 
 /// Mã giữ chỗ hạn mức của nút `id`.

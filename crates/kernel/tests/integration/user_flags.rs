@@ -22,20 +22,20 @@ async fn co_cua_toi_qua_http() {
                 .send()
         };
 
-        let set = put("ada", "hint.saved_views", "dismissed").await.unwrap();
+        let set = put("ada", "hint.welcome", "dismissed").await.unwrap();
         assert_eq!(set.status_code(), StatusCode::OK, "{}", set.json());
         assert_eq!(set.json()["data"]["value"], "dismissed");
-        put("ada", "hint.saved_views", "seen").await.unwrap();
-        put("ada", "whats_new", "v0.13").await.unwrap();
+        put("ada", "hint.welcome", "seen").await.unwrap();
+        put("ada", "tour", "step-3").await.unwrap();
         put("bob", "hint.pins", "dismissed").await.unwrap();
 
         let mine = app.request(Method::GET, "/api/v1/me/flags?prefix=hint.").token("ada").send().await.unwrap();
         assert_eq!(mine.status_code(), StatusCode::OK);
-        assert_eq!(mine.json()["data"], json!([{"key": "hint.saved_views", "value": "seen", "updated_at": mine.json()["data"][0]["updated_at"]}]));
+        assert_eq!(mine.json()["data"], json!([{"key": "hint.welcome", "value": "seen", "updated_at": mine.json()["data"][0]["updated_at"]}]));
 
-        let removed = app.request(Method::DELETE, "/api/v1/me/flags/whats_new").token("ada").send().await.unwrap();
+        let removed = app.request(Method::DELETE, "/api/v1/me/flags/tour").token("ada").send().await.unwrap();
         assert_eq!(removed.status_code(), StatusCode::NO_CONTENT);
-        let again = app.request(Method::DELETE, "/api/v1/me/flags/whats_new").token("ada").send().await.unwrap();
+        let again = app.request(Method::DELETE, "/api/v1/me/flags/tour").token("ada").send().await.unwrap();
         assert_eq!(again.status_code(), StatusCode::NO_CONTENT, "deleting twice is safe");
 
         let bad = put("ada", "Bad%20Key", "x").await.unwrap();

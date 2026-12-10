@@ -55,10 +55,6 @@ Delivery is **at least once**. When the connection drops, reconnect with the `La
 
 Events are kept 7 days. When your last id is older, the stream sends `event: reset` first: reload your data over REST, then keep listening. Every 10 seconds (`AUTOXIDE_EVENTS_RECHECK_SECONDS`) the server checks your credentials and permissions again: when your token was revoked or your account locked, or you may receive none of the named events any more, it closes the stream (reconnecting then answers 401 or 403); when your permissions narrowed, it simply stops sending what you may no longer see. It also closes each stream after 30 minutes and when it shuts down; reconnect the same way. Several servers behind a load balancer are fine: every server reads events from the database, so you may reconnect to any of them.
 
-## Two-way: WebSocket
-
-Apps that also send live signals ("typing", "online") — chat, a courier's position screen — use `GET /api/v1/kernel/events/ws` instead: the same events, permissions, resuming and limits over a WebSocket, plus control messages from the app. Data is still written over REST. A browser page may open it only from an origin listed in `AUTOXIDE_HTTP_CORS_ORIGINS` or from a tenant's verified domain; other pages get 403 `kernel.ws_origin_not_allowed` (apps that send no `Origin` are not affected). See [Building a mobile or desktop app](mobile.md#7-real-time-events-and-live-signals).
-
 ## Limits
 
 Each server keeps at most `AUTOXIDE_EVENTS_STREAM_MAX_PER_USER` streams per user (default 5), `AUTOXIDE_EVENTS_STREAM_MAX_PER_TENANT` per tenant (200) and `AUTOXIDE_EVENTS_STREAM_MAX_CONNECTIONS` in all (1000); more answer `429 kernel.stream_too_many`. Open one stream per screen with every event name it needs, not one per event. Behind Nginx, the response already carries `X-Accel-Buffering: no`; other proxies must not buffer `text/event-stream`.

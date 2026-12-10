@@ -10,8 +10,8 @@ on:
       - ".github/workflows/native-binaries.yml"
       - ".github/workflows/native-dry-run.yml"
       - "rust-toolchain.toml"
-      - "about.toml"
-      - "about.hbs"
+      - ".config/about.toml"
+      - ".config/about.hbs"
   workflow_dispatch:
 
 permissions:

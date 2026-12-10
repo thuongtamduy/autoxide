@@ -127,4 +127,4 @@ production.
 ## If a check fails
 
 Do not run the file or image. Download it again from the release page; if the check still fails, report it
-privately as described in [`SECURITY.md`](../SECURITY.md).
+privately as described in [`SECURITY.md`](../.github/SECURITY.md).

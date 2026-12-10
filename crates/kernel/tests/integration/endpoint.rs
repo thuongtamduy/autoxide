@@ -31,7 +31,7 @@ async fn read() -> &'static str {
     "read"
 }
 
-/// Delete a probe; needs `probe.write` or `probe.read`. Buyers pass; an AI agent's call waits for approval.
+/// Delete a probe; needs `probe.write` or `probe.read`. End users pass; an AI agent's call waits for approval.
 #[endpoint(
     delete,
     path = "/item",

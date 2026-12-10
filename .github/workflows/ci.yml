@@ -1,11 +1,16 @@
-# CI của Autoxide: gate đầy đủ (giống `./gate.sh` trên máy, chia ba phần chạy song song) trên
-# PostgreSQL thấp nhất được hỗ trợ và mới nhất, cộng quét secret trong toàn bộ lịch sử git. `./gate.sh` trên
-# máy vẫn là định nghĩa "xong"; CI là lưới thứ hai.
+# CI của Autoxide: gate (giống `./gate.sh` trên máy, chia nhiều máy chạy song song), cộng các job kiểm khác.
+# `./gate.sh` trên máy vẫn là định nghĩa "xong"; CI là lưới thứ hai.
 #
-# Hai chế độ database: push `main`, pull request (PR lô `claude/batch-*` mang nhãn `full-ci`) chạy test trên SQLite VÀ
-# PostgreSQL (16, 18, 19); chạy tay (workflow_dispatch) mặc định chỉ SQLite (input `databases` = `sqlite`), để vòng kiểm
-# sau mỗi lần gộp vào `develop` nhanh — lỗi chỉ-Postgres lộ ở PR lô. Chạy tay với `databases` = `all` thì như push `main`.
-# Tên job `gate (…)` và `ci-ok` nói rõ lần chạy không có PostgreSQL, để không ai tưởng đã kiểm nó.
+# Ba mức (chủ dự án, 10/12/2026):
+# 1. Push `develop`: bản nhanh — lint (fmt, clippy, `cargo xtask check`…) và MỌI test trên SQLite; không PostgreSQL, không
+#    dựng image, không ví dụ module ngoài, không job chỉ cần trước phát hành. Push mới huỷ lần chạy cũ của nhánh.
+# 2. Pull request (PR lô vào `main`): như mức 1 cộng PostgreSQL 16 (đủ shard), DCO, semver khi đổi API công khai; không
+#    PostgreSQL 18/19, không dựng image, không ví dụ module ngoài. Không còn nhãn `full-ci`.
+# 3. Push `main`, mỗi đêm (`schedule`) và chạy tay với `databases` = `all`: đầy đủ — PostgreSQL 16, 18, 19, dựng image,
+#    ví dụ module ngoài, test nâng cấp, MCP OAuth, MSRV… Phát hành (release.yml) chạy gate đầy đủ riêng và dùng lại CI
+#    xanh của đúng commit trên `main`. Lần chạy đêm đỏ thì tự mở issue (job `nightly-report`).
+# Chạy tay mặc định chỉ SQLite (input `databases` = `sqlite`). Tên job `gate (…)` và `ci-ok` nói rõ lần chạy không có
+# PostgreSQL, để không ai tưởng đã kiểm nó. Mức nào chạy đủ do `scripts/ci-full-run.sh` quyết.
 #
 # Mọi job chỉ chạy khi repo công khai: repo riêng tư thì GitHub tính phí runner, nên
 # job bị bỏ qua trước khi xin runner — không tốn phút nào.
@@ -13,8 +18,12 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, develop]
   pull_request:
+  # Mỗi đêm: CI đầy đủ (mức 3) kể cả khi không ai push `main` — bản Postgres mới (image `postgres:<major>-alpine` được
+  # cập nhật bản vá) hay thư viện làm hỏng image thì lộ ra trong một ngày.
+  schedule:
+    - cron: "43 21 * * *"
   # Chạy tay (Actions → Run workflow), vd sau khi đổi cài đặt của repo hay để kiểm `develop` sau mỗi lần gộp.
   workflow_dispatch:
     inputs:
@@ -40,7 +49,8 @@ permissions:
 # xanh mới merge (thay phần "kiểm trên máy").
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # `develop` (mức 1) cũng huỷ lần cũ: chỉ commit mới nhất cần kết quả, và `develop` không ghi cache.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/develop' }}
 
 # Gate tách thành nhiều phần chạy song song, mỗi phần một máy (`./gate.sh --only lint`, `--only build`
 # rồi `--only sqlite|postgres --archive … --shard k/n`; cộng lại đúng bằng gate một máy), định nghĩa ở
@@ -94,14 +104,14 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
+          BRANCH: ${{ github.ref_name }}
           PUBLISH_CHECK: ${{ inputs.publish-check }}
-          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
         run: |
           base=""
           case "$EVENT" in
             pull_request) base="$BASE_SHA" ;;
             push)
-              green="$(gh api -X GET "repos/$REPO/actions/workflows/ci.yml/runs" -f branch=main -f event=push \
+              green="$(gh api -X GET "repos/$REPO/actions/workflows/ci.yml/runs" -f branch="$BRANCH" -f event=push \
                 -f status=success -f per_page=1 --jq '.workflow_runs[0].head_sha // empty' || true)"
               if [ -n "$green" ] && git merge-base --is-ancestor "$green" HEAD 2>/dev/null; then
                 base="$green"
@@ -144,7 +154,7 @@ jobs:
             # Dựng thử image (~25 phút): trên pull request chỉ khi chạm chính thứ dựng image — Dockerfile, compose, about.*,
             # toolchain, workflow phát hành image. Cargo.lock, deny.toml và ci.yml không còn
             # kéo theo: push `main` luôn dựng, lỗi image do thư viện lộ ra ở đó.
-            echo "image=$(pr_touches '^(Dockerfile|\.dockerignore|compose(\.[a-z0-9-]+)?\.ya?ml|about\.toml|about\.hbs|rust-toolchain\.toml)$|^\.github/workflows/(release|release-image)\.yml$')"
+            echo "image=$(pr_touches '^(Dockerfile|\.dockerignore|compose(\.[a-z0-9-]+)?\.ya?ml|deploy/compose\.quickstart\.yml|\.config/about\.(toml|hbs)|rust-toolchain\.toml)$|^\.github/workflows/(release|release-image)\.yml$')"
             # OAuth cho MCP bằng client MCP chính thức.
             echo "mcp=$(touches '^modules/auth/|^crates/kernel/src/(http|mcp|security|data/|module)|^crates/app/|^scripts/mcp-oauth|^Cargo\.(lock|toml)$|^\.github/workflows/ci\.yml$')"
             # Chữ ký của phần ổn định trong kernel / testkit.
@@ -183,11 +193,12 @@ jobs:
           # semver (chỉ cảnh báo khi còn 0.x), test nâng cấp, dựng image, MCP OAuth, chữ ký phần ổn định, MSRV. Push `main`
           # ngay sau khi merge vẫn chạy chúng (bản phát hành dùng lại CI xanh của commit trên `main`); PR phát hành hay PR
           # mang nhãn `full-ci` chạy đủ. Mẫu file ở trên vẫn áp khi chạy đủ.
-          full="$(scripts/ci-full-run.sh "$EVENT" "$BASE_SHA" "$LABELS")"
+          full="$(scripts/ci-full-run.sh "$EVENT" "$GITHUB_REF")"
           msrv="$(grep -E '^rust=' "$GITHUB_OUTPUT" | tail -n 1 | cut -d= -f2)"
           if [ "$full" = false ]; then
-            echo "Ordinary pull request: release-only checks run on the push to main (label 'full-ci' runs them here)."
-            semver=skip
+            echo "Fast run (pull request or push to develop): release-only checks run on the push to main and nightly."
+            # PR phát hành vẫn kiểm semver (rẻ, chỉ cảnh báo khi còn 0.x).
+            [ "$release" = true ] || semver=skip
             msrv=false
             {
               echo "upgrade=false"
@@ -211,18 +222,17 @@ jobs:
     if: ${{ !github.event.repository.private }}
     uses: ./.github/workflows/gate.yml
     with:
-      # Pull request chỉ chạy PostgreSQL thấp nhất (có kết quả sớm); push main và chạy tay chạy cả hai.
-      # Pull request mang nhãn `full-ci` cũng chạy 18 và 19 (vd thay đổi chạm bản Postgres hỗ trợ).
-      postgres-newer: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci') }}
-      # Chạy tay mặc định chỉ SQLite (input `databases` của workflow này); mọi sự kiện khác chạy cả hai database.
-      databases: ${{ inputs.databases == 'sqlite' && 'sqlite' || 'all' }}
+      # Pull request chỉ chạy PostgreSQL thấp nhất (mức 2); push main, đêm và chạy tay `all` chạy 16, 18, 19.
+      postgres-newer: ${{ github.event_name != 'pull_request' }}
+      # Push `develop` (mức 1) và chạy tay mặc định chỉ SQLite; mọi sự kiện khác chạy cả hai database.
+      databases: ${{ (inputs.databases == 'sqlite' || (github.event_name == 'push' && github.ref == 'refs/heads/develop')) && 'sqlite' || 'all' }}
 
   # Tên check cũ, có thể là check bắt buộc của branch protection: chỉ xanh khi mọi phần của gate
   # xanh. `always()`: phần nào đỏ thì job này vẫn chạy và báo đỏ, không bị bỏ qua (check bị bỏ qua
   # được tính là đạt).
   gate:
     # Chạy tay chỉ SQLite: tên nói rõ không có PostgreSQL (check bắt buộc của `main` không bao giờ là lần chạy tay).
-    name: gate (${{ inputs.databases == 'sqlite' && 'SQLite only, NO PostgreSQL' || format('PostgreSQL {0}', (github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'full-ci')) && '16' || '16, 18, 19') }})
+    name: gate (${{ (inputs.databases == 'sqlite' || (github.event_name == 'push' && github.ref == 'refs/heads/develop')) && 'SQLite only, NO PostgreSQL' || format('PostgreSQL {0}', github.event_name == 'pull_request' && '16' || '16, 18, 19') }})
     if: ${{ always() && !github.event.repository.private }}
     needs: parts
     runs-on: ubuntu-24.04
@@ -245,14 +255,19 @@ jobs:
           # kết quả của commit cũ không còn ý nghĩa: không báo đỏ để khỏi bắn thông báo "CI failed" giả.
           # Bị huỷ mà commit này VẪN là đầu PR (huỷ tay) hay lỗi
           # khi hỏi GitHub thì vẫn đỏ: không bao giờ tính bị huỷ là xanh cho commit hiện tại.
+          # Push `develop` (cũng huỷ lần cũ): bị thay khi đầu nhánh đã là commit khác.
           superseded() {
-            [ "$EVENT" = pull_request ] || return 1
-            live="$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq .head.sha)" || return 1
-            [ -n "$live" ] && [ "$live" != "$PR_HEAD_SHA" ]
+            case "$EVENT:$GITHUB_REF" in
+              pull_request:*) live="$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq .head.sha)" || return 1
+                [ -n "$live" ] && [ "$live" != "$PR_HEAD_SHA" ] ;;
+              push:refs/heads/develop) live="$(gh api "repos/$REPO/commits/develop" --jq .sha)" || return 1
+                [ -n "$live" ] && [ "$live" != "$GITHUB_SHA" ] ;;
+              *) return 1 ;;
+            esac
           }
           [ "$GATE" = success ] && exit 0
           if [ "$GATE" = cancelled ] && superseded; then
-            echo "::notice title=Superseded::this run was cancelled by a newer commit on the pull request"
+            echo "::notice title=Superseded::this run was cancelled by a newer commit"
             exit 0
           fi
           exit 1
@@ -491,13 +506,18 @@ jobs:
           # kết quả của commit cũ không còn ý nghĩa: không báo đỏ để khỏi bắn thông báo "CI failed" giả.
           # Bị huỷ mà commit này VẪN là đầu PR (huỷ tay) hay lỗi
           # khi hỏi GitHub thì vẫn đỏ: không bao giờ tính bị huỷ là xanh cho commit hiện tại.
+          # Push `develop` (cũng huỷ lần cũ): bị thay khi đầu nhánh đã là commit khác.
           superseded() {
-            [ "$EVENT" = pull_request ] || return 1
-            live="$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq .head.sha)" || return 1
-            [ -n "$live" ] && [ "$live" != "$PR_HEAD_SHA" ]
+            case "$EVENT:$GITHUB_REF" in
+              pull_request:*) live="$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq .head.sha)" || return 1
+                [ -n "$live" ] && [ "$live" != "$PR_HEAD_SHA" ] ;;
+              push:refs/heads/develop) live="$(gh api "repos/$REPO/commits/develop" --jq .sha)" || return 1
+                [ -n "$live" ] && [ "$live" != "$GITHUB_SHA" ] ;;
+              *) return 1 ;;
+            esac
           }
           if { [ "$PLAN" = cancelled ] || [ "$SHARDS" = cancelled ]; } && superseded; then
-            echo "::notice title=Superseded::this run was cancelled by a newer commit on the pull request"
+            echo "::notice title=Superseded::this run was cancelled by a newer commit"
             exit 0
           fi
           [ "$PLAN" = success ] || exit 1
@@ -625,7 +645,7 @@ jobs:
   # Kiểm bảo mật và cú pháp của chính các workflow: zizmor (quyền token, action chưa ghim
   # SHA hay SHA không thuộc repo của action, chèn lệnh từ dữ liệu PR, trigger nguy hiểm, lộ credential qua checkout)
   # và actionlint (cú pháp, biểu thức, shellcheck cho `run:`). Cấu hình zizmor: .github/zizmor.yml. Chạy trên máy:
-  # `pip install zizmor==<bản ở STACK.md> actionlint-py` rồi `zizmor --offline .github && actionlint`.
+  # `pip install zizmor==<bản ở docs/STACK.md> actionlint-py` rồi `zizmor --offline .github && actionlint`.
   workflows:
     name: workflow security (zizmor, actionlint)
     if: ${{ !github.event.repository.private }}
@@ -734,7 +754,7 @@ jobs:
         run: cargo "+$MSRV" check --workspace --locked
 
   # Giấy phép bên thứ ba: `cargo deny check licenses` đã chạy trong gate; ở đây kiểm thêm
-  # mẫu `about.hbs` / `about.toml` còn sinh được văn bản giấy phép (phát hành dựng nó), và gói SDK npm cùng gói SDK Python
+  # mẫu `.config/about.hbs` / `.config/about.toml` còn sinh được văn bản giấy phép (phát hành dựng nó), và gói SDK npm cùng gói SDK Python
   # không có phụ thuộc chạy (danh sách bên thứ ba của SDK rỗng).
   licenses:
     name: third-party licenses (cargo-about)
@@ -751,7 +771,7 @@ jobs:
           shared-key: licenses
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo install cargo-about --locked --version 0.9.3 --features cli
-      - run: cargo about generate --manifest-path crates/app/Cargo.toml --locked about.hbs -o "$RUNNER_TEMP/THIRD-PARTY-LICENSES.html"
+      - run: cargo about generate --manifest-path crates/app/Cargo.toml --locked --config .config/about.toml .config/about.hbs -o "$RUNNER_TEMP/THIRD-PARTY-LICENSES.html"
       # Dữ liệu nhúng trong binary (danh sách mật khẩu đã lộ, MIT) phải được ghi công trong mọi bản phân phối:
       # văn bản sinh ra phải còn mục "Bundled data".
       - name: The license file credits bundled data
@@ -833,7 +853,8 @@ jobs:
   # như job `gate`.
   ci-ok:
     # Chạy tay chỉ SQLite: tên nói rõ xanh ở đây KHÔNG gồm PostgreSQL.
-    name: ${{ inputs.databases == 'sqlite' && 'ci-ok (SQLite only, NO PostgreSQL)' || 'ci-ok' }}
+    # Pull request luôn tên `ci-ok` (ruleset của `main` bắt check này).
+    name: ${{ (inputs.databases == 'sqlite' || (github.event_name == 'push' && github.ref == 'refs/heads/develop')) && 'ci-ok (SQLite only, NO PostgreSQL)' || 'ci-ok' }}
     if: ${{ always() && !github.event.repository.private }}
     needs:
       - plan
@@ -867,24 +888,51 @@ jobs:
           EVENT: ${{ github.event_name }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          DATABASES: ${{ inputs.databases }}
+          DATABASES: ${{ (inputs.databases == 'sqlite' || (github.event_name == 'push' && github.ref == 'refs/heads/develop')) && 'sqlite' || 'all' }}
         run: |
           if [ "$DATABASES" = sqlite ]; then
-            echo "::notice title=No PostgreSQL::this run tested SQLite only; PostgreSQL is checked on the batch pull request and on the push to main."
+            echo "::notice title=No PostgreSQL::this run tested SQLite only; PostgreSQL is checked on the pull request to main, on the push to main and nightly."
             echo "This run tested **SQLite only** (input \`databases\` = sqlite): a green result does not cover PostgreSQL." >> "$GITHUB_STEP_SUMMARY"
           fi
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
           bad="$(jq -r '[to_entries[] | select(.value.result != "success" and .value.result != "skipped") | .key] | join(", ")' <<<"$NEEDS")"
           [ -z "$bad" ] && exit 0
+          # Push `develop` (cũng huỷ lần cũ): bị thay khi đầu nhánh đã là commit khác.
           superseded() {
-            [ "$EVENT" = pull_request ] || return 1
-            live="$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq .head.sha)" || return 1
-            [ -n "$live" ] && [ "$live" != "$PR_HEAD_SHA" ]
+            case "$EVENT:$GITHUB_REF" in
+              pull_request:*) live="$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq .head.sha)" || return 1
+                [ -n "$live" ] && [ "$live" != "$PR_HEAD_SHA" ] ;;
+              push:refs/heads/develop) live="$(gh api "repos/$REPO/commits/develop" --jq .sha)" || return 1
+                [ -n "$live" ] && [ "$live" != "$GITHUB_SHA" ] ;;
+              *) return 1 ;;
+            esac
           }
           failed="$(jq -r '[to_entries[] | select(.value.result == "failure") | .key] | join(", ")' <<<"$NEEDS")"
           if [ -z "$failed" ] && superseded; then
-            echo "::notice title=Superseded::this run was cancelled by a newer commit on the pull request"
+            echo "::notice title=Superseded::this run was cancelled by a newer commit"
             exit 0
           fi
           echo "::error title=CI not green::these jobs did not pass: $bad"
           exit 1
+
+  # Lần chạy đêm đỏ thì mở (hay cập nhật) một issue, xanh lại thì đóng: không ai thấy nếu không mở trang Actions.
+  # Quyền `issues: write` chỉ ở job này.
+  nightly-report:
+    if: ${{ always() && github.event_name == 'schedule' && !github.event.repository.private }}
+    needs: ci-ok
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/nightly-issue.sh "$TITLE" "$RESULT" "$RUN_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: "Nightly full CI is failing"
+          RESULT: ${{ needs.ci-ok.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

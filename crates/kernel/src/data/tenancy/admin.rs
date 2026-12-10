@@ -69,15 +69,13 @@ pub trait TenantSeed: Send + Sync {
 /// One module's seeder, with the module name (so an error says which module failed).
 pub(crate) type NamedSeed = (&'static str, Arc<dyn TenantSeed>);
 
-/// The seeders of every module (initial data, and sample data when provisioning: `contribute::<dyn SampleData>`),
-/// in registration order, with the names of the modules turned on and off in this process; filled in after
+/// The seeders of every module (initial data), in registration order, with the names of the modules turned on and off in this process; filled in after
 /// every module has started. Cheap to clone.
 #[derive(Clone, Default)]
 pub(crate) struct Seeds(Arc<OnceLock<Filled>>);
 
 struct Filled {
     seeds: Vec<NamedSeed>,
-    samples: Vec<NamedSeed>,
     enabled: Vec<&'static str>,
     dormant: Vec<&'static str>,
 }
@@ -86,19 +84,14 @@ impl Seeds {
     pub(crate) fn fill(
         &self,
         seeds: Vec<NamedSeed>,
-        samples: Vec<NamedSeed>,
         enabled: Vec<&'static str>,
         dormant: Vec<&'static str>,
     ) {
-        let _ = self.0.set(Filled { seeds, samples, enabled, dormant });
+        let _ = self.0.set(Filled { seeds, enabled, dormant });
     }
 
     pub(super) fn all(&self) -> &[NamedSeed] {
         self.0.get().map_or(&[], |filled| filled.seeds.as_slice())
-    }
-
-    fn samples(&self) -> &[NamedSeed] {
-        self.0.get().map_or(&[], |filled| filled.samples.as_slice())
     }
 
     /// The seeder of module `module`, when it is turned on and has one.
@@ -169,8 +162,6 @@ pub(crate) struct TenantRow {
     pub updated_at: Timestamp,
     /// Read-only: reads work, every write is blocked (`tenant_read_only`); independent of `status`.
     pub read_only: bool,
-    /// Country where the tenant must keep its data (ISO 3166-1 alpha-2), `None` when not required.
-    pub data_residency: Option<String>,
 }
 
 /// A row of `kernel_placements` (control plane): where tenants' data is kept.
@@ -189,8 +180,6 @@ pub(crate) struct PlacementRow {
     pub schema_checked_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
-    /// Country where the server is located (ISO 3166-1 alpha-2), `None` when not recorded.
-    pub country_code: Option<String>,
 }
 
 // Handle control-plane của kernel trên database điều khiển `control`: sổ khách và placement qua lớp `db`.
@@ -417,7 +406,6 @@ impl TenantAdmin {
             created_at: now,
             updated_at: now,
             read_only: false,
-            data_residency: None,
         };
         // Hai yêu cầu cùng slug cùng lúc: khoá unique của bảng chặn bên sau.
         let tx = plane.begin_write().await?;
@@ -431,33 +419,6 @@ impl TenantAdmin {
         tx.commit().await?;
         tracing::info!(tenant_id = %id, slug = %slug, "tenant created; provisioning");
         self.provision_id(actor, id).await
-    }
-
-    /// Modules that have sample data for a new tenant (`contribute::<dyn SampleData>`), in registration order.
-    pub fn sample_modules(&self) -> Vec<&'static str> {
-        self.seeds.samples().iter().map(|(module, _)| *module).collect()
-    }
-
-    /// Seeds the sample data of `modules` (a module without sample data is skipped) for `tenant`:
-    /// provisioning a new tenant by plan. Safe to rerun. Returns the seeded modules.
-    pub async fn seed_samples(
-        &self,
-        tenant: TenantId,
-        modules: &[&str],
-    ) -> Result<Vec<&'static str>, Error> {
-        let context = self.registry.tenant(tenant).await?;
-        let mut seeded = Vec::new();
-        for (module, seed) in self.seeds.samples() {
-            if !modules.contains(module) {
-                continue;
-            }
-            seed.seed(&context).await.map_err(|error| {
-                tracing::error!(module, tenant_id = %tenant, error = %error, "sample data failed");
-                error
-            })?;
-            seeded.push(*module);
-        }
-        Ok(seeded)
     }
 
     /// Reprovisions tenant `id_or_slug` that is `provisioning` (safe to rerun).

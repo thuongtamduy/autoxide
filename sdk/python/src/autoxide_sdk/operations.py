@@ -3476,8 +3476,6 @@ class Operations:
         *,
         org_id: str | None = None,
         limit: int | None = None,
-        assigned: str | None = None,
-        include_snoozed: bool | None = None,
     ) -> WorkCounts:
         """`GET /api/v1/kernel/work/counts`: Count the work waiting for you, by source.
 
@@ -3486,7 +3484,7 @@ class Operations:
         """
         return cast(
             'WorkCounts',
-            self._call('get', '/api/v1/kernel/work/counts', query={'org_id': org_id, 'limit': limit, 'assigned': assigned, 'include_snoozed': include_snoozed}),
+            self._call('get', '/api/v1/kernel/work/counts', query={'org_id': org_id, 'limit': limit}),
         )
 
     def kernel_create_plan(
@@ -3505,25 +3503,6 @@ class Operations:
         return cast(
             'Plan',
             self._call('post', '/api/v1/kernel/plans', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
-        )
-
-    def kernel_create_record_note(
-        self,
-        kind: str,
-        id: str,
-        *,
-        body: NewRecordNote,
-        idempotency_key: str | None = None,
-    ) -> RecordNote:
-        """`POST /api/v1/kernel/records/{kind}/{id}/notes`: Write a note on a record.
-
-        Requires being able to read the record. An internal note, seen by everyone who can read the
-        record; `mentions` notify users (each must be able to read the record), through the event
-        `kernel.record_note_added`.
-        """
-        return cast(
-            'RecordNote',
-            self._call('post', '/api/v1/kernel/records/{kind}/{id}/notes', path_params={'kind': kind, 'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def kernel_create_share(
@@ -3623,25 +3602,6 @@ class Operations:
         return cast(
             'dict[str, Any] | None',
             self._call('delete', '/api/v1/kernel/plans/{plan}', path_params={'plan': plan}, headers={'Idempotency-Key': idempotency_key}),
-        )
-
-    def kernel_delete_record_note(
-        self,
-        kind: str,
-        id: str,
-        note_id: str,
-        *,
-        idempotency_key: str | None = None,
-    ) -> dict[str, Any] | None:
-        """`DELETE /api/v1/kernel/records/{kind}/{id}/notes/{note_id}`: Delete your note on a record.
-
-        Only the note's author, who must still be able to read the record.
-
-        An AI agent's call waits for a person's approval (202, see `x-approval`).
-        """
-        return cast(
-            'dict[str, Any] | None',
-            self._call('delete', '/api/v1/kernel/records/{kind}/{id}/notes/{note_id}', path_params={'kind': kind, 'id': id, 'note_id': note_id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
     def kernel_delete_sandbox(
@@ -3767,40 +3727,6 @@ class Operations:
         return cast(
             'TenantErasure | dict[str, Any]',
             self._call('post', '/api/v1/kernel/tenants/{id}/erase', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
-        )
-
-    def kernel_events_websocket(
-        self,
-        *,
-        names: str,
-        last_event_id: str | None = None,
-    ) -> None:
-        """`GET /api/v1/kernel/events/ws`: Receive events and send live signals over a WebSocket.
-
-        The two-way companion of `GET /api/v1/kernel/events/stream` (Server-Sent Events, still the
-        choice for browsers): the same events, permissions and resuming. Sign in as for REST (a bearer
-        token or an API key in `Authorization`); the handshake answers the same errors as the event
-        stream. Every message is a JSON text frame.
-
-        From the server: `{"type": "event", "event": {"id", "name", "occurred_at", "subject",
-        "actor_kind", "payload"}}`; `{"type": "reset"}` (what you missed is no longer kept: reload your
-        data over REST); `{"type": "subscribed", "names": […]}`; `{"type": "joined", "topic", "online":
-        [user ids]}`, `{"type": "left", "topic"}`; `{"type": "signal", "topic", "user_id", "signal":
-        "online" | "offline" | "typing"}`; `{"type": "pong"}`; `{"type": "error", "code", "message"}`.
-
-        From you — control messages only; writing data stays with REST: `{"type": "subscribe" |
-        "unsubscribe", "names": "a.b,c.*"}`, `{"type": "ack", "id"}` (the last event you processed),
-        `{"type": "join" | "leave" | "typing", "topic": "<kind>:<id>"}` (live signals in a topic a module
-        opens, e.g. a conversation; not stored), `{"type": "ping"}`.
-
-        Delivery is at least once: skip event ids you already have. Close codes: `4401` your
-        credentials no longer hold (token expired: sign in and reconnect), `4403` you may no longer
-        receive any event you named, `1012` the server restarts (reconnect with `last_event_id`).
-        Disabled unless the server sets `AUTOXIDE_EVENTS_STREAM=true`.
-        """
-        return cast(
-            'None',
-            self._call('get', '/api/v1/kernel/events/ws', query={'names': names, 'last_event_id': last_event_id}),
         )
 
     def kernel_extend_sandbox(
@@ -3995,9 +3921,9 @@ class Operations:
     ) -> Page_ActivityItem:
         """`GET /api/v1/kernel/records/{kind}/{id}/activity`: Get the activity of a record.
 
-        Requires being able to read the record. Its internal notes and the events recorded about it
-        (when the program keeps an audit log), by when each was recorded (its ID): newest first unless
-        `order=asc`; paged with `limit` / `cursor`.
+        Requires being able to read the record. The events recorded about it (when the program keeps an
+        audit log), by when each was recorded (its ID): newest first unless `order=asc`; paged with
+        `limit` / `cursor`; empty when the program keeps no audit log.
         """
         return cast(
             'Page_ActivityItem',
@@ -4088,28 +4014,6 @@ class Operations:
             self._call('get', '/api/v1/kernel/tenants/{id}/plan', path_params={'id': id}),
         )
 
-    def kernel_get_whats_new(
-        self,
-        *,
-        since: str | None = None,
-        limit: int | None = None,
-        cursor: str | None = None,
-        order: Literal["asc", "desc"] | None = None,
-        count: bool | None = None,
-    ) -> Page_Release:
-        """`GET /api/v1/kernel/whats-new`: List what is new in this server.
-
-        No sign-in needed. The changes of each version of the server that is running, newest first,
-        from its changelog (in English): what was added, changed, fixed… With `since` (e.g. the last
-        version a user saw), only the newer versions; `unreleased` lists changes in this build that
-        have no version number yet. All modules share the server's version. Newest first
-        (`order=desc` gives the oldest first); paged with `limit` / `cursor`.
-        """
-        return cast(
-            'Page_Release',
-            self._call('get', '/api/v1/kernel/whats-new', query={'since': since, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
-        )
-
     def kernel_list_approvals(
         self,
         *,
@@ -4151,23 +4055,6 @@ class Operations:
         return cast(
             'Page_ConnectionWebhook',
             self._call('get', '/api/v1/kernel/connections/webhooks', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
-        )
-
-    def kernel_list_dual_control(
-        self,
-        *,
-        limit: int | None = None,
-        cursor: str | None = None,
-        order: Literal["asc", "desc"] | None = None,
-        count: bool | None = None,
-    ) -> Page_DualControlView:
-        """`GET /api/v1/kernel/dual-control`: List the commands that need a second person, with their thresholds.
-
-        Requires `kernel.settings.manage`. In command-name order (`order=desc` reverses it).
-        """
-        return cast(
-            'Page_DualControlView',
-            self._call('get', '/api/v1/kernel/dual-control', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
     def kernel_list_jobs(
@@ -4329,26 +4216,6 @@ class Operations:
             self._call('get', '/api/v1/kernel/devtools/events', query={'object': object, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
-    def kernel_list_record_notes(
-        self,
-        kind: str,
-        id: str,
-        *,
-        limit: int | None = None,
-        cursor: str | None = None,
-        order: Literal["asc", "desc"] | None = None,
-        count: bool | None = None,
-    ) -> Page_RecordNote:
-        """`GET /api/v1/kernel/records/{kind}/{id}/notes`: List the notes of a record.
-
-        Requires being able to read the record (`<module>.read` of the module that owns `kind`, across
-        the whole tenant). Newest first unless `order=asc`; paged with `limit` / `cursor`.
-        """
-        return cast(
-            'Page_RecordNote',
-            self._call('get', '/api/v1/kernel/records/{kind}/{id}/notes', path_params={'kind': kind, 'id': id}, query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
-        )
-
     def kernel_list_record_types(
         self,
         *,
@@ -4357,10 +4224,10 @@ class Operations:
         order: Literal["asc", "desc"] | None = None,
         count: bool | None = None,
     ) -> Page_RecordType:
-        """`GET /api/v1/kernel/records/types`: List the types of record that menus, embeds and notes can point to.
+        """`GET /api/v1/kernel/records/types`: List the types of record that menus and embeds can point to.
 
         Any signed-in user; only the types of modules whose `<module>.read` you hold across the whole
-        tenant (the types whose notes you can open). To find records of
+        tenant (the types whose activity you can open). To find records of
         a type, use `GET /api/v1/kernel/find?q=…` with the operator `is:<type>`. By name (`order=desc`
         reverses it); paged with `limit` / `cursor`.
         """
@@ -4581,8 +4448,6 @@ class Operations:
         *,
         org_id: str | None = None,
         limit: int | None = None,
-        assigned: str | None = None,
-        include_snoozed: bool | None = None,
     ) -> WorkView:
         """`GET /api/v1/kernel/work`: List the work waiting for you.
 
@@ -4593,7 +4458,7 @@ class Operations:
         """
         return cast(
             'WorkView',
-            self._call('get', '/api/v1/kernel/work', query={'org_id': org_id, 'limit': limit, 'assigned': assigned, 'include_snoozed': include_snoozed}),
+            self._call('get', '/api/v1/kernel/work', query={'org_id': org_id, 'limit': limit}),
         )
 
     def kernel_move_tenant(
@@ -4747,23 +4612,6 @@ class Operations:
         return cast(
             'JobRunView',
             self._call('post', '/api/v1/kernel/jobs/{id}/retry', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
-        )
-
-    def kernel_set_dual_control_threshold(
-        self,
-        *,
-        body: ThresholdRequest,
-        idempotency_key: str | None = None,
-    ) -> DualControlView | dict[str, Any]:
-        """`PUT /api/v1/kernel/dual-control/thresholds`: Set the threshold of a dual-control command for a currency.
-
-        Requires `kernel.settings.manage` and a recent confirmation of who you are (step-up). The new value takes effect
-        at `effective_from` (a raise needs `effective_from` at least 24 hours ahead, otherwise 422); earlier values stay for the past. The
-        change is kept with its author and records the event `kernel.dual_control_threshold_set` (audit).
-        """
-        return cast(
-            'DualControlView | dict[str, Any]',
-            self._call('put', '/api/v1/kernel/dual-control/thresholds', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def kernel_set_setting_of_tenant(
@@ -5195,24 +5043,6 @@ class Operations:
             self._call('post', '/api/v1/mail/bounces/suppress', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
-    def me_assign_work(
-        self,
-        key: str,
-        *,
-        body: WorkAssignRequest,
-        idempotency_key: str | None = None,
-    ) -> WorkStateView:
-        """`POST /api/v1/me/work/{key}/assign`: Assign a piece of work.
-
-        Any signed-in user who sees the work's source. Assigns the work to `user_id`, who must see the
-        source too (else 422); `null` removes the assignment. Everyone who sees the work sees who it is
-        assigned to (`assignee_id` in `GET /api/v1/kernel/work`).
-        """
-        return cast(
-            'WorkStateView',
-            self._call('post', '/api/v1/me/work/{key}/assign', path_params={'key': key}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
-        )
-
     def me_check_my_permissions(
         self,
         *,
@@ -5233,40 +5063,6 @@ class Operations:
             self._call('post', '/api/v1/me/can', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
-    def me_create_my_pin(
-        self,
-        *,
-        body: PinInput,
-        idempotency_key: str | None = None,
-    ) -> Pin:
-        """`POST /api/v1/me/pins`: Pin a screen or a record.
-
-        Requires signing in, no permission. Pinning a target already pinned returns that pin with
-        `200`, so sending it again is safe. A user keeps at most 20 pins per tenant. Opening a pinned
-        record still goes through the record's own permission check.
-        """
-        return cast(
-            'Pin',
-            self._call('post', '/api/v1/me/pins', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
-        )
-
-    def me_create_view(
-        self,
-        *,
-        body: NewView,
-        idempotency_key: str | None = None,
-    ) -> SavedView:
-        """`POST /api/v1/me/views`: Save a list view.
-
-        Any signed-in user for a `personal` view; `kernel.views.share` at `org_id` (or the tenant) for a
-        `node` or `tenant` view. `params` must be parameters of the list, each with a value it accepts
-        (see `x-autoxide-filters` on the list's endpoint); every problem is listed at once.
-        """
-        return cast(
-            'SavedView',
-            self._call('post', '/api/v1/me/views', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
-        )
-
     def me_delete_my_flag(
         self,
         key: str,
@@ -5280,36 +5076,6 @@ class Operations:
         return cast(
             'None',
             self._call('delete', '/api/v1/me/flags/{key}', path_params={'key': key}, headers={'Idempotency-Key': idempotency_key}),
-        )
-
-    def me_delete_my_pin(
-        self,
-        id: str,
-        *,
-        idempotency_key: str | None = None,
-    ) -> None:
-        """`DELETE /api/v1/me/pins/{id}`: Unpin.
-
-        Requires signing in, no permission; only the caller's own pins.
-        """
-        return cast(
-            'None',
-            self._call('delete', '/api/v1/me/pins/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
-        )
-
-    def me_delete_view(
-        self,
-        id: str,
-        *,
-        idempotency_key: str | None = None,
-    ) -> None:
-        """`DELETE /api/v1/me/views/{id}`: Delete a saved view.
-
-        Your own personal view, or a shared view with `kernel.views.share` at its unit.
-        """
-        return cast(
-            'None',
-            self._call('delete', '/api/v1/me/views/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
     def me_list_my_flags(
@@ -5352,59 +5118,6 @@ class Operations:
             self._call('get', '/api/v1/me/permissions', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
-    def me_list_my_pins(
-        self,
-        *,
-        limit: int | None = None,
-        cursor: str | None = None,
-        order: Literal["asc", "desc"] | None = None,
-        count: bool | None = None,
-    ) -> Page_Pin:
-        """`GET /api/v1/me/pins`: List my pins.
-
-        Requires signing in, no permission: the caller's own pins in this tenant (at most 20), in
-        display order (`order=desc` reverses it); paged with `limit` / `cursor`. A pinned screen whose
-        module is gone is left out, so a page may hold fewer pins than `limit`.
-        """
-        return cast(
-            'Page_Pin',
-            self._call('get', '/api/v1/me/pins', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
-        )
-
-    def me_list_views(
-        self,
-        *,
-        resource: str | None = None,
-        limit: int | None = None,
-        cursor: str | None = None,
-        order: Literal["asc", "desc"] | None = None,
-        count: bool | None = None,
-    ) -> Page_SavedView:
-        """`GET /api/v1/me/views`: List my saved views.
-
-        Any signed-in user. Your personal views, and the views shared with the whole tenant or with an
-        organization unit, newest first unless `order=asc`; paged with `limit` / `cursor`.
-        """
-        return cast(
-            'Page_SavedView',
-            self._call('get', '/api/v1/me/views', query={'resource': resource, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
-        )
-
-    def me_reorder_my_pins(
-        self,
-        *,
-        body: PinOrder,
-        idempotency_key: str | None = None,
-    ) -> list[Pin]:
-        """`PUT /api/v1/me/pins/order`: Reorder my pins.
-
-        Requires signing in, no permission. Send the ids of all of your pins in the wanted order.
-        """
-        return cast(
-            'list[Pin]',
-            self._call('put', '/api/v1/me/pins/order', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
-        )
-
     def me_set_my_flag(
         self,
         key: str,
@@ -5420,56 +5133,6 @@ class Operations:
         return cast(
             'UserFlag',
             self._call('put', '/api/v1/me/flags/{key}', path_params={'key': key}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
-        )
-
-    def me_snooze_work(
-        self,
-        key: str,
-        *,
-        body: WorkSnoozeRequest,
-        idempotency_key: str | None = None,
-    ) -> WorkStateView:
-        """`POST /api/v1/me/work/{key}/snooze`: Snooze a piece of work.
-
-        Any signed-in user who sees the work's source. Hides the work (key `<source>:<record id>` from
-        `GET /api/v1/kernel/work`) from your inbox until `until`; others still see it. Snoozing again
-        moves the time.
-        """
-        return cast(
-            'WorkStateView',
-            self._call('post', '/api/v1/me/work/{key}/snooze', path_params={'key': key}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
-        )
-
-    def me_unsnooze_work(
-        self,
-        key: str,
-        *,
-        idempotency_key: str | None = None,
-    ) -> None:
-        """`DELETE /api/v1/me/work/{key}/snooze`: Stop snoozing a piece of work.
-
-        Any signed-in user. Shows the work in your inbox again; answers 204 even when it was not
-        snoozed.
-        """
-        return cast(
-            'None',
-            self._call('delete', '/api/v1/me/work/{key}/snooze', path_params={'key': key}, headers={'Idempotency-Key': idempotency_key}),
-        )
-
-    def me_update_view(
-        self,
-        id: str,
-        *,
-        body: ViewChanges,
-        idempotency_key: str | None = None,
-    ) -> SavedView:
-        """`PATCH /api/v1/me/views/{id}`: Change a saved view.
-
-        Your own personal view, or a shared view with `kernel.views.share` at its unit.
-        """
-        return cast(
-            'SavedView',
-            self._call('patch', '/api/v1/me/views/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def module_openapi(
@@ -5678,8 +5341,7 @@ class Operations:
     ) -> Page_NotificationInboxItem:
         """`GET /api/v1/notifications/me/inbox`: List your in-app notifications.
 
-        Any signed-in user; newest first. Without `state`, notifications you marked done are left out. Save a
-        filter with `POST /api/v1/me/views` (resource `notifications.list_my_notifications`).
+        Any signed-in user; newest first. Without `state`, notifications you marked done are left out.
         """
         return cast(
             'Page_NotificationInboxItem',
@@ -6222,42 +5884,6 @@ class Operations:
             self._call('delete', '/api/v1/organizations/unit-types/{code}', path_params={'code': code}, headers={'Idempotency-Key': idempotency_key}),
         )
 
-    def organizations_get_public_storefront(
-        self,
-        *,
-        site: str | None = None,
-    ) -> StorefrontResponse:
-        """`GET /api/v1/organizations/public/storefront`: Get the store information of a website (public).
-
-        No sign-in needed. The brand (name, logo, site icon, phone, email, social profiles) is
-        inherited down the organization tree: a chain sets it, a store overrides what it wants (manage
-        it with `PUT /api/v1/organizations/units/{id}/settings/organizations.brand_name` and the other
-        `organizations.brand_*`, `organizations.contact_*`, `organizations.social_links` settings). The
-        location is the unit's public profile.
-        """
-        return cast(
-            'StorefrontResponse',
-            self._call('get', '/api/v1/organizations/public/storefront', query={'site': site}),
-        )
-
-    def organizations_get_site_profile(
-        self,
-        *,
-        site: str | None = None,
-    ) -> PublicProfileResponse:
-        """`GET /api/v1/organizations/public/site`: Get the profile of the website being visited.
-
-        No sign-in needed. The website is the organization unit the domain of the request is bound to
-        (see `PATCH /api/v1/kernel/domains/{id}`), or the one named with `site` when the page is not
-        served on its own domain; otherwise the whole tenant (its root unit). A store's own domain thus
-        shows the store's name, address and hours, not the head office's. Use `unit_id` as `site` in
-        other public calls (menus, content) when they are not made on that domain.
-        """
-        return cast(
-            'PublicProfileResponse',
-            self._call('get', '/api/v1/organizations/public/site', query={'site': site}),
-        )
-
     def organizations_get_unit(
         self,
         id: str,
@@ -6282,19 +5908,6 @@ class Operations:
         return cast(
             'GroupResponse',
             self._call('get', '/api/v1/organizations/groups/{id}', path_params={'id': id}),
-        )
-
-    def organizations_get_unit_public_profile(
-        self,
-        id: str,
-    ) -> PublicProfileResponse:
-        """`GET /api/v1/organizations/units/{id}/public-profile`: Get the public profile of an organization unit.
-
-        Requires `organizations.units.read` covering the unit.
-        """
-        return cast(
-            'PublicProfileResponse',
-            self._call('get', '/api/v1/organizations/units/{id}/public-profile', path_params={'id': id}),
         )
 
     def organizations_get_unit_settings(
@@ -6333,26 +5946,6 @@ class Operations:
         return cast(
             'Page_SettingResponse',
             self._call('get', '/api/v1/organizations/settings', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
-        )
-
-    def organizations_list_public_stores(
-        self,
-        *,
-        limit: int | None = None,
-        cursor: str | None = None,
-        order: Literal["asc", "desc"] | None = None,
-        count: bool | None = None,
-    ) -> Page_PublicProfileResponse:
-        """`GET /api/v1/organizations/public/stores`: List the stores of this tenant shown on its websites.
-
-        No sign-in needed; the tenant comes from the domain (or the header `Autoxide-Tenant`). Only
-        active units whose profile is public, in the order the tenant set (`position`, then the unit
-        id; `order=desc` reverses it); paged with `limit` / `cursor`. For "stores near you" and
-        choosing where to pick up an order.
-        """
-        return cast(
-            'Page_PublicProfileResponse',
-            self._call('get', '/api/v1/organizations/public/stores', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
     def organizations_list_unit_ancestors(
@@ -6540,23 +6133,6 @@ class Operations:
         return cast(
             'GroupResponse',
             self._call('patch', '/api/v1/organizations/groups/{id}', path_params={'id': id}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
-        )
-
-    def organizations_update_unit_public_profile(
-        self,
-        id: str,
-        *,
-        body: PublicProfileRequest,
-        idempotency_key: str | None = None,
-    ) -> PublicProfileResponse:
-        """`PATCH /api/v1/organizations/units/{id}/public-profile`: Change the public profile of an organization unit.
-
-        Requires `organizations.profile.manage` covering the unit; the unit must be active. Websites
-        see the change at once (`GET /api/v1/organizations/public/stores`).
-        """
-        return cast(
-            'PublicProfileResponse',
-            self._call('patch', '/api/v1/organizations/units/{id}/public-profile', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def organizations_update_unit_type(
@@ -7033,7 +6609,7 @@ class Operations:
         body: UpdatePurposeRequest,
         idempotency_key: str | None = None,
     ) -> PurposeResponse:
-        """`PATCH /api/v1/privacy/purposes/{id}`: Rename, describe, or turn a purpose on or off.
+        """`PATCH /api/v1/privacy/purposes/{id}`: Rename, re-key, describe, or turn a purpose on or off.
 
         Requires `privacy.purposes.manage` for the whole tenant. A purpose turned off takes no new consent; withdrawing
         still works.

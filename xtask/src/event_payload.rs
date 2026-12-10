@@ -59,7 +59,7 @@ mod tests {
         let catalog = json!({"events": [
             {"name": "auth.a", "module": "auth", "stability": "official", "payload": null},
             {"name": "kernel.b", "module": "kernel", "stability": "official"},
-            {"name": "orders.c", "module": "orders", "stability": "experimental", "payload": null},
+            {"name": "bookmarks.c", "module": "bookmarks", "stability": "experimental", "payload": null},
             {"name": "auth.d", "module": "auth", "stability": "official", "payload": {"type": "object"}},
         ]});
         let found = violations(&catalog);
@@ -70,7 +70,7 @@ mod tests {
             [
                 ("event-payload", "modules/auth"),
                 ("event-payload", "crates/kernel"),
-                ("event-payload-experimental", "modules/orders"),
+                ("event-payload-experimental", "modules/bookmarks"),
             ]
         );
     }

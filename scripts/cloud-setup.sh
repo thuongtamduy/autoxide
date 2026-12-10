@@ -65,7 +65,7 @@ NEXTEST_VERSION="0.9.152"
 NEXTEST_URL="https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-${NEXTEST_VERSION}/cargo-nextest-${NEXTEST_VERSION}-x86_64-unknown-linux-gnu.tar.gz"
 NEXTEST_SHA256="d039b43c3e0958441b6ad0a39c8884d018b3d2e8fb9928f209074b1100b5e17a" # nhà phát hành không công bố checksum: giá trị đo lúc ghim
 
-SEMVER_CHECKS_VERSION="0.51.0" # khớp `.github/workflows/ci.yml` và STACK.md
+SEMVER_CHECKS_VERSION="0.51.0" # khớp `.github/workflows/ci.yml` và docs/STACK.md
 SEMVER_CHECKS_URL="https://github.com/obi1kenobi/cargo-semver-checks/releases/download/v${SEMVER_CHECKS_VERSION}/cargo-semver-checks-x86_64-unknown-linux-musl.tar.gz"
 SEMVER_CHECKS_SHA256="396c8508d973c83de52660943a057e971b586f7511c3ba695762373452b43d5b" # nhà phát hành không công bố checksum: giá trị đo lúc ghim
 

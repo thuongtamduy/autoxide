@@ -75,7 +75,7 @@ Mục nào chỉ sửa một crate mới hay crate không ai khác sửa trong �
 - **Ranh giới chia = ranh giới crate.** Mỗi agent một crate hoặc một module; không
   agent nào sửa file của agent khác.
 - **File dùng chung do agent chính giữ:** `Cargo.toml` gốc, `Cargo.lock`, chỗ đăng
-  ký module, `STACK.md`,
+  ký module, `docs/STACK.md`,
   `CLAUDE.md`, `docs/DECISIONS.md`.
   Subagent cần đổi những file này thì báo lại, agent chính sửa.
 - **Migration không chia song song** trong cùng một module: thứ tự là một phần của

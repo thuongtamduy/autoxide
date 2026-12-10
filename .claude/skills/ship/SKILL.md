@@ -42,7 +42,7 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
 - Gộp vào `main` **theo lô lớn, bằng nhánh lô cố định** (chủ dự án): nhiều phiên con gộp vào `develop` liên tục, nên PR
   `develop` → `main` bị CI chạy lại từ đầu sau mỗi lần gộp và gần như không lượt nào chạy xong. Vì vậy:
   1. Chốt lô: đẩy commit hiện tại của `develop` thành nhánh `claude/batch-<ngày>`
-     (`git push origin <sha>:refs/heads/claude/batch-<ngày>`) và mở PR nhánh đó → `main`, gắn nhãn `full-ci`, theo
+     (`git push origin <sha>:refs/heads/claude/batch-<ngày>`) và mở PR nhánh đó → `main`, theo
      khuôn `.github/pull_request_template.md`. Nhánh lô không nhận commit mới, nên CI chạy trọn.
   2. CI đỏ vì code: sửa trên `develop` (phiên con hay phiên điều phối), rồi đẩy commit sửa đó lên nhánh lô (cherry-pick
      hay merge `develop` vào nhánh lô).
@@ -51,18 +51,21 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
      (`gh api -X PUT repos/<owner>/<repo>/pulls/<số>/ccr/auto_merge -f merge_method=merge`) rồi làm tiếp, không ngồi chờ
      CI. `main` bắt check `ci-ok` xanh nên GitHub chỉ gộp khi CI xanh.
   4. Gộp xong thì đưa nhánh lô vào danh sách nhánh chủ dự án xoá.
-  Push `develop` không chạy CI; lỗi chỉ lộ ở PR lô, nên chốt lô 1–2 lần mỗi ngày hay sau một cụm việc lớn. Lô đỏ
+  Lỗi chỉ-Postgres lộ ở PR lô, nên chốt lô 1–2 lần mỗi ngày hay sau một cụm việc lớn. Lô đỏ
   không chặn phiên khác: các phiên vẫn gộp vào `develop` như thường, chỉ sửa lỗi của đợt đó rồi đưa lên nhánh lô
   (chủ dự án).
-- CI của PR thường chạy bản nhanh (`scripts/ci-full-run.sh`); push `main`, PR phát hành và PR có nhãn `full-ci` chạy đủ.
-  Thay đổi chạm migration, dạng dữ liệu hay phụ thuộc thì gắn `full-ci`.
-- **Kiểm `develop` bằng CI chạy tay** (chủ dự án, 09/12/2026): phiên điều phối sau mỗi lần gộp chạy
-  `gh api -X POST repos/<owner>/<repo>/actions/workflows/ci.yml/dispatches -f ref=develop`. Mặc định (input
-  `databases` = `sqlite`) lần chạy chỉ test trên **SQLite**, các job `gate (SQLite only, NO PostgreSQL)` và
-  `ci-ok (SQLite only, NO PostgreSQL)` nói rõ điều đó; test nâng cấp và MCP OAuth cũng bỏ phần PostgreSQL. PostgreSQL
-  (16, 18, 19) chỉ chạy đủ ở PR lô `claude/batch-*` (nhãn `full-ci`) và push `main`; lỗi chỉ-Postgres lộ ở PR lô, sửa
-  trên `develop` như thường. Muốn kiểm Postgres trên một nhánh ngay thì thêm `-f 'inputs[databases]=all'`. Xanh ở lần
-  chạy SQLite KHÔNG có nghĩa là đã kiểm Postgres; luật "chạy được trên cả hai database" vẫn nguyên, chỉ dời lúc kiểm.
+- **CI ba mức** (chủ dự án, 10/12/2026; `scripts/ci-full-run.sh`):
+  1. Push `develop` tự chạy CI nhanh (~8–10 phút): lint + mọi test trên **SQLite**, không PostgreSQL, không dựng image,
+     không ví dụ module ngoài; push mới huỷ lần cũ. Tên job `gate (SQLite only, NO PostgreSQL)` và
+     `ci-ok (SQLite only, NO PostgreSQL)` nói rõ. Phiên điều phối xem kết quả bằng
+     `gh api 'repos/<owner>/<repo>/actions/runs?branch=develop&per_page=3'`; không cần chạy tay.
+  2. PR lô vào `main`: thêm PostgreSQL 16 đủ shard; không 18/19, không image, không ví dụ module ngoài. `ci-ok` xanh
+     thì gộp được. Không còn nhãn `full-ci`.
+  3. Push `main`, mỗi đêm và phát hành: đầy đủ (PostgreSQL 16, 18, 19, image, ví dụ module ngoài, test nâng cấp…).
+     Đêm đỏ thì tự mở issue; lỗi ở mức này sửa trên `develop` như thường.
+  Muốn kiểm đủ trên một nhánh ngay: `gh api -X POST repos/<owner>/<repo>/actions/workflows/ci.yml/dispatches -f ref=<nhánh>
+  -f 'inputs[databases]=all'`. Xanh ở mức 1 KHÔNG có nghĩa là đã kiểm Postgres; luật "chạy được trên cả hai database"
+  vẫn nguyên, chỉ dời lúc kiểm.
 - Lỗi CI: tìm nguyên nhân gốc và sửa; một job được chạy lại tối đa một lần; không bỏ qua test, không nới gate.
 
 ## Xong một việc

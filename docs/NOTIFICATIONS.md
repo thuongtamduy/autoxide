@@ -11,7 +11,7 @@ advertising messages (in Vietnam, Decree 91/2020/ND-CP).
 
 ## Kinds and categories
 
-Every notification has a **kind** declared by a module, e.g. `notifications.platform_notice` or, in a module of yours, `orders.order_shipped`. A kind has:
+Every notification has a **kind** declared by a module, e.g. `notifications.platform_notice` or, in a module of yours, `notes.note_shared`. A kind has:
 
 | Field | Meaning |
 |---|---|
@@ -85,8 +85,6 @@ service connectors need the provider's keys and are not part of the core.
   inbox and the unread count, and is deleted 90 days later. `{"saved": true}` keeps it until you unsave it,
   past every retention time. `{"done": false}` brings it back. `{"read": false}` marks it unread again,
   `{"read": true}` read.
-- Saved filters are the kernel's saved views: `POST /api/v1/me/views` with resource
-  `notifications.list_my_notifications` and the filter parameters.
 - Which channels each kind of notification uses is the preferences below.
 - `GET /me/preferences` lists every kind with each channel on or off; `PUT /me/preferences` takes
   `{"items": [{"target": "category:transactional", "channel": "email", "enabled": false}]}`. A target is
@@ -170,32 +168,32 @@ A module of yours starts after `notifications` (the official modules start first
 ```rust
 use autoxide_notifications::api::{Category, Channel, Notification, NotificationKind, NotificationTemplate, Notifier, Recipient};
 
-const SHIPPED: NotificationKind = NotificationKind::new(
+const SHARED: NotificationKind = NotificationKind::new(
     Category::Transactional,
     &[Channel::Email, Channel::InApp],
     NotificationTemplate::new(
-        "orders.order_shipped",
-        "Order {code} is on its way",
-        "Your order {code} was handed to the carrier.",
-        "Order {code} shipped",
+        "notes.note_shared",
+        "A note was shared with you",
+        "{name} shared the note {title} with you.",
+        "Note {title} shared",
     ),
 );
 
 // In Module::start:
 let notifier = context.require::<dyn Notifier>().ok();
 if let Some(notifier) = &notifier {
-    notifier.declare(SHIPPED)?;
+    notifier.declare(SHARED)?;
 }
 
 // In an event handler or a job:
-let notification = Notification::new(SHIPPED.key(), Recipient::User(user_id), json!({"code": code}), event.id.to_string())
-    .link(format!("/orders/{id}"));
+let notification = Notification::new(SHARED.key(), Recipient::User(user_id), json!({"name": name, "title": title}), event.id.to_string())
+    .link(format!("/notes/{id}"));
 // Optional: why the person gets it (default: from the category and the recipient).
 // let notification = notification.reason(Reason::Assigned);
 notifier.notify(tenant_id, notification).await?;
 ```
 
-Add `orders.order_shipped.title`, `.body` and `.short` to the module's `locales/vi.json`
+Add `notes.note_shared.title`, `.body` and `.short` to the module's `locales/vi.json`
 (`cargo xtask check` asks for them).
 
 ## Settings

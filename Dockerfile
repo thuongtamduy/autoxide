@@ -61,7 +61,7 @@ RUN cargo auditable build --release --locked -p autoxide \
     && mkdir -p /rootfs/var/lib/autoxide/data /rootfs/var/lib/autoxide/backups
 # Văn bản giấy phép của mọi crate trong binary: nghĩa vụ giữ thông báo bản quyền khi
 # phân phối binary. Đi cùng image, và workflow phát hành lấy từ đây đưa vào tarball và trang Release.
-RUN cargo about generate --manifest-path crates/app/Cargo.toml --locked about.hbs \
+RUN cargo about generate --manifest-path crates/app/Cargo.toml --locked --config .config/about.toml .config/about.hbs \
     -o /usr/local/share/THIRD-PARTY-LICENSES.html
 
 # --- chạy ----------------------------------------------------------------------
@@ -69,7 +69,7 @@ RUN cargo about generate --manifest-path crates/app/Cargo.toml --locked about.hb
 # tấn công và số thành phần cần vá nhỏ hơn nhiều so với một bản Debian đầy đủ. Binary build trên Debian 13 và dùng glibc nên chọn
 # biến thể `cc` của Debian 13 (cùng phiên bản glibc), không phải `static` (dành cho binary tĩnh). Kiểm sức khoẻ bằng chính binary
 # (`autoxide healthcheck`) vì không có shell hay curl. Ghim theo digest như mọi image nền; Dependabot đề xuất digest mới mỗi tuần.
-FROM gcr.io/distroless/cc-debian13:nonroot@sha256:29ee70762214fe8190cea04ef1c0a84a8365879e047ce8f911ae5a5ab2355fa2
+FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd
 # Nhãn OCI: trang package trên GitHub (ghcr.io) và `docker inspect` đọc mô tả, mã nguồn, tài liệu từ đây.
 # Workflow phát hành (docker/metadata-action) có thể ghi đè title / description / source bằng thông tin
 # của repo; `documentation` thì chỉ có ở đây.

@@ -44,7 +44,7 @@ Compose) và `openssl`.
 
 ```bash
 mkdir autoxide && cd autoxide
-curl -fsSLO https://raw.githubusercontent.com/thuongtamduy/autoxide/main/compose.quickstart.yml
+curl -fsSLO https://raw.githubusercontent.com/thuongtamduy/autoxide/main/deploy/compose.quickstart.yml
 # Hai secret, giữ trong .env cạnh file đó (không commit)
 printf 'AUTOXIDE_AUTH_TOKEN_SECRET=%s\nAUTOXIDE_SECRET_KEY=%s\n' \
   "$(openssl rand -base64 48 | tr -d '\n')" "$(openssl rand -base64 48 | tr -d '\n')" > .env
@@ -92,7 +92,7 @@ trả lời dưới `/api/v1/<module>`.
 
 | Mảng | Module |
 | --- | --- |
-| Tài khoản và quyền | `auth` (đăng nhập, role, API key, xác thực hai bước, passkey), `organizations` (đơn vị tổ chức, cửa hàng, cài đặt), `audit`, `idempotency` |
+| Tài khoản và quyền | `auth` (đăng nhập, role, API key, xác thực hai bước, passkey), `organizations` (đơn vị tổ chức, cài đặt), `audit`, `idempotency` |
 | Nền tảng | `files`, `mail`, `notifications` (tin bảo mật và giao dịch), `webhooks`, `address` (đơn vị hành chính Việt Nam) |
 | Tuân thủ | `privacy` (mục đích xử lý và sổ đồng ý, yêu cầu của chủ thể dữ liệu với thời hạn luật định, sổ sự cố lộ lọt) |
 
@@ -189,7 +189,7 @@ dùng foreign key xuyên module. Gate tự động kiểm các luật này.
 - [`docs/GETTING-STARTED.vi.md`](docs/GETTING-STARTED.vi.md) — demo, các request đầu tiên, CORS
 - [`docs/BUILD-FROM-SOURCE.vi.md`](docs/BUILD-FROM-SOURCE.vi.md) — build từ mã nguồn, cấu hình, test
 - [`docs/FEATURES.vi.md`](docs/FEATURES.vi.md) — core gồm những gì: tài khoản, phiên, file, mail, webhook, danh sách tính năng
-- [`STACK.md`](STACK.md) — dùng thư viện nào và vì sao
+- [`docs/STACK.md`](docs/STACK.md) — dùng thư viện nào và vì sao
 - [`docs/DECISIONS.md`](docs/DECISIONS.md) — các quyết định đang áp dụng, theo chủ đề (không ghi lịch sử; git giữ)
 - [`CLAUDE.md`](CLAUDE.md) — luật cho người đóng góp, là người hay AI agent
 - [`CHANGELOG.md`](CHANGELOG.md) — thay đổi của từng bản phát hành (tiếng Anh); image
@@ -230,17 +230,17 @@ Trong lúc làm, `./gate.sh --quick` kiểm một thay đổi ở một module t
 của các crate bạn đã sửa (và của các crate phụ thuộc vào chúng), chỉ trên SQLite. Trước khi
 merge, chạy `./gate.sh` đầy đủ; một thay đổi chỉ được nhận khi gate đầy đủ xanh trên cả
 SQLite và PostgreSQL. Không bao giờ commit secret — chỉ `.env.example` được nằm
-trong Git, `.env` thì không. [`CONTRIBUTING.vi.md`](CONTRIBUTING.vi.md) hướng dẫn chuẩn
+trong Git, `.env` thì không. [`.github/CONTRIBUTING.vi.md`](.github/CONTRIBUTING.vi.md) hướng dẫn chuẩn
 bị máy, những luật quan trọng nhất và cách gửi thay đổi.
 
-Mỗi commit có một dòng `Signed-off-by` ([DCO](DCO), `git commit -s`). Câu hỏi: [`SUPPORT.vi.md`](SUPPORT.vi.md). Quyết
-định được đưa ra thế nào và cách đề xuất thay đổi: [`GOVERNANCE.vi.md`](GOVERNANCE.vi.md). Xây và đăng module của riêng bạn:
-[`docs/MODULE_ECOSYSTEM.vi.md`](docs/MODULE_ECOSYSTEM.vi.md). Dùng tên dự án: [`TRADEMARK.vi.md`](TRADEMARK.vi.md).
+Mỗi commit có một dòng `Signed-off-by` ([DCO](docs/DCO), `git commit -s`). Câu hỏi: [`.github/SUPPORT.vi.md`](.github/SUPPORT.vi.md). Quyết
+định được đưa ra thế nào và cách đề xuất thay đổi: [`.github/GOVERNANCE.vi.md`](.github/GOVERNANCE.vi.md). Xây và đăng module của riêng bạn:
+[`docs/MODULE_ECOSYSTEM.vi.md`](docs/MODULE_ECOSYSTEM.vi.md). Dùng tên dự án: [`docs/TRADEMARK.vi.md`](docs/TRADEMARK.vi.md).
 
 ## Bảo mật
 
 Tìm thấy lỗ hổng? Đừng mở issue công khai: hãy báo riêng theo
-[`SECURITY.vi.md`](SECURITY.vi.md), nơi cũng ghi những phiên bản được vá bảo mật.
+[`.github/SECURITY.vi.md`](.github/SECURITY.vi.md), nơi cũng ghi những phiên bản được vá bảo mật.
 [`docs/THREAT_MODEL.vi.md`](docs/THREAT_MODEL.vi.md) mô tả các ranh giới tin cậy của core, control ở từng
 ranh giới và những gì còn mở.
 

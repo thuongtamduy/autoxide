@@ -68,7 +68,7 @@ impl autoxide_kernel::migration::Migration for CreateShop {
                 .primary_key(["tenant_id", "key"]),
         );
         plan.create_table(
-            Table::new("shop_buyers")
+            Table::new("shop_contacts")
                 .column(schema::pk_uuid("id"))
                 .column(schema::uuid("tenant_id"))
                 .column(schema::string_len("email", 100)),
@@ -76,7 +76,7 @@ impl autoxide_kernel::migration::Migration for CreateShop {
     }
 
     fn down(&self, plan: &mut Plan) {
-        for table in ["shop_buyers", "shop_settings", "shop_notes", "shop_lines", "shop_items"] {
+        for table in ["shop_contacts", "shop_settings", "shop_notes", "shop_lines", "shop_items"] {
             plan.drop_table(table);
         }
     }
@@ -157,7 +157,7 @@ impl Module for Shop {
                     .copy_on_split(&["shop_settings"])
                     .sealed("shop_items", "secret", "shop.item_secret", "id")
                     .table(
-                        "shop_buyers",
+                        "shop_contacts",
                         TablePolicy::TenantWide {
                             on_split: autoxide_kernel::unstable::tenancy::Split::Stay,
                             on_merge: autoxide_kernel::unstable::tenancy::Merge::Import,

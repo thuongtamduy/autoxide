@@ -50,7 +50,7 @@ pub(crate) use crate::ops::shares::Shares;
 pub(crate) use authenticator::Authenticator;
 pub(crate) use bound::{covered, within_fence};
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
-pub(crate) use catalog::{DualControl, PermissionCatalog, PermissionConflict};
+pub(crate) use catalog::{PermissionCatalog, PermissionConflict};
 pub use decision::Decision;
 pub(crate) use limits::read_only_access;
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]

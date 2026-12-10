@@ -104,7 +104,7 @@ pub enum SearchScope {
 pub struct SearchQuery {
     /// Remaining keywords, separated by a single space.
     pub text: String,
-    /// `is:<kind>`: only these kinds (full name `content.entry` or the part after the dot `entry`).
+    /// `is:<kind>`: only these kinds (full name `notes.note` or the part after the dot `entry`).
     pub kinds: Vec<String>,
     /// `-is:<kind>`: excludes these kinds.
     pub excluded_kinds: Vec<String>,
@@ -233,7 +233,7 @@ fn operator(body: &str) -> Option<(String, SearchOp)> {
 // `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
 #[async_trait::async_trait]
 pub trait FinderSource: Send + Sync {
-    /// Record kind, `<module>.<kind>` (like the entity registry), e.g. `content.entry`.
+    /// Record kind, `<module>.<kind>` (like the entity registry), e.g. `notes.note`.
     fn kind(&self) -> &'static str;
     fn permission(&self) -> Permission;
     async fn find(
@@ -316,7 +316,7 @@ pub(crate) struct FindView {
 /// Records of one type.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub(crate) struct FoundGroup {
-    #[schema(example = "content.entry")]
+    #[schema(example = "notes.note")]
     pub kind: String,
     pub items: Vec<FoundView>,
 }
@@ -328,7 +328,7 @@ pub(crate) struct FoundView {
     pub title: String,
     pub subtitle: Option<String>,
     /// Screen id of the navigation that opens the record.
-    #[schema(example = "content.entries")]
+    #[schema(example = "notes.notes")]
     pub screen: String,
 }
 
@@ -574,8 +574,8 @@ mod tests {
                 ),
             ]
         );
-        let wants = SearchQuery::parse("is:entry");
-        assert!(wants.wants("content.entry") && !wants.wants("media.item"));
-        assert!(SearchQuery::parse("-is:item").wants("content.entry"));
+        let wants = SearchQuery::parse("is:note");
+        assert!(wants.wants("notes.note") && !wants.wants("media.item"));
+        assert!(SearchQuery::parse("-is:item").wants("notes.note"));
     }
 }

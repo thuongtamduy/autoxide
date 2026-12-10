@@ -146,7 +146,7 @@ gửi tên ở trường `type`.
   một trường, không chuyển trường thành tuỳ chọn, và không thêm trường bắt buộc (event ghi trước khi nâng cấp vẫn
   được giao sau đó, không có trường mới). Bên nhận phải bỏ qua trường không biết.
 - Event phải đổi (tên khác, bỏ hay đổi kiểu trường, phạm vi khác) thì phát dưới **tên mới** có hậu tố phiên bản
-  (`orders.order_placed_v2`), song song với event cũ. Event cũ được khai sắp bỏ trong module
+  (`notes.note_created_v2`), song song với event cũ. Event cũ được khai sắp bỏ trong module
   (`EventInfo::deprecated(since, successor)`) và vẫn được phát, payload như cũ, tới bản major kế tiếp.
   `docs/events.json` và `GET /api/v1/webhooks/events` ghi việc sắp bỏ và event thay thế; hãy đăng ký event thay thế.
 - Bản thân request webhook (phần `webhooks` của `docs/openapi.json`: thân đã ký với `type`, `timestamp`, `sandbox`,
@@ -173,7 +173,7 @@ kiểm chúng như phần còn lại của operation:
 | `x-permissions` | Permission cho phép gọi | Mọi thay đổi được báo để rà |
 | `x-sunset` | Ngày sunset của operation deprecated | — |
 
-`x-autoxide-filters` và `x-autoxide-list` lặp lại tham số query (đã kiểm như tham số); `x-data-class` và
+`x-data-class` và
 `x-autoxide-untrusted` là nhãn dữ liệu cho người và agent, không phải hợp đồng. Thay đổi của operation, tool hay event
 thử nghiệm chỉ được báo dạng cảnh báo.
 
@@ -240,7 +240,7 @@ event. Đó đúng là phần `examples/external-module` dùng, không hơn:
 | `autoxide_kernel::config` | `Setting`, `ConfigReader`, `Invalid`, `parse_in_range`, `parse_bool`, `DatabaseBackend` |
 | `autoxide_kernel::i18n` | khai bản dịch |
 | `autoxide_kernel::tenancy` | `TenantContext`, `TenantId`, `OrgId`, `OrgTree`, `root_of`, `TenantSeed`, `TenantSetting`, `TenantSettings`, `SettingValue`, `parsed_setting`, `migration` (nâng bảng lên khoá theo khách) |
-| `autoxide_kernel::{privacy, version, time, money, secret}` | `PersonalData`, `DataProcessors` (`Processor`); ETag (`IfMatch`); `Timestamp`, `Date`, `Duration`, `TimeZone`; `Money`; `SecretKey` |
+| `autoxide_kernel::{privacy, version, time, currency, secret}` | `PersonalData`, `DataProcessors` (`Processor`); ETag (`IfMatch`); `Timestamp`, `Date`, `Duration`, `TimeZone`; `Currency`, `CURRENCIES`; `SecretKey` |
 | `autoxide_testkit` | `TestDatabase`, `TestApp`, bộ dựng request, bản giả của hợp đồng ổn định |
 | `autoxide` | `Autoxide` |
 
@@ -287,8 +287,8 @@ Phần Rust công khai chia ba hạng. Chỉ hạng đầu chịu các luật �
 | **Nội bộ** | Crate `autoxide-host`: thứ chỉ binary `autoxide` dùng (cài đặt log, bộ thu Prometheus và `/metrics`, xuất trace, và `autoxide_host::{backup, config, module, transfer, migration, tenancy, http}`: sao lưu và khôi phục, cấu hình log / trace của binary và `.env.example` sinh ra, chọn module cho một tiến trình, chép dữ liệu giữa các database, khoá và rollback migration, quản lý placement cùng migration và nâng cấp của chúng, phục vụ app HTTP). Bảy phần sau là code chính kernel cũng chạy, nên nằm trong kernel sau Cargo feature `host` (`autoxide_kernel::host::…`) mà chỉ `autoxide-host` bật (cùng testkit, qua feature `testing`, cho riêng nó) | Không cam kết: module không được phụ thuộc, không được viết `autoxide_kernel::host` (`cargo autoxide check`, luật `host-tier`) |
 
 Hạng không ổn định gồm hợp đồng của bộ nối nhà cung cấp (`sms`, `push`), tính năng chưa chốt hình dạng (`sync`,
-các công cụ vận hành `find`, `suggest`, `work`, `connections`, `approvals`) và
-(mọi phần đa khách ngoài danh sách ổn định — `unstable::tenancy`: quản trị khách và trạng thái khách, `DEFAULT_TENANT`, placement, `DatabaseRegistry`, tách / gộp khách (`Relocation`), thiết lập theo cây tổ chức, `SiteLinks`, sandbox, phân phối, dời khách, tên miền, site, link token; `TenantDirectory` — cửa sang khách khác, xem [Cách ly khách](#cách-ly-khách-trong-rust-api); của hợp đồng module — `unstable::module`: sổ `Modules`, phần cấu hình client, `navigation`; của cấu hình — `unstable::config`: `Config` của kernel, `ConfigSource`, lỗi cấu hình và kiểu giá trị như `IpRange`) và các dịch vụ dùng chung chưa chốt hình dạng: `accounts`, `mail`, `storage`, `provider`, `resource`, `entitlement`, `search`, `antispam`, `throttle`, `tokens`, `net`, `ip_hash`, `idempotency`, `upload`, `task`, `doctor` và các giá trị dùng chung `template`, `email`, `phone`, `public_url` (cả đường chuyển, ví dụ `autoxide_kernel::unstable::search`). Của `http`, `access` và `mcp` chỉ phần ở bảng trên là ổn định: `unstable::http` giữ phần dựng app (`build`, `Extras`, `AppRouter`, `lint`), header cache và tải xuống, upload, thân thô và webhook; `unstable::access` giữ danh mục permission, dual control, `Authenticator` mà module đăng nhập công bố, truy cập OAuth, step-up và chia sẻ; `unstable::mcp` giữ tool chạy nền và tool cũ. Phần phục vụ app (`serve`, route health) là nội bộ (`autoxide_host::http`). Các đường dữ liệu giữ phần ổn định tại chỗ, phần còn lại chuyển: SQL viết tay (`unstable::db::SqlQueries` cho mọi handle hàm `sql(…)`; `Sql`, `FromRow`, `QUERY_TIMEOUT`), chạy migration (`unstable::migration::Migrator` và lỗi của nó), danh mục event, bộ phát và luồng event (`unstable::event`), worker của hàng đợi job, `JobRecord`, `runs` và `backlog` (`unstable::job`); handle chỉ dành cho test là `autoxide_testkit::{all_tenants, control_plane}`. Chính danh sách ổn định là
+các công cụ vận hành `find`, `work`, `connections`, `approvals`) và
+(mọi phần đa khách ngoài danh sách ổn định — `unstable::tenancy`: quản trị khách và trạng thái khách, `DEFAULT_TENANT`, placement, `DatabaseRegistry`, tách / gộp khách (`Relocation`), thiết lập theo cây tổ chức, `SiteLinks`, sandbox, dời khách, tên miền, site, link token; `TenantDirectory` — cửa sang khách khác, xem [Cách ly khách](#cách-ly-khách-trong-rust-api); của hợp đồng module — `unstable::module`: sổ `Modules`, phần cấu hình client, `navigation`; của cấu hình — `unstable::config`: `Config` của kernel, `ConfigSource`, lỗi cấu hình và kiểu giá trị như `IpRange`) và các dịch vụ dùng chung chưa chốt hình dạng: `accounts`, `mail`, `storage`, `provider`, `resource`, `entitlement`, `search`, `antispam`, `throttle`, `tokens`, `net`, `ip_hash`, `idempotency`, `upload`, `task`, `doctor` và các giá trị dùng chung `template`, `email`, `phone`, `public_url` (cả đường chuyển, ví dụ `autoxide_kernel::unstable::search`). Của `http`, `access` và `mcp` chỉ phần ở bảng trên là ổn định: `unstable::http` giữ phần dựng app (`build`, `Extras`, `AppRouter`, `lint`), header cache và tải xuống, upload, thân thô và webhook; `unstable::access` giữ danh mục permission, `Authenticator` mà module đăng nhập công bố, truy cập OAuth, step-up và chia sẻ; `unstable::mcp` giữ tool chạy nền và tool cũ. Phần phục vụ app (`serve`, route health) là nội bộ (`autoxide_host::http`). Các đường dữ liệu giữ phần ổn định tại chỗ, phần còn lại chuyển: SQL viết tay (`unstable::db::SqlQueries` cho mọi handle hàm `sql(…)`; `Sql`, `FromRow`, `QUERY_TIMEOUT`), chạy migration (`unstable::migration::Migrator` và lỗi của nó), danh mục event, bộ phát và luồng event (`unstable::event`), worker của hàng đợi job, `JobRecord`, `runs` và `backlog` (`unstable::job`); handle chỉ dành cho test là `autoxide_testkit::{all_tenants, control_plane}`. Chính danh sách ổn định là
 [`xtask/stable-surface.txt`](../xtask/stable-surface.txt); mọi mục công khai khác ngoài danh sách đó cũng đang chuyển
 sang hạng thử nghiệm (phần còn lại ở `xtask/stable-surface-baseline.txt`, chỉ giảm). Đưa một mục lên hạng ổn định là một quyết
 định có ghi lại. Trong [`Manifest`](MODULE_GUIDE.vi.md#khai-báo-module), khái niệm
@@ -369,7 +369,7 @@ tự mở kết nối). Chỉ chạy module bạn tin. Chưa hỗ trợ chạy m
 Các SDK (`sdk/typescript`, `sdk/python`) sinh từ `docs/openapi.json` và mang cùng số phiên bản. Chúng theo
 luật của REST: bản minor thêm method và trường tuỳ chọn; method hay kiểu chỉ biến mất ở bản major. Endpoint
 deprecated vẫn ở trong SDK tới ngày sunset. Trong SDK Python, tên của kiểu sinh cho object lồng (vd
-`OrderShipTo`) không ổn định: dùng kiểu mang tên trong `docs/openapi.json`, hoặc không ghi kiểu.
+`ClientConfigResponseAuth`) không ổn định: dùng kiểu mang tên trong `docs/openapi.json`, hoặc không ghi kiểu.
 
 ## Phần không cam kết
 
@@ -496,7 +496,7 @@ Từ phiên bản chính ổn định đầu tiên (`1.x`), mỗi phiên bản m
 
 - Bản minor mới nhất nhận mọi bản sửa; bản minor trước nhận vá bảo mật **3 tháng** sau khi bản minor kế tiếp ra; khi có
   bản major mới, bản minor cuối của major trước nhận vá bảo mật **6 tháng**. Bản cũ hơn không được vá. Bảng ở
-  [`SECURITY.vi.md`](../SECURITY.vi.md#phiên-bản-được-vá).
+  [`SECURITY.vi.md`](../.github/SECURITY.vi.md#phiên-bản-được-vá).
 - **Vá ngược.** Bản sửa làm trên `main` trước. Với dòng cũ còn được hỗ trợ, người duy trì cherry-pick nó vào nhánh
   `release/X.Y` cắt từ tag `vX.Y.Z` mới nhất của dòng đó, phát hành thành bản patch kế tiếp (`X.Y.Z+1`) chỉ chứa bản sửa
   đó, sau khi chạy gate đầy đủ trên cả hai database. Bản patch không bao giờ chứa tính năng mới, cài đặt mới bắt buộc
