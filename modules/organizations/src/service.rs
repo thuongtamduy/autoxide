@@ -6,7 +6,9 @@
 //!
 //! Thứ tự khoá: lệnh đổi cây gọi `OrgTree::lock` (khoá dòng gốc của khách) TRƯỚC mọi kiểm tra khác
 //! — kể cả `require_write_at` (khoá chia sẻ cùng dòng đó) — nên hai lệnh đổi cây cùng khách nối
-//! đuôi nhau, không deadlock.
+//! đuôi nhau, không deadlock. Đã giữ khoá đó thì kiểm ghi bằng `require_write_at_unlocked`: mọi lệnh đổi cờ ghi
+//! được (`OrgTree::set_writable`) hay đổi cây đều khoá dòng gốc trước, nên chúng chờ transaction này xong; câu đọc nhánh
+//! chạy sau khi đã có khoá nên thấy bản mới nhất. Khoá chia sẻ lại dòng gốc và nhánh chỉ thêm câu SQL.
 //!
 //! Quyền theo độ sâu: danh sách lọc bằng `Principal::scope` trên cột `id` (nút là bản
 //! ghi của chính nó); một nút ngoài phạm vi báo như không có (404, không lộ tồn tại); nút đích do
@@ -310,7 +312,11 @@ impl OrgService {
         let parent = OrgId::from_uuid(input.parent_id);
         let transaction = tenant.db().begin_write().await?;
         OrgTree::lock(&transaction, tenant.id()).await?;
-        principal.require_write_at(&transaction, &UNITS_WRITE, at(input.parent_id)).await?;
+        // `_unlocked`: dòng gốc đã khoá độc quyền ở câu trên (xem đầu file), nên khoá chia sẻ lại nó và nhánh cha chỉ
+        // tốn thêm một câu mà không đổi gì.
+        principal
+            .require_write_at_unlocked(&transaction, &UNITS_WRITE, at(input.parent_id))
+            .await?;
         if input.unit_type == ROOT_TYPE {
             return Err(Error::validation(vec![FieldError::new(
                 "unit_type",
@@ -440,8 +446,8 @@ impl OrgService {
         OrgTree::lock(&transaction, tenant.id()).await?;
         let before = find(&transaction, id).await?;
         hidden(principal.require_at(&transaction, &UNITS_WRITE, at(id)).await, id)?;
-        principal.require_write_at(&transaction, &UNITS_WRITE, at(id)).await?;
-        principal.require_write_at(&transaction, &UNITS_WRITE, at(parent_id)).await?;
+        principal.require_write_at_unlocked(&transaction, &UNITS_WRITE, at(id)).await?;
+        principal.require_write_at_unlocked(&transaction, &UNITS_WRITE, at(parent_id)).await?;
         let (unit, parent) = (OrgId::from_uuid(id), OrgId::from_uuid(parent_id));
         widening::require_no_widening(&transaction, tenant, principal, unit, parent).await?;
         // Dời nhánh làm đổi giá trị kế thừa của cài đặt module canh bằng permission riêng (vd ngưỡng chênh lệch tiền két):
@@ -453,8 +459,8 @@ impl OrgService {
                 .inherited_changes(tenant, id, before.parent_id, parent_id, setting.key())
                 .await?
             {
-                principal.require_write_at(&transaction, guard, at(id)).await?;
-                principal.require_write_at(&transaction, guard, at(parent_id)).await?;
+                principal.require_write_at_unlocked(&transaction, guard, at(id)).await?;
+                principal.require_write_at_unlocked(&transaction, guard, at(parent_id)).await?;
             }
         }
         OrgTree::move_subtree(

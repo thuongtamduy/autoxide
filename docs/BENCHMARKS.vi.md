@@ -73,7 +73,7 @@ theo lô. Mọi danh sách chạy cùng số câu ở 5 và 50 dòng: **không c
 | `POST /auth/login` | 15 | 0 |
 | `POST /auth/refresh` | 5 | 0 |
 | `GET /auth/me` (access token) | 3 | 1 |
-| `GET /auth/me` (API key) | 5 | 1 |
+| `GET /auth/me` (API key) | 4 (5 trước 10/12/2026) | 1 |
 | `GET /auth/users`, `/organizations/units` (5 hay 50 dòng) | 3 | 1 |
 | `GET /webhooks` (5 hay 50 dòng) | 4 | 1 |
 | `GET /notifications/me/inbox`, `/audit` (5 hay 50 dòng) | 2 | 1 |
@@ -121,6 +121,8 @@ câu truy vấn không đổi (test trên cả hai database).
 | `webhooks`: index `(tenant_id, endpoint_id, created_at)` cho lần gửi mới nhất của mỗi endpoint | `GET /webhooks?limit=50`, 64 kết nối: req/s · CPU ms/req | 341–411 → **609–743** · 9,5–8,0 → 4,8–5,6 | 1 423–1 501 → 1 591 · 1,03–1,09 → 1,07 |
 | Một trang của danh sách chia sẻ được (`scope_on`) chạy "bản ghi của mình" theo index của nó và "được chia cho tôi" từ danh sách chia sẻ theo khoá chính, rồi gộp (`Cond::either`, `db/split.rs`) | `cargo bench -p autoxide-notes`, list (trang 50, ~2 000 ghi chú), 2 lượt: ops/s · p50 | 346–352 → **996–1 056** · 2,7 → 0,9 ms | 433–883 → **970–1 172** · 1,1–2,2 → 0,8–1,0 ms |
 | `OrgTree::insert` khoá gốc và đọc nút cha trong một câu | `POST /organizations/units`: số câu (`LOADTEST_ONLY=queries`) | — | 16,1 → 15,1 (đọc `kernel_org_units` 5 → 4 lần) |
+| (10/12/2026) Sau `OrgTree::lock`, module kiểm nút đích bằng `require_write_at_unlocked`: mọi lệnh đổi cây hay đổi cờ ghi được đều khoá gốc trước, nên đã phải chờ transaction này; khoá chia sẻ lại gốc chỉ thêm một câu | `POST /organizations/units` (quản trị cả khách): số câu, `modules/organizations/src/tests/statements.rs` | 11 → **10** (đọc `kernel_org_units` 4 → 3 lần) | 11 → **10** |
+| (10/12/2026) API key và permission của nó đọc trong một câu (`LEFT JOIN`) | `GET /auth/me` bằng API key: số câu, `modules/auth/src/me_statements_tests.rs` | 5 → **4** (access token: 3) | 5 → **4** |
 
 `GET /webhooks` "sau" trên PostgreSQL chỉ có một lượt: máy khởi động lại giữa lượt thứ hai, và máy chạy lại chậm khoảng một
 nửa nên lượt đó không so được. Các đường khác của bài đo tải (`GET /audit`, `GET /organizations/units`, `PATCH /auth/users`,
@@ -162,9 +164,7 @@ nào đọc mọi ghi chú thấy được (`modules/notes/src/share_plan_tests.
    index, không đọc thân lần gửi). Chi phí vẫn tăng theo lịch sử gửi, giữ 30 ngày. Hướng sửa nếu cần: tra "mới nhất" riêng cho
    mỗi endpoint (`MAX(created_at)` của một endpoint là một lần dò index trên cả hai database) hay giữ `last_delivery_id` trên
    endpoint.
-4. **Nhỏ hơn:** `POST /organizations/units` còn đọc `kernel_org_units` bốn lần: module khoá gốc, rồi `require_write_at` khoá
-   gốc lần nữa (chia sẻ) và đọc tổ tiên của nút — cố ý giữ hai câu: tổ tiên phải đọc sau khi chờ khoá gốc, không thì bỏ sót
-   nút vừa bị dời dưới một nút đã đóng băng; `GET /auth/me` bằng API key chạy 5 câu so với 3 bằng access token; GraphQL tốn hơn
+4. **Nhỏ hơn:** GraphQL tốn hơn
    cùng danh sách REST ~0,9 ms CPU trên PostgreSQL (lời gọi bên trong xác thực lại, theo thiết kế); đăng nhập chạy 15 câu, sáu
    câu cho hai bộ đếm throttle — không đáng kể so với Argon2id.
 
