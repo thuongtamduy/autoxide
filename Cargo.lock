@@ -5480,10 +5480,8 @@ version = "0.0.1"
 dependencies = [
  "autoxide-cli",
  "jiff",
- "quote",
  "serde",
  "serde_json",
- "syn 3.0.10",
 ]
 
 [[package]]
