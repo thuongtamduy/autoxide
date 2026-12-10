@@ -282,13 +282,20 @@ impl SessionService {
 
     /// Người dùng `user_id` vừa chứng minh bằng link qua email: bật MFA thì vẫn cần mã
     /// (như `/login`), không thì mở phiên. Tài khoản bị khoá thì từ chối.
+    ///
+    /// `password_hash`: hash mật khẩu (hay "không có") đọc dưới khoá dòng người dùng trong CÙNG transaction đã tiêu
+    /// link. Phiên chỉ được mở khi mật khẩu vẫn y như lúc đó (kiểm lại dưới khoá trong transaction cấp phiên): đổi /
+    /// đặt lại mật khẩu chen giữa hai transaction thu hồi mọi phiên và link đang chờ, nên link vừa tiêu không được mở
+    /// phiên sống sót sau lần đổi đó — trả `auth.invalid_credentials`.
     pub(crate) async fn login_with_link(
         &self,
         tenant: &TenantContext,
         user_id: Uuid,
+        password_hash: Option<String>,
         user_agent: Option<&str>,
     ) -> Result<LoginOutcome, Error> {
-        self.login_verified(tenant, user_id, "email_link", user_agent).await
+        let proof = Proof::Unchanged(password_hash);
+        self.login_proven(tenant, user_id, "email_link", user_agent, proof).await
     }
 
     /// Người dùng `user_id` vừa chứng minh qua kênh `method` (`email_link`, `oidc`): bật MFA thì
@@ -299,6 +306,18 @@ impl SessionService {
         user_id: Uuid,
         method: &str,
         user_agent: Option<&str>,
+    ) -> Result<LoginOutcome, Error> {
+        self.login_proven(tenant, user_id, method, user_agent, Proof::Active).await
+    }
+
+    /// Như [`login_verified`](Self::login_verified), với điều đã chứng minh `proof` kiểm lại khi cấp phiên.
+    async fn login_proven(
+        &self,
+        tenant: &TenantContext,
+        user_id: Uuid,
+        method: &str,
+        user_agent: Option<&str>,
+        proof: Proof,
     ) -> Result<LoginOutcome, Error> {
         let user = self.users.get(tenant, user_id).await?.ok_or_else(token::invalid_token)?;
         if !user.is_active() {
@@ -314,7 +333,7 @@ impl SessionService {
         if crate::role::passkey_required(tenant, user.id).await? {
             return Err(crate::role::passkey_required_error());
         }
-        let tokens = self.start_session(tenant, user.id, method, user_agent, Proof::Active).await?;
+        let tokens = self.start_session(tenant, user.id, method, user_agent, proof).await?;
         Ok(LoginOutcome::Tokens(tokens))
     }
 
@@ -487,6 +506,9 @@ impl SessionService {
         let still_valid = match &proof {
             Proof::Password(hash) => lock_grant(&transaction, user_id, Some(hash)).await?,
             Proof::Active => lock_grant(&transaction, user_id, None).await?,
+            Proof::Unchanged(hash) => {
+                lock_unchanged(&transaction, user_id, hash.as_deref()).await?
+            }
             // Khoá dòng người dùng TRƯỚC dòng con (lượt chờ mã, passkey), cùng thứ tự với khoá tài khoản / link
             // đăng nhập nhận tài khoản: khoá ngược thứ tự thì hai bên chờ nhau (deadlock) trên Postgres.
             Proof::Challenge(id) => {
@@ -502,7 +524,7 @@ impl SessionService {
             transaction.rollback().await?;
             return Err(match proof {
                 Proof::Challenge(_) => challenge::invalid_mfa_token(),
-                Proof::Password(_) => crate::user::invalid_credentials(),
+                Proof::Password(_) | Proof::Unchanged(_) => crate::user::invalid_credentials(),
                 Proof::Active | Proof::Passkey(_) => crate::user::user_disabled(),
             });
         }
@@ -631,6 +653,9 @@ enum Proof {
     Passkey(Uuid),
     /// Người dùng vừa chứng minh xong ở bước trước trong cùng request (vd vừa đổi mật khẩu).
     Active,
+    /// Người dùng vừa chứng minh ở một transaction trước (vd tiêu link đăng nhập), lúc đó mật khẩu là hash này (`None`:
+    /// không có mật khẩu): chỉ cấp khi tài khoản còn hoạt động và mật khẩu chưa đổi.
+    Unchanged(Option<String>),
 }
 
 /// Khoá dòng người dùng `user_id` trong `connection` trước khi cấp quyền mới (phiên, API key):
@@ -650,6 +675,25 @@ pub(crate) async fn lock_grant(
     if let Some(hash) = password_hash {
         find = find.filter(UserRow::PASSWORD_HASH.eq(Some(hash.to_owned())));
     }
+    Ok(find.for_update().one().await?.is_some())
+}
+
+/// Như [`lock_grant`], đòi mật khẩu của tài khoản đúng là `password_hash` — kể cả "không có mật khẩu" (`None`): việc chứng
+/// minh ở transaction trước (link đăng nhập) chỉ còn giá trị khi không lần đổi / đặt lại mật khẩu nào chen vào.
+async fn lock_unchanged(
+    transaction: &TenantTx,
+    user_id: Uuid,
+    password_hash: Option<&str>,
+) -> Result<bool, Error> {
+    use crate::user::entity::UserRow;
+    let find = transaction
+        .find::<UserRow>()
+        .filter(UserRow::ID.eq(user_id))
+        .filter(UserRow::DISABLED_AT.is_null());
+    let find = match password_hash {
+        Some(hash) => find.filter(UserRow::PASSWORD_HASH.eq(Some(hash.to_owned()))),
+        None => find.filter(UserRow::PASSWORD_HASH.is_null()),
+    };
     Ok(find.for_update().one().await?.is_some())
 }
 

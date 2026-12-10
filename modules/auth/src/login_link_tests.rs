@@ -597,3 +597,47 @@ async fn doi_email_thi_link_gui_dia_chi_cu_het_dung() {
     .await
     .unwrap();
 }
+
+/// Hash mật khẩu hiện tại của `user`.
+async fn password_hash(services: &Services, user: uuid::Uuid) -> Option<String> {
+    use crate::user::entity::UserRow;
+    use autoxide_kernel::db::Queries as _;
+    let read = services.tenant.db().read_latest();
+    let row = read.find::<UserRow>().filter(UserRow::ID.eq(user)).one().await.unwrap().unwrap();
+    row.password_hash
+}
+
+/// Link đã tiêu (transaction trước) mà mật khẩu đổi chen vào trước khi mở phiên: không mở phiên — lần đổi đã thu hồi
+/// mọi phiên và link đang chờ, phiên mở sau đó không được sống sót. Mật khẩu chưa đổi thì mở như thường.
+#[tokio::test]
+async fn doi_mat_khau_chen_giua_tieu_link_va_mo_phien_thi_khong_mo_phien() {
+    TestDatabase::run(async |test| {
+        let services = services(test).await;
+        let tenant = &services.tenant;
+        let id = ada(&services).await;
+        let seen = password_hash(&services, id).await;
+        assert!(seen.is_some());
+        services
+            .users
+            .write_password(
+                tenant,
+                Actor::user(id),
+                id,
+                "new_password",
+                "a long and unusual passphrase".to_owned(),
+                crate::user::PasswordWrite::Change,
+            )
+            .await
+            .unwrap();
+        let stale = services.sessions.login_with_link(tenant, id, seen, None).await;
+        assert_eq!(stale.unwrap_err().code(), "auth.invalid_credentials");
+        let current = password_hash(&services, id).await;
+        let fresh = services.sessions.login_with_link(tenant, id, current, None).await.unwrap();
+        assert!(matches!(fresh, LoginOutcome::Tokens(_)));
+        // Tài khoản không có mật khẩu: "không có" cũng là trạng thái được chốt.
+        let wrong = services.sessions.login_with_link(tenant, id, None, None).await;
+        assert_eq!(wrong.unwrap_err().code(), "auth.invalid_credentials");
+    })
+    .await
+    .unwrap();
+}
