@@ -93,6 +93,49 @@ async fn note(app: &TestApp, org: Uuid, title: &str) {
     assert_eq!(answer.status_code(), 201, "{}", answer.text());
 }
 
+/// Hồ sơ của module `privacy` ở khách `a` (qua REST): một mục đích (kèm thông báo), một lần đồng ý (sổ + trạng thái),
+/// một yêu cầu của chủ thể, một sự cố.
+async fn privacy_records(app: &TestApp) {
+    let calls = [
+        (
+            "POST",
+            "/api/v1/privacy/purposes".to_owned(),
+            json!({"key": "marketing.email", "name": "Offers", "notice": "Offers by email."}),
+        ),
+        ("POST", "/api/v1/privacy/me/requests".to_owned(), json!({"kind": "access"})),
+        (
+            "POST",
+            "/api/v1/privacy/breaches".to_owned(),
+            json!({"title": "Lost laptop", "description": "A laptop was lost.", "severity": "medium", "contact": "dpo@example.com"}),
+        ),
+    ];
+    let mut purpose = String::new();
+    for (method, path, body) in calls {
+        let method = autoxide_testkit::http::Method::from_name(method).unwrap();
+        let answer = app
+            .request(method, &path)
+            .token("owner")
+            .header("autoxide-tenant", "a")
+            .json(body)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(answer.status_code(), 201, "{path}: {}", answer.text());
+        if purpose.is_empty() {
+            purpose = answer.json()["data"]["id"].as_str().unwrap().to_owned();
+        }
+    }
+    let answer = app
+        .put(&format!("/api/v1/privacy/me/consents/{purpose}"))
+        .token("owner")
+        .header("autoxide-tenant", "a")
+        .json(json!({"granted": true, "notice_version": 1}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(answer.status_code(), 200, "{}", answer.text());
+}
+
 /// Múi giờ `zone` riêng cho nút `org` của khách `slug` (qua REST, như người dùng thật): một dòng của [`SETTINGS`].
 async fn set_time_zone(app: &TestApp, slug: &str, org: Uuid, zone: &str) {
     let answer = app
@@ -223,6 +266,7 @@ async fn split_and_merge_with_every_module() {
         {
             note(&app, org, title).await;
         }
+        privacy_records(&app).await;
         settle(&app).await;
         // Uỷ quyền sang khách con mang đơn vị của KHÁCH CON (không có trong cây của `a`): bảng mà đơn vị quyết định
         // quyền (`Relocation::access_scoped`) không bao giờ bị báo hay gắn lại.
@@ -288,6 +332,23 @@ async fn split_and_merge_with_every_module() {
         assert_eq!(count(&main, "notes_note", ("tenant_id", root)).await, 1);
         assert_eq!(count(&spare, "notes_changes", ("tenant_id", north)).await, 2 + 1);
         assert_eq!(count(&main, "notes_changes", ("tenant_id", root)).await, 1 + 1);
+        // `privacy`: mục đích và thông báo (cấu hình) được chép sang khách mới; sổ đồng ý, yêu cầu, sự cố (hồ sơ của bên
+        // kiểm soát đã nhận) và trạng thái đồng ý ở lại khách nguồn — khách mới phải tự xin đồng ý.
+        for (table, moved_rows) in [
+            ("privacy_purpose", 1),
+            ("privacy_notice", 1),
+            ("privacy_consent", 0),
+            ("privacy_consent_state", 0),
+            ("privacy_request", 0),
+            ("privacy_breach", 0),
+        ] {
+            assert_eq!(
+                count(&spare, table, ("tenant_id", north)).await,
+                moved_rows,
+                "{table} at the new tenant"
+            );
+            assert_eq!(count(&main, table, ("tenant_id", root)).await, 1, "{table} at the source");
+        }
         // Nhánh rời đi cùng dữ liệu của nó: nguồn không còn dòng trỏ vào nút đã rời.
         let stray = service.stray_units(a.id()).await.unwrap();
         assert!(stray.is_empty(), "{stray:?}");
