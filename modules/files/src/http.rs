@@ -270,7 +270,7 @@ async fn download_file(
 
 /// Get an address to download a file from without signing in.
 ///
-/// Same access as `GET /api/v1/files/{id}/content`. The address works for a short time
+/// Requires `files.upload` for your own files, `files.manage` for anyone's. The address works for a short time
 /// (`AUTOXIDE_FILES_DOWNLOAD_LINK_SECONDS`, 5 minutes by default) for whoever holds it: use it for a browser download,
 /// an `<img>` or a video player. Where files are kept on S3-compatible storage it is a signed URL of the storage (the
 /// download does not go through this API); on disk it leads to `GET /api/v1/files/{id}/download`. Either way it takes
