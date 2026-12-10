@@ -196,7 +196,7 @@ async fn list_tenant_settings(
     security(("bearer" = [])),
     params(
         ("id" = String, Path, description = "Id or slug of the tenant."),
-        ("name" = String, Path, description = "Name of the setting, `<module>.<key>`, e.g. `comments.max_links`."),
+        ("name" = String, Path, description = "Name of the setting, `<module>.<key>`, e.g. `mail.connection.smtp.url`."),
     ),
     request_body = SettingInput,
     responses(

@@ -129,9 +129,9 @@ pub(crate) struct RoleResponse {
 /// Two permissions one person should not hold together.
 #[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct ConflictResponse {
-    #[schema(example = "auth.api_keys.manage")]
+    #[schema(example = "purchasing.suppliers.manage")]
     first: String,
-    #[schema(example = "auth.api_keys.approve")]
+    #[schema(example = "payments.approve")]
     second: String,
     /// Why one person should not hold both, in the language of `Accept-Language`.
     reason: String,

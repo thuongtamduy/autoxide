@@ -1,7 +1,7 @@
 //! Per-tenant configuration and secrets.
 //!
 //! - A module declares the per-tenant configuration it accepts through `Manifest::tenant_settings`
-//!   ([`TenantSetting`], name `<module>.<key>`, e.g. `comments.max_links`); the kernel declares
+//!   ([`TenantSetting`], name `<module>.<key>`, e.g. `mail.connection.smtp.url`); the kernel declares
 //!   `kernel.public_url`.
 //! - A setting can be placed in a group ([`TenantSetting::group`]). The [`CONNECTION_GROUP`] group is
 //!   connections to partners (SMTP server, SMS gateway, storage service…): the name must have the form
@@ -58,9 +58,9 @@ pub const SETTINGS_MANAGE: Permission = Permission::new(
 /// Public URL of the tenant (links in emails…); when unset, `AUTOXIDE_HTTP_PUBLIC_URL`.
 pub const PUBLIC_URL: TenantSetting = TenantSetting::new(
     "kernel.public_url",
-    "Public address of this tenant's site, e.g. `https://shop.example` (scheme and host only). \
+    "Public address of this tenant's site, e.g. `https://app.example.com` (scheme and host only). \
      Links in mails sent for this tenant (sign-in links, invitations, password resets, email \
-     checks, newsletter and comment confirmations) open on it: the server's link addresses keep \
+     checks, unsubscribe links) open on it: the server's link addresses keep \
      their path, only the start changes. When unset, the server's addresses are used as set. \
      With several tenants it must be `https`, on the default port, on a domain this tenant has \
      verified (or the platform's own host); a value stored before that no longer meets this is \

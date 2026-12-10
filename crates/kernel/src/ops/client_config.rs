@@ -4,7 +4,7 @@
 //! limits, public address…).
 //!
 //! Values are read once at startup (configuration does not change while the program runs). A module with
-//! per-tenant settings (e.g. the language of `content`) attaches an extra
+//! per-tenant settings (e.g. a default language) attaches an extra
 //! [`TenantClientSection`]: when the request identifies the tenant, the fields the tenant has set replace the
 //! shared values. The OpenAPI schema of the response is assembled from each section's schema (the module's
 //! `T: ToSchema`), so the documentation describes every field fully without the kernel knowing which modules
@@ -112,7 +112,7 @@ impl ClientConfigs {
     }
 }
 
-/// Settings of the server an interface needs, by module (`kernel`, `content`, `media`…): only
+/// Settings of the server an interface needs, by module (`kernel`, `auth`, `files`…): only
 /// values safe to show anyone. A module without such settings is absent.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(transparent)]
@@ -141,8 +141,8 @@ pub(crate) fn routes(configs: ClientConfigs) -> OpenApiRouter {
 /// No sign-in needed. Values the server's operator set (or the defaults), by module: languages,
 /// path prefixes, upload limits, the public address… — so an interface does not guess the
 /// server's defaults. When the request names a tenant (its domain, the `Autoxide-Tenant` header
-/// or a credential), values that tenant set for itself replace the server's (e.g. the languages
-/// of `content` and of `media` alt texts, see `GET /api/v1/kernel/settings`).
+/// or a credential), values that tenant set for itself replace the server's (e.g. a default
+/// language, see `GET /api/v1/kernel/settings`).
 #[utoipa::path(
     get,
     path = "/client-config",

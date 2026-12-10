@@ -393,7 +393,7 @@ pub struct Actor {
     pub user_id: Option<Uuid>,
     /// The API key, when the user acts through a key.
     pub api_key_id: Option<Uuid>,
-    /// An anonymous stranger who is not logged in (form submission, newsletter signup, a visitor's comment)
+    /// An anonymous stranger who is not logged in (a sign-up, a contact request, a consent given on a public page)
     /// — different from the system, even though neither has a `user_id`.
     pub public: bool,
     /// The path through which the actor entered the tenant: directly, delegated from a parent
