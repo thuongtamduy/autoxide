@@ -9,6 +9,7 @@ pub mod api;
 mod entity;
 mod events;
 mod http;
+mod import;
 mod migration;
 mod permissions;
 mod service;
@@ -18,6 +19,8 @@ mod tools;
 mod branch_tests;
 #[cfg(test)]
 mod flag_tests;
+#[cfg(test)]
+mod import_tests;
 #[cfg(test)]
 mod share_plan_tests;
 #[cfg(test)]
@@ -78,6 +81,8 @@ impl Module for NotesModule {
         .limits([service::NOTES_LIMIT])
         // Feature flag: tính năng thử nghiệm bật cho vài khách hay một phần người dùng trước (khác gói ở `limits`).
         .flags([service::NOTE_STATS])
+        // Nhập hàng loạt từ CSV / Excel qua `/api/v1/kernel/imports`: khai cột ở đây, phần kiểm và ghi đăng ký ở `start`.
+        .importers([import::NOTES_IMPORT])
         // Thùng rác: job dọn hằng ngày (kernel cài sẵn), với lý do xuyên khách của nó.
         .schedules([Trash::schedule(PURGE_TRASH)])
         .cross_tenant([PURGE_TRASH_REASON])
@@ -126,6 +131,10 @@ impl Module for NotesModule {
         ))?;
         // Ghi chú chia sẻ được: `POST /api/v1/kernel/shares` với `object_kind = notes.note`.
         context.shareable(permissions::NOTE_SHARES, service.clone())?;
+        context.import_handler(
+            &import::NOTES_IMPORT,
+            Arc::new(import::NotesImport(service.clone())),
+        )?;
         context.routes(http::routes(service.clone()))?;
         context.tools(tools::all(&service))?;
         context.provide::<dyn api::Notes>(service)

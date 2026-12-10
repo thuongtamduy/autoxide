@@ -5497,6 +5497,155 @@
         ],
         "type": "object"
       },
+      "Data_Import": {
+        "description": "Envelope of a single result.",
+        "properties": {
+          "data": {
+            "description": "A bulk import: one importer over one file.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "created_by": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "dry_run": {
+                "description": "Only checks the rows; nothing is written.",
+                "type": "boolean"
+              },
+              "error": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ImportFailure",
+                    "description": "Why the whole run failed (`status` `failed`)."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "errors_stored": {
+                "description": "Errors kept for download; past the limit (`AUTOXIDE_IMPORT_MAX_ERRORS`) more rows fail than errors are kept.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "file_name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
+              },
+              "file_size": {
+                "description": "Bytes of the file.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "finished_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "format": {
+                "description": "`csv` or `xlsx`.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "importer": {
+                "example": "notes.notes",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "mapping": {
+                "additionalProperties": {
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "description": "Header in the file → column of the importer.",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "rows_failed": {
+                "description": "Rows with at least one error (see `GET /kernel/imports/{id}/errors`).",
+                "format": "int64",
+                "type": "integer"
+              },
+              "rows_read": {
+                "description": "Data rows read so far.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "rows_valid": {
+                "description": "Rows that passed every check.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "rows_written": {
+                "description": "Rows saved (0 for a dry run).",
+                "format": "int64",
+                "type": "integer"
+              },
+              "started_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "description": "`queued`, `running`, `succeeded` (every row was read; see `rows_failed`), `failed` (see `error`) or\n`cancelled`. `uploading` while the file is still arriving.",
+                "example": "succeeded",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "total_rows": {
+                "description": "Data rows in the file, once counted.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "importer",
+              "status",
+              "dry_run",
+              "format",
+              "file_size",
+              "mapping",
+              "created_by",
+              "rows_read",
+              "rows_valid",
+              "rows_failed",
+              "rows_written",
+              "errors_stored",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
       "Data_InvitationResponse": {
         "description": "Envelope of a single result.",
         "properties": {
@@ -12039,6 +12188,276 @@
         ],
         "type": "object"
       },
+      "Import": {
+        "description": "A bulk import: one importer over one file.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "created_by": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "dry_run": {
+            "description": "Only checks the rows; nothing is written.",
+            "type": "boolean"
+          },
+          "error": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ImportFailure",
+                "description": "Why the whole run failed (`status` `failed`)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "errors_stored": {
+            "description": "Errors kept for download; past the limit (`AUTOXIDE_IMPORT_MAX_ERRORS`) more rows fail than errors are kept.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "file_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "file_size": {
+            "description": "Bytes of the file.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "finished_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "format": {
+            "description": "`csv` or `xlsx`.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "importer": {
+            "example": "notes.notes",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "mapping": {
+            "additionalProperties": {
+              "type": "string",
+              "x-autoxide-untrusted": true
+            },
+            "description": "Header in the file → column of the importer.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "rows_failed": {
+            "description": "Rows with at least one error (see `GET /kernel/imports/{id}/errors`).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "rows_read": {
+            "description": "Data rows read so far.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "rows_valid": {
+            "description": "Rows that passed every check.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "rows_written": {
+            "description": "Rows saved (0 for a dry run).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "started_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "description": "`queued`, `running`, `succeeded` (every row was read; see `rows_failed`), `failed` (see `error`) or\n`cancelled`. `uploading` while the file is still arriving.",
+            "example": "succeeded",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "total_rows": {
+            "description": "Data rows in the file, once counted.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "importer",
+          "status",
+          "dry_run",
+          "format",
+          "file_size",
+          "mapping",
+          "created_by",
+          "rows_read",
+          "rows_valid",
+          "rows_failed",
+          "rows_written",
+          "errors_stored",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "ImportFailure": {
+        "description": "Why a whole import failed.",
+        "properties": {
+          "code": {
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "message": {
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
+      "ImportRowError": {
+        "description": "One problem of one row of an imported file.",
+        "properties": {
+          "code": {
+            "example": "required",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "column": {
+            "description": "The column of the importer; `null`: the whole row.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "message": {
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "row": {
+            "description": "The row in the file (the header is row 1).",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "row",
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
+      "Importer": {
+        "description": "An importer you may run: what it imports, the permission it needs, the columns it reads.",
+        "properties": {
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/ImporterColumn"
+            },
+            "type": "array"
+          },
+          "description": {
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "key": {
+            "description": "`<module>.<kind>`.",
+            "example": "notes.notes",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "module": {
+            "description": "The module whose data it imports.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "permission": {
+            "description": "The permission a person needs to start it.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "key",
+          "module",
+          "description",
+          "permission",
+          "columns"
+        ],
+        "type": "object"
+      },
+      "ImporterColumn": {
+        "description": "A column an importer reads.",
+        "properties": {
+          "description": {
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "max_length": {
+            "description": "At most this many characters.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "The header of the column in the file (or the target of `mapping`).",
+            "example": "title",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "required": {
+            "description": "Every row must have a value.",
+            "type": "boolean"
+          },
+          "type": {
+            "description": "`text`, `integer`, `boolean`, `date` (`YYYY-MM-DD`), `timestamp` (RFC 3339) or `uuid`.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "required",
+          "description"
+        ],
+        "type": "object"
+      },
       "InvitationRequest": {
         "additionalProperties": false,
         "description": "A new invitation.",
@@ -18247,6 +18666,269 @@
                 "kind",
                 "email_verified",
                 "created_at"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "Page_Import": {
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "description": "A bulk import: one importer over one file.",
+              "properties": {
+                "created_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "created_by": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "dry_run": {
+                  "description": "Only checks the rows; nothing is written.",
+                  "type": "boolean"
+                },
+                "error": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ImportFailure",
+                      "description": "Why the whole run failed (`status` `failed`)."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "errors_stored": {
+                  "description": "Errors kept for download; past the limit (`AUTOXIDE_IMPORT_MAX_ERRORS`) more rows fail than errors are kept.",
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "file_name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                },
+                "file_size": {
+                  "description": "Bytes of the file.",
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "finished_at": {
+                  "format": "date-time",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "format": {
+                  "description": "`csv` or `xlsx`.",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "id": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "importer": {
+                  "example": "notes.notes",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "mapping": {
+                  "additionalProperties": {
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "description": "Header in the file → column of the importer.",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                "rows_failed": {
+                  "description": "Rows with at least one error (see `GET /kernel/imports/{id}/errors`).",
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "rows_read": {
+                  "description": "Data rows read so far.",
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "rows_valid": {
+                  "description": "Rows that passed every check.",
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "rows_written": {
+                  "description": "Rows saved (0 for a dry run).",
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "started_at": {
+                  "format": "date-time",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "status": {
+                  "description": "`queued`, `running`, `succeeded` (every row was read; see `rows_failed`), `failed` (see `error`) or\n`cancelled`. `uploading` while the file is still arriving.",
+                  "example": "succeeded",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "total_rows": {
+                  "description": "Data rows in the file, once counted.",
+                  "format": "int64",
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "updated_at": {
+                  "format": "date-time",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "importer",
+                "status",
+                "dry_run",
+                "format",
+                "file_size",
+                "mapping",
+                "created_by",
+                "rows_read",
+                "rows_valid",
+                "rows_failed",
+                "rows_written",
+                "errors_stored",
+                "created_at",
+                "updated_at"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "Page_ImportRowError": {
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "description": "One problem of one row of an imported file.",
+              "properties": {
+                "code": {
+                  "example": "required",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "column": {
+                  "description": "The column of the importer; `null`: the whole row.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                },
+                "message": {
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "row": {
+                  "description": "The row in the file (the header is row 1).",
+                  "format": "int64",
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "row",
+                "code",
+                "message"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "Page_Importer": {
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "description": "An importer you may run: what it imports, the permission it needs, the columns it reads.",
+              "properties": {
+                "columns": {
+                  "items": {
+                    "$ref": "#/components/schemas/ImporterColumn"
+                  },
+                  "type": "array"
+                },
+                "description": {
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "key": {
+                  "description": "`<module>.<kind>`.",
+                  "example": "notes.notes",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "module": {
+                  "description": "The module whose data it imports.",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "permission": {
+                  "description": "The permission a person needs to start it.",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                }
+              },
+              "required": [
+                "key",
+                "module",
+                "description",
+                "permission",
+                "columns"
               ],
               "type": "object"
             },
@@ -54187,6 +54869,944 @@
         "x-permissions": [
           "kernel.flags.manage"
         ]
+      }
+    },
+    "/api/v1/kernel/imports": {
+      "get": {
+        "description": "Any signed-in caller: your own imports, or every import of your tenant with `kernel.imports.manage`; newest first.",
+        "operationId": "kernel_list_imports",
+        "parameters": [
+          {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "example": 50,
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page. Treat the value as opaque.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "default": "desc",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.",
+            "example": true,
+            "in": "query",
+            "name": "count",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_Import"
+                }
+              }
+            },
+            "description": "One page of imports."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; code `unauthorized` or the code of the authentication module."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A paging parameter is invalid; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "List bulk imports.",
+        "tags": [
+          "kernel"
+        ],
+        "x-permissions": []
+      },
+      "post": {
+        "description": "Needs the permission of the importer (each row is then checked as the importer's module checks it, e.g. at the\nrow's unit). Send the raw file as the body (not a multipart form): CSV (UTF-8, with or without a BOM, `,` or `;`\nbetween cells, column names in the first row) or Excel `.xlsx` (the first sheet). At most\n`AUTOXIDE_IMPORT_MAX_BYTES` bytes and `AUTOXIDE_IMPORT_MAX_ROWS` rows. Or name a file you already uploaded with\n`file_id` and send no body. The import runs in the background: follow it\nwith `GET /kernel/imports/{id}`, then read its errors. With `dry_run=true` nothing is written. Retry safely with an\n`Idempotency-Key` header.",
+        "operationId": "kernel_create_import",
+        "parameters": [
+          {
+            "description": "Key of the importer, `<module>.<kind>` (see `GET /kernel/imports/importers`).",
+            "in": "query",
+            "name": "importer",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "`true`: only check the rows and report their errors; nothing is written.",
+            "in": "query",
+            "name": "dry_run",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "`csv` or `xlsx`; found from the content when left out.",
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Name of the file, kept with the import for your reference.",
+            "in": "query",
+            "name": "name",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Import a file you already uploaded (`POST /api/v1/files/uploads`) instead of the body: its id. Send no body\nthen; the file is read only if you may download it.",
+            "in": "query",
+            "name": "file_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "JSON object from headers of the file to columns of the importer, e.g. `{\"Note title\": \"title\"}`. Without it a\nheader matches the column of the same name (any letter case).",
+            "in": "query",
+            "name": "mapping",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "items": {
+                  "format": "int32",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "type": "array"
+              }
+            }
+          },
+          "description": "The content of the CSV or .xlsx file.",
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Import"
+                }
+              }
+            },
+            "description": "The import, `queued`.",
+            "headers": {
+              "Location": {
+                "description": "Where the new record is, e.g. `/api/v1/auth/users/<id>`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The upload was cut off; code `import_upload_interrupted`."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; code `unauthorized` or the code of the authentication module."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing the permission of the importer (`permission_denied`), the plan of your tenant leaves its module out (`module_not_enabled`), or your tenant is read-only (`tenant_read_only`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No installed module offers this importer; code `import_importer_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The import was cancelled while its file was uploading; code `import_cancelled`."
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The file is too large; code `import_too_large` (or `payload_too_large` when `Content-Length` already says so)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A parameter is invalid, the mapping names an unknown column, or the file is empty; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Start a bulk import.",
+        "tags": [
+          "kernel"
+        ],
+        "x-permissions": []
+      }
+    },
+    "/api/v1/kernel/imports/importers": {
+      "get": {
+        "description": "Any signed-in caller: the importers of the installed modules whose permission you have, by key, with the columns\neach reads.",
+        "operationId": "kernel_list_importers",
+        "parameters": [
+          {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "example": 50,
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page. Treat the value as opaque.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "default": "asc",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.",
+            "example": true,
+            "in": "query",
+            "name": "count",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_Importer"
+                }
+              }
+            },
+            "description": "One page of importers, by key."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; code `unauthorized` or the code of the authentication module."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A paging parameter is invalid; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "List the importers you may run.",
+        "tags": [
+          "kernel"
+        ],
+        "x-permissions": []
+      }
+    },
+    "/api/v1/kernel/imports/importers/{key}/template": {
+      "get": {
+        "description": "Needs the permission of the importer. One header line with the columns it reads; fill in rows below it.",
+        "operationId": "kernel_download_import_template",
+        "parameters": [
+          {
+            "description": "Key of the importer, `<module>.<kind>`.",
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The template."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; code `unauthorized` or the code of the authentication module."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing the permission of the importer (`permission_denied`), the plan of your tenant leaves its module out (`module_not_enabled`), or your tenant is read-only (`tenant_read_only`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No installed module offers this importer; code `import_importer_not_found`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Download the CSV template of an importer.",
+        "tags": [
+          "kernel"
+        ],
+        "x-permissions": []
+      }
+    },
+    "/api/v1/kernel/imports/{id}": {
+      "get": {
+        "description": "Your own import, or any import of your tenant with `kernel.imports.manage`: its status and progress.",
+        "operationId": "kernel_get_import",
+        "parameters": [
+          {
+            "description": "Id of the import.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Import"
+                }
+              }
+            },
+            "description": "The import."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; code `unauthorized` or the code of the authentication module."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No import with this id that you may see; code `import_not_found`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Get a bulk import.",
+        "tags": [
+          "kernel"
+        ],
+        "x-permissions": []
+      }
+    },
+    "/api/v1/kernel/imports/{id}/cancel": {
+      "post": {
+        "description": "Your own import, or any with `kernel.imports.manage`. It stops before its next batch: rows already written stay\nwritten. The file is deleted.",
+        "operationId": "kernel_cancel_import",
+        "parameters": [
+          {
+            "description": "Id of the import.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Import"
+                }
+              }
+            },
+            "description": "The import, `cancelled`."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; code `unauthorized` or the code of the authentication module."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No import with this id that you may see; code `import_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The import already ended; code `import_not_cancellable`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Cancel a bulk import.",
+        "tags": [
+          "kernel"
+        ],
+        "x-permissions": []
+      }
+    },
+    "/api/v1/kernel/imports/{id}/errors": {
+      "get": {
+        "description": "Your own import, or any with `kernel.imports.manage`. In row order; at most `AUTOXIDE_IMPORT_MAX_ERRORS` are kept.",
+        "operationId": "kernel_list_import_errors",
+        "parameters": [
+          {
+            "description": "Id of the import.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "example": 50,
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page. Treat the value as opaque.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "default": "asc",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.",
+            "example": true,
+            "in": "query",
+            "name": "count",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_ImportRowError"
+                }
+              }
+            },
+            "description": "One page of errors, by row."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; code `unauthorized` or the code of the authentication module."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No import with this id that you may see; code `import_not_found`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A paging parameter is invalid; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "List the row errors of a bulk import.",
+        "tags": [
+          "kernel"
+        ],
+        "x-permissions": []
+      }
+    },
+    "/api/v1/kernel/imports/{id}/errors/download": {
+      "get": {
+        "description": "Your own import, or any with `kernel.imports.manage`. Columns `row`, `column`, `code`, `message`; a cell a\nspreadsheet would run as a formula starts with `'`.",
+        "operationId": "kernel_download_import_errors",
+        "parameters": [
+          {
+            "description": "Id of the import.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The errors."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; code `unauthorized` or the code of the authentication module."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No import with this id that you may see; code `import_not_found`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Download the row errors of a bulk import as CSV.",
+        "tags": [
+          "kernel"
+        ],
+        "x-permissions": []
       }
     },
     "/api/v1/kernel/jobs": {

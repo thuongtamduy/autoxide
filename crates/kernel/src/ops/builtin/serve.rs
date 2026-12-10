@@ -155,6 +155,7 @@ impl KernelModule {
         if let Some(flags) = &self.feature_flags {
             routes = routes.merge(crate::ops::flags::routes(flags.clone()));
         }
+        routes = routes.merge(self.imports.routes());
         routes
     }
 
@@ -193,6 +194,7 @@ impl KernelModule {
         if let Some(flags) = &self.feature_flags {
             tools.extend(crate::ops::flags::tools(flags.clone()));
         }
+        tools.extend(self.imports.tools());
         if let Some(outbox) = &self.outbox {
             tools.extend(crate::ops::approvals::tools(crate::ops::approvals::ApprovalsState {
                 outbox: outbox.clone(),
@@ -243,6 +245,7 @@ impl KernelModule {
         }
         jobs.extend(self.sandboxes.jobs());
         jobs.extend(self.plans.jobs());
+        jobs.extend(self.imports.jobs());
         (jobs, exports_at)
     }
 

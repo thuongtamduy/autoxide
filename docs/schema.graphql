@@ -2683,6 +2683,205 @@ type IdentityResponseEdge {
 }
 
 """
+A bulk import: one importer over one file.
+"""
+type Import {
+	created_at: String
+	created_by: ID
+	"""
+	Only checks the rows; nothing is written.
+	"""
+	dry_run: Boolean
+	error: ImportFailure
+	"""
+	Errors kept for download; past the limit (`AUTOXIDE_IMPORT_MAX_ERRORS`) more rows fail than errors are kept.
+	"""
+	errors_stored: Int64
+	file_name: String
+	"""
+	Bytes of the file.
+	"""
+	file_size: Int64
+	finished_at: String
+	"""
+	`csv` or `xlsx`.
+	"""
+	format: String
+	id: ID
+	importer: String
+	"""
+	Header in the file → column of the importer.
+	"""
+	mapping: JSON
+	"""
+	Rows with at least one error (see `GET /kernel/imports/{id}/errors`).
+	"""
+	rows_failed: Int64
+	"""
+	Data rows read so far.
+	"""
+	rows_read: Int64
+	"""
+	Rows that passed every check.
+	"""
+	rows_valid: Int64
+	"""
+	Rows saved (0 for a dry run).
+	"""
+	rows_written: Int64
+	started_at: String
+	"""
+	`queued`, `running`, `succeeded` (every row was read; see `rows_failed`), `failed` (see `error`) or
+	`cancelled`. `uploading` while the file is still arriving.
+	"""
+	status: String
+	"""
+	Data rows in the file, once counted.
+	"""
+	total_rows: Int64
+	updated_at: String
+}
+
+"""
+One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
+"""
+type ImportConnection {
+	edges: [ImportEdge!]!
+	nodes: [Import]!
+	pageInfo: PageInfo!
+	"""
+	Items matching the filters over all pages: only on the first page with `count: true`.
+	"""
+	totalCount: Int64
+}
+
+"""
+One item of a page, with where to continue after it.
+"""
+type ImportEdge {
+	node: Import
+	"""
+	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
+	"""
+	cursor: String
+}
+
+"""
+Why a whole import failed.
+"""
+type ImportFailure {
+	code: String
+	message: String
+}
+
+"""
+One problem of one row of an imported file.
+"""
+type ImportRowError {
+	code: String
+	"""
+	The column of the importer; `null`: the whole row.
+	"""
+	column: String
+	message: String
+	"""
+	The row in the file (the header is row 1).
+	"""
+	row: Int64
+}
+
+"""
+One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
+"""
+type ImportRowErrorConnection {
+	edges: [ImportRowErrorEdge!]!
+	nodes: [ImportRowError]!
+	pageInfo: PageInfo!
+	"""
+	Items matching the filters over all pages: only on the first page with `count: true`.
+	"""
+	totalCount: Int64
+}
+
+"""
+One item of a page, with where to continue after it.
+"""
+type ImportRowErrorEdge {
+	node: ImportRowError
+	"""
+	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
+	"""
+	cursor: String
+}
+
+"""
+An importer you may run: what it imports, the permission it needs, the columns it reads.
+"""
+type Importer {
+	columns: [ImporterColumn]
+	description: String
+	"""
+	`<module>.<kind>`.
+	"""
+	key: String
+	"""
+	The module whose data it imports.
+	"""
+	module: String
+	"""
+	The permission a person needs to start it.
+	"""
+	permission: String
+}
+
+"""
+A column an importer reads.
+"""
+type ImporterColumn {
+	description: String
+	"""
+	At most this many characters.
+	"""
+	max_length: Int
+	"""
+	The header of the column in the file (or the target of `mapping`).
+	"""
+	name: String
+	"""
+	Every row must have a value.
+	"""
+	required: Boolean
+	"""
+	`text`, `integer`, `boolean`, `date` (`YYYY-MM-DD`), `timestamp` (RFC 3339) or `uuid`.
+	"""
+	type: String
+}
+
+"""
+One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
+"""
+type ImporterConnection {
+	edges: [ImporterEdge!]!
+	nodes: [Importer]!
+	pageInfo: PageInfo!
+	"""
+	Items matching the filters over all pages: only on the first page with `count: true`.
+	"""
+	totalCount: Int64
+}
+
+"""
+One item of a page, with where to continue after it.
+"""
+type ImporterEdge {
+	node: Importer
+	"""
+	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
+	"""
+	cursor: String
+}
+
+"""
 A whole number up to 64 bits (money is in the smallest unit of its currency).
 """
 scalar Int64
@@ -5905,6 +6104,24 @@ type Mutation {
 		"""
 		idempotency_key: String!
 	): ApprovalRequest
+	"""
+	Cancel a bulk import.
+	
+	Your own import, or any with `kernel.imports.manage`. It stops before its next batch: rows already written stay
+	written. The file is deleted.
+	
+	REST: `POST /api/v1/kernel/imports/{id}/cancel`.
+	"""
+	kernel_cancel_import(
+		"""
+		Id of the import.
+		"""
+		id: ID!,
+		"""
+		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
+		"""
+		idempotency_key: String!
+	): Import
 	"""
 	Cancel a data export of a tenant.
 	
@@ -11536,6 +11753,19 @@ type Query {
 	"""
 	kernel_get_current_tenant: CurrentTenant
 	"""
+	Get a bulk import.
+	
+	Your own import, or any import of your tenant with `kernel.imports.manage`: its status and progress.
+	
+	REST: `GET /api/v1/kernel/imports/{id}`.
+	"""
+	kernel_get_import(
+		"""
+		Id of the import.
+		"""
+		id: ID!
+	): Import
+	"""
 	Get a background job.
 	
 	Your own job, or any tracked job of the tenant with `kernel.jobs.read`: its status, progress
@@ -11846,6 +12076,86 @@ type Query {
 		"""
 		count: Boolean
 	): JSONConnection
+	"""
+	List the row errors of a bulk import.
+	
+	Your own import, or any with `kernel.imports.manage`. In row order; at most `AUTOXIDE_IMPORT_MAX_ERRORS` are kept.
+	
+	REST: `GET /api/v1/kernel/imports/{id}/errors`.
+	"""
+	kernel_list_import_errors(
+		"""
+		Id of the import.
+		"""
+		id: ID!,
+		"""
+		How many items to return (the REST `limit`).
+		"""
+		first: Int,
+		"""
+		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
+		"""
+		after: String,
+		"""
+		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.
+		"""
+		order: String,
+		"""
+		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
+		"""
+		count: Boolean
+	): ImportRowErrorConnection
+	"""
+	List the importers you may run.
+	
+	Any signed-in caller: the importers of the installed modules whose permission you have, by key, with the columns
+	each reads.
+	
+	REST: `GET /api/v1/kernel/imports/importers`.
+	"""
+	kernel_list_importers(
+		"""
+		How many items to return (the REST `limit`).
+		"""
+		first: Int,
+		"""
+		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
+		"""
+		after: String,
+		"""
+		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.
+		"""
+		order: String,
+		"""
+		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
+		"""
+		count: Boolean
+	): ImporterConnection
+	"""
+	List bulk imports.
+	
+	Any signed-in caller: your own imports, or every import of your tenant with `kernel.imports.manage`; newest first.
+	
+	REST: `GET /api/v1/kernel/imports`.
+	"""
+	kernel_list_imports(
+		"""
+		How many items to return (the REST `limit`).
+		"""
+		first: Int,
+		"""
+		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
+		"""
+		after: String,
+		"""
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		"""
+		order: String,
+		"""
+		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
+		"""
+		count: Boolean
+	): ImportConnection
 	"""
 	List background jobs.
 	

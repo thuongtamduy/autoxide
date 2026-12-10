@@ -142,7 +142,9 @@ Tool của phiên bản này, theo module (`docs/mcp-tools.json` có đủ schem
 | `files.scan_file` | `files.manage` | writes |
 | `files.start_upload` | `files.upload` | writes |
 | `kernel.add_domain` | `kernel.domains.manage` | writes |
+| `kernel.cancel_import` | — | writes |
 | `kernel.cancel_tenant_export` | `kernel.data.export` | writes |
+| `kernel.create_import` | — | writes |
 | `kernel.create_plan` | `kernel.plans.manage` | writes |
 | `kernel.create_sandbox` | `kernel.sandboxes.manage` | writes |
 | `kernel.current_tenant` | — | read-only |
@@ -151,6 +153,7 @@ Tool của phiên bản này, theo module (`docs/mcp-tools.json` có đủ schem
 | `kernel.delete_setting` | `kernel.settings.manage` | destructive |
 | `kernel.export_tenant` | `kernel.data.export` | writes |
 | `kernel.extend_sandbox` | `kernel.sandboxes.manage` | writes |
+| `kernel.get_import` | — | read-only |
 | `kernel.get_migration_run` | `kernel.tenants.operate` | read-only |
 | `kernel.get_module` | `kernel.modules.read` | read-only |
 | `kernel.get_plan` | `kernel.plans.read` | read-only |
@@ -162,6 +165,9 @@ Tool của phiên bản này, theo module (`docs/mcp-tools.json` có đủ schem
 | `kernel.list_connection_webhooks` | `kernel.settings.manage` | read-only |
 | `kernel.list_domains` | `kernel.domains.manage` | read-only |
 | `kernel.list_feature_flags` | `kernel.flags.read` | read-only |
+| `kernel.list_import_errors` | — | read-only |
+| `kernel.list_importers` | — | read-only |
+| `kernel.list_imports` | — | read-only |
 | `kernel.list_modules` | `kernel.modules.read` | read-only |
 | `kernel.list_my_feature_flags` | — | read-only |
 | `kernel.list_plans` | `kernel.plans.read` | read-only |

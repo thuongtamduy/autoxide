@@ -1822,6 +1822,13 @@ class Data_IdentityResponse(TypedDict):
     data: IdentityResponse
 
 
+class Data_Import(TypedDict):
+    """Envelope of a single result."""
+
+    #: A bulk import: one importer over one file.
+    data: Import
+
+
 class Data_InvitationResponse(TypedDict):
     """Envelope of a single result."""
 
@@ -3022,6 +3029,119 @@ class IdentityResponse(TypedDict):
     provider_id: str
 
     provider_name: str
+
+
+class Import(TypedDict):
+    """A bulk import: one importer over one file."""
+
+    created_at: str
+
+    created_by: str
+
+    #: Only checks the rows; nothing is written.
+    dry_run: bool
+
+    error: NotRequired[ImportFailure | None]
+
+    #: Errors kept for download; past the limit (`AUTOXIDE_IMPORT_MAX_ERRORS`) more rows fail than errors are kept.
+    errors_stored: int
+
+    file_name: NotRequired[str | None]
+
+    #: Bytes of the file.
+    file_size: int
+
+    finished_at: NotRequired[str | None]
+
+    #: `csv` or `xlsx`.
+    format: str
+
+    id: str
+
+    importer: str
+
+    #: Header in the file → column of the importer.
+    mapping: dict[str, str]
+
+    #: Rows with at least one error (see `GET /kernel/imports/{id}/errors`).
+    rows_failed: int
+
+    #: Data rows read so far.
+    rows_read: int
+
+    #: Rows that passed every check.
+    rows_valid: int
+
+    #: Rows saved (0 for a dry run).
+    rows_written: int
+
+    started_at: NotRequired[str | None]
+
+    #: `queued`, `running`, `succeeded` (every row was read; see `rows_failed`), `failed` (see `error`) or
+    #: `cancelled`. `uploading` while the file is still arriving.
+    status: str
+
+    #: Data rows in the file, once counted.
+    total_rows: NotRequired[int | None]
+
+    updated_at: str
+
+
+class ImportFailure(TypedDict):
+    """Why a whole import failed."""
+
+    code: str
+
+    message: str
+
+
+class ImportRowError(TypedDict):
+    """One problem of one row of an imported file."""
+
+    code: str
+
+    #: The column of the importer; `null`: the whole row.
+    column: NotRequired[str | None]
+
+    message: str
+
+    #: The row in the file (the header is row 1).
+    row: int
+
+
+class Importer(TypedDict):
+    """An importer you may run: what it imports, the permission it needs, the columns it reads."""
+
+    columns: list[ImporterColumn]
+
+    description: str
+
+    #: `<module>.<kind>`.
+    key: str
+
+    #: The module whose data it imports.
+    module: str
+
+    #: The permission a person needs to start it.
+    permission: str
+
+
+class ImporterColumn(TypedDict):
+    """A column an importer reads."""
+
+    description: str
+
+    #: At most this many characters.
+    max_length: NotRequired[int | None]
+
+    #: The header of the column in the file (or the target of `mapping`).
+    name: str
+
+    #: Every row must have a value.
+    required: bool
+
+    #: `text`, `integer`, `boolean`, `date` (`YYYY-MM-DD`), `timestamp` (RFC 3339) or `uuid`.
+    type: str
 
 
 class InvitationRequest(TypedDict):
@@ -4943,6 +5063,18 @@ Page_GuardrailResponse: TypeAlias = 'Page[GuardrailResponse]'
 
 # One page of a list.
 Page_IdentityResponse: TypeAlias = 'Page[IdentityResponse]'
+
+
+# One page of a list.
+Page_Import: TypeAlias = 'Page[Import]'
+
+
+# One page of a list.
+Page_ImportRowError: TypeAlias = 'Page[ImportRowError]'
+
+
+# One page of a list.
+Page_Importer: TypeAlias = 'Page[Importer]'
 
 
 # One page of a list.

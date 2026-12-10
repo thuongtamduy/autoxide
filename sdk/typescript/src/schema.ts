@@ -2039,6 +2039,49 @@ export type Data_IdentityResponse = {
 };
 
 /** Envelope of a single result. */
+export type Data_Import = {
+  /** A bulk import: one importer over one file. */
+  data: {
+    created_at: string;
+    created_by: string;
+    /** Only checks the rows; nothing is written. */
+    dry_run: boolean;
+    error?: ImportFailure | null;
+    /** Errors kept for download; past the limit (`AUTOXIDE_IMPORT_MAX_ERRORS`) more rows fail than errors are kept. */
+    errors_stored: number;
+    file_name?: string | null;
+    /** Bytes of the file. */
+    file_size: number;
+    finished_at?: string | null;
+    /** `csv` or `xlsx`. */
+    format: string;
+    id: string;
+    importer: string;
+    /** Header in the file → column of the importer. */
+    mapping: {
+      [key: string]: string;
+    };
+    /** Rows with at least one error (see `GET /kernel/imports/{id}/errors`). */
+    rows_failed: number;
+    /** Data rows read so far. */
+    rows_read: number;
+    /** Rows that passed every check. */
+    rows_valid: number;
+    /** Rows saved (0 for a dry run). */
+    rows_written: number;
+    started_at?: string | null;
+    /**
+     * `queued`, `running`, `succeeded` (every row was read; see `rows_failed`), `failed` (see `error`) or
+     * `cancelled`. `uploading` while the file is still arriving.
+     */
+    status: string;
+    /** Data rows in the file, once counted. */
+    total_rows?: number | null;
+    updated_at: string;
+  };
+};
+
+/** Envelope of a single result. */
 export type Data_InvitationResponse = {
   /** An invitation to work in this tenant. */
   data: {
@@ -4327,6 +4370,87 @@ export type IdentityResponse = {
   provider_name: string;
 };
 
+/** A bulk import: one importer over one file. */
+export type Import = {
+  created_at: string;
+  created_by: string;
+  /** Only checks the rows; nothing is written. */
+  dry_run: boolean;
+  error?: ImportFailure | null;
+  /** Errors kept for download; past the limit (`AUTOXIDE_IMPORT_MAX_ERRORS`) more rows fail than errors are kept. */
+  errors_stored: number;
+  file_name?: string | null;
+  /** Bytes of the file. */
+  file_size: number;
+  finished_at?: string | null;
+  /** `csv` or `xlsx`. */
+  format: string;
+  id: string;
+  importer: string;
+  /** Header in the file → column of the importer. */
+  mapping: {
+    [key: string]: string;
+  };
+  /** Rows with at least one error (see `GET /kernel/imports/{id}/errors`). */
+  rows_failed: number;
+  /** Data rows read so far. */
+  rows_read: number;
+  /** Rows that passed every check. */
+  rows_valid: number;
+  /** Rows saved (0 for a dry run). */
+  rows_written: number;
+  started_at?: string | null;
+  /**
+   * `queued`, `running`, `succeeded` (every row was read; see `rows_failed`), `failed` (see `error`) or
+   * `cancelled`. `uploading` while the file is still arriving.
+   */
+  status: string;
+  /** Data rows in the file, once counted. */
+  total_rows?: number | null;
+  updated_at: string;
+};
+
+/** Why a whole import failed. */
+export type ImportFailure = {
+  code: string;
+  message: string;
+};
+
+/** One problem of one row of an imported file. */
+export type ImportRowError = {
+  code: string;
+  /** The column of the importer; `null`: the whole row. */
+  column?: string | null;
+  message: string;
+  /** The row in the file (the header is row 1). */
+  row: number;
+};
+
+/** An importer you may run: what it imports, the permission it needs, the columns it reads. */
+export type Importer = {
+  columns: ImporterColumn[];
+  description: string;
+  /** `<module>.<kind>`. */
+  key: string;
+  /** The module whose data it imports. */
+  module: string;
+  /** The permission a person needs to start it. */
+  permission: string;
+};
+
+/** A column an importer reads. */
+export type ImporterColumn = {
+  description: string;
+  /** At most this many characters. */
+  max_length?: number | null;
+  /** The header of the column in the file (or the target of `mapping`). */
+  name: string;
+  /** Every row must have a value. */
+  required: boolean;
+  /** `text`, `integer`, `boolean`, `date` (`YYYY-MM-DD`), `timestamp` (RFC 3339) or `uuid`. */
+  type: string;
+};
+
 /** A new invitation. */
 export type InvitationRequest = {
   email: string;
@@ -6394,6 +6518,80 @@ export type Page_IdentityResponse = {
     provider: string;
     provider_id: string;
     provider_name: string;
+  }[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
+export type Page_Import = {
+  /** The items of this page, in the requested order. */
+  data: {
+    created_at: string;
+    created_by: string;
+    /** Only checks the rows; nothing is written. */
+    dry_run: boolean;
+    error?: ImportFailure | null;
+    /** Errors kept for download; past the limit (`AUTOXIDE_IMPORT_MAX_ERRORS`) more rows fail than errors are kept. */
+    errors_stored: number;
+    file_name?: string | null;
+    /** Bytes of the file. */
+    file_size: number;
+    finished_at?: string | null;
+    /** `csv` or `xlsx`. */
+    format: string;
+    id: string;
+    importer: string;
+    /** Header in the file → column of the importer. */
+    mapping: {
+      [key: string]: string;
+    };
+    /** Rows with at least one error (see `GET /kernel/imports/{id}/errors`). */
+    rows_failed: number;
+    /** Data rows read so far. */
+    rows_read: number;
+    /** Rows that passed every check. */
+    rows_valid: number;
+    /** Rows saved (0 for a dry run). */
+    rows_written: number;
+    started_at?: string | null;
+    /**
+     * `queued`, `running`, `succeeded` (every row was read; see `rows_failed`), `failed` (see `error`) or
+     * `cancelled`. `uploading` while the file is still arriving.
+     */
+    status: string;
+    /** Data rows in the file, once counted. */
+    total_rows?: number | null;
+    updated_at: string;
+  }[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
+export type Page_ImportRowError = {
+  /** The items of this page, in the requested order. */
+  data: {
+    code: string;
+    /** The column of the importer; `null`: the whole row. */
+    column?: string | null;
+    message: string;
+    /** The row in the file (the header is row 1). */
+    row: number;
+  }[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
+export type Page_Importer = {
+  /** The items of this page, in the requested order. */
+  data: {
+    columns: ImporterColumn[];
+    description: string;
+    /** `<module>.<kind>`. */
+    key: string;
+    /** The module whose data it imports. */
+    module: string;
+    /** The permission a person needs to start it. */
+    permission: string;
   }[];
   pagination: Pagination;
 };
@@ -13349,6 +13547,117 @@ export interface paths {
         200: Data_FeatureFlag;
         401: Problem;
         403: Problem;
+        404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/kernel/imports": {
+    /** List bulk imports. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      responses: {
+        200: Page_Import;
+        401: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Start a bulk import. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; query: { importer: string; dry_run?: boolean; format?: string; name?: string; file_id?: string; mapping?: string }; };
+      requestBody: Blob;
+      responses: {
+        201: Data_Import;
+        400: Problem;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        413: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/kernel/imports/importers": {
+    /** List the importers you may run. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      responses: {
+        200: Page_Importer;
+        401: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/kernel/imports/importers/{key}/template": {
+    /** Download the CSV template of an importer. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { key: string }; };
+      responses: {
+        200: string;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/kernel/imports/{id}": {
+    /** Get a bulk import. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      responses: {
+        200: Data_Import;
+        401: Problem;
+        404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/kernel/imports/{id}/cancel": {
+    /** Cancel a bulk import. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
+      responses: {
+        200: Data_Import;
+        401: Problem;
+        404: Problem;
+        409: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/kernel/imports/{id}/errors": {
+    /** List the row errors of a bulk import. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      responses: {
+        200: Page_ImportRowError;
+        401: Problem;
+        404: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/kernel/imports/{id}/errors/download": {
+    /** Download the row errors of a bulk import as CSV. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      responses: {
+        200: string;
+        401: Problem;
         404: Problem;
         429: Problem;
         default: Problem;
