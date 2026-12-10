@@ -8,6 +8,10 @@ Tiếng Anh: [`README.md`](README.md).
 Ví dụ `curl` gửi JSON bằng `--json '…'`, cần curl 7.82 trở lên (`curl --version`). Với curl cũ hơn, thay
 `--json '…'` bằng `-H 'Content-Type: application/json' -H 'Accept: application/json' -d '…'`.
 
+Ví dụ tạo `Idempotency-Key` mới bằng `$(uuidgen)`. Máy không có `uuidgen` (image Linux tối giản hay thiếu) thì header
+gửi đi rỗng và API trả `idempotency_key_required`: thay bằng `$(cat /proc/sys/kernel/random/uuid)`, hoặc cài
+`uuid-runtime` (Debian, Ubuntu) / `util-linux`.
+
 - [Dựng ứng dụng web](web-app.vi.md): CORS, client TypeScript, token và refresh, permission, `ETag`, lỗi, file, cập nhật tức thời, việc nào gọi endpoint nào, cả file `api.ts`
 - [Đăng nhập và giữ phiên đăng nhập](authentication.vi.md): access token và refresh token, đăng xuất
 - [Đăng nhập bằng Google, Microsoft, GitHub hay OpenID Connect](oidc.vi.md): nhà cung cấp theo khách, liên kết tài khoản an toàn

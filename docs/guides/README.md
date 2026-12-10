@@ -8,6 +8,10 @@ Vietnamese: [`README.vi.md`](README.vi.md).
 The `curl` examples send JSON with `--json '…'`, which needs curl 7.82 or newer (`curl --version`). With an
 older curl, replace `--json '…'` with `-H 'Content-Type: application/json' -H 'Accept: application/json' -d '…'`.
 
+The examples make a fresh `Idempotency-Key` with `$(uuidgen)`. If your system has no `uuidgen` (minimal Linux
+images often lack it), the header goes out empty and the API answers `idempotency_key_required`: use
+`$(cat /proc/sys/kernel/random/uuid)` instead, or install `uuid-runtime` (Debian, Ubuntu) / `util-linux`.
+
 - [Building a web app](web-app.md): CORS, the TypeScript client, tokens and refreshing, permissions, `ETag`, errors, files, live updates, which endpoint for which task, a whole `api.ts`
 - [Signing in and staying signed in](authentication.md): access and refresh tokens, signing out
 - [Signing in with Google, Microsoft, GitHub or OpenID Connect](oidc.md): providers per tenant, linking accounts safely

@@ -138,7 +138,7 @@ fn new(args: &NewArgs) -> Result<ExitCode, String> {
     println!("Next:");
     println!("  1. cd {shown} && git init");
     println!(
-        "  2. ./check.sh                 format, lints, tests on SQLite (first build takes a few minutes)"
+        "  2. ./check.sh                 format, lints, tests on SQLite (first build takes 5-25 minutes)"
     );
     println!(
         "     POSTGRES_URL=postgres://user:password@localhost:5432/postgres ./check.sh   (also PostgreSQL)"

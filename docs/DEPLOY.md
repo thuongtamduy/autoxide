@@ -346,8 +346,8 @@ sudo -u autoxide autoxide user create --tenant acme --email owner@acme.example -
 ### 3b. Try it by hand
 
 Before setting up a service, run it in the foreground and read something back. Order matters: `migrate up`
-(step 3) creates the tables, and `serve` refuses to start while migrations are pending (a first start applies
-the foundation modules have twelve of them, which took well under a second when measured).
+(step 3) creates the tables, and `serve` refuses to start while migrations are pending (the foundation modules
+have twelve of them; applying them took well under a second when measured).
 
 ```bash
 cd /var/lib/autoxide
