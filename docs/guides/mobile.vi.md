@@ -70,19 +70,19 @@ curl -sS "$API/api/v1/notifications/me/device-tokens" -H "Authorization: Bearer 
 - Máy chủ bỏ token mà dịch vụ đẩy báo không còn hiệu lực; đăng ký lại khi hệ điều hành cấp token mới.
 - Tin nào tới điện thoại theo cài đặt thông báo của người dùng (`/api/v1/notifications/me/preferences`); cũng các tin đó nằm trong hộp thư trong app (`/api/v1/notifications/me/inbox`). Gửi được cần máy chủ cài nhà cung cấp đẩy (FCM, APNs); chưa có thì máy vẫn đăng ký được.
 
-## 5. Tải ảnh thẳng lên nơi lưu
+## 5. Tải ảnh lên
 
-Đừng gửi ảnh lớn qua máy chủ API. Xin link tải lên đã ký, gửi dữ liệu từ điện thoại thẳng lên S3, rồi hoàn tất — xem [Tải file lớn thẳng lên nơi lưu](direct-uploads.vi.md). Tính `size` và `sha256` của đúng dữ liệu sẽ gửi (sau khi thu nhỏ trên điện thoại). Máy chủ này lưu file trên đĩa của nó nên trả `409 files.direct_upload_unavailable`: khi đó app tải lên qua `POST /api/v1/files?name=…`, với chính file làm thân request và loại của nó trong `Content-Type` (không phải form multipart — bị từ chối với `415`).
+Tải ảnh lên theo đúng cách mọi file đi vào — xem [Tải file lên](files.vi.md): bắt đầu lượt tải lên với tên, loại và cỡ của đúng dữ liệu sẽ gửi (sau khi thu nhỏ trên điện thoại), gửi dữ liệu tới địa chỉ trong câu trả lời, rồi hoàn tất. Trên S3 hay R2, dữ liệu đi thẳng từ điện thoại lên bucket; trên ổ đĩa thì tới API này; code của app như nhau. Gửi bằng background upload task trên iOS (`WorkManager` trên Android) để ảnh lớn không mất khi app chuyển xuống nền; `GET /api/v1/files/uploads/{id}/parts` cho biết phần nào đã tới sau khi rớt mạng.
 
 <!-- example: start-upload -->
 ```bash
 curl -sS "$API/api/v1/files/uploads" -H "Authorization: Bearer $TOKEN" \
   -H 'Idempotency-Key: 0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11' \
-  --json '{"name":"shelf.jpg","content_type":"image/jpeg","size":482113,"sha256":"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"}'
-# expect: 409
+  --json '{"name":"shelf.jpg","content_type":"image/jpeg","size":482113}'
+# expect: 201
 ```
 
-Trên S3 câu trả lời là `201` kèm `url`, `method` và `headers`: tải lên với đúng các giá trị đó (tác vụ tải nền trên iOS, `WorkManager` trên Android, để không đứt khi app chạy nền), rồi gọi `POST /api/v1/files/uploads/{id}/complete`.
+Câu trả lời có `target` (method, URL, header) cho ảnh tới `part_size` byte (mặc định 32 MiB); gửi dữ liệu tới đó với đúng các header đó, rồi `POST /api/v1/files/uploads/{id}/complete`. Máy chủ đọc loại thật từ dữ liệu: ảnh khai `image/jpeg` mà thật ra là PNG được lưu là `image/png`.
 
 ## 6. Làm việc khi mất mạng
 

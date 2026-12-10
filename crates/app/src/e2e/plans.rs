@@ -32,15 +32,9 @@ async fn app(test: &TestDatabase) -> TestApp {
 }
 
 async fn upload(app: &TestApp, who: &str, bytes: &'static str) -> (u16, Value) {
-    let answer = app
-        .post("/api/v1/files?name=note.txt")
-        .token(who)
-        .header("content-type", "text/plain")
-        .bytes(bytes)
-        .send()
-        .await
-        .unwrap();
-    (answer.status_code().as_u16(), answer.json())
+    let (status, answer) =
+        super::file_upload::upload(app, who, "note.txt", "text/plain", bytes.as_bytes()).await;
+    (status, answer)
 }
 
 fn limit<'a>(status: &'a Value, key: &str) -> &'a Value {
@@ -62,7 +56,7 @@ async fn goi_that_chan_dung_luong_va_luot_request() {
         assert_eq!(mine["data"]["source"], "none", "{mine}");
         assert_eq!(limit(&mine, "files.storage_bytes")["used"], Value::Null);
         let (status, _) = upload(&app, OWNER, "before any plan").await;
-        assert_eq!(status, 201);
+        assert_eq!(status, 200);
 
         // Khách không đụng được API nền tảng dù role có permission.
         for (method, path, body) in [
@@ -104,7 +98,7 @@ async fn goi_that_chan_dung_luong_va_luot_request() {
 
         // Hạn mức dung lượng chặn thật: 15 + 20 vừa, thêm 20 nữa thì vượt 40.
         let (status, _) = upload(&app, OWNER, "twenty bytes exactly").await;
-        assert_eq!(status, 201);
+        assert_eq!(status, 200);
         let (status, refused) = upload(&app, OWNER, "twenty more bytes!!!").await;
         assert_eq!(status, 403, "{refused}");
         assert_eq!(refused["code"], "limit_exceeded", "{refused}");
@@ -215,7 +209,7 @@ async fn goi_mac_dinh_va_tool_mcp() {
         assert_eq!(set["source"], "assigned", "{set}");
         assert_eq!(set["overrides"]["files.storage_bytes"], Value::Null);
         let (status, _) = upload(&app, OWNER, "eleven byte").await;
-        assert_eq!(status, 201, "mức riêng `null`: không giới hạn");
+        assert_eq!(status, 200, "mức riêng `null`: không giới hạn");
         let got = call_tool(&app, PLATFORM, "kernel.get_tenant_plan", json!({"tenant": "acme"})).await;
         assert_eq!(got["plan"]["code"], "basic");
         let removed =

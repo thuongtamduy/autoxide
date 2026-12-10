@@ -1129,18 +1129,23 @@ on the first.
 
 ## Uploads straight to S3
 
-With files on S3, clients can upload large files straight to the bucket
-(`POST /api/v1/files/uploads`, guide: [`docs/guides/direct-uploads.md`](guides/direct-uploads.md)).
-Browsers need the bucket to allow it (CORS). On Amazon S3, for example:
+With files on S3 (or R2), clients send every file's bytes straight to the bucket
+(`POST /api/v1/files/uploads`, guide: [`docs/guides/files.md`](guides/files.md)): a file up to
+`AUTOXIDE_FILES_UPLOAD_PART_BYTES` with one signed `PUT`, a larger one as a multipart upload with a signed
+address per part. Browsers need the bucket to allow it (CORS). On Amazon S3, for example:
 
 ```json
 [{"AllowedOrigins": ["https://admin.example.com"], "AllowedMethods": ["PUT"],
   "AllowedHeaders": ["content-type", "x-amz-checksum-sha256"], "MaxAgeSeconds": 3600}]
 ```
 
-The server checks every completed upload by reading it back (size and SHA-256), because not every
-S3-compatible service checks the signed checksum; raise `AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS`
-if you allow very large files. Abandoned uploads are removed by an hourly job.
+The server checks every completed upload by reading it back (size, SHA-256, real type), because not
+every S3-compatible service checks the signed checksum; files in parts are checked in the background.
+Abandoned uploads are removed, and their multipart uploads aborted, by an hourly job; also add a bucket
+lifecycle rule that aborts incomplete multipart uploads after a day. With files on disk the same
+addresses point at this server (`PUT /api/v1/files/uploads/{id}/parts/{n}?token=…`); each part must
+arrive within `AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS`. Set `AUTOXIDE_HTTP_PUBLIC_URL` so those
+addresses are absolute.
 
 ### Updating without dropping requests
 
@@ -1178,8 +1183,8 @@ send requests, and the drain would only delay the stop.
 ## Virus scanning of uploads
 
 Set `AUTOXIDE_FILES_SCAN_CLAMD_ADDRESS` to the `host:port` of a [ClamAV](https://www.clamav.net/) daemon
-(clamd with `TCPSocket` enabled) and every new file — uploaded through the server, straight to S3, or in
-parts — is scanned in the background before anyone can download it:
+(clamd with `TCPSocket` enabled) and every new file is scanned in the background, once its upload completes,
+before anyone can download it:
 
 ```sh
 docker run -d --name clamav -p 127.0.0.1:3310:3310 clamav/clamav:stable
@@ -1194,7 +1199,7 @@ AUTOXIDE_FILES_SCAN_CLAMD_ADDRESS=127.0.0.1:3310
   is retried with backoff, up to 10 times; then the file is `scan_failed` (`409 files.scan_failed`).
   `POST /api/v1/files/{id}/scan` (`files.manage`) scans a file again.
 - Set clamd's `StreamMaxLength` at least as large as the biggest file you accept
-  (`AUTOXIDE_FILES_MAX_BYTES`, `AUTOXIDE_FILES_SESSION_MAX_BYTES`): bigger files are `scan_failed` at once and
+  (`AUTOXIDE_FILES_MAX_BYTES`): bigger files are `scan_failed` at once and
   can never be downloaded. clamd takes at most 4 GB per file, and the whole file must reach it within
   `AUTOXIDE_FILES_SCAN_TIMEOUT_SECONDS`: keep the file size limits below that when scanning is on.
 - Only `files.manage` can delete an infected file (the owner gets `409 files.quarantined`); the quarantine list

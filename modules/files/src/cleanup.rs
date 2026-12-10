@@ -243,7 +243,6 @@ mod tests {
                     .unwrap(),
                 0
             );
-            // Mồ côi: nội dung không dòng nào trỏ tới, và phần tạm của lượt đã xong (job xoá nội dung tạm chưa chạy).
             let later = Timestamp::now() + Duration::from_hours(25);
             assert_eq!(
                 files
@@ -255,7 +254,7 @@ mod tests {
                     )
                     .await
                     .unwrap(),
-                2
+                1
             );
             assert!(storage.get(&orphan).await.unwrap().is_none());
             let parts =

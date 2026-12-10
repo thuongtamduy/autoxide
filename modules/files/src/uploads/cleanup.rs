@@ -244,7 +244,7 @@ async fn release_hold(entitlements: Option<&EntitlementsHandle>, tenant: &Tenant
 
 /// Xoá nội dung tạm của lượt `upload` ở nơi lưu `store`: huỷ multipart upload (nếu có) rồi xoá từng trang khoá dưới
 /// `files-parts/<lượt>/` (cả khoá không còn dòng nào trỏ tới). Chạy lại được.
-async fn remove_content(
+pub(super) async fn remove_content(
     store: &TenantStorage,
     upload: Uuid,
     multipart: Option<(&str, &str)>,

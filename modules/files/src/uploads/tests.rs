@@ -98,6 +98,9 @@ async fn mot_phan_qua_may_chu() {
         assert_eq!((file.id, file.size, file.content_type.as_str()), (id, 11, "text/plain"));
         assert_eq!(file.sha256, sha(content));
         assert_eq!(read(&files, &tenant, &file.storage_key()).await.unwrap(), content);
+        // Nội dung tạm xoá ngay khi xong (job xoá chỉ là dự phòng).
+        let temp = files.store(&tenant).keys_with_prefix(&crate::entity::parts_prefix(id)).await;
+        assert!(temp.unwrap().is_empty());
         // Gọi lại: cùng file, không làm lại.
         let again = files.complete_upload(&tenant, &ada, id).await.unwrap();
         assert_eq!(again.file.unwrap(), file);

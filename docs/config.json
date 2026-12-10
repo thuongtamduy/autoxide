@@ -488,7 +488,7 @@
     },
     {
       "default": null,
-      "description": "Media types that may be uploaded, comma-separated; `image/*` allows every image type. Unset: every type. Other types are answered with 415.",
+      "description": "Media types that may be uploaded, comma-separated; `image/*` allows every image type. Unset: every type. Checked against the declared type when an upload starts and against the real type (read from the content) when it completes.",
       "name": "AUTOXIDE_FILES_ALLOWED_TYPES",
       "old_names": [],
       "required": false,
@@ -506,25 +506,7 @@
     },
     {
       "default": "5368709120",
-      "description": "Largest file that can be uploaded straight to S3 with `POST /api/v1/files/uploads`, in bytes (1 to 5368709120, the most one S3 PUT takes). Only used when files are stored on S3.",
-      "name": "AUTOXIDE_FILES_DIRECT_MAX_BYTES",
-      "old_names": [],
-      "required": false,
-      "secret": false,
-      "tier": "advanced"
-    },
-    {
-      "default": "900",
-      "description": "How long a link to upload straight to S3 stays valid, in seconds (60 to 3600). Uploads not completed within an hour after that are removed.",
-      "name": "AUTOXIDE_FILES_DIRECT_UPLOAD_SECONDS",
-      "old_names": [],
-      "required": false,
-      "secret": false,
-      "tier": "advanced"
-    },
-    {
-      "default": "26214400",
-      "description": "Largest file that can be uploaded, in bytes (1 to 5368709120). Larger uploads are answered with 413. Big files also need enough time: raise AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS for slow clients.",
+      "description": "Largest file that can be uploaded, in bytes (1 to 68719476736). Larger uploads are refused when they start.",
       "name": "AUTOXIDE_FILES_MAX_BYTES",
       "old_names": [],
       "required": false,
@@ -578,26 +560,26 @@
     },
     {
       "default": "24",
-      "description": "How long an upload session waits for its next part, in hours (1 to 168); every part received starts the wait again. Sessions not completed in time are removed with their parts by an hourly job.",
-      "name": "AUTOXIDE_FILES_SESSION_HOURS",
+      "description": "How long an upload may take from start to completion, in hours (1 to 168). Uploads not completed in time are removed with what was sent, by an hourly job.",
+      "name": "AUTOXIDE_FILES_UPLOAD_HOURS",
       "old_names": [],
       "required": false,
       "secret": false,
       "tier": "advanced"
     },
     {
-      "default": "5368709120",
-      "description": "Largest file that can be uploaded in parts with an upload session (`POST /api/v1/files/upload-sessions`), in bytes (1 to 68719476736). Works whether files are stored on disk or on S3.",
-      "name": "AUTOXIDE_FILES_SESSION_MAX_BYTES",
+      "default": "3600",
+      "description": "How long each address to send an upload to stays valid, in seconds (60 to 604800), never past the end of the upload itself. Fresh addresses: `GET /api/v1/files/uploads/{id}/parts`.",
+      "name": "AUTOXIDE_FILES_UPLOAD_LINK_SECONDS",
       "old_names": [],
       "required": false,
       "secret": false,
       "tier": "advanced"
     },
     {
-      "default": "67108864",
-      "description": "Largest part of an upload session, in bytes (1 to 268435456). Each part is one request to the server, so it must also arrive within AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS.",
-      "name": "AUTOXIDE_FILES_SESSION_PART_MAX_BYTES",
+      "default": "33554432",
+      "description": "Files up to this size are sent with one PUT; larger files are sent in parts of this size (larger when a file would have more than 10000 parts). In bytes, 1 to 5368709120, and at least 5242880 (the smallest part S3 takes) when files are stored on S3. On disk each part is one request to this server, so it must arrive within AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS.",
+      "name": "AUTOXIDE_FILES_UPLOAD_PART_BYTES",
       "old_names": [],
       "required": false,
       "secret": false,

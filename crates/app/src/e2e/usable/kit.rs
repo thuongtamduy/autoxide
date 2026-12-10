@@ -138,6 +138,28 @@ pub(crate) async fn call_tool(app: &TestApp, who: &str, name: &str, arguments: V
     }
 }
 
+/// Tải một file nhỏ lên bằng tool MCP như một agent: `files.start_upload` cấp đích (link về chính API khi file lưu
+/// trên ổ đĩa), agent tự `PUT` các byte, rồi `files.complete_upload`. Trả file.
+pub(crate) async fn upload_by_tool(
+    app: &TestApp,
+    who: &str,
+    name: &str,
+    content_type: &str,
+    content: &[u8],
+) -> Value {
+    let start =
+        serde_json::json!({"name": name, "content_type": content_type, "size": content.len()});
+    let started = call_tool(app, who, "files.start_upload", start).await;
+    let url = started["target"]["url"].as_str().unwrap_or_else(|| panic!("{started}"));
+    let sent = app.put(url).bytes(content.to_vec()).send().await.unwrap();
+    assert_eq!(sent.status_code(), StatusCode::OK, "{}", sent.text());
+    let done =
+        call_tool(app, who, "files.complete_upload", serde_json::json!({"id": started["id"]}))
+            .await;
+    assert_eq!(done["status"], "completed", "{done}");
+    done["file"].clone()
+}
+
 /// Nạp dữ liệu tham chiếu đi kèm bản cài (đơn vị hành chính) như người vận hành chạy
 /// `autoxide task address.import`.
 pub(crate) async fn import_reference_data(app: &TestApp) {

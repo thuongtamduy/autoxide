@@ -251,6 +251,11 @@ impl FileService {
             self.forget_unsaved(tenant, &store, id).await;
             return Ok(Finished::Done);
         }
+        // Nội dung tạm không còn cần: xoá ngay để nơi lưu (và bản backup) không giữ hai bản; hỏng thì job xoá nội dung
+        // đã đẩy cùng transaction làm lại.
+        if let Err(error) = super::cleanup::remove_content(&store, id, None).await {
+            tracing::warn!(upload_id = %id, error = %error, "cannot remove temporary upload content yet");
+        }
         let reference = storage_reference(id);
         if let Err(error) = self.entitlements.confirm(tenant.id(), &STORAGE_LIMIT, &reference).await
         {

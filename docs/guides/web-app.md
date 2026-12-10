@@ -237,8 +237,9 @@ console.log(created.id);
 
 ## 7. Upload a file and show it
 
-Send the file itself as the body of `POST /api/v1/files?name=…` (not a multipart form, which is refused
-with `415`); the browser sets `Content-Type` from the `File`. A file is private: only the person who
+Start an upload with the file's name, type and size, send the bytes to the address in the answer (the bucket
+on S3 or R2, or this API on disk — the same code either way), then complete it; the
+[files guide](files.md) has the details, large files in parts included. A file is private: only the person who
 uploaded it (and holders of `files.manage`) can read it, and downloading it needs the `Authorization`
 header, so an `<img src>` cannot point at it directly. Download it with `fetch` and show it from a blob URL:
 
@@ -248,12 +249,21 @@ import { createClient } from "@autoxide/sdk";
 const API_URL = "https://api.example.com";
 const api = createClient({ baseUrl: API_URL, token: () => sessionStorage.getItem("access") ?? undefined });
 
+/** Uploads a file of up to `part_size` bytes (32 MiB by default); larger files go in parts (files guide). */
 async function uploadFile(file: File) {
-  return await api.post("/api/v1/files", {
-    query: { name: file.name },
-    body: file,
+  const upload = await api.post("/api/v1/files/uploads", {
+    body: { name: file.name, content_type: file.type || "application/octet-stream", size: file.size },
     idempotencyKey: crypto.randomUUID(),
   });
+  const target = upload.target;
+  if (!target) throw new Error("this file goes in parts: see docs/guides/files.md");
+  const headers = { ...target.headers };
+  delete headers["content-length"]; // the browser sets it
+  const url = target.url.startsWith("/") ? API_URL + target.url : target.url;
+  const sent = await fetch(url, { method: target.method, headers, body: file });
+  if (!sent.ok) throw new Error(`upload failed: ${sent.status}`);
+  const done = await api.post("/api/v1/files/uploads/{id}/complete", { path: { id: upload.id } });
+  return done.file!;
 }
 
 /** A URL an `<img>` or a download link can use; call `URL.revokeObjectURL` when done. */
@@ -273,7 +283,7 @@ if (file) {
 }
 ```
 
-Files larger than the server's upload limit go [straight to storage](direct-uploads.md). Files that
+Files larger than `part_size` go in parts: see [Uploading files](files.md). Files that
 everyone may see on a public page belong to a module of yours that decides who may read them.
 
 ## 8. Live updates
@@ -324,7 +334,7 @@ ones a web app needs most:
 | Users and their roles | `GET /api/v1/auth/users`, `PUT /api/v1/auth/users/{id}/roles` | `auth.users.read`, `auth.roles.manage` |
 | Roles | `GET`/`POST /api/v1/auth/roles` | `auth.roles.read`, `auth.roles.manage` |
 | Organization units (branches, stores) | `GET`/`POST /api/v1/organizations/units`, `PATCH /api/v1/organizations/units/{id}` | `organizations.units.read`, `organizations.units.write` |
-| Upload, list, download files | `POST`/`GET /api/v1/files`, `GET /api/v1/files/{id}/content` | `files.upload` |
+| Upload, list, download files | `POST /api/v1/files/uploads` (then `…/complete`), `GET /api/v1/files`, `GET /api/v1/files/{id}/content` | `files.upload` |
 | My notifications | `GET /api/v1/notifications/me/inbox`, `/me/inbox/unread-count`, `/me/preferences`, `/me/delivery-settings` | signed in |
 | Audit log | `GET /api/v1/audit` | `audit.read` |
 | Webhooks to other systems | `GET`/`POST /api/v1/webhooks` | `webhooks.manage` |
@@ -486,12 +496,22 @@ export async function renameUnit(id: string, name: string): Promise<boolean> {
   }
 }
 
-/** Uploads a file (retried safely with one idempotency key). */
+/** Uploads a file of up to `part_size` bytes; every step is safe to retry. */
 export async function uploadFile(file: File) {
   const key = crypto.randomUUID();
-  return await withRetry(() =>
-    api.post("/api/v1/files", { query: { name: file.name }, body: file, idempotencyKey: key }),
+  const body = { name: file.name, content_type: file.type || "application/octet-stream", size: file.size };
+  const upload = await withRetry(() => api.post("/api/v1/files/uploads", { body, idempotencyKey: key }));
+  const target = upload.target;
+  if (!target) throw new Error("this file goes in parts: see docs/guides/files.md");
+  const headers = { ...target.headers };
+  delete headers["content-length"]; // the browser sets it
+  const url = target.url.startsWith("/") ? API_URL + target.url : target.url;
+  const sent = await withRetry(() => fetch(url, { method: target.method, headers, body: file }));
+  if (!sent.ok) throw new Error(`upload failed: ${sent.status}`);
+  const done = await withRetry(() =>
+    api.post("/api/v1/files/uploads/{id}/complete", { path: { id: upload.id } }),
   );
+  return done.file!;
 }
 
 /** A blob URL of a file, for an `<img>` or a download link; revoke it with `URL.revokeObjectURL`. */

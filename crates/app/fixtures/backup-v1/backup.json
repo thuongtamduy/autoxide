@@ -1,7 +1,7 @@
 {
   "format": 1,
   "autoxide": "0.0.1",
-  "created_at": "2026-12-10T02:00:00.235075Z",
+  "created_at": "2026-12-10T03:29:04.500666Z",
   "source": "sqlite",
   "tables": [
     {
@@ -161,7 +161,7 @@
       "rows": 0
     },
     {
-      "table": "files_upload_sessions",
+      "table": "files_uploads",
       "rows": 0
     },
     {
@@ -170,10 +170,6 @@
     },
     {
       "table": "files_jobs",
-      "rows": 0
-    },
-    {
-      "table": "files_uploads",
       "rows": 0
     },
     {

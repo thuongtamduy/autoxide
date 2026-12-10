@@ -70,19 +70,19 @@ curl -sS "$API/api/v1/notifications/me/device-tokens" -H "Authorization: Bearer 
 - The server drops a token the push service reports as no longer valid; register again when the operating system hands out a new one.
 - Which messages reach the phone follows the user's notification preferences (`/api/v1/notifications/me/preferences`); the same messages are in the in-app inbox (`/api/v1/notifications/me/inbox`). Sending needs a push provider (FCM, APNs) set up on the server; without one, devices are still registered.
 
-## 5. Upload photos straight to storage
+## 5. Upload photos
 
-Do not send large photos through the API server. Ask for a signed upload link, send the bytes from the phone straight to S3, then complete the upload — see [Uploading large files straight to storage](direct-uploads.md). Compute `size` and `sha256` of the exact bytes you will send (after resizing on the phone). This server keeps files on its own disk, so it answers `409 files.direct_upload_unavailable`: the app then uploads through `POST /api/v1/files?name=…` instead, with the file itself as the body and its type in `Content-Type` (not a multipart form, which is refused with `415`).
+Upload a photo the one way every file goes in — see [Uploading files](files.md): start the upload with the name, type and size of the exact bytes you will send (after resizing on the phone), send them to the address in the answer, then complete. On S3 or R2 the bytes go from the phone straight to the bucket; on disk to this API; the app's code is the same. Send them with a background upload task on iOS (`WorkManager` on Android), so a large photo survives the app going to the background; `GET /api/v1/files/uploads/{id}/parts` tells what arrived after a cut.
 
 <!-- example: start-upload -->
 ```bash
 curl -sS "$API/api/v1/files/uploads" -H "Authorization: Bearer $TOKEN" \
   -H 'Idempotency-Key: 0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11' \
-  --json '{"name":"shelf.jpg","content_type":"image/jpeg","size":482113,"sha256":"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"}'
-# expect: 409
+  --json '{"name":"shelf.jpg","content_type":"image/jpeg","size":482113}'
+# expect: 201
 ```
 
-On S3 the answer is `201` with `url`, `method` and `headers`: upload with exactly those (a background upload task on iOS, `WorkManager` on Android, so it survives the app going to the background), then `POST /api/v1/files/uploads/{id}/complete`.
+The answer has `target` (method, URL, headers) for a photo up to `part_size` bytes (32 MiB by default); send the bytes there with exactly those headers, then `POST /api/v1/files/uploads/{id}/complete`. The server reads the real type from the bytes: a photo declared `image/jpeg` that is really a PNG is kept as `image/png`.
 
 ## 6. Work offline
 
