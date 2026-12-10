@@ -905,6 +905,6 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 - License `MIT OR Apache-2.0`, bản quyền thuộc thuongtamduy (một chủ sở hữu, chủ dự án 04/12/2026; các email git cũ của chủ dự án gộp bằng `.mailmap`); Code of Conduct là Contributor Covenant 3.0 (+ bản dịch tiếng Việt); giữ nguyên lịch sử git, không viết lại (chủ dự án).
 
 ### Lộ trình
-- Lộ trình và tài liệu làm việc nội bộ (đặc tả bước, nghiên cứu, báo cáo rà, bản vẽ) không nằm trên `main`, vì repo công khai: danh sách việc còn lại do phiên điều phối giữ ở `TODO.md` của nhánh `claude/lo-trinh`, không gộp vào `main` (chủ dự án, 09/12/2026).
+- Không có lộ trình: sau khi xong core chưa định hướng phát triển (chủ dự án, 10/12/2026). Lộ trình, danh sách việc, đặc tả bước, báo cáo rà soát không nằm trên repo công khai ở bất kỳ nhánh nào (mọi nhánh của repo công khai đều đọc được); việc giao thẳng cho phiên con qua tin nhắn, chi tiết điểm yếu bảo mật chỉ đi qua tin nhắn.
 - Plugin WebAssembly (đường không viết code) chưa làm, không có mốc (chủ dự án).
 - Bỏ SDK Swift / Kotlin / Dart; app native tự sinh client từ `docs/openapi.json` (chủ dự án).
