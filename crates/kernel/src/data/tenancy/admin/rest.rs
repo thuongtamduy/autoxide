@@ -121,7 +121,9 @@ async fn get_tenant(
 ///
 /// Requires `kernel.tenants.manage` and an account of the platform tenant. A suspended tenant
 /// answers every request with `403 tenant_suspended` (other servers see the change within
-/// `AUTOXIDE_TENANCY_CACHE_SECONDS`). The platform tenant cannot be suspended.
+/// `AUTOXIDE_TENANCY_CACHE_SECONDS`). The platform tenant cannot be suspended. A deleted or merged
+/// tenant cannot be changed (final status); only an `active` or `suspended` tenant changes status by
+/// hand (a provisioning tenant can only be suspended).
 #[utoipa::path(
     patch,
     path = "/tenants/{id}",
@@ -135,6 +137,7 @@ async fn get_tenant(
         (status = 401, description = "Not signed in; code `unauthorized` or the code of the authentication module.", body = Problem),
         (status = 403, description = "Missing permission `kernel.tenants.manage` (`permission_denied`), or not an account of the platform tenant (`tenant_platform_only`).", body = Problem),
         (status = 404, description = "No such tenant; code `tenant_not_found`.", body = Problem),
+        (status = 409, description = "The tenant cannot change now: it is being moved (`tenant_moving`); it is deleted or merged into another tenant, a final status (`tenant_status_final`); or its status is driven by provisioning or a split / merge (`tenant_status_locked`).", body = Problem),
         (status = 412, description = "`If-Match` does not match: the record changed since you read it; code `precondition_failed`.", body = Problem),
         (status = 422, description = "A value is invalid; every problem is listed in `errors` (code `validation_failed`). Making the platform tenant read-only or suspending it is refused this way, on the field `read_only` or `status`.", body = Problem),
     )

@@ -270,6 +270,19 @@ impl TenantSandboxes {
         if source.is_platform() {
             return Err(super::sandbox_forbidden("sandbox_of_platform"));
         }
+        // Chuỗi sandbox chỉ một bậc (sandbox → khách thật): đọc dòng của khách gốc từ sổ khách (không tin bản trong
+        // cache), khách gốc là sandbox hay tự trỏ tới khách khác thì từ chối — không bao giờ tạo được vòng.
+        let origin = self
+            .plane()
+            .read_latest()
+            .find::<SandboxRow>()
+            .filter(SandboxRow::ID.eq(source.id().as_uuid()))
+            .one()
+            .await?
+            .ok_or_else(|| errors::tenant_not_found(&source_id.to_string()))?;
+        if origin.kind != TenantKind::Production.as_str() || origin.sandbox_of.is_some() {
+            return Err(sandbox_nested());
+        }
         let name = input.name.trim().to_owned();
         let products = input.products.unwrap_or(0);
         let mut problems = Vec::new();

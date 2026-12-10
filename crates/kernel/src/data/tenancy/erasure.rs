@@ -3,7 +3,10 @@
 //!
 //! - Only a tenant that is **suspended** (`suspended`) can be erased: the earlier suspension makes every
 //!   server stop serving the tenant (tenant cache TTL) and is the moment for a final data export. A platform
-//!   tenant, or a tenant whose database is being moved, is never erased.
+//!   tenant is never erased, nor a tenant with an unfinished move or split / merge (`tenant_erase_moving`).
+//! - The copies of the tenant's data at other placements (a move with `keep_source`, an aborted move) are deleted
+//!   first: every placement a move of the tenant used. One that cannot be reached stops the erasure before
+//!   anything is deleted (`tenant_erase_copy_unreachable`).
 //! - Deletes every row with `tenant_id = X` in every tenant-level table in the tenant's database (the outbox
 //!   and the job queue included: nothing keeps running for the tenant), EXCEPT the tables a module declares to
 //!   retain on tenant erasure (`Manifest::retained_tables`; accounting documents must be kept at least 10 years,
@@ -17,6 +20,8 @@
 //!
 //! Re-runnable: if it fails midway (files, network), the tenant stays `suspended` and calling erase again
 //! continues.
+
+mod copies;
 
 use crate::time::Timestamp;
 use sea_orm::ConnectionTrait;
@@ -35,6 +40,8 @@ use crate::error::{Error, ErrorKind, FieldError};
 use crate::event::{Actor, Event, EventInfo};
 use crate::response::{Data, Problem};
 use crate::storage::Storage;
+
+pub use copies::TenantErasedCopy;
 
 /// Permanently erases a tenant: separate from `kernel.tenants.manage` because it cannot be undone.
 pub const TENANTS_DELETE: Permission = Permission::new(
@@ -62,6 +69,9 @@ pub struct TenantErasure {
     pub files: u64,
     /// Tables kept, as modules require (accounting records must be kept for years).
     pub retained_tables: Vec<String>,
+    /// Copies of the tenant's data deleted at other placements (left by earlier moves); not counted in
+    /// `rows` and `files`.
+    pub copies: Vec<TenantErasedCopy>,
 }
 
 /// Payload of `kernel.tenant_deleted`.
@@ -151,12 +161,20 @@ impl TenantAdmin {
         if row.status != TenantStatus::Suspended.as_str() {
             return Err(tenant_not_suspended());
         }
+        // Lượt dời / tách / gộp còn dở: dữ liệu có thể nằm ở hai placement và lượt đó còn ghi tiếp — xoá lúc này để
+        // sót dữ liệu (hay lượt đó chép lại sau khi xoá). Khách `suspended` không bắt đầu lượt mới được.
+        if let Some(run) = self.unfinished_run(row.id).await? {
+            return Err(copies::tenant_erase_moving(run));
+        }
         let setup = self.setup()?;
         let (modules, control_plane) = setup.tenant_tables()?;
         let retained = setup.retained()?;
         // Database của khách: mở theo placement (khách tạm khoá vẫn mở được — chỉ request bị chặn).
         let context = self.registry().tenant(tenant_id).await?;
         let database = context.database().clone();
+        // Bản sao ở placement khác (lượt dời `keep_source`, lượt dời huỷ chưa dọn được đích): mở hết TRƯỚC khi xoá gì,
+        // placement nào không với tới thì dừng, khách vẫn `suspended`.
+        let copies = self.copies(row.id, row.placement_id, &database).await?;
         // Hook của module: xoá thứ module giữ NGOÀI database và nơi lưu của khách (bản ghi âm ở nhà
         // cung cấp thoại) khi dòng của khách còn nguyên. Lỗi thì dừng trước khi xoá gì: khách vẫn `suspended`, gọi
         // xoá lần nữa chạy lại mọi hook.
@@ -175,6 +193,10 @@ impl TenantAdmin {
             && self.row(&row.id.to_string()).await?.status != TenantStatus::Suspended.as_str()
         {
             return Err(tenant_not_suspended());
+        }
+        let mut erased_copies = Vec::with_capacity(copies.len());
+        for copy in &copies {
+            erased_copies.push(self.erase_copy(copy, tenant_id).await?);
         }
         let tables =
             crate::transfer::TenantTables::read(&database, &database, &modules, &control_plane)
@@ -310,6 +332,7 @@ impl TenantAdmin {
             rows,
             files,
             retained_tables,
+            copies: erased_copies,
         })
     }
 
@@ -346,8 +369,8 @@ pub(super) fn routes() -> utoipa_axum::router::OpenApiRouter<Arc<TenantAdmin>> {
 /// Requires `kernel.tenants.delete` and an account of the platform tenant. Cannot be undone. The
 /// tenant must be suspended first (`PATCH /tenants/{id}` with `status: suspended`); export its data
 /// before if it is wanted (`POST /tenants/{id}/exports`). Every row of the tenant in its database
-/// and every file of it is deleted, except the tables modules must keep (accounting records); its
-/// domains are released. The tenant stays listed with status `deleted`, and every request to it
+/// and every file of it is deleted, except the tables modules must keep (accounting records); the
+/// copies earlier moves left at other placements are deleted too; its domains are released. The tenant stays listed with status `deleted`, and every request to it
 /// answers `404 tenant_not_found`.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
@@ -364,9 +387,9 @@ pub(super) fn routes() -> utoipa_axum::router::OpenApiRouter<Arc<TenantAdmin>> {
         (status = 401, description = "Not signed in; code `unauthorized` or the code of the authentication module.", body = Problem),
         (status = 403, description = "Missing permission `kernel.tenants.delete` (`permission_denied`), or not an account of the platform tenant (`tenant_platform_only`).", body = Problem),
         (status = 404, description = "No such tenant, or already deleted; code `tenant_not_found`.", body = Problem),
-        (status = 409, description = "The tenant is not suspended; code `tenant_not_suspended`.", body = Problem),
+        (status = 409, description = "The tenant is not suspended (`tenant_not_suspended`), or a move or split / merge of it is unfinished (`tenant_erase_moving`: finish or abort it first).", body = Problem),
         (status = 422, description = "`confirm` is not the tenant's slug, `reason` is missing or too long, or the tenant is the platform; every problem in `errors`.", body = Problem),
-        (status = 503, description = "A module could not delete what it keeps outside the tenant's database first (e.g. `conversations.voice_provider_unavailable`: call recordings still held by a voice provider whose connector is off); nothing was deleted, the tenant stays suspended: fix the cause and call again.", body = Problem),
+        (status = 503, description = "A placement that keeps a copy of the tenant's data (left by a move) cannot be reached (`tenant_erase_copy_unreachable`), or a module could not delete what it keeps outside the tenant's database first (e.g. `conversations.voice_provider_unavailable`: call recordings still held by a voice provider whose connector is off); nothing was deleted, the tenant stays suspended: fix the cause and call again.", body = Problem),
     )
 )]
 async fn erase_tenant(

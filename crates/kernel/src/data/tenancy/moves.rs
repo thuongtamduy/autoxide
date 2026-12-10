@@ -92,7 +92,8 @@ const COPIED: &str = "copied";
 const SWITCHED: &str = "switched";
 const DONE: &str = "done";
 const ABORTED: &str = "aborted";
-const UNFINISHED: [&str; 3] = [COPYING, COPIED, SWITCHED];
+/// States of a move not yet finished (the tenant may have data on two placements).
+pub(crate) const UNFINISHED: [&str; 3] = [COPYING, COPIED, SWITCHED];
 
 /// A party holds a move for at most this long without extending; while running it extends every third of that.
 const LEASE: Duration = Duration::from_secs(120);

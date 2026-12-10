@@ -481,3 +481,64 @@ async fn ghi_luong_dung_dong_thoi_dung_dung_o_muc() {
     .await
     .unwrap();
 }
+
+/// Gói của sandbox theo khách gốc: đổi gói khách gốc thì sandbox thấy NGAY (không giữ bản cũ trong cache tới hết hạn);
+/// hai sandbox trỏ vòng vào nhau (dữ liệu hỏng) không làm treo — chịu gói mặc định.
+#[tokio::test]
+async fn sandbox_theo_goi_goc_ngay_va_vong_sandbox_khong_treo() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .setting("AUTOXIDE_TENANCY_CACHE_SECONDS", "600")
+            .module(Shop(Arc::new(AtomicI64::new(0))))
+            .tenant("acme")
+            .tenant("b1")
+            .tenant("b2")
+            .tenant("b3")
+            .user(PLATFORM, 1, &["kernel.plans.manage", "kernel.plans.read", "kernel.tenants.read"])
+            .build()
+            .await
+            .unwrap();
+        let handle = app.modules().entitlements();
+        for (code, limit, default) in [("free", 1, true), ("one", 3, false), ("two", 5, false)] {
+            let plan = json!({"code": code, "name": code, "is_default": default, "limits": {"shop.products": limit}});
+            send(&app, "POST", "/api/v1/kernel/plans", Some(plan)).await;
+        }
+        send(&app, "PUT", "/api/v1/kernel/tenants/acme/plan", Some(json!({"plan": "one"}))).await;
+        let acme = app.tenant("acme").await.unwrap().id();
+        let id = async |slug: &str| app.tenant(slug).await.unwrap().id().as_uuid();
+        let (b1, b2, b3) = (id("b1").await, id("b2").await, id("b3").await);
+        let sandbox_of = async |sandbox: uuid::Uuid, origin: uuid::Uuid| {
+            let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+            write
+                .sql("UPDATE kernel_tenants SET kind = 'sandbox', sandbox_of = :origin WHERE id = :id")
+                .bind("origin", origin)
+                .bind("id", sandbox)
+                .execute()
+                .await
+                .unwrap();
+            write.commit().await.unwrap();
+        };
+        sandbox_of(b2, acme.as_uuid()).await;
+        let b2 = TenantId::from_uuid(b2);
+        assert_eq!(handle.snapshot(b2).await.unwrap().limit("shop.products"), Some(3));
+        // Gói gốc đổi: sandbox (đang nằm trong cache) theo ngay, cả khi gốc bị gỡ gói (về gói mặc định).
+        send(&app, "PUT", "/api/v1/kernel/tenants/acme/plan", Some(json!({"plan": "two"}))).await;
+        assert_eq!(handle.snapshot(b2).await.unwrap().limit("shop.products"), Some(5));
+        send(&app, "DELETE", "/api/v1/kernel/tenants/acme/plan", None).await;
+        assert_eq!(handle.snapshot(b2).await.unwrap().limit("shop.products"), Some(1));
+
+        // b1 ↔ b3 trỏ vòng: đọc gói xong trong thời hạn, chịu gói mặc định (không bỏ giới hạn).
+        sandbox_of(b1, b3).await;
+        sandbox_of(b3, b1).await;
+        let snapshot = tokio::time::timeout(
+            std::time::Duration::from_secs(20),
+            handle.snapshot(TenantId::from_uuid(b1)),
+        )
+        .await
+        .expect("a sandbox loop must not hang")
+        .unwrap();
+        assert_eq!(snapshot.limit("shop.products"), Some(1));
+    })
+    .await
+    .unwrap();
+}

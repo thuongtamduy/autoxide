@@ -489,8 +489,11 @@ impl TenantAdmin {
         expected: Option<Timestamp>,
     ) -> Result<Tenant, Error> {
         let row = self.find(id).await?;
-        if row.status == TenantStatus::Deleted.as_str() {
-            return Err(errors::tenant_not_found(&id.to_string()));
+        // Trạng thái cuối: dữ liệu đã xoá hay đã sang khách nhận khi gộp — mở lại thì khách "sống" mà không có dữ
+        // liệu (hay hai khách cùng giữ một dữ liệu); đổi tên, chỉ đọc cũng không còn nghĩa.
+        let current = TenantStatus::parse(&row.status);
+        if matches!(current, Some(TenantStatus::Deleted | TenantStatus::Merged)) {
+            return Err(errors::tenant_status_final(&row.status));
         }
         if expected.is_some_and(|expected| expected != row.updated_at) {
             return Err(crate::version::changed());
@@ -512,6 +515,19 @@ impl TenantAdmin {
                 "invalid",
                 "must be `active` or `suspended`",
             )),
+        }
+        // Chỉ khách `active` / `suspended` đổi trạng thái tay được. Khách `provisioning` chỉ được tạm khoá (bỏ dở lần
+        // dựng hỏng rồi xoá hẳn) — thành `active` phải qua `provision` (dựng dữ liệu đầu); khách `maintenance` do
+        // lượt tách / gộp giữ, đổi tay làm lượt đó hỏng.
+        if let Some(Some(wanted)) = status {
+            let allowed = match current {
+                Some(TenantStatus::Active | TenantStatus::Suspended) => true,
+                Some(TenantStatus::Provisioning) => wanted == TenantStatus::Suspended,
+                _ => false,
+            };
+            if !allowed {
+                return Err(errors::tenant_status_locked(&row.status, wanted.as_str()));
+            }
         }
         if id == DEFAULT_TENANT.as_uuid() && status == Some(Some(TenantStatus::Suspended)) {
             problems.push(FieldError::new(

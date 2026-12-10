@@ -6977,8 +6977,27 @@ class TenantDomainRecord(TypedDict):
     value: str
 
 
+class TenantErasedCopy(TypedDict):
+    """A copy of the tenant's data deleted at a placement other than its own (left by a move with `keep_source`, or
+    by an aborted move).
+    """
+
+    #: Files deleted from the placement's own file storage.
+    files: int
+
+    #: Name of the placement that kept the copy.
+    placement: str
+
+    #: Rows deleted there.
+    rows: int
+
+
 class TenantErasure(TypedDict):
     """What deleting a tenant removed."""
+
+    #: Copies of the tenant's data deleted at other placements (left by earlier moves); not counted in
+    #: `rows` and `files`.
+    copies: list[TenantErasedCopy]
 
     #: Files deleted.
     files: int

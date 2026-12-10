@@ -8781,6 +8781,13 @@
           "data": {
             "description": "What deleting a tenant removed.",
             "properties": {
+              "copies": {
+                "description": "Copies of the tenant's data deleted at other placements (left by earlier moves); not counted in\n`rows` and `files`.",
+                "items": {
+                  "$ref": "#/components/schemas/TenantErasedCopy"
+                },
+                "type": "array"
+              },
               "files": {
                 "description": "Files deleted.",
                 "format": "int64",
@@ -8823,7 +8830,8 @@
               "tables",
               "rows",
               "files",
-              "retained_tables"
+              "retained_tables",
+              "copies"
             ],
             "type": "object"
           }
@@ -26521,9 +26529,45 @@
         ],
         "type": "object"
       },
+      "TenantErasedCopy": {
+        "description": "A copy of the tenant's data deleted at a placement other than its own (left by a move with `keep_source`, or\nby an aborted move).",
+        "properties": {
+          "files": {
+            "description": "Files deleted from the placement's own file storage.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "placement": {
+            "description": "Name of the placement that kept the copy.",
+            "example": "old-db",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "rows": {
+            "description": "Rows deleted there.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "placement",
+          "rows",
+          "files"
+        ],
+        "type": "object"
+      },
       "TenantErasure": {
         "description": "What deleting a tenant removed.",
         "properties": {
+          "copies": {
+            "description": "Copies of the tenant's data deleted at other placements (left by earlier moves); not counted in\n`rows` and `files`.",
+            "items": {
+              "$ref": "#/components/schemas/TenantErasedCopy"
+            },
+            "type": "array"
+          },
           "files": {
             "description": "Files deleted.",
             "format": "int64",
@@ -26566,7 +26610,8 @@
           "tables",
           "rows",
           "files",
-          "retained_tables"
+          "retained_tables",
+          "copies"
         ],
         "type": "object"
       },
@@ -57469,7 +57514,7 @@
         ]
       },
       "patch": {
-        "description": "Requires `kernel.tenants.manage` and an account of the platform tenant. A suspended tenant\nanswers every request with `403 tenant_suspended` (other servers see the change within\n`AUTOXIDE_TENANCY_CACHE_SECONDS`). The platform tenant cannot be suspended.",
+        "description": "Requires `kernel.tenants.manage` and an account of the platform tenant. A suspended tenant\nanswers every request with `403 tenant_suspended` (other servers see the change within\n`AUTOXIDE_TENANCY_CACHE_SECONDS`). The platform tenant cannot be suspended. A deleted or merged\ntenant cannot be changed (final status); only an `active` or `suspended` tenant changes status by\nhand (a provisioning tenant can only be suspended).",
         "operationId": "kernel_update_tenant",
         "parameters": [
           {
@@ -57578,6 +57623,16 @@
             },
             "description": "No such tenant; code `tenant_not_found`."
           },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The tenant cannot change now: it is being moved (`tenant_moving`); it is deleted or merged into another tenant, a final status (`tenant_status_final`); or its status is driven by provisioning or a split / merge (`tenant_status_locked`)."
+          },
           "412": {
             "content": {
               "application/problem+json": {
@@ -57624,7 +57679,7 @@
     },
     "/api/v1/kernel/tenants/{id}/erase": {
       "post": {
-        "description": "Requires `kernel.tenants.delete` and an account of the platform tenant. Cannot be undone. The\ntenant must be suspended first (`PATCH /tenants/{id}` with `status: suspended`); export its data\nbefore if it is wanted (`POST /tenants/{id}/exports`). Every row of the tenant in its database\nand every file of it is deleted, except the tables modules must keep (accounting records); its\ndomains are released. The tenant stays listed with status `deleted`, and every request to it\nanswers `404 tenant_not_found`.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
+        "description": "Requires `kernel.tenants.delete` and an account of the platform tenant. Cannot be undone. The\ntenant must be suspended first (`PATCH /tenants/{id}` with `status: suspended`); export its data\nbefore if it is wanted (`POST /tenants/{id}/exports`). Every row of the tenant in its database\nand every file of it is deleted, except the tables modules must keep (accounting records); the\ncopies earlier moves left at other placements are deleted too; its domains are released. The tenant stays listed with status `deleted`, and every request to it\nanswers `404 tenant_not_found`.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
         "operationId": "kernel_erase_tenant",
         "parameters": [
           {
@@ -57731,7 +57786,7 @@
                 }
               }
             },
-            "description": "The tenant is not suspended; code `tenant_not_suspended`."
+            "description": "The tenant is not suspended (`tenant_not_suspended`), or a move or split / merge of it is unfinished (`tenant_erase_moving`: finish or abort it first)."
           },
           "422": {
             "content": {
@@ -57754,7 +57809,7 @@
                 }
               }
             },
-            "description": "A module could not delete what it keeps outside the tenant's database first (e.g. `conversations.voice_provider_unavailable`: call recordings still held by a voice provider whose connector is off); nothing was deleted, the tenant stays suspended: fix the cause and call again."
+            "description": "A placement that keeps a copy of the tenant's data (left by a move) cannot be reached (`tenant_erase_copy_unreachable`), or a module could not delete what it keeps outside the tenant's database first (e.g. `conversations.voice_provider_unavailable`: call recordings still held by a voice provider whose connector is off); nothing was deleted, the tenant stays suspended: fix the cause and call again."
           },
           "default": {
             "$ref": "#/components/responses/Problem"

@@ -102,3 +102,35 @@ async fn bo_xac_thuc_khong_giu_role_thi_nhan_nhu_truoc() {
     .await
     .unwrap();
 }
+
+/// Chuỗi sandbox chỉ một bậc: khách gốc mà sổ khách ghi là đang trỏ tới khách khác (`sandbox_of`, dữ liệu hỏng) thì
+/// không tạo sandbox từ nó được — không bao giờ thành vòng.
+#[tokio::test]
+async fn khach_goc_tro_toi_khach_khac_thi_khong_tao_sandbox() {
+    use autoxide_kernel::unstable::db::SqlQueries as _;
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .tenant("acme")
+            .tenant("other")
+            .user_in("acme", "owner", 1, &["kernel.sandboxes.manage"])
+            .build()
+            .await
+            .unwrap();
+        let acme = app.tenant("acme").await.unwrap();
+        let other = app.tenant("other").await.unwrap();
+        let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        write
+            .sql("UPDATE kernel_tenants SET sandbox_of = :origin WHERE id = :id")
+            .bind("origin", other.id().as_uuid())
+            .bind("id", acme.id().as_uuid())
+            .execute()
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+        let (status, refused) = create(&app, &acme, "owner", Uuid::now_v7()).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+        assert_eq!(refused["code"], "tenancy.sandbox_nested", "{refused}");
+    })
+    .await
+    .unwrap();
+}

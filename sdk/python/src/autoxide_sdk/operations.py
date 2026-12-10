@@ -3718,8 +3718,8 @@ class Operations:
         Requires `kernel.tenants.delete` and an account of the platform tenant. Cannot be undone. The
         tenant must be suspended first (`PATCH /tenants/{id}` with `status: suspended`); export its data
         before if it is wanted (`POST /tenants/{id}/exports`). Every row of the tenant in its database
-        and every file of it is deleted, except the tables modules must keep (accounting records); its
-        domains are released. The tenant stays listed with status `deleted`, and every request to it
+        and every file of it is deleted, except the tables modules must keep (accounting records); the
+        copies earlier moves left at other placements are deleted too; its domains are released. The tenant stays listed with status `deleted`, and every request to it
         answers `404 tenant_not_found`.
 
         An AI agent's call waits for a person's approval (202, see `x-approval`).
@@ -4796,7 +4796,9 @@ class Operations:
 
         Requires `kernel.tenants.manage` and an account of the platform tenant. A suspended tenant
         answers every request with `403 tenant_suspended` (other servers see the change within
-        `AUTOXIDE_TENANCY_CACHE_SECONDS`). The platform tenant cannot be suspended.
+        `AUTOXIDE_TENANCY_CACHE_SECONDS`). The platform tenant cannot be suspended. A deleted or merged
+        tenant cannot be changed (final status); only an `active` or `suspended` tenant changes status by
+        hand (a provisioning tenant can only be suspended).
         """
         return cast(
             'Tenant',
