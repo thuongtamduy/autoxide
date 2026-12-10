@@ -527,6 +527,19 @@ async fn mcp_tao_va_xem_luot_nhap_cung_service() {
         let errors =
             mcp.call_tool(tool("kernel.list_import_errors", json!({"id": id}))).await.unwrap();
         assert!(errors.structured_content.unwrap()["pagination"].is_object());
+        // Huỷ qua MCP một lượt chưa chạy: không ghi gì.
+        let queued = mcp
+            .call_tool(tool(
+                "kernel.create_import",
+                json!({"importer": "lab.items", "content": "name\nkhong-ghi\n"}),
+            ))
+            .await
+            .unwrap();
+        let queued = queued.structured_content.unwrap()["data"]["id"].as_str().unwrap().to_owned();
+        let cancelled =
+            mcp.call_tool(tool("kernel.cancel_import", json!({"id": queued}))).await.unwrap();
+        assert_eq!(cancelled.structured_content.unwrap()["data"]["status"], "cancelled");
+        drain(&app).await;
         mcp.cancel().await.unwrap();
 
         let guest = app.mcp("guest").await.unwrap();
