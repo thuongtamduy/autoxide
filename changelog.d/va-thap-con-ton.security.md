@@ -9,6 +9,8 @@
   the write, that the caller's session is still live.
 - Module `auth`: the plan feature `auth.api_keys` is checked when a key is created, approved and used: when the
   tenant's plan drops it, keys answer `403 feature_not_enabled` until the feature is back.
+- Module `auth`: creating a SCIM group mapping and approving a SCIM group member need the plan feature `auth.scim`,
+  like SCIM tokens; removing a mapping and listing do not.
 - Module `auth`: a two-step sign-in starts only while what the user just proved (password, sign-in link, outside
   provider link) still holds; disabling an account also ends its pending two-step sign-ins.
 - Module `files`: `HEAD` on a file's content and on a download address answers with the headers only, without
