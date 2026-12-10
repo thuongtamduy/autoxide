@@ -2731,6 +2731,31 @@
         ],
         "type": "object"
       },
+      "CreateShareLinkRequest": {
+        "additionalProperties": false,
+        "description": "A public share link to create.",
+        "properties": {
+          "expires_at": {
+            "description": "When the link stops working: in the future, and at most `AUTOXIDE_FILES_SHARE_LINK_MAX_DAYS` days (30 by\ndefault) from now.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "max_downloads": {
+            "description": "How many downloads the link allows (1 to 1000000); absent: any number until it expires. With a limit, every\nrequest counts as one download of the whole file (`Range` is not honoured).",
+            "example": 5,
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "expires_at"
+        ],
+        "type": "object"
+      },
       "CreateUnitRequest": {
         "additionalProperties": false,
         "description": "A new unit.",
@@ -4696,6 +4721,35 @@
               "status",
               "attempts",
               "created_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "Data_DownloadUrlResponse": {
+        "description": "Envelope of a single result.",
+        "properties": {
+          "data": {
+            "description": "An address to download a file from without signing in, for a short time.",
+            "properties": {
+              "expires_at": {
+                "description": "The URL stops working at this time; ask for a fresh one.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "url": {
+                "description": "Send `GET` to this URL (with a `Range` header if you want part of the file) before `expires_at`. A signed URL\nof the storage, or of this API; it may be relative to this API (it starts with `/api/v1/`) when the server has\nno public URL set: then send it to the address you call.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              }
+            },
+            "required": [
+              "url",
+              "expires_at"
             ],
             "type": "object"
           }
@@ -8471,6 +8525,95 @@
         ],
         "type": "object"
       },
+      "Data_ShareLinkResponse": {
+        "description": "Envelope of a single result.",
+        "properties": {
+          "data": {
+            "description": "A public share link of a file.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "created_by": {
+                "description": "The user who created the link.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "downloads": {
+                "description": "Downloads served so far.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "expires_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "file_id": {
+                "description": "The shared file.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "last_download_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "max_downloads": {
+                "description": "Most downloads the link allows; absent: no limit.",
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "revoked_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "description": "`active`, `expired`, `used_up` (no downloads left) or `revoked` (by hand, or because the file was moved to\nthe trash or quarantined).",
+                "example": "active",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "url": {
+                "description": "The link to hand out: whoever has it downloads the file without signing in. Only in the answer that creates\nthe link (the server keeps only a hash of it); it may be relative to this API (it starts with `/api/v1/`) when\nthe server has no public URL set.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
+              }
+            },
+            "required": [
+              "id",
+              "file_id",
+              "status",
+              "expires_at",
+              "downloads",
+              "created_by",
+              "created_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
       "Data_StartResponse": {
         "description": "Envelope of a single result.",
         "properties": {
@@ -9024,6 +9167,13 @@
           "data": {
             "description": "What deleting a tenant removed.",
             "properties": {
+              "copies": {
+                "description": "Copies of the tenant's data deleted at other placements (left by earlier moves); not counted in\n`rows` and `files`.",
+                "items": {
+                  "$ref": "#/components/schemas/TenantErasedCopy"
+                },
+                "type": "array"
+              },
               "files": {
                 "description": "Files deleted.",
                 "format": "int64",
@@ -9066,7 +9216,8 @@
               "tables",
               "rows",
               "files",
-              "retained_tables"
+              "retained_tables",
+              "copies"
             ],
             "type": "object"
           }
@@ -9231,6 +9382,7 @@
                 "type": "string"
               },
               "keep_source": {
+                "description": "The tenant's data is kept at `from` after the move; becomes `false` once that copy is\ndeleted (`purge`, or a later move away from `from`).",
                 "type": "boolean"
               },
               "rows": {
@@ -10979,6 +11131,26 @@
           "status",
           "attempts",
           "created_at"
+        ],
+        "type": "object"
+      },
+      "DownloadUrlResponse": {
+        "description": "An address to download a file from without signing in, for a short time.",
+        "properties": {
+          "expires_at": {
+            "description": "The URL stops working at this time; ask for a fresh one.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "url": {
+            "description": "Send `GET` to this URL (with a `Range` header if you want part of the file) before `expires_at`. A signed URL\nof the storage, or of this API; it may be relative to this API (it starts with `/api/v1/`) when the server has\nno public URL set: then send it to the address you call.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "url",
+          "expires_at"
         ],
         "type": "object"
       },
@@ -21975,6 +22147,103 @@
         ],
         "type": "object"
       },
+      "Page_ShareLinkResponse": {
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "description": "A public share link of a file.",
+              "properties": {
+                "created_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "created_by": {
+                  "description": "The user who created the link.",
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "downloads": {
+                  "description": "Downloads served so far.",
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "expires_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "file_id": {
+                  "description": "The shared file.",
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "id": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "last_download_at": {
+                  "format": "date-time",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "max_downloads": {
+                  "description": "Most downloads the link allows; absent: no limit.",
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "revoked_at": {
+                  "format": "date-time",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "status": {
+                  "description": "`active`, `expired`, `used_up` (no downloads left) or `revoked` (by hand, or because the file was moved to\nthe trash or quarantined).",
+                  "example": "active",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "url": {
+                  "description": "The link to hand out: whoever has it downloads the file without signing in. Only in the answer that creates\nthe link (the server keeps only a hash of it); it may be relative to this API (it starts with `/api/v1/`) when\nthe server has no public URL set.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                }
+              },
+              "required": [
+                "id",
+                "file_id",
+                "status",
+                "expires_at",
+                "downloads",
+                "created_by",
+                "created_at"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
       "Page_SupportGrantResponse": {
         "description": "One page of a list.",
         "properties": {
@@ -23071,6 +23340,79 @@
                 "mfa_enabled",
                 "created_at",
                 "updated_at"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "Page_VariantResponse": {
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "description": "A thumbnail of an image file.",
+              "properties": {
+                "bytes": {
+                  "description": "Size of the thumbnail in bytes.",
+                  "example": 18342,
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "content_type": {
+                  "description": "`image/jpeg`, or `image/webp` for an image with transparency.",
+                  "example": "image/jpeg",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "created_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "height": {
+                  "example": 171,
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "sha256": {
+                  "description": "SHA-256 of the thumbnail, as 64 hex digits.",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "size": {
+                  "description": "The size asked for: the longest side, in pixels. Download it with\n`GET /api/v1/files/{id}/content?variant=<size>`.",
+                  "example": 256,
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "width": {
+                  "example": 256,
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "size",
+                "content_type",
+                "width",
+                "height",
+                "bytes",
+                "sha256",
+                "created_at"
               ],
               "type": "object"
             },
@@ -26411,6 +26753,86 @@
         ],
         "type": "object"
       },
+      "ShareLinkResponse": {
+        "description": "A public share link of a file.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "created_by": {
+            "description": "The user who created the link.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "downloads": {
+            "description": "Downloads served so far.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "file_id": {
+            "description": "The shared file.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "last_download_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "max_downloads": {
+            "description": "Most downloads the link allows; absent: no limit.",
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "revoked_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "description": "`active`, `expired`, `used_up` (no downloads left) or `revoked` (by hand, or because the file was moved to\nthe trash or quarantined).",
+            "example": "active",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "url": {
+            "description": "The link to hand out: whoever has it downloads the file without signing in. Only in the answer that creates\nthe link (the server keeps only a hash of it); it may be relative to this API (it starts with `/api/v1/`) when\nthe server has no public URL set.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "id",
+          "file_id",
+          "status",
+          "expires_at",
+          "downloads",
+          "created_by",
+          "created_at"
+        ],
+        "type": "object"
+      },
       "StartPasskeyRegistrationRequest": {
         "additionalProperties": false,
         "description": "Proof that you are the account owner.",
@@ -27289,9 +27711,45 @@
         ],
         "type": "object"
       },
+      "TenantErasedCopy": {
+        "description": "A copy of the tenant's data deleted at a placement other than its own (left by a move with `keep_source`, or\nby an aborted move).",
+        "properties": {
+          "files": {
+            "description": "Files deleted from the placement's own file storage.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "placement": {
+            "description": "Name of the placement that kept the copy.",
+            "example": "old-db",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "rows": {
+            "description": "Rows deleted there.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "placement",
+          "rows",
+          "files"
+        ],
+        "type": "object"
+      },
       "TenantErasure": {
         "description": "What deleting a tenant removed.",
         "properties": {
+          "copies": {
+            "description": "Copies of the tenant's data deleted at other placements (left by earlier moves); not counted in\n`rows` and `files`.",
+            "items": {
+              "$ref": "#/components/schemas/TenantErasedCopy"
+            },
+            "type": "array"
+          },
           "files": {
             "description": "Files deleted.",
             "format": "int64",
@@ -27334,7 +27792,8 @@
           "tables",
           "rows",
           "files",
-          "retained_tables"
+          "retained_tables",
+          "copies"
         ],
         "type": "object"
       },
@@ -27525,6 +27984,7 @@
             "type": "string"
           },
           "keep_source": {
+            "description": "The tenant's data is kept at `from` after the move; becomes `false` once that copy is\ndeleted (`purge`, or a later move away from `from`).",
             "type": "boolean"
           },
           "rows": {
@@ -29023,6 +29483,62 @@
         },
         "required": [
           "role_ids"
+        ],
+        "type": "object"
+      },
+      "VariantResponse": {
+        "description": "A thumbnail of an image file.",
+        "properties": {
+          "bytes": {
+            "description": "Size of the thumbnail in bytes.",
+            "example": 18342,
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "content_type": {
+            "description": "`image/jpeg`, or `image/webp` for an image with transparency.",
+            "example": "image/jpeg",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "height": {
+            "example": 171,
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sha256": {
+            "description": "SHA-256 of the thumbnail, as 64 hex digits.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "size": {
+            "description": "The size asked for: the longest side, in pixels. Download it with\n`GET /api/v1/files/{id}/content?variant=<size>`.",
+            "example": 256,
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "width": {
+            "example": 256,
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "size",
+          "content_type",
+          "width",
+          "height",
+          "bytes",
+          "sha256",
+          "created_at"
         ],
         "type": "object"
       },
@@ -49311,6 +49827,128 @@
         ]
       }
     },
+    "/api/v1/files/shared/{token}": {
+      "get": {
+        "description": "No sign-in: the link is the permission. Answers like `GET /api/v1/files/{id}/content` (`Range` too, unless the\nlink limits its downloads). Each answer that sends content counts as one download and is recorded in the audit\nlog.",
+        "operationId": "files_download_shared_file",
+        "parameters": [
+          {
+            "description": "The token at the end of the share link.",
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "items": {
+                    "format": "int32",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "The content, with the file's own `Content-Type`."
+          },
+          "206": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "items": {
+                    "format": "int32",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "The part asked for with `Range`, described by `Content-Range`."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The tenant is read-only; code `tenant_read_only`."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such link; code `files.share_link_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The file is not cleared by the virus scan: `files.scan_pending`, `files.infected` or `files.scan_failed`."
+          },
+          "410": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The link no longer works: `files.share_link_revoked`, `files.share_link_expired` or `files.share_link_used_up`."
+          },
+          "416": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The range is outside the content; code `files.range_not_satisfiable`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "summary": "Download a shared file.",
+        "tags": [
+          "files"
+        ],
+        "x-public": true
+      }
+    },
     "/api/v1/files/trash": {
       "get": {
         "description": "Your deleted files (with `files.manage`: everyone's), most recently uploaded first unless\n`order=asc`. Each item tells when the daily purge deletes it for good, content included\n(`trash.purge_after`). Trashed files still count against the storage quota until then.\nRequires `files.upload` or `files.manage`.",
@@ -50528,7 +51166,7 @@
     },
     "/api/v1/files/{id}/content": {
       "get": {
-        "description": "Requires `files.upload` for your own files, `files.manage` for anyone's. The\nresponse carries the file's `Content-Type`, its size as `Content-Length`, and its\nname in `Content-Disposition` (always `attachment`). When the server scans uploads for\nviruses, only files whose `scan_status` is `clean` (or `unscanned`) can be downloaded.",
+        "description": "Requires `files.upload` for your own files, `files.manage` for anyone's. The response carries the file's\n`Content-Type`, its size as `Content-Length`, and its name in `Content-Disposition` (always `attachment`). Ask for\npart of it with a `Range: bytes=start-end` header (one range; `If-Range` supported): the answer is `206` with\n`Content-Range`. `variant` gives a thumbnail of an image instead. When the server scans uploads for viruses, only\nfiles whose `scan_status` is `clean` (or `unscanned`) can be downloaded. To download without this API in between\n(straight from S3-compatible storage), get an address with `GET /api/v1/files/{id}/download-url`.",
         "operationId": "files_download_file",
         "parameters": [
           {
@@ -50538,6 +51176,172 @@
             "required": true,
             "schema": {
               "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "A thumbnail of an image instead of the file itself: its size (longest side in pixels), one of those listed by\n`GET /api/v1/files/{id}/variants`.",
+            "example": 256,
+            "in": "query",
+            "name": "variant",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "items": {
+                    "format": "int32",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "The content, with the file's own `Content-Type`."
+          },
+          "206": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "items": {
+                    "format": "int32",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "The part asked for with `Range`, described by `Content-Range`."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `files.upload`; code `permission_denied`."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No file with this id that you may see (code `files.file_not_found`), or no thumbnail of this size (code `files.variant_not_found`)."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The file is not cleared by the virus scan: `files.scan_pending` (being scanned, try again shortly), `files.infected` (quarantined) or `files.scan_failed`."
+          },
+          "416": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The range is outside the content; code `files.range_not_satisfiable`, `Content-Range: bytes */<size>`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Download the content of a file.",
+        "tags": [
+          "files"
+        ],
+        "x-permissions": [
+          "files.upload",
+          "files.manage"
+        ]
+      }
+    },
+    "/api/v1/files/{id}/download": {
+      "get": {
+        "description": "No sign-in: the `token` in the address is the permission, like a presigned S3 URL. Only addresses given by\n`GET /api/v1/files/{id}/download-url` lead here (when files are kept on disk); send the URL exactly as given. Takes\n`Range` (`206`) like `GET /api/v1/files/{id}/content`.",
+        "operationId": "files_download_file_by_link",
+        "parameters": [
+          {
+            "description": "Id of the file.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The thumbnail size the address is for, as given in the address.",
+            "in": "query",
+            "name": "variant",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The token that came with the address; send the URL exactly as given.",
+            "in": "query",
+            "name": "token",
+            "required": true,
+            "schema": {
               "type": "string"
             }
           },
@@ -50570,6 +51374,126 @@
             },
             "description": "The content, with the file's own `Content-Type`."
           },
+          "206": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "items": {
+                    "format": "int32",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "The part asked for with `Range`, described by `Content-Range`."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The address is wrong (code `files.download_link_invalid`) or expired (code `files.download_link_expired`): get a fresh one."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The file was deleted (code `files.file_not_found`) or the thumbnail is gone (code `files.variant_not_found`)."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The file is not cleared by the virus scan: `files.scan_pending`, `files.infected` or `files.scan_failed`."
+          },
+          "416": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The range is outside the content; code `files.range_not_satisfiable`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "summary": "Download a file through a download address.",
+        "tags": [
+          "files"
+        ],
+        "x-public": true
+      }
+    },
+    "/api/v1/files/{id}/download-url": {
+      "get": {
+        "description": "Requires `files.upload` for your own files, `files.manage` for anyone's. The address works for a short time\n(`AUTOXIDE_FILES_DOWNLOAD_LINK_SECONDS`, 5 minutes by default) for whoever holds it: use it for a browser download,\nan `<img>` or a video player. Where files are kept on S3-compatible storage it is a signed URL of the storage (the\ndownload does not go through this API); on disk it leads to `GET /api/v1/files/{id}/download`. Either way it takes\n`Range` and answers with the file's type and name as `attachment`. `variant` gives the address of a thumbnail.",
+        "operationId": "files_get_download_url",
+        "parameters": [
+          {
+            "description": "Id of the file.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "A thumbnail of an image instead of the file itself: its size (longest side in pixels), one of those listed by\n`GET /api/v1/files/{id}/variants`.",
+            "example": 256,
+            "in": "query",
+            "name": "variant",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_DownloadUrlResponse"
+                }
+              }
+            },
+            "description": "The address."
+          },
           "401": {
             "content": {
               "application/problem+json": {
@@ -50598,7 +51522,7 @@
                 }
               }
             },
-            "description": "No file with this id that you may see; code `files.file_not_found`."
+            "description": "No file with this id that you may see (code `files.file_not_found`), or no thumbnail of this size (code `files.variant_not_found`)."
           },
           "409": {
             "content": {
@@ -50608,7 +51532,7 @@
                 }
               }
             },
-            "description": "The file is not cleared by the virus scan: `files.scan_pending` (being scanned, try again shortly), `files.infected` (quarantined) or `files.scan_failed`."
+            "description": "The file is not cleared by the virus scan: `files.scan_pending`, `files.infected` or `files.scan_failed`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -50625,7 +51549,7 @@
             "apiKey": []
           }
         ],
-        "summary": "Download the content of a file.",
+        "summary": "Get an address to download a file from without signing in.",
         "tags": [
           "files"
         ],
@@ -50862,6 +51786,558 @@
           "files"
         ],
         "x-permissions": [
+          "files.manage"
+        ]
+      }
+    },
+    "/api/v1/files/{id}/share-links": {
+      "get": {
+        "description": "Anyone who may see the file (`files.upload` for your own, `files.manage` for anyone's) sees its links, dead ones\ntoo, newest first unless `order=asc`. The links themselves (`url`) are never shown again.",
+        "operationId": "files_list_share_links",
+        "parameters": [
+          {
+            "description": "Id of the file.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "example": 50,
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page. Treat the value as opaque.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "default": "desc",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.",
+            "example": true,
+            "in": "query",
+            "name": "count",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_ShareLinkResponse"
+                }
+              }
+            },
+            "description": "One page of links."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `files.upload`; code `permission_denied`."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No file with this id that you may see; code `files.file_not_found`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A paging parameter is invalid; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "List the share links of a file.",
+        "tags": [
+          "files"
+        ],
+        "x-permissions": [
+          "files.upload",
+          "files.manage"
+        ]
+      },
+      "post": {
+        "description": "Requires `files.share`, and seeing the file (`files.upload` for your own, `files.manage` for anyone's). The link\nlets anyone download the file without signing in, until `expires_at` (required), until `max_downloads` is reached,\nor until it is revoked; moving the file to the trash or a virus found in it revokes its links too. The answer\nholds the link (`url`) once: keep it. Only files cleared by the virus scan can be shared. Creating, revoking and\nevery download are recorded in the audit log.",
+        "operationId": "files_create_share_link",
+        "parameters": [
+          {
+            "description": "Id of the file.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateShareLinkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_ShareLinkResponse"
+                }
+              }
+            },
+            "description": "The link, with its `url`. `Location` is the file's list of links.",
+            "headers": {
+              "Location": {
+                "description": "Where the new record is, e.g. `/api/v1/auth/users/<id>`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `files.share` or `files.upload`; code `permission_denied`."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No file with this id that you may see; code `files.file_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The file is not cleared by the virus scan: `files.scan_pending`, `files.infected` or `files.scan_failed`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`expires_at` is in the past or too far away, or `max_downloads` is out of range; see `errors` (all problems at once)."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Share a file with a public link.",
+        "tags": [
+          "files"
+        ],
+        "x-permissions": [
+          "files.share"
+        ]
+      }
+    },
+    "/api/v1/files/{id}/share-links/{link_id}": {
+      "delete": {
+        "description": "The link stops working at once. Anyone who may see the file (`files.upload` for your own, `files.manage` for\nanyone's) can revoke its links. Revoking a dead link changes nothing.",
+        "operationId": "files_revoke_share_link",
+        "parameters": [
+          {
+            "description": "Id of the file.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Id of the link.",
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Revoked."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `files.upload`; code `permission_denied`."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No file with this id that you may see (code `files.file_not_found`), or it has no such link (code `files.share_link_not_found`)."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Revoke a share link.",
+        "tags": [
+          "files"
+        ],
+        "x-permissions": [
+          "files.upload",
+          "files.manage"
+        ]
+      }
+    },
+    "/api/v1/files/{id}/variants": {
+      "get": {
+        "description": "Requires `files.upload` for your own files, `files.manage` for anyone's. Thumbnails are made in the background once\nan image (JPEG, PNG, WebP, still GIF) can be downloaded, in the sizes the server is set up for\n(`AUTOXIDE_FILES_THUMBNAIL_SIZES`), never larger than the image; an image that cannot be read, is too large or is\nanimated gets none. Smallest first unless `order=desc`. They count against the storage quota.",
+        "operationId": "files_list_file_variants",
+        "parameters": [
+          {
+            "description": "Id of the file.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "example": 50,
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page. Treat the value as opaque.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "default": "asc",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.",
+            "example": true,
+            "in": "query",
+            "name": "count",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_VariantResponse"
+                }
+              }
+            },
+            "description": "One page of thumbnails, by size."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `files.upload`; code `permission_denied`."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No file with this id that you may see; code `files.file_not_found`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A paging parameter is invalid; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "List the thumbnails of an image file.",
+        "tags": [
+          "files"
+        ],
+        "x-permissions": [
+          "files.upload",
           "files.manage"
         ]
       }
@@ -57073,6 +58549,16 @@
             },
             "description": "No such sandbox of your tenant; code `tenancy.sandbox_not_found`."
           },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The sandbox is still being set up (`tenant_erase_provisioning`; the setup stops, delete again in a moment), it is being moved, split or merged (`tenant_erase_moving`, `tenant_moving`), or another deletion of it is running (`tenant_not_suspended`)."
+          },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
           },
@@ -59098,7 +60584,7 @@
         ]
       },
       "patch": {
-        "description": "Requires `kernel.tenants.manage` and an account of the platform tenant. A suspended tenant\nanswers every request with `403 tenant_suspended` (other servers see the change within\n`AUTOXIDE_TENANCY_CACHE_SECONDS`). The platform tenant cannot be suspended.",
+        "description": "Requires `kernel.tenants.manage` and an account of the platform tenant. A suspended tenant\nanswers every request with `403 tenant_suspended` (other servers see the change within\n`AUTOXIDE_TENANCY_CACHE_SECONDS`). The platform tenant cannot be suspended. A deleted or merged\ntenant cannot be changed (final status); only an `active` or `suspended` tenant changes status by\nhand (a provisioning tenant becomes active only once provisioned, or can be deleted as it is).",
         "operationId": "kernel_update_tenant",
         "parameters": [
           {
@@ -59207,6 +60693,16 @@
             },
             "description": "No such tenant; code `tenant_not_found`."
           },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The tenant cannot change now: it is being moved (`tenant_moving`); it is deleted or merged into another tenant, a final status (`tenant_status_final`); or its status is driven by provisioning or a split / merge (`tenant_status_locked`)."
+          },
           "412": {
             "content": {
               "application/problem+json": {
@@ -59253,7 +60749,7 @@
     },
     "/api/v1/kernel/tenants/{id}/erase": {
       "post": {
-        "description": "Requires `kernel.tenants.delete` and an account of the platform tenant. Cannot be undone. The\ntenant must be suspended first (`PATCH /tenants/{id}` with `status: suspended`); export its data\nbefore if it is wanted (`POST /tenants/{id}/exports`). Every row of the tenant in its database\nand every file of it is deleted, except the tables modules must keep (accounting records); its\ndomains are released. The tenant stays listed with status `deleted`, and every request to it\nanswers `404 tenant_not_found`.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
+        "description": "Requires `kernel.tenants.delete` and an account of the platform tenant. Cannot be undone. The\ntenant must be suspended first (`PATCH /tenants/{id}` with `status: suspended`; a tenant merged\ninto another or never provisioned can be deleted as it is); export its data\nbefore if it is wanted (`POST /tenants/{id}/exports`). Every row of the tenant in its database\nand every file of it is deleted, except the tables modules must keep (accounting records); the\ncopies earlier moves left at other placements are deleted too; its domains are released. The tenant stays listed with status `deleted`, and every request to it\nanswers `404 tenant_not_found`.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
         "operationId": "kernel_erase_tenant",
         "parameters": [
           {
@@ -59360,7 +60856,7 @@
                 }
               }
             },
-            "description": "The tenant is not suspended; code `tenant_not_suspended`."
+            "description": "The tenant is not suspended (`tenant_not_suspended`), a move or split / merge of it is unfinished (`tenant_erase_moving`: finish or abort it first), or the tenant is still being set up (`tenant_erase_provisioning`: a sandbox's setup job is running, or a provisioning stamped the tenant less than 10 minutes ago; delete again later), or it was just moved (`tenant_moving`)."
           },
           "422": {
             "content": {
@@ -59383,7 +60879,7 @@
                 }
               }
             },
-            "description": "A module could not delete what it keeps outside the tenant's database first (e.g. `conversations.voice_provider_unavailable`: call recordings still held by a voice provider whose connector is off); nothing was deleted, the tenant stays suspended: fix the cause and call again."
+            "description": "A placement that keeps a copy of the tenant's data (left by a move) cannot be reached (`tenant_erase_copy_unreachable`), or a module could not delete what it keeps outside the tenant's database first (e.g. `conversations.voice_provider_unavailable`: call recordings still held by a voice provider whose connector is off); nothing was deleted, the tenant stays suspended: fix the cause and call again."
           },
           "default": {
             "$ref": "#/components/responses/Problem"

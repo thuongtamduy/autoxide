@@ -97,6 +97,40 @@ impl PresignedUpload {
     }
 }
 
+/// What a direct download link makes the storage answer with: the media type and the file name, sent as
+/// `Content-Type` and `Content-Disposition: attachment` whatever the object was stored with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct DownloadHeaders {
+    pub content_type: String,
+    /// The full `Content-Disposition` value to answer with.
+    pub content_disposition: String,
+}
+
+impl DownloadHeaders {
+    pub fn new(content_type: impl Into<String>, content_disposition: impl Into<String>) -> Self {
+        DownloadHeaders {
+            content_type: content_type.into(),
+            content_disposition: content_disposition.into(),
+        }
+    }
+}
+
+/// Direct download link to the storage: the client sends `GET` to `url` (a `Range` header included if it wants a
+/// part) before `expires_at`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct PresignedDownload {
+    pub url: String,
+    pub expires_at: Timestamp,
+}
+
+impl PresignedDownload {
+    pub fn new(url: impl Into<String>, expires_at: Timestamp) -> Self {
+        PresignedDownload { url: url.into(), expires_at }
+    }
+}
+
 /// Information about a stored file, without reading its content.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -231,6 +265,21 @@ pub trait Storage: Send + Sync {
         ttl: std::time::Duration,
     ) -> Result<Option<PresignedUpload>, Error> {
         let _ = (key, constraints, ttl);
+        Ok(None)
+    }
+
+    /// Link for the client to download the file at `key` directly from the storage, expiring after `ttl`, answered
+    /// with `headers`. `None`: the storage cannot issue a link (disk) — the module that serves the file gives the
+    /// client a link of its own instead.
+    ///
+    /// The default implementation returns `None`; storages such as S3 override it.
+    async fn presign_download(
+        &self,
+        key: &str,
+        headers: &DownloadHeaders,
+        ttl: std::time::Duration,
+    ) -> Result<Option<PresignedDownload>, Error> {
+        let _ = (key, headers, ttl);
         Ok(None)
     }
 
@@ -443,6 +492,15 @@ impl Storage for TenantStorage {
         ttl: std::time::Duration,
     ) -> Result<Option<PresignedUpload>, Error> {
         self.inner.presign_upload(&self.key(key)?, constraints, ttl).await
+    }
+
+    async fn presign_download(
+        &self,
+        key: &str,
+        headers: &DownloadHeaders,
+        ttl: std::time::Duration,
+    ) -> Result<Option<PresignedDownload>, Error> {
+        self.inner.presign_download(&self.key(key)?, headers, ttl).await
     }
 
     async fn create_multipart_upload(

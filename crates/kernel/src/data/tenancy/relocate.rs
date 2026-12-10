@@ -53,6 +53,7 @@ pub(crate) use kernel_tables::kernel_relocation;
 pub(crate) use policy::Policies;
 pub(crate) use run::Wiring;
 pub use run::{RelocationInput, TenantRelocations};
+pub(crate) use store::UNFINISHED as RELOCATION_UNFINISHED;
 pub use stray::StrayUnit;
 
 /// Splits / merges tenants (platform staff only).

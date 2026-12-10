@@ -158,6 +158,28 @@ pub(crate) fn tenant_moving() -> Error {
     )
 }
 
+/// The tenant is deleted for good or merged into another tenant: nothing about it changes any more.
+pub(crate) fn tenant_status_final(status: &str) -> Error {
+    Error::conflict(
+        "tenant_status_final",
+        "The tenant is `{status}`: that status is final (its data is deleted or now belongs to another \
+         tenant), so the tenant cannot be changed or reopened. Create a new tenant instead.",
+    )
+    .with_param("status", status)
+}
+
+/// The tenant's status is driven by a process (provisioning, a split / merge) and cannot be set by hand.
+pub(crate) fn tenant_status_locked(status: &str, wanted: &str) -> Error {
+    Error::conflict(
+        "tenant_status_locked",
+        "The tenant is `{status}` and cannot be set to `{wanted}` by hand: a provisioning tenant becomes \
+         active only once provisioned (`autoxide tenant provision <tenant>`), or can be deleted as it is; a \
+         tenant in maintenance returns to `active` when its split / merge finishes or fails.",
+    )
+    .with_param("status", status)
+    .with_param("wanted", wanted)
+}
+
 pub(crate) fn tenant_move_platform() -> Error {
     Error::conflict(
         "tenant_move_platform",

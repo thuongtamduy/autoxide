@@ -124,16 +124,21 @@ Tool của phiên bản này, theo module (`docs/mcp-tools.json` có đủ schem
 | `auth.whoami` | — | read-only |
 | `files.cancel_upload` | `files.upload` or `files.manage` | destructive |
 | `files.complete_upload` | `files.upload` or `files.manage` | writes |
+| `files.create_share_link` | `files.share` | writes |
 | `files.delete_file` | `files.upload` or `files.manage` | writes |
+| `files.get_download_url` | `files.upload` or `files.manage` | read-only |
 | `files.get_file` | `files.upload` or `files.manage` | read-only |
 | `files.get_upload` | `files.upload` or `files.manage` | read-only |
+| `files.list_file_variants` | `files.upload` or `files.manage` | read-only |
 | `files.list_files` | `files.upload` | read-only |
 | `files.list_quarantined_files` | `files.manage` | read-only |
+| `files.list_share_links` | `files.upload` or `files.manage` | read-only |
 | `files.list_trashed_files` | `files.upload` or `files.manage` | read-only |
 | `files.list_upload_parts` | `files.upload` or `files.manage` | read-only |
 | `files.purge_file` | `files.upload` or `files.manage` | destructive |
 | `files.read_file` | `files.upload` or `files.manage` | read-only |
 | `files.restore_file` | `files.upload` or `files.manage` | writes |
+| `files.revoke_share_link` | `files.upload` or `files.manage` | writes |
 | `files.scan_file` | `files.manage` | writes |
 | `files.start_upload` | `files.upload` | writes |
 | `kernel.add_domain` | `kernel.domains.manage` | writes |

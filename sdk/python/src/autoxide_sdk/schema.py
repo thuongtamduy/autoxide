@@ -1258,6 +1258,18 @@ class CreateScimTokenRequest(TypedDict):
     name: str
 
 
+class CreateShareLinkRequest(TypedDict):
+    """A public share link to create."""
+
+    #: When the link stops working: in the future, and at most `AUTOXIDE_FILES_SHARE_LINK_MAX_DAYS` days (30 by
+    #: default) from now.
+    expires_at: str
+
+    #: How many downloads the link allows (1 to 1000000); absent: any number until it expires. With a limit, every
+    #: request counts as one download of the whole file (`Range` is not honoured).
+    max_downloads: NotRequired[int | None]
+
+
 class CreateUnitRequest(TypedDict):
     """A new unit."""
 
@@ -1701,6 +1713,13 @@ class Data_DeliveryResponse(TypedDict):
 
     #: One attempt to deliver one event to one endpoint, with its retries.
     data: DeliveryResponse
+
+
+class Data_DownloadUrlResponse(TypedDict):
+    """Envelope of a single result."""
+
+    #: An address to download a file from without signing in, for a short time.
+    data: DownloadUrlResponse
 
 
 class Data_EndUserResponse(TypedDict):
@@ -2150,6 +2169,13 @@ class Data_Share(TypedDict):
     data: Share
 
 
+class Data_ShareLinkResponse(TypedDict):
+    """Envelope of a single result."""
+
+    #: A public share link of a file.
+    data: ShareLinkResponse
+
+
 class Data_StartResponse(TypedDict):
     """Envelope of a single result."""
 
@@ -2530,6 +2556,18 @@ class DeliveryResponse(TypedDict):
     #: (in a sandbox, to a URL not listed in `kernel.sandbox.webhook_urls`: kept in the sandbox
     #: message box, not sent).
     status: str
+
+
+class DownloadUrlResponse(TypedDict):
+    """An address to download a file from without signing in, for a short time."""
+
+    #: The URL stops working at this time; ask for a fresh one.
+    expires_at: str
+
+    #: Send `GET` to this URL (with a `Range` header if you want part of the file) before `expires_at`. A signed URL
+    #: of the storage, or of this API; it may be relative to this API (it starts with `/api/v1/`) when the server has
+    #: no public URL set: then send it to the address you call.
+    url: str
 
 
 class EmailChangeReport(TypedDict):
@@ -5208,6 +5246,10 @@ Page_ShareKindInfo: TypeAlias = 'Page[ShareKindInfo]'
 
 
 # One page of a list.
+Page_ShareLinkResponse: TypeAlias = 'Page[ShareLinkResponse]'
+
+
+# One page of a list.
 Page_SupportGrantResponse: TypeAlias = 'Page[SupportGrantResponse]'
 
 
@@ -5261,6 +5303,10 @@ Page_UserFlag: TypeAlias = 'Page[UserFlag]'
 
 # One page of a list.
 Page_UserResponse: TypeAlias = 'Page[UserResponse]'
+
+
+# One page of a list.
+Page_VariantResponse: TypeAlias = 'Page[VariantResponse]'
 
 
 class Pagination(TypedDict):
@@ -6747,6 +6793,41 @@ class ShareKindInfo(TypedDict):
     relations: list[RelationInfo]
 
 
+class ShareLinkResponse(TypedDict):
+    """A public share link of a file."""
+
+    created_at: str
+
+    #: The user who created the link.
+    created_by: str
+
+    #: Downloads served so far.
+    downloads: int
+
+    expires_at: str
+
+    #: The shared file.
+    file_id: str
+
+    id: str
+
+    last_download_at: NotRequired[str | None]
+
+    #: Most downloads the link allows; absent: no limit.
+    max_downloads: NotRequired[int | None]
+
+    revoked_at: NotRequired[str | None]
+
+    #: `active`, `expired`, `used_up` (no downloads left) or `revoked` (by hand, or because the file was moved to
+    #: the trash or quarantined).
+    status: str
+
+    #: The link to hand out: whoever has it downloads the file without signing in. Only in the answer that creates
+    #: the link (the server keeps only a hash of it); it may be relative to this API (it starts with `/api/v1/`) when
+    #: the server has no public URL set.
+    url: NotRequired[str | None]
+
+
 class StartPasskeyRegistrationRequest(TypedDict):
     """Proof that you are the account owner."""
 
@@ -7156,8 +7237,27 @@ class TenantDomainRecord(TypedDict):
     value: str
 
 
+class TenantErasedCopy(TypedDict):
+    """A copy of the tenant's data deleted at a placement other than its own (left by a move with `keep_source`, or
+    by an aborted move).
+    """
+
+    #: Files deleted from the placement's own file storage.
+    files: int
+
+    #: Name of the placement that kept the copy.
+    placement: str
+
+    #: Rows deleted there.
+    rows: int
+
+
 class TenantErasure(TypedDict):
     """What deleting a tenant removed."""
+
+    #: Copies of the tenant's data deleted at other placements (left by earlier moves); not counted in
+    #: `rows` and `files`.
+    copies: list[TenantErasedCopy]
 
     #: Files deleted.
     files: int
@@ -7257,6 +7357,8 @@ TenantMove = TypedDict(
         #: or aborted.
         'gave_up': 'bool',
         'id': 'str',
+        #: The tenant's data is kept at `from` after the move; becomes `false` once that copy is
+        #: deleted (`purge`, or a later move away from `from`).
         'keep_source': 'bool',
         #: Sum of `tables[].rows`.
         'rows': 'int',
@@ -7878,6 +7980,29 @@ class UserRolesRequest(TypedDict):
 
     #: Ids of the roles. Replaces every role the user had; `[]` removes all.
     role_ids: list[str]
+
+
+class VariantResponse(TypedDict):
+    """A thumbnail of an image file."""
+
+    #: Size of the thumbnail in bytes.
+    bytes: int
+
+    #: `image/jpeg`, or `image/webp` for an image with transparency.
+    content_type: str
+
+    created_at: str
+
+    height: int
+
+    #: SHA-256 of the thumbnail, as 64 hex digits.
+    sha256: str
+
+    #: The size asked for: the longest side, in pixels. Download it with
+    #: `GET /api/v1/files/{id}/content?variant=<size>`.
+    size: int
+
+    width: int
 
 
 class VerificationConfirmation(TypedDict):

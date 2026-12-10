@@ -208,3 +208,38 @@ async fn liet_ke_theo_trang() {
         }
     }
 }
+
+/// Link tải thẳng: ổ đĩa không cấp (`None`); S3 cấp link `GetObject` ký sẵn trả đúng loại, tên `attachment` và nhận
+/// `Range` (S3 tự xử lý), không cần credential.
+#[tokio::test]
+async fn link_tai_xuong_ky_san() {
+    use autoxide_kernel::unstable::storage::DownloadHeaders;
+    let headers = DownloadHeaders::new("text/plain", "attachment; filename=\"a.txt\"");
+    let ttl = std::time::Duration::from_secs(60);
+    for (name, storage) in backends() {
+        storage.put("files/d", stream(vec![Ok(Bytes::from_static(b"0123456789"))])).await.unwrap();
+        let link = storage.presign_download("files/d", &headers, ttl).await.unwrap();
+        if name == "local" {
+            assert!(link.is_none());
+            continue;
+        }
+        let link = link.unwrap();
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let whole = client.get(&link.url).send().await.unwrap();
+        assert_eq!(whole.status(), reqwest::StatusCode::OK, "{name}");
+        assert_eq!(whole.headers()["content-type"], "text/plain", "{name}");
+        assert_eq!(
+            whole.headers()["content-disposition"],
+            "attachment; filename=\"a.txt\"",
+            "{name}"
+        );
+        assert_eq!(whole.bytes().await.unwrap().as_ref(), b"0123456789");
+        let part = client.get(&link.url).header("range", "bytes=2-4").send().await.unwrap();
+        assert_eq!(part.status(), reqwest::StatusCode::PARTIAL_CONTENT, "{name}");
+        assert_eq!(part.bytes().await.unwrap().as_ref(), b"234");
+        // Hai tham số nằm trong chữ ký (moto không kiểm chữ ký nên không thử đổi chúng ở đây).
+        assert!(link.url.contains("X-Amz-SignedHeaders=host"), "{}", link.url);
+        assert!(link.url.contains("response-content-disposition="), "{}", link.url);
+        storage.delete("files/d").await.unwrap();
+    }
+}

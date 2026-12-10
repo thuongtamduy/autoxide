@@ -479,7 +479,7 @@ impl PlanService {
         };
         self.record(&tx.transaction, actor, tenant_subject(tenant), &event).await?;
         tx.commit().await?;
-        self.cache.forget(tenant);
+        self.forget_with_sandboxes(tenant).await;
         tracing::info!(tenant_id = %tenant, plan = %plan.code, "tenant put on a plan");
         // Đối soát ngay: khách vốn không giới hạn chưa có sổ. Lỗi chỉ ghi log, job định kỳ làm lại.
         if let Err(error) = self.reconcile_tenant(tenant).await {
@@ -508,7 +508,7 @@ impl PlanService {
         };
         self.record(&tx.transaction, actor, tenant_subject(tenant), &event).await?;
         tx.commit().await?;
-        self.cache.forget(tenant);
+        self.forget_with_sandboxes(tenant).await;
         tracing::info!(tenant_id = %tenant, "tenant taken off its plan");
         // Khách rơi về gói mặc định thì sổ phải đúng ngay như lúc gán gói.
         if let Err(error) = self.reconcile_tenant(tenant).await {

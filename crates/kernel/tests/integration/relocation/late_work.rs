@@ -1,0 +1,73 @@
+//! Việc tới với khách nguồn SAU khi hàng đợi đã rút mà trước khi mọi máy chủ thấy khách `moving` (ở đây: một job hẹn
+//! giờ tới hạn trong lúc chờ settle): bước đóng băng kiểm hàng đợi lần nữa sau settle, trả khách về `maintenance` để
+//! rút tiếp, không chép khi hàng đợi chưa rỗng. Không ai chạy job đó thì lượt tách hết giờ chờ và thất bại rõ ràng
+//! (khách phục vụ lại); việc xong thì chạy lại lượt tách tới `done`.
+
+use super::*;
+
+#[derive(serde::Serialize)]
+struct Late;
+
+impl autoxide_kernel::job::Job for Late {
+    const KIND: &'static str = "kernel.late_test";
+}
+
+#[tokio::test]
+async fn viec_toi_sau_khi_rut_hang_doi_thi_rut_lai_truoc_khi_chep() {
+    TestDatabase::run(async |test| {
+        // Không bỏ thời gian chờ settle: TTL cache 1 giây + thời gian tối đa của request 1 giây.
+        let app = TestApp::builder(test)
+            .setting("AUTOXIDE_TENANCY_CACHE_SECONDS", "1")
+            .setting("AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS", "1")
+            .setting("AUTOXIDE_RELOCATION_DRAIN_SECONDS", "4")
+            .module(Shop::default())
+            .tenant("a")
+            .tenant("b")
+            .placement("spare")
+            .user("platform", 1, &PLATFORM)
+            .build()
+            .await
+            .unwrap();
+        let seeded = seed(&app).await;
+        let a = tenant(&app, "a").await;
+        // Job của `a` tới hạn sau 1 giây: lúc rút hàng đợi chưa tới hạn, trong lúc chờ settle thì tới.
+        let write = autoxide_testkit::all_tenants(a.database()).begin_write().await.unwrap();
+        let mut options = autoxide_kernel::job::EnqueueOptions::default();
+        options.run_at =
+            Some(autoxide_kernel::time::Timestamp::now() + jiff::SignedDuration::from_secs(1));
+        autoxide_kernel::job::JobQueue::new("kernel")
+            .enqueue(&write, &a, &Late, options)
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+
+        let service = app.api::<TenantRelocations>().unwrap();
+        let started =
+            service.start(Actor::system(), &split(seeded.north), None, false).await.unwrap();
+        let ended = service.run(started.id, "test").await.unwrap();
+        assert_eq!(ended.state, "failed", "the late job must be drained before copying: {ended:?}");
+        assert!(
+            ended.error.clone().unwrap_or_default().contains("relocation_drain_timeout"),
+            "{ended:?}"
+        );
+        assert_eq!(tenant(&app, "a").await.status().as_str(), "active");
+
+        // Job đã chạy xong: tách lại được tới cuối.
+        let done = autoxide_testkit::all_tenants(a.database()).begin_write().await.unwrap();
+        done.sql("UPDATE kernel_jobs SET completed_at = :now WHERE kind = 'kernel.late_test'")
+            .bind("now", autoxide_kernel::time::Timestamp::now())
+            .execute()
+            .await
+            .unwrap();
+        done.commit().await.unwrap();
+        // Event `kernel.relocation_failed` ghi ở khách nguồn: giao trước (lượt mới cũng rút hàng đợi).
+        let dispatcher = app.modules().dispatcher().unwrap();
+        while dispatcher.run_once().await.unwrap() > 0 {}
+        let started =
+            service.start(Actor::system(), &split(seeded.north), None, false).await.unwrap();
+        let ended = service.run(started.id, "test").await.unwrap();
+        assert_eq!(ended.state, "done", "{ended:?}");
+    })
+    .await
+    .unwrap();
+}

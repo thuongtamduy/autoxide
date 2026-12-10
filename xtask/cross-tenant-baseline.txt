@@ -17,7 +17,9 @@ auth.platform
 auth.role_activations
 auth.sandbox
 auth.support
+files.download_link
 files.purge_trash
+files.share_link
 files.upload_link
 idempotency.cleanup
 mail.bounces_retention
