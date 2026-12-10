@@ -4067,7 +4067,7 @@ class Operations:
     ) -> Page_FeatureFlag:
         """`GET /api/v1/kernel/flags`: List the feature flags.
 
-        Requires `kernel.flags.manage`. Every flag the installed modules declare, by key, with its platform-wide
+        Requires `kernel.flags.read`. Every flag the installed modules declare, by key, with its platform-wide
         default and rollout percentage and your tenant's override.
         """
         return cast(

@@ -53004,7 +53004,7 @@
     },
     "/api/v1/kernel/flags": {
       "get": {
-        "description": "Requires `kernel.flags.manage`. Every flag the installed modules declare, by key, with its platform-wide\ndefault and rollout percentage and your tenant's override.",
+        "description": "Requires `kernel.flags.read`. Every flag the installed modules declare, by key, with its platform-wide\ndefault and rollout percentage and your tenant's override.",
         "operationId": "kernel_list_feature_flags",
         "parameters": [
           {
@@ -53095,7 +53095,7 @@
                 }
               }
             },
-            "description": "Missing permission `kernel.flags.manage`; code `permission_denied`."
+            "description": "Missing permission `kernel.flags.read`; code `permission_denied`."
           },
           "422": {
             "content": {
@@ -53127,7 +53127,7 @@
           "kernel"
         ],
         "x-permissions": [
-          "kernel.flags.manage"
+          "kernel.flags.read"
         ]
       }
     },

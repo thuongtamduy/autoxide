@@ -12002,7 +12002,7 @@
         "type": "object"
       },
       "permissions": [
-        "kernel.flags.manage"
+        "kernel.flags.read"
       ],
       "stability": "official",
       "title": "List feature flags"
