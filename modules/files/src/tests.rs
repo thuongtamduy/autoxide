@@ -237,9 +237,9 @@ async fn link_tai_xuong_ky_san() {
         let part = client.get(&link.url).header("range", "bytes=2-4").send().await.unwrap();
         assert_eq!(part.status(), reqwest::StatusCode::PARTIAL_CONTENT, "{name}");
         assert_eq!(part.bytes().await.unwrap().as_ref(), b"234");
-        // Đổi tham số đã ký (tên tải về): chữ ký hỏng.
-        let forged = link.url.replace("a.txt", "b.html");
-        assert!(!client.get(&forged).send().await.unwrap().status().is_success(), "{name}");
+        // Hai tham số nằm trong chữ ký (moto không kiểm chữ ký nên không thử đổi chúng ở đây).
+        assert!(link.url.contains("X-Amz-SignedHeaders=host"), "{}", link.url);
+        assert!(link.url.contains("response-content-disposition="), "{}", link.url);
         storage.delete("files/d").await.unwrap();
     }
 }
