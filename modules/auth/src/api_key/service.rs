@@ -278,9 +278,16 @@ impl ApiKeyService {
                 None
             }
         };
-        let existing =
-            tenant.db().read().find::<KeyRow>().filter(KeyRow::USER_ID.eq(user_id)).count().await?;
-        // Xoay vòng không thêm key lâu dài: key cũ sắp hết hạn, nên không tính vào trần.
+        let existing = tenant
+            .db()
+            .read()
+            .find::<KeyRow>()
+            .filter(KeyRow::USER_ID.eq(user_id))
+            .filter(super::rules::current())
+            .count()
+            .await?;
+        // Xoay vòng không thêm key lâu dài: key cũ sắp hết hạn, nên không tính vào trần. Dòng dạng cũ không còn dùng
+        // được cũng không tính (`rules::current`).
         if existing >= MAX_KEYS_PER_USER && replacing.is_none() {
             return Err(Error::conflict(
                 "auth.api_key_limit",

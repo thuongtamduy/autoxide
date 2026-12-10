@@ -178,16 +178,25 @@ async fn goi_bo_tinh_nang_thi_khong_duyet_duoc_key_dang_cho() {
     .unwrap();
 }
 
-/// Key đã duyệt đang chạy: gói bỏ tính năng thì key ngừng với lỗi nói rõ lý do; gói có lại thì key chạy lại.
+/// Key đã duyệt đang chạy: gói bỏ tính năng thì key ngừng với lỗi nói rõ lý do, `credential_active` thôi coi key còn
+/// hiệu lực; gói có lại thì key chạy lại.
 #[tokio::test]
 async fn goi_bo_tinh_nang_thi_key_dang_chay_ngung() {
     TestDatabase::run(async |test| {
-        let Setup { app, plan, admin, key, .. } = setup(test).await;
+        let Setup { app, tenant, plan, admin, key, .. } = setup(test).await;
         let (status, approved) = send(&app, Method::POST, &approve_path(&key), &admin, None).await;
         assert_eq!(status, StatusCode::OK, "{approved}");
         let bearer = format!("Bearer {}", key["key"].as_str().unwrap());
         let (status, body) = send(&app, Method::GET, "/api/v1/auth/users", &bearer, None).await;
         assert_eq!(status, StatusCode::OK, "{body}");
+
+        // Thứ chạy thay key (webhook có chủ là key…) hỏi `credential_active`: theo gói như chính key.
+        let authenticator = app
+            .modules()
+            .api::<dyn autoxide_kernel::unstable::access::Authenticator>()
+            .unwrap();
+        let id = uuid::Uuid::parse_str(key["id"].as_str().unwrap()).unwrap();
+        assert!(authenticator.credential_active(&tenant, id).await.unwrap());
 
         plan.api_keys.store(false, Ordering::SeqCst);
         let (status, refused) = send(&app, Method::GET, "/api/v1/auth/users", &bearer, None).await;
@@ -196,9 +205,11 @@ async fn goi_bo_tinh_nang_thi_key_dang_chay_ngung() {
             (StatusCode::FORBIDDEN, Some("feature_not_enabled")),
             "{refused}"
         );
+        assert!(!authenticator.credential_active(&tenant, id).await.unwrap(), "gói bỏ tính năng");
         plan.api_keys.store(true, Ordering::SeqCst);
         let (status, body) = send(&app, Method::GET, "/api/v1/auth/users", &bearer, None).await;
         assert_eq!(status, StatusCode::OK, "{body}");
+        assert!(authenticator.credential_active(&tenant, id).await.unwrap());
     })
     .await
     .unwrap();

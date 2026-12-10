@@ -42,13 +42,14 @@ impl OidcService {
         // không "bao" người có nó ở cả khách. Thêm luật "giữ được" của membership như SCIM (`require_creator_covers`):
         // người cấu hình phải cấp được từng (nút, role) tài khoản đang giữ — luật đó còn kiểm role `admin` chỉ người toàn
         // quyền mới cấp được. Lệnh cấm của tài khoản đích chỉ làm nó yếu đi, không cần bao.
-        let read = tenant.db().read();
-        if !crate::role::covers_all(&read, tenant, &actor, &target).await? {
+        // Bản vừa commit: quyết định dẫn tới lần ghi (gộp tài khoản) không dựa trên bản sao còn thấy phạm vi cũ.
+        let latest = tenant.db().read_latest();
+        if !crate::role::covers_all(&latest, tenant, &actor, &target).await? {
             return Ok(false);
         }
         use crate::role::entity::UserRoleRow;
         let root = autoxide_kernel::tenancy::root_of(tenant.id()).as_uuid();
-        let held: Vec<(Uuid, Uuid)> = read
+        let held: Vec<(Uuid, Uuid)> = latest
             .find::<UserRoleRow>()
             .filter(UserRoleRow::USER_ID.eq(user.id))
             .all()
@@ -59,7 +60,7 @@ impl OidcService {
         for (org_id, role_id) in held {
             let roles = std::collections::BTreeSet::from([role_id]);
             let problems =
-                crate::role::grant_problems(&read, tenant, &actor, "", org_id, &roles).await?;
+                crate::role::grant_problems(&latest, tenant, &actor, "", org_id, &roles).await?;
             // Membership ở nút / role không còn (`unknown`) không cho quyền gì: không cản việc gộp.
             if problems.iter().any(|problem| problem.code != "unknown") {
                 return Ok(false);
@@ -72,7 +73,7 @@ impl OidcService {
     /// đăng nhập gộp tài khoản và trao role mặc định mãi về sau, nên không dựa trên quyền tạm của người cấu hình
     /// (như luật nhóm SCIM). Đọc bản vừa commit: quyết định dẫn tới lần ghi (gộp tài khoản, trao role) không dựa trên
     /// bản sao còn thấy người cấu hình giữ quyền vừa bị gỡ hay chưa bị khoá. Phần so phạm vi role ở bên gọi
-    /// (`covers_all`, `grant_problems`) còn đọc `read()`: hai hàm đó cần `Executor`, handle `read_latest` chưa có.
+    /// (`covers_all`, `grant_problems`) cũng đọc `read_latest()`.
     async fn configurer(
         &self,
         tenant: &TenantContext,
@@ -117,8 +118,8 @@ impl OidcService {
             .default_org_id
             .unwrap_or_else(|| autoxide_kernel::tenancy::root_of(tenant.id()).as_uuid());
         let roles = std::collections::BTreeSet::from([role]);
-        let read = tenant.db().read();
-        let problems = crate::role::grant_problems(&read, tenant, &actor, "", org, &roles).await?;
+        let latest = tenant.db().read_latest();
+        let problems = crate::role::grant_problems(&latest, tenant, &actor, "", org, &roles).await?;
         if !problems.is_empty() {
             tracing::info!(provider_id = %provider.id, "sign-up refused: configurer cannot give the default role");
             return Err(refused());

@@ -382,3 +382,101 @@ async fn token_khong_luu_lai_va_head_khong_tinh_luot() {
     .await
     .unwrap();
 }
+
+/// Gói giả: khách chỉ đọc khi `locked` bật.
+#[derive(Default)]
+struct Plan {
+    locked: std::sync::atomic::AtomicBool,
+}
+
+#[autoxide_kernel::async_trait]
+impl autoxide_kernel::unstable::entitlement::Entitlements for Plan {
+    async fn snapshot(
+        &self,
+        _: autoxide_kernel::tenancy::TenantId,
+    ) -> Result<
+        std::sync::Arc<autoxide_kernel::unstable::entitlement::TenantEntitlements>,
+        autoxide_kernel::error::Error,
+    > {
+        let mut plan = autoxide_kernel::unstable::entitlement::TenantEntitlements::default();
+        if self.locked.load(std::sync::atomic::Ordering::SeqCst) {
+            plan.access = autoxide_kernel::unstable::entitlement::TenantAccess::ReadOnly;
+        }
+        Ok(std::sync::Arc::new(plan))
+    }
+
+    async fn reserve(
+        &self,
+        _: autoxide_kernel::tenancy::TenantId,
+        _: &autoxide_kernel::unstable::entitlement::Limit,
+        _: i64,
+        _: &str,
+    ) -> Result<(), autoxide_kernel::error::Error> {
+        Ok(())
+    }
+
+    async fn confirm(
+        &self,
+        _: autoxide_kernel::tenancy::TenantId,
+        _: &autoxide_kernel::unstable::entitlement::Limit,
+        _: &str,
+    ) -> Result<(), autoxide_kernel::error::Error> {
+        Ok(())
+    }
+
+    async fn release(
+        &self,
+        _: autoxide_kernel::tenancy::TenantId,
+        _: &autoxide_kernel::unstable::entitlement::Limit,
+        _: &str,
+    ) -> Result<(), autoxide_kernel::error::Error> {
+        Ok(())
+    }
+
+    async fn record_usage(
+        &self,
+        _: autoxide_kernel::tenancy::TenantId,
+        _: &autoxide_kernel::unstable::entitlement::Limit,
+        _: i64,
+        _: &str,
+    ) -> Result<(), autoxide_kernel::error::Error> {
+        Ok(())
+    }
+}
+
+/// Khách chỉ đọc theo gói: `GET` và `HEAD` vào link được đối xử như nhau — trước khi tải hay xem trước đều nhận cùng
+/// câu trả lời (`tenant_read_only`), không lượt nào được tính; mở khoá thì cả hai chạy lại.
+#[tokio::test]
+async fn khach_chi_doc_get_va_head_nhu_nhau() {
+    TestDatabase::run(async |test| {
+        let plan = std::sync::Arc::new(Plan::default());
+        let provider: std::sync::Arc<dyn autoxide_kernel::unstable::entitlement::Entitlements> =
+            plan.clone();
+        let dir = std::env::temp_dir().join(format!("autoxide-files-{}", Uuid::now_v7()));
+        let app = TestApp::builder(test)
+            .setting("AUTOXIDE_FILES_DIR", dir.to_str().unwrap())
+            .tenant("a")
+            .user_in("a", "ada", 0xada, &["files.upload", "files.share"])
+            .provide::<dyn autoxide_kernel::unstable::entitlement::Entitlements>(provider)
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let id = uploaded(&app, "ada", b"locked").await;
+        let (_, url) = created(&app, &id, None).await;
+
+        plan.locked.store(true, std::sync::atomic::Ordering::SeqCst);
+        let head = app.request(autoxide_testkit::http::Method::HEAD, &url).send().await.unwrap();
+        let get = app.get(&url).send().await.unwrap();
+        assert_eq!(head.status_code(), get.status_code(), "HEAD như GET");
+        assert_eq!(code(&get), (StatusCode::FORBIDDEN, Some("tenant_read_only".to_owned())));
+
+        plan.locked.store(false, std::sync::atomic::Ordering::SeqCst);
+        let head = app.request(autoxide_testkit::http::Method::HEAD, &url).send().await.unwrap();
+        assert_eq!(head.status_code(), StatusCode::OK);
+        let get = app.get(&url).send().await.unwrap();
+        assert_eq!((get.status_code(), get.body()), (StatusCode::OK, &b"locked"[..]));
+    })
+    .await
+    .unwrap();
+}

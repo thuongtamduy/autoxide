@@ -521,3 +521,60 @@ async fn tao_key_bang_phien_vua_ket_thuc_bi_tu_choi() {
     .await
     .unwrap();
 }
+
+/// Dòng dạng cũ `axk_…` (chuỗi không còn xác thực được) không tính vào trần số key và không là credential còn hiệu lực;
+/// dòng dạng hiện hành vẫn tính đủ trần.
+#[tokio::test]
+async fn dong_key_dang_cu_khong_tinh_vao_tran() {
+    TestDatabase::run(async |test| {
+        let (services, ada) = setup(test).await;
+        let tenant = services.tenant.clone();
+        let insert = async |prefix: &str, count: i64| {
+            let transaction = tenant.db().begin_write().await.unwrap();
+            let mut ids = Vec::new();
+            for _ in 0..count {
+                let id = Uuid::now_v7();
+                transaction
+                    .insert(KeyRow {
+                        id,
+                        tenant_id: TenantKey::new(tenant.id()),
+                        user_id: ada.user_id(),
+                        name: "old".to_owned(),
+                        prefix: prefix.to_owned(),
+                        key_hash: token::sha256(&id.to_string()),
+                        expires_at: None,
+                        allowed_ips: None,
+                        rotated_from: None,
+                        org_id: None,
+                        last_used_at: None,
+                        created_at: now(),
+                        kind: "human".to_owned(),
+                        status: "active".to_owned(),
+                        approved_by: None,
+                        approved_at: None,
+                        records_only: false,
+                    })
+                    .exec()
+                    .await
+                    .unwrap();
+                ids.push(id);
+            }
+            transaction.commit().await.unwrap();
+            ids
+        };
+        let legacy = insert("axk_abcdefgh", MAX_KEYS_PER_USER).await;
+        assert!(!crate::api_key::exists(&tenant, legacy[0]).await.unwrap(), "dòng dạng cũ");
+        let made = services.api_keys.create(&tenant, &ada, new_key(&["auth.users.read"])).await;
+        assert!(made.is_ok(), "dòng dạng cũ không tính vào trần: {made:?}");
+
+        insert("axk1_…abcd", MAX_KEYS_PER_USER - 1).await;
+        let error = services
+            .api_keys
+            .create(&tenant, &ada, new_key(&["auth.users.read"]))
+            .await
+            .unwrap_err();
+        assert_eq!(error.code(), "auth.api_key_limit");
+    })
+    .await
+    .unwrap();
+}
