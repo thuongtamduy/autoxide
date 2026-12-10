@@ -6223,7 +6223,7 @@ type Mutation {
 	"""
 	Remove your tenant's override of a feature flag.
 	
-	Requires `kernel.flags.manage`. Your tenant follows the platform-wide rollout again. Removing an override that
+	Requires `kernel.flags.manage` at the tenant's root unit. Your tenant follows the platform-wide rollout again. Removing an override that
 	does not exist changes nothing.
 	
 	REST: `DELETE /api/v1/kernel/flags/{key}/tenant`. Permission: `kernel.flags.manage`.
@@ -6364,7 +6364,7 @@ type Mutation {
 	"""
 	Turn a feature flag on or off for your tenant.
 	
-	Requires `kernel.flags.manage`. The override applies to every user of your tenant and wins over the
+	Requires `kernel.flags.manage` at the tenant's root unit. The override applies to every user of your tenant and wins over the
 	platform-wide rollout; remove it with `DELETE` to follow the rollout again.
 	
 	REST: `PUT /api/v1/kernel/flags/{key}/tenant`. Permission: `kernel.flags.manage`.

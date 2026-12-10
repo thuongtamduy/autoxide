@@ -52534,7 +52534,7 @@
     },
     "/api/v1/kernel/flags/{key}/tenant": {
       "delete": {
-        "description": "Requires `kernel.flags.manage`. Your tenant follows the platform-wide rollout again. Removing an override that\ndoes not exist changes nothing.",
+        "description": "Requires `kernel.flags.manage` at the tenant's root unit. Your tenant follows the platform-wide rollout again. Removing an override that\ndoes not exist changes nothing.",
         "operationId": "kernel_remove_tenant_feature_flag",
         "parameters": [
           {
@@ -52601,7 +52601,7 @@
                 }
               }
             },
-            "description": "Missing permission `kernel.flags.manage`; code `permission_denied`."
+            "description": "Missing permission `kernel.flags.manage` (code `permission_denied`), or it is held only below the tenant's root unit (code `org_out_of_scope`)."
           },
           "404": {
             "content": {
@@ -52637,7 +52637,7 @@
         ]
       },
       "put": {
-        "description": "Requires `kernel.flags.manage`. The override applies to every user of your tenant and wins over the\nplatform-wide rollout; remove it with `DELETE` to follow the rollout again.",
+        "description": "Requires `kernel.flags.manage` at the tenant's root unit. The override applies to every user of your tenant and wins over the\nplatform-wide rollout; remove it with `DELETE` to follow the rollout again.",
         "operationId": "kernel_set_tenant_feature_flag",
         "parameters": [
           {
@@ -52714,7 +52714,7 @@
                 }
               }
             },
-            "description": "Missing permission `kernel.flags.manage`; code `permission_denied`."
+            "description": "Missing permission `kernel.flags.manage` (code `permission_denied`), or it is held only below the tenant's root unit (code `org_out_of_scope`)."
           },
           "404": {
             "content": {
