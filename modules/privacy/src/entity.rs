@@ -21,6 +21,9 @@ pub(crate) struct Purpose {
     pub version: i32,
     /// Tắt: không nhận đồng ý mới (rút đồng ý vẫn được).
     pub active: bool,
+    /// Khách đã đăng phiên bản thông báo hiện hành (bên kiểm soát nêu trong thông báo). Khác `tenant_id` khi mục đích
+    /// được chuyển sang từ một khách đã gộp: không nhận đồng ý mới cho tới khi khách này đăng thông báo của chính mình.
+    pub controller_id: Uuid,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }

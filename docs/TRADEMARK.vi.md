@@ -3,7 +3,7 @@
 [English](TRADEMARK.md) · **Tiếng Việt**
 
 **Mã nguồn** của Autoxide là tự do: bạn được dùng, sửa và phân phối lại theo giấy phép MIT hoặc Apache-2.0, tuỳ bạn chọn
-([`LICENSE-MIT`](LICENSE-MIT), [`LICENSE-APACHE`](LICENSE-APACHE)). Các giấy phép đó không cấp quyền với **tên và logo**
+([`LICENSE-MIT`](../LICENSE-MIT), [`LICENSE-APACHE`](../LICENSE-APACHE)). Các giấy phép đó không cấp quyền với **tên và logo**
 "Autoxide". Trang này nói tên được dùng thế nào để không ai bị hiểu nhầm về cái gì là chính thức. Đây là chính sách bằng lời
 thường của dự án, không phải tư vấn pháp lý, và dự án không tuyên bố có nhãn hiệu đã đăng ký.
 
@@ -12,7 +12,7 @@ thường của dự án, không phải tư vấn pháp lý, và dự án không
 - Nói sản phẩm, module hay dịch vụ của bạn **chạy với**, **xây trên** hay **tương thích với** Autoxide, và dẫn liên kết tới
   dự án.
 - Đặt tên crate của module là **`autoxide-<tên>`** hoặc `<tên>-for-autoxide` và dùng topic `autoxide-module`
-  ([`docs/MODULE_ECOSYSTEM.vi.md`](docs/MODULE_ECOSYSTEM.vi.md)).
+  ([`docs/MODULE_ECOSYSTEM.vi.md`](MODULE_ECOSYSTEM.vi.md)).
 - Viết về Autoxide, dạy, đánh giá, và dùng tên trong bài viết, buổi nói chuyện, video, hướng dẫn và tin tuyển dụng.
 - Làm **fork** và nói đó là fork của Autoxide ("fork của Autoxide", kèm liên kết), miễn fork có tên riêng của nó.
 - Dùng nguyên tên trong văn bản để chỉ dự án, và logo của dự án (nếu có) giữ nguyên để dẫn tới dự án.
@@ -38,4 +38,4 @@ thường của dự án, không phải tư vấn pháp lý, và dự án không
 ## Câu hỏi và đề nghị
 
 Nếu bạn muốn dùng tên theo cách không có ở đây, hay thấy một cách dùng gây hiểu nhầm, hãy mở issue (hoặc liên hệ người
-duy trì như ở [`SUPPORT.vi.md`](SUPPORT.vi.md)). Chúng tôi thà đồng ý với cách dùng trung thực còn hơn để mọi người phải đoán.
+duy trì như ở [`SUPPORT.vi.md`](../.github/SUPPORT.vi.md)). Chúng tôi thà đồng ý với cách dùng trung thực còn hơn để mọi người phải đoán.

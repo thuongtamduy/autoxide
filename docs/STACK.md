@@ -2,10 +2,10 @@
 
 Autoxide là một **lõi backend viết bằng Rust**: core và 10 module nền; module nghiệp vụ
 do người dùng tự viết ở repo riêng rồi cắm vào. Dự án do AI agent quyết định và thực hiện xuyên suốt (luật cho agent:
-[`CLAUDE.md`](CLAUDE.md)).
+[`CLAUDE.md`](../CLAUDE.md)).
 
 File này ghi **dùng cái gì và vì sao**. Lý do đầy đủ của từng lựa chọn nằm ở
-[`docs/DECISIONS.md`](docs/DECISIONS.md).
+[`docs/DECISIONS.md`](DECISIONS.md).
 
 ## Mục tiêu
 
@@ -153,7 +153,7 @@ ghi quyết định vào `docs/DECISIONS.md`.
 Một binary. Mỗi module là một crate trong cùng workspace và tuân các luật ranh
 giới sau, để sau này tách module nào thành service riêng chỉ là thêm network layer:
 
-Bố cục thư mục và crate: [`CLAUDE.md`](CLAUDE.md), mục "Bố cục workspace".
+Bố cục thư mục và crate: [`CLAUDE.md`](../CLAUDE.md), mục "Bố cục workspace".
 
 1. Module sở hữu bảng của mình; không module nào đọc, ghi hay join bảng của
    module khác.

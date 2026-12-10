@@ -1,4 +1,4 @@
-//! Bộ eval agent: việc mẫu ở `evals/agent/tasks/`, mỗi việc giao cho một agent mới chỉ có
+//! Bộ eval agent: việc mẫu ở `crates/app/evals/agent/tasks/`, mỗi việc giao cho một agent mới chỉ có
 //! endpoint MCP hay REST của app; việc chỉ tính là xong khi phần kiểm trạng thái máy chủ đúng. Kết quả ghi theo
 //! `docs/quality/agent-eval.schema.json`.
 //!

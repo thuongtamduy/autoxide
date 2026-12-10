@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Bộ đo ghi cho scripts/loadtest.sh: mỗi request mang một `Idempotency-Key` khác nhau.
 
-`oha` (bản ghim ở STACK.md) không sinh được giá trị khác nhau cho mỗi request; gửi cùng một khoá thì máy chủ phát lại
+`oha` (bản ghim ở docs/STACK.md) không sinh được giá trị khác nhau cho mỗi request; gửi cùng một khoá thì máy chủ phát lại
 phản hồi đã lưu thay vì ghi thật (đo sai), không gửi khoá thì nhận 400. Script này nhận một phần cờ của oha
 (`-z`, `-c`, `-q`, `-m`, `-H`, `-T`, `-d`, `-D`) và in ra JSON cùng khuôn với `oha --output-format json`
 (summary.requestsPerSec, latencyPercentiles, statusCodeDistribution, errorDistribution) để `run()` dùng lại.

@@ -134,4 +134,4 @@ cargo xtask doctor      # read-only: lists the tools you need, with one install 
 ```
 
 When `cargo xtask check` reports a violation it prints a `how to fix:` line under it. Rules for
-contributors and AI agents: [`AGENTS.md`](../AGENTS.md) and [`CONTRIBUTING.md`](../CONTRIBUTING.md).
+contributors and AI agents: [`AGENTS.md`](../AGENTS.md) and [`CONTRIBUTING.md`](../.github/CONTRIBUTING.md).

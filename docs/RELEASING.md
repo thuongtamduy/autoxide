@@ -45,7 +45,7 @@ mọi công cụ so với tag trước như thường.
 
 ## Kiểm hợp đồng Rust (`cargo-semver-checks`)
 
-`cargo xtask semver` chạy `cargo semver-checks` (phiên bản ghim ở `STACK.md`) trên ba crate thuộc hợp đồng:
+`cargo xtask semver` chạy `cargo semver-checks` (phiên bản ghim ở `docs/STACK.md`) trên ba crate thuộc hợp đồng:
 `autoxide-kernel`, `autoxide-testkit` và `autoxide` (thư viện); `api` Rust của crate module không còn là hợp đồng nên
 không kiểm. Phần nào của ba crate thuộc hạng ổn định do `xtask/stable-surface.txt` quyết (`cargo xtask
 stable-signatures` chặn mục `pub` mới ngoài danh sách). Baseline là tag git (chưa đăng crates.io). Job `semver` của CI (`.github/workflows/ci.yml`, job riêng, không làm chậm gate):
@@ -74,7 +74,7 @@ Chặn hay chỉ cảnh báo do `version` của workspace quyết, không cần 
 
 ## Dòng hỗ trợ dài hạn
 
-Ghi cho người ngoài ở [`SECURITY.md`](../SECURITY.md#supported-versions) (+ `.vi.md`); dự án cộng đồng, không SLA.
+Ghi cho người ngoài ở [`SECURITY.md`](../.github/SECURITY.md#supported-versions) (+ `.vi.md`); dự án cộng đồng, không SLA.
 
 - Khi còn `0.x`: chỉ bản mới nhất được vá.
 - Từ `1.x`: bản minor mới nhất nhận mọi bản sửa; bản minor trước nhận vá bảo mật **3 tháng** sau khi minor mới
@@ -86,7 +86,7 @@ Ghi cho người ngoài ở [`SECURITY.md`](../SECURITY.md#supported-versions) (
   `main`. Job `verify` của `Release` thấy phiên bản thấp hơn bản chính thức cao nhất đã có nên không gắn image
   `latest` và không đánh dấu "Latest release" của GitHub; thẻ `X.Y` của dòng cũ vẫn được
   cập nhật.
-- Hết hạn hỗ trợ của một dòng thì xoá nó khỏi bảng trong `SECURITY.md`.
+- Hết hạn hỗ trợ của một dòng thì xoá nó khỏi bảng trong `.github/SECURITY.md`.
 
 ## Website tài liệu có phiên bản
 
@@ -132,7 +132,7 @@ và SBOM đã ký, rồi tạo bản phát hành GitHub với ghi chú từ `CHA
    mục `## [Unreleased]` trống ở trên, cập nhật hai dòng liên kết ở cuối file. Workflow kiểm
    có mục `## [X.Y.Z]` và tag khớp `version`, sai thì không phát hành.
    Rồi lấy mục `### Breaking (Rust)` từ tóm tắt của job "Rust API compatibility (cargo-semver-checks)" ở PR phát
-   hành, hay chạy tay `cargo xtask semver --markdown` (cần `cargo-semver-checks`, phiên bản ghim ở `STACK.md`;
+   hành, hay chạy tay `cargo xtask semver --markdown` (cần `cargo-semver-checks`, phiên bản ghim ở `docs/STACK.md`;
    khoảng 1 giờ trên máy 4 nhân và ~5 GB đĩa — `rm -rf target/semver-checks` sau đó): nó in mục `### Breaking (Rust)`
    gồm thay đổi phá vỡ của mọi crate hợp đồng (xem "Kiểm hợp đồng Rust") so với tag trước — job `semver`
    của PR phát hành in sẵn mục này ở tóm tắt; chép vào mục `## [X.Y.Z]`. Không in gì thì không thêm mục. Còn

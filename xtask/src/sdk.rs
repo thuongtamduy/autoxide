@@ -381,7 +381,7 @@ pub fn run(root: &Path, check: bool, workspace_version: &str) -> Result<bool, St
     Ok(ok)
 }
 
-const QUICKSTART: &str = "compose.quickstart.yml";
+const QUICKSTART: &str = "deploy/compose.quickstart.yml";
 const PYPROJECT: &str = "sdk/python/pyproject.toml";
 
 /// `version = "…"` của bảng `[project]` trong `pyproject.toml` (đủ cho file do repo viết).

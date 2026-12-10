@@ -98,6 +98,9 @@ pub(crate) struct PurposeResponse {
     pub description: String,
     /// `false`: takes no new consent (withdrawing still works).
     pub active: bool,
+    /// The notice in use was published by a tenant that was merged into this one: publish your own notice version
+    /// before asking for consent.
+    pub inherited: bool,
     /// The notice in use; consent must be given to this version.
     pub notice: NoticeResponse,
     pub created_at: Timestamp,
@@ -112,6 +115,7 @@ impl From<(Purpose, Notice)> for PurposeResponse {
             name: purpose.name,
             description: purpose.description,
             active: purpose.active,
+            inherited: purpose.controller_id != purpose.tenant_id.as_uuid(),
             notice: notice.into(),
             created_at: purpose.created_at,
             updated_at: purpose.updated_at,

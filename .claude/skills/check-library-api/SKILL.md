@@ -74,7 +74,7 @@ cargo add <crate> --features <a>,<b>
   với `uuid` và feature `v7`, ngày 11/11/2026). Để cargo tự ghim bản mới nhất.
 - Trong workspace, khai phiên bản ở `[workspace.dependencies]` của `Cargo.toml`
   gốc, crate con dùng `<crate>.workspace = true`.
-- Thư viện mới phải được ghi vào `STACK.md`; đổi hoặc thêm thư viện là một quyết
+- Thư viện mới phải được ghi vào `docs/STACK.md`; đổi hoặc thêm thư viện là một quyết
   định — ghi bằng skill `record-decision`.
 
 ## 5. Để trình biên dịch xác nhận

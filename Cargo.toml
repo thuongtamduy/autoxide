@@ -62,7 +62,7 @@ autoxide-organizations = { path = "modules/organizations", version = "=0.0.1" }
 autoxide-notifications = { path = "modules/notifications", version = "=0.0.1" }
 autoxide-privacy = { path = "modules/privacy", version = "=0.0.1" }
 
-# --- Thư viện nền (STACK.md, bảng "Nền") ---
+# --- Thư viện nền (docs/STACK.md, bảng "Nền") ---
 tokio = { version = "1.54", features = ["macros", "rt-multi-thread", "net", "signal", "sync", "time"] }
 axum = "0.8"
 # Bộ khớp route của axum, cùng bản lớn với bản axum dùng (cargo gộp về một bản): kernel hỏi nó trước khi ghép router
@@ -176,7 +176,7 @@ dotenvy = "0.15"
 # bật DNS-over-TLS / HTTPS / QUIC hay DNSSEC (kéo thêm rustls provider và quinn).
 hickory-resolver = { version = "0.26", default-features = false, features = ["system-config", "tokio"] }
 
-# --- Bảo mật (STACK.md, bảng "Bảo mật") ---
+# --- Bảo mật (docs/STACK.md, bảng "Bảo mật") ---
 # Bộ feature mặc định: `alloc`, `getrandom` (salt ngẫu nhiên), `password-hash` (chuỗi PHC).
 argon2 = "0.6"
 # Access token: JWT HS256 tự viết theo RFC 7519 bằng các khối RustCrypto dưới đây.
@@ -205,7 +205,7 @@ webauthn_rp = { version = "0.3", default-features = false, features = [
 p256 = { version = "0.13", default-features = false, features = ["ecdsa", "std"] }
 totp-rs = { version = "6.0", default-features = false, features = ["std", "otpauth"] }
 
-# --- Observability (STACK.md, bảng "Observability") ---
+# --- Observability (docs/STACK.md, bảng "Observability") ---
 tracing = "0.1"
 # Không bật `ansi` (màu) và `tracing-log`: log đi vào file hoặc máy thu gom.
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "json", "registry", "std"] }

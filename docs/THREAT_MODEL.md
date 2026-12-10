@@ -5,7 +5,7 @@
 > **What this is:** the maintainers' model of what an attacker could aim at in an Autoxide server, which controls
 > exist today and what is still open. It was written with AI assistance from the code, as input for a round of
 > penetration testing by people outside the project. It is **not** an audit and does not claim that Autoxide is free
-> of vulnerabilities. To report a problem, follow [`SECURITY.md`](../SECURITY.md).
+> of vulnerabilities. To report a problem, follow [`SECURITY.md`](../.github/SECURITY.md).
 
 - **Date:** 2026-12-04, the `develop` branch before the first release, 0.0.1 (first version of this document 2026-11-26)
 - **Updated:** 2026-12-04 — six Medium rows now have controls and are Low: branch-scoped outbound webhooks,
@@ -112,7 +112,7 @@ run by the project.
 | Anonymous visitor | none | public routes of one tenant (sign-up and sign-in, public reads, public routes of your modules) |
 | End user | access token of an end-user account | their own records; never staff data |
 | Tenant staff | access token, optionally TOTP / passkey; permissions from roles, possibly scoped to an organization unit and to conditions (IP range, time window) | what their permissions allow, inside their tenant and branch |
-| Tenant administrator | as staff, holding admin-equivalent permissions | everything in their tenant; **not** other tenants (see [`SECURITY.md`](../SECURITY.md), "What is not a vulnerability") |
+| Tenant administrator | as staff, holding admin-equivalent permissions | everything in their tenant; **not** other tenants (see [`SECURITY.md`](../.github/SECURITY.md), "What is not a vulnerability") |
 | Machine / AI agent | API key `axk1_…` (scope ∩ owner's current rights, optional IP fence, optional record list) | the key's scope; never more than the owner |
 | MCP client (OAuth) | OAuth access token `axo1_…` from the built-in authorization server | the grant's permissions ∩ the user's current rights, for one resource (`/mcp`, `/mcp/<module>`, `/api/v1`) |
 | SCIM client | SCIM token bound to its creator's rights now: refused outright once the creator cannot manage SCIM | provisioning within its creator's reach |
@@ -470,7 +470,7 @@ The operator is trusted, so this boundary is about **mistakes** and about **what
 ## Out of scope
 
 - The operator: anyone with a shell, the environment, the database, the file store or the backups. Misconfigurations
-  that [`SECURITY.md`](../SECURITY.md) lists (CORS `*`, public `/metrics`, rate limits at `0`, client-address header
+  that [`SECURITY.md`](../.github/SECURITY.md) lists (CORS `*`, public `/metrics`, rate limits at `0`, client-address header
   without a proxy, unset secrets).
 - Volumetric denial of service; cheap single-request amplification **is** in scope.
 - Administrators doing what administrators may do inside their own tenant.
@@ -508,7 +508,7 @@ These controls are not in the server; several rows above count on them. [`docs/D
 
 Rows above with level **Medium**. None is High at the time of writing. The maintainers track the status of every
 item; only classes are named here — details of an open issue are shared privately, through
-the channel in [`SECURITY.md`](../SECURITY.md).
+the channel in [`SECURITY.md`](../.github/SECURITY.md).
 
 | # | Risk | Boundary | Why not Low |
 | - | ---- | -------- | ----------- |
@@ -545,7 +545,7 @@ sandbox account you own; test only your own installation.
 8. **Each control marked (to verify)** below.
 
 **Reporting.** Rate severity with [CVSS v4.0](https://www.first.org/cvss/v4-0/) (Critical, High, Medium, Low) and use the
-private channel in [`SECURITY.md`](../SECURITY.md). Name the boundary (B1–B9) and STRIDE category from this document.
+private channel in [`SECURITY.md`](../.github/SECURITY.md). Name the boundary (B1–B9) and STRIDE category from this document.
 
 ## Controls to verify
 

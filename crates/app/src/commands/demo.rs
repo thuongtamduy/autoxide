@@ -492,7 +492,7 @@ mod tests {
         let expected = format!("${{AUTOXIDE_MODULES:-{}}}", crate::modules::SAMPLE_MODULES);
         for (path, text) in [
             ("compose.yml", include_str!("../../../../compose.yml")),
-            ("compose.quickstart.yml", include_str!("../../../../compose.quickstart.yml")),
+            ("compose.quickstart.yml", include_str!("../../../../deploy/compose.quickstart.yml")),
         ] {
             assert!(text.contains(&expected), "{path} must default AUTOXIDE_MODULES to {expected}");
         }
