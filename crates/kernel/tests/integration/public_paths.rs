@@ -61,7 +61,7 @@ use autoxide_kernel::unstable::task::TaskArgument;
 use autoxide_kernel::unstable::template::TemplateEngine;
 use autoxide_kernel::unstable::tenancy::sandbox::SandboxCopy;
 use autoxide_kernel::unstable::tenancy::{
-    DEFAULT_TENANT, DatabaseRegistry, Relocation, Site, TenantDomains,
+    DEFAULT_TENANT, DatabaseRegistry, Relocation, TenantDomains,
 };
 use autoxide_kernel::unstable::throttle::Outcome;
 use autoxide_kernel::unstable::tokens::Issued;
