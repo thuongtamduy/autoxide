@@ -50,6 +50,7 @@ pub(crate) fn relocation(keys: KeySlot) -> autoxide_kernel::unstable::tenancy::R
             }),
         )
         .handled_by("audit_chain", "audit_entry")
+        .handled_by("audit_forgotten", "audit_entry")
         // `org_id` của dòng quyết định ai thấy dòng trong "hoạt động gần đây": gắn lại dòng vào nút khác là mở quyền
         // xem, nên công cụ "nút lạc" không liệt kê, không gắn lại.
         .access_scoped(&["audit_entry"])
@@ -174,6 +175,10 @@ impl RelocateTable for AuditRelocation {
         }
         let mut head = locked.clone();
         let mut written = 0;
+        // Subject của các dòng đã bỏ dữ liệu được chép: chuỗi nguồn vừa kiểm nhận chúng (tài khoản đã xoá), nên khách
+        // nhận giữ bằng chứng đã xoá của chúng, ký bằng khoá của nó — dòng xoá tài khoản có thể đã bị dọn ở nguồn.
+        let mut forgotten = std::collections::BTreeSet::new();
+        let empty = chain::payload_hash(None, None, None);
         let known =
             lock(&self.sources).get(&context.source_tenant()).cloned().ok_or_else(|| {
                 Error::internal("the audit chain keys of the source were not prepared")
@@ -192,6 +197,12 @@ impl RelocateTable for AuditRelocation {
                     row.details.as_deref(),
                 ),
             };
+            if (row.before.is_none() && row.after.is_none() && row.details.is_none())
+                && payload != empty
+                && let Some(subject) = &row.subject
+            {
+                forgotten.insert(subject.clone());
+            }
             let moved = AuditEntry { tenant_id: tenant, payload_hash: Some(payload), ..row };
             let linked = chain::link(&key, tenant, &head, &moved);
             head.sequence = linked.sequence.unwrap_or_default();
@@ -199,6 +210,7 @@ impl RelocateTable for AuditRelocation {
             target.insert(linked).exec().await?;
             written += 1;
         }
+        chain::remember_forgotten(target, tenant, &key, forgotten).await?;
         chain::advance(target, tenant, &key, &target_keys, &locked, head.sequence, &head.hash)
             .await?;
         Ok(written)

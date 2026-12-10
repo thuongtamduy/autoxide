@@ -76,7 +76,8 @@ pub(crate) struct AuditEntryResponse {
     before: Option<Value>,
     /// State after the change, when it applies; `null` like `before`.
     after: Option<Value>,
-    /// Other facts about the change.
+    /// Other facts about the change. Like `before`, an event that carries personal data shows only `access` (how
+    /// the actor reached the tenant: delegation or support) when you lack its `personal_permission`.
     details: Option<Value>,
     /// When the change happened.
     occurred_at: Timestamp,

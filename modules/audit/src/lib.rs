@@ -77,6 +77,7 @@ impl Module for AuditModule {
             RecordInfo::of::<entity::AuditEntry>(),
             RecordInfo::of::<entity::ChainedEntry>(),
             RecordInfo::of::<entity::ChainHead>(),
+            RecordInfo::of::<entity::ForgottenSubject>(),
         ])
         // Tách / gộp khách: ghi lại dòng vào chuỗi băm của khách nhận, nguồn giữ nguyên.
         .relocation(relocation::relocation(self.keys.clone()))

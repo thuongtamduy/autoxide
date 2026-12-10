@@ -1,4 +1,4 @@
-//! Record của bảng `audit_entry` và `audit_chain` (lớp `db` của kernel).
+//! Record của bảng `audit_entry`, `audit_chain` và `audit_forgotten` (lớp `db` của kernel).
 
 use autoxide_kernel::db::{Record, TenantKey};
 use autoxide_kernel::time::Timestamp;
@@ -81,4 +81,21 @@ pub(crate) struct ChainHead {
     pub pruned_to: Option<i64>,
     /// Mã băm chuỗi (`chain_hash`) của dòng đó: dòng kế tiếp nối sau mã này.
     pub pruned_hash: Option<String>,
+}
+
+/// Bảng `audit_forgotten`: bằng chứng tài khoản `subject` (`auth.user:<id>`, subject của event xoá tài khoản) đã bị xoá
+/// ở khách `tenant_id`, ghi lúc dòng xoá tài khoản trong chuỗi bị dọn theo thời hạn lưu (hay lúc dòng đã bỏ dữ liệu
+/// được chép sang khách nhận khi tách / gộp). Giữ mãi, không bị dọn theo thời hạn lưu: event tới rất muộn
+/// về tài khoản đó vẫn được ghi như đã bỏ dữ liệu, và kiểm chuỗi vẫn nhận các dòng đã bỏ dữ liệu sau khi dòng xoá đã bị
+/// dọn. Ký HMAC (khách, id khoá, subject) bằng khoá chuỗi của khách: kẻ chỉ ghi được database không thêm được bằng
+/// chứng giả để "hợp thức hoá" việc bỏ dữ liệu của dòng khác. Khoá chính là (`tenant_id`, `subject`).
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "audit_forgotten", scope = tenant)]
+pub(crate) struct ForgottenSubject {
+    pub tenant_id: TenantKey,
+    pub subject: String,
+    /// Khoá chuỗi đã ký bằng chứng.
+    pub key_id: Uuid,
+    pub mac: String,
+    pub created_at: Timestamp,
 }

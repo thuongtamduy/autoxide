@@ -16,7 +16,8 @@
 //! **Xoá dữ liệu cá nhân vẫn giữ được chuỗi:** khi tài khoản bị xoá, audit bỏ `before` / `after` /
 //! `details` của các dòng về tài khoản đó nhưng giữ `payload_hash` (chuỗi chỉ băm `payload_hash`,
 //! không băm dữ liệu). Lúc kiểm, dòng đã bỏ dữ liệu chỉ được chấp nhận khi chuỗi có event xoá tài
-//! khoản cùng `subject` — bỏ dữ liệu của dòng khác vẫn bị báo.
+//! khoản cùng `subject` (hay bằng chứng đã ký của nó ở `audit_forgotten`, giữ lại khi dòng xoá đã bị dọn theo thời hạn
+//! lưu) — bỏ dữ liệu của dòng khác vẫn bị báo.
 //!
 //! **Chuỗi có khoá `audit-v2`**: `v1` không có khoá, nên ai ghi được database thì tính lại được cả
 //! chuỗi. Từ `v2`, mỗi dòng mới là HMAC-SHA256 dưới khoá chuỗi của khách (`kernel_data_keys`, loại `chain`, purpose
@@ -49,7 +50,7 @@ use autoxide_kernel::unstable::tenancy::TenantStatus;
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
-use crate::entity::{AuditEntry, ChainHead, ChainedEntry};
+use crate::entity::{AuditEntry, ChainHead, ChainedEntry, ForgottenSubject};
 
 /// Khoá chính của dòng duy nhất trong `audit_chain`.
 pub(crate) const HEAD: &str = "entries";
@@ -612,17 +613,66 @@ impl<'a> Walker<'a> {
     }
 }
 
+/// Chữ ký của bằng chứng "tài khoản `subject` đã bị xoá ở khách `tenant`" (`audit_forgotten`).
+fn forgotten_mac(key: &DataKey, tenant: TenantKey, subject: &str) -> String {
+    let mut text = String::from("audit-forgotten-v1");
+    for part in [tenant.as_uuid().to_string(), key.id().to_string(), subject.to_owned()] {
+        push(&mut text, Some(&part));
+    }
+    hex(&hmac_sha256(key.bytes(), text.as_bytes()))
+}
+
+/// Ghi bằng chứng đã xoá tài khoản cho từng subject trong `subjects` (đã có thì giữ), ký bằng `key`. Gọi trong
+/// transaction xoá dòng xoá tài khoản theo thời hạn lưu (`crate::retention`) và chép dòng đã bỏ dữ liệu sang khách
+/// nhận khi tách / gộp (`crate::relocation`).
+pub(crate) async fn remember_forgotten<A: Access>(
+    transaction: &Tx<A>,
+    tenant: TenantKey,
+    key: &DataKey,
+    subjects: impl IntoIterator<Item = String>,
+) -> Result<(), Error>
+where
+    Tenant: AcceptedBy<A>,
+{
+    for subject in subjects {
+        let row = ForgottenSubject {
+            tenant_id: tenant,
+            mac: forgotten_mac(key, tenant, &subject),
+            subject,
+            key_id: key.id(),
+            created_at: Timestamp::now(),
+        };
+        transaction
+            .insert(row)
+            .on_conflict_do_nothing([
+                ForgottenSubject::TENANT_ID.key(),
+                ForgottenSubject::SUBJECT.key(),
+            ])
+            .exec()
+            .await?;
+    }
+    Ok(())
+}
+
 /// Subject có event xoá tài khoản trong chuỗi của khách `tenant` (chỉ dòng ĐÃ nối vào chuỗi: dòng chèn ngoài chuỗi,
-/// `sequence` trống, không làm bằng chứng được). `among`: chỉ xét các subject này (trang dọn theo thời hạn: subject của
-/// các dòng đã bỏ dữ liệu trong đoạn, theo index `(tenant_id, subject, action)`); `None`: mọi subject.
+/// `sequence` trống, không làm bằng chứng được), hay có bằng chứng ở `audit_forgotten` ký đúng bằng một khoá trong
+/// `keys` (bằng chứng ký sai bị bỏ qua: dòng đã bỏ dữ liệu dựa vào nó bị báo). `among`: chỉ xét các subject này (trang
+/// dọn theo thời hạn: subject của các dòng đã bỏ dữ liệu trong đoạn, theo index `(tenant_id, subject, action)` và khoá
+/// chính của `audit_forgotten`); `None`: mọi subject.
 pub(crate) async fn forgotten_subjects<H: Handle>(
     handle: &H,
     tenant: TenantKey,
+    keys: &ChainKeys,
     among: Option<Vec<String>>,
 ) -> Result<HashSet<String>, Error>
 where
     Tenant: AcceptedBy<H::Access>,
 {
+    let mut proofs =
+        handle.find::<ForgottenSubject>().filter(ForgottenSubject::TENANT_ID.eq(tenant));
+    if let Some(subjects) = &among {
+        proofs = proofs.filter(ForgottenSubject::SUBJECT.is_in(subjects.iter().cloned()));
+    }
     let mut query = handle
         .find::<ChainedEntry>()
         .filter(ChainedEntry::TENANT_ID.eq(tenant))
@@ -635,13 +685,23 @@ where
         }
         None => query = query.filter(ChainedEntry::SUBJECT.is_not_null()),
     }
-    Ok(query
+    let mut forgotten: HashSet<String> = query
         .select((ChainedEntry::SUBJECT,))
         .all()
         .await?
         .into_iter()
         .filter_map(|(subject,)| subject)
-        .collect())
+        .collect();
+    for proof in proofs.all().await? {
+        let signed = keys.get(&proof.key_id).is_some_and(|key| {
+            let wanted = forgotten_mac(key, tenant, &proof.subject);
+            constant_time_eq(wanted.as_bytes(), proof.mac.as_bytes())
+        });
+        if signed {
+            forgotten.insert(proof.subject);
+        }
+    }
+    Ok(forgotten)
 }
 
 /// Kiểm chuỗi của khách `tenant` từ mốc neo của đoạn đã xoá (chưa xoá: từ dòng đầu) tới đầu chuỗi, dừng ở dòng hỏng đầu
@@ -672,7 +732,7 @@ where
     };
     // Đầu chuỗi chưa ký thì coi mọi dòng là `v1` để còn chỉ ra dòng hỏng; đầu chuỗi vẫn bị báo ở cuối.
     let v2_from = head.v2_from.unwrap_or(i64::MAX);
-    let forgotten = forgotten_subjects(handle, tenant, None).await?;
+    let forgotten = forgotten_subjects(handle, tenant, keys, None).await?;
     let mut walker = Walker::new(tenant, keys, v2_from, forgotten, pruned.as_ref());
     // Dòng còn sót trước mốc neo (đáng lẽ đã xoá cùng đoạn): ai đó chèn lại — chuỗi không còn khớp.
     if let Some(pruned) = &pruned

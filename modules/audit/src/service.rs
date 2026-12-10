@@ -453,8 +453,9 @@ impl AuditService {
     }
 
     /// Dòng audit cho người xem `principal`: event khai payload mang dữ liệu cá nhân (`EventInfo::personal`) mà người
-    /// xem không có quyền đọc không che của module đó TẠI NÚT của dòng → bỏ `before` / `after` (giá trị chứa email…;
-    /// tên event, người làm, bản ghi vẫn còn). Có quyền mà phiên cần xác nhận lại: lỗi `step_up_required`.
+    /// xem không có quyền đọc không che của module đó TẠI NÚT của dòng → bỏ `before` / `after` và phần còn lại của
+    /// payload trong `details` (giá trị chứa email…; tên event, người làm, bản ghi và `access` — đường người làm vào
+    /// khách — vẫn còn). Có quyền mà phiên cần xác nhận lại: lỗi `step_up_required`.
     /// `answers` nhớ câu trả lời theo (permission, nút) trong một trang.
     async fn shown(
         &self,
@@ -482,6 +483,7 @@ impl AuditService {
         if !sees {
             row.before = None;
             row.after = None;
+            row.details = access_only(row.details.as_deref());
         }
         Ok(row)
     }
@@ -565,6 +567,13 @@ impl AuditService {
     }
 }
 
+/// Phần `details` còn cho người không được đọc dữ liệu cá nhân của dòng: chỉ `access` (bộ ghi thêm: loại và ID của
+/// lượt uỷ quyền / hỗ trợ — không phải dữ liệu cá nhân); phần còn lại của payload bị bỏ.
+fn access_only(details: Option<&str>) -> Option<String> {
+    let access = serde_json::from_str::<serde_json::Value>(details?).ok()?.get("access")?.clone();
+    Some(serde_json::json!({ "access": access }).to_string())
+}
+
 /// Lịch sử theo bản ghi (dòng hoạt động của kernel, `GET /kernel/records/{kind}/{id}/activity`): event có chủ thể
 /// `<kind>:<id>`, kèm câu đọc được của event nào có. Audit log là nơi DUY NHẤT giữ lịch sử này; kernel đã kiểm người gọi
 /// đọc được bản ghi. Câu điền trường từ `before` / `after`, nên dữ liệu cá nhân được che như danh sách audit
@@ -611,5 +620,21 @@ impl autoxide_kernel::unstable::resource::RecordHistory for AuditService {
             })
             .collect();
         Ok(Page { data, pagination })
+    }
+}
+
+#[cfg(test)]
+mod masking_tests {
+    use super::access_only;
+
+    #[test]
+    fn che_details_chi_giu_access() {
+        let details = r#"{"referrer":"bob@example.com","access":{"kind":"support","id":"x"}}"#;
+        let kept: serde_json::Value =
+            serde_json::from_str(&access_only(Some(details)).unwrap()).unwrap();
+        assert_eq!(kept, serde_json::json!({"access": {"kind": "support", "id": "x"}}));
+        assert_eq!(access_only(Some(r#"{"referrer":"bob@example.com"}"#)), None);
+        assert_eq!(access_only(Some("[1,2]")), None);
+        assert_eq!(access_only(None), None);
     }
 }

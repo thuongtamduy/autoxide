@@ -314,7 +314,8 @@ async fn hoat_dong_gan_day_theo_cau_cua_event() {
 }
 
 /// event có payload mang dữ liệu cá nhân (`EventInfo::personal`) — người đọc audit thiếu quyền đọc
-/// không che của module thấy dòng (tên event, người làm, bản ghi) nhưng không thấy `before` / `after`.
+/// không che của module thấy dòng (tên event, người làm, bản ghi) nhưng không thấy `before` / `after` / phần còn lại
+/// của payload trong `details`.
 #[tokio::test]
 async fn audit_bo_payload_ca_nhan_khi_thieu_quyen() {
     TestDatabase::run(async |test| {
@@ -331,7 +332,7 @@ async fn audit_bo_payload_ca_nhan_khi_thieu_quyen() {
             app.default_tenant(),
             "shop",
             "shop.customer_joined".to_owned(),
-            json!({"after": {"email": "ada@example.com"}}),
+            json!({"after": {"email": "ada@example.com"}, "referrer": "bob@example.com"}),
         )
         .actor(Actor::user(Uuid::now_v7()))
         .subject(Some("shop.customer:1".to_owned()))
@@ -342,11 +343,15 @@ async fn audit_bo_payload_ca_nhan_khi_thieu_quyen() {
         assert_eq!(status, StatusCode::OK, "{masked}");
         assert_eq!(masked["data"][0]["action"], "shop.customer_joined");
         assert_eq!(masked["data"][0]["after"], Value::Null, "{masked}");
+        assert_eq!(masked["data"][0]["details"], Value::Null, "{masked}");
         assert!(!masked.to_string().contains("ada@example.com"), "{masked}");
+        assert!(!masked.to_string().contains("bob@example.com"), "{masked}");
         let one = get(&app, &format!("/api/v1/audit/{}", joined.id), "auditor").await.1;
         assert_eq!(one["data"]["after"], Value::Null, "{one}");
+        assert_eq!(one["data"]["details"], Value::Null, "{one}");
         let (_, full) = get(&app, "/api/v1/audit", "full").await;
         assert_eq!(full["data"][0]["after"]["email"], "ada@example.com", "{full}");
+        assert_eq!(full["data"][0]["details"]["referrer"], "bob@example.com", "{full}");
     })
     .await
     .unwrap();
