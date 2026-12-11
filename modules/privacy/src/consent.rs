@@ -587,10 +587,11 @@ impl PrivacyService {
             let Some(state) = fresh.remove(&listed.id) else {
                 continue;
             };
-            let purpose = purposes
-                .get(&state.purpose_id)
-                .ok_or_else(|| Error::internal("privacy: a consent state has no purpose"))?;
-            data.push(CurrentConsent::of(state, purpose));
+            // Mục đích đã chuyển sang khách khác (gộp khách) mà trạng thái còn ở lại: không tính, không hỏi lại được.
+            data.push(match purposes.get(&state.purpose_id) {
+                Some(purpose) => CurrentConsent::of(state, purpose),
+                None => CurrentConsent { state, effective: false, reconsent_required: false },
+            });
         }
         Ok(Page { data, pagination })
     }
