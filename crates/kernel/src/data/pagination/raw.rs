@@ -36,7 +36,7 @@ where
     select.order_by(id_column, sql_order(request.order));
     let (rows, has_more) = rows_of(select, request, connection).await?;
     let next_cursor = match (has_more, rows.last()) {
-        (true, Some(row)) => Some(id_of(row)?.to_string()),
+        (true, Some(row)) => Some(super::id_cursor(id_of(row)?, request.order)),
         _ => None,
     };
     Ok(Page { data: rows, pagination: Pagination { limit: request.limit, next_cursor, total } })
@@ -144,7 +144,7 @@ pub(crate) async fn fetch_statement_page_filtered<C: ConnectionTrait>(
         Walker { select: &select, id_column: &id_column, id_of, keep: &keep, order: request.order };
     let (found, resume, _) =
         walker.walk(request.position.clone(), Some(request.limit as usize), connection).await?;
-    let next_cursor = resume.map(|id| id.to_string());
+    let next_cursor = resume.map(|id| super::id_cursor(id, request.order));
     let total = if request.wants_total() {
         let (_, resume, kept) = walker.walk(None, None, connection).await?;
         // Danh sách dài hơn ngân sách quét: không biết tổng, bỏ `total` thay vì báo sai.
@@ -181,6 +181,7 @@ impl<K: Fn(&QueryResult) -> Result<bool, Error>> Walker<'_, K> {
             position: start,
             order: self.order,
             count: false,
+            issued: None,
         };
         for _ in 0..SCAN_BATCHES {
             let rows = fetch_statement_page(

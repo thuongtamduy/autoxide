@@ -240,7 +240,7 @@ impl<H: Handle, R: Record, Out: FromRow> Grouped<'_, H, R, Out> {
             (true, Some((_, total, key))) => {
                 let key = serde_json::to_string(&(total, key.clone().into_cursor_value()))
                     .map_err(|error| Error::internal(format!("rank cursor: {error}")))?;
-                Some(text_key_cursor(&cursor_name, &key))
+                Some(text_key_cursor(&cursor_name, &key, request.order()))
             }
             _ => None,
         };

@@ -324,6 +324,18 @@ async fn valid_json_tu_choi_dau_vao_sai_voi_ma_loi_rieng() {
     // Không lộ câu thô của serde/axum.
     assert!(!missing.detail.contains("Failed to deserialize"), "{missing:?}");
     assert!(missing.detail.contains("required field `title` is missing"), "{missing:?}");
+    // Lỗi dữ liệu cũng ra mảng `errors` có `field`, như `validation_failed`.
+    assert_eq!(
+        missing.errors.iter().map(|e| (e.field.as_str(), e.code.as_str())).collect::<Vec<_>>(),
+        [("title", "required")]
+    );
+    let wrong = send(app(), post_json("/api/v1/notes", r#"{"title": 5}"#)).await;
+    let wrong = problem(wrong, 422, "invalid_body").await;
+    assert_eq!(
+        wrong.errors.iter().map(|e| (e.field.as_str(), e.code.as_str())).collect::<Vec<_>>(),
+        [("title", "invalid")],
+        "{wrong:?}"
+    );
 
     // Ký tự NUL trong thân hay trong URL: Postgres không lưu được, nên từ chối ở mọi database
     // bằng cùng một lỗi. `\\u0000` (dấu `\` rồi chữ) thì vẫn là chữ thường.
@@ -802,4 +814,13 @@ fn trung_ten_schema_khac_noi_dung_bi_bao() {
     let api = build(OpenApiRouter::new().routes(routes!(clash::third)));
     assert_eq!(api.schema_conflicts, Vec::<String>::new());
     assert!(api_with(&default_config()).schema_conflicts.is_empty());
+}
+
+// Giá trị trần sai kiểu (`Path<u32>`): lỗi vẫn nêu giá trị và kiểu mong đợi. Bản có tên tham số và bản dịch:
+// `agent_api::tham_so_duong_dan_sai_giu_ten_va_gia_tri_sau_khi_dich`.
+#[tokio::test]
+async fn gia_tri_duong_dan_sai_nhu_mot_loi_co_ma_rieng() {
+    let response = send(app(), get("/api/v1/notes/xyz")).await;
+    let english = problem(response, 400, "invalid_path_parameter").await;
+    assert!(english.detail.contains("`xyz`") && english.detail.contains("`u32`"), "{english:?}");
 }

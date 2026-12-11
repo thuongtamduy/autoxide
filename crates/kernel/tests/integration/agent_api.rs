@@ -77,6 +77,27 @@ async fn run() -> Data<String> {
     Data { data: "ran".to_owned() }
 }
 
+#[derive(Deserialize)]
+struct ThingPath {
+    id: uuid::Uuid,
+    #[allow(dead_code)]
+    kind: String,
+}
+
+/// Read a thing by id (a path parameter that must be a UUID).
+#[endpoint(
+    get,
+    path = "/things/{id}/{kind}",
+    public,
+    params(("id" = String, Path, description = "Id of the thing."), ("kind" = String, Path, description = "Kind.")),
+    responses((status = 200, description = "The id.", body = Data<String>))
+)]
+async fn thing(
+    autoxide_kernel::http::Path(path): autoxide_kernel::http::Path<ThingPath>,
+) -> Data<String> {
+    Data { data: path.id.to_string() }
+}
+
 struct Probe {
     error_docs: Option<&'static str>,
 }
@@ -93,7 +114,7 @@ impl Module for Probe {
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        context.routes(routes![items, broken, callback, run])?;
+        context.routes(routes![items, broken, callback, run, thing])?;
         context.tools([
             Tool::new(
                 "look",
@@ -306,6 +327,31 @@ async fn lenh_can_duyet_sai_tham_so_khong_tao_yeu_cau_duyet() {
         // Gọi đúng: lớp duyệt vẫn giữ lệnh lại như trước.
         let asked = app.post("/api/v1/probe/run").token("agent").send().await.unwrap();
         assert_eq!(asked.status_code(), StatusCode::ACCEPTED, "{}", asked.text());
+    })
+    .await
+    .unwrap();
+}
+
+// Tham số đường dẫn sai: lỗi nêu tên tham số và giá trị, ở cả tiếng Anh lẫn bản dịch.
+#[tokio::test]
+async fn tham_so_duong_dan_sai_giu_ten_va_gia_tri_sau_khi_dich() {
+    TestDatabase::run(async |test| {
+        let app = app(test, None).await;
+        let en = app.get("/api/v1/probe/things/xyz/a").send().await.unwrap();
+        assert_eq!(en.status_code(), StatusCode::BAD_REQUEST);
+        let en = en.json();
+        assert_eq!(en["code"], "invalid_path_parameter", "{en}");
+        let detail = en["detail"].as_str().unwrap();
+        assert!(detail.contains("`id`") && detail.contains("`xyz`"), "{detail}");
+        let vi = app
+            .get("/api/v1/probe/things/xyz/a")
+            .header("accept-language", "vi")
+            .send()
+            .await
+            .unwrap()
+            .json();
+        let detail = vi["detail"].as_str().unwrap();
+        assert!(detail.contains("tham số đường dẫn `id`") && detail.contains("`xyz`"), "{detail}");
     })
     .await
     .unwrap();

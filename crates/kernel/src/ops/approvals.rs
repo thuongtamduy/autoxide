@@ -170,7 +170,8 @@ pub(crate) fn rules(module: &str, openapi: &mut OpenApi) -> Rules {
             let response = utoipa::openapi::ResponseBuilder::new()
                 .description(
                     "Called by an AI agent (API key of kind `agent`): nothing was done yet. The \
-                     body is the approval request (`data`); once a person approves it, send the \
+                     body is the approval request (`data`); sending the same command again while \
+                     it waits returns this same request. Once a person approves it, send the \
                      same request again, with the same `Idempotency-Key`, and the header \
                      `Autoxide-Approval: <id>`.",
                 )
@@ -258,45 +259,134 @@ async fn checked(
         parts.extensions.insert(crate::tenancy::request::Authenticated(bounded));
         return Ok(next.run(Request::from_parts(parts, Body::from(bytes))).await);
     }
-    let id = Uuid::now_v7();
-    let now = now();
-    let summary = format!("{} {}", parts.method, parts.uri.path());
-    let insert = SqlQuery::insert()
-        .into_table(Alias::new(TABLE))
-        .columns([
-            "id",
-            "tenant_id",
-            "requested_by",
-            "api_key_id",
-            "summary",
-            "body_hash",
-            "permissions",
-            "requester",
-            "status",
-            "expires_at",
-            "created_at",
-        ])
-        .values_panic([
-            id.into(),
-            tenant.id().as_uuid().into(),
-            principal.user_id().into(),
-            api_key.into(),
-            summary.into(),
-            hash.into(),
-            serde_json::to_string(&permissions).map_err(Error::internal)?.into(),
-            requester_snapshot(&principal, &permissions)?.into(),
-            "pending".into(),
-            (now + SignedDuration::from_hours(LIFETIME_HOURS)).into(),
-            now.into(),
-        ])
-        .to_owned();
-    tenant.database().write().execute(&insert).await?;
-    tracing::info!(approval_id = %id, "command of an agent waits for approval");
+    // Cùng credential gửi lại đúng lệnh này khi yêu cầu cũ còn chờ: trả lại chính yêu cầu đó (không tạo thêm).
+    expire_stale(&tenant, principal.user_id(), api_key, &hash).await?;
+    let id = match pending_of(&tenant, principal.user_id(), api_key, &hash).await? {
+        Some(id) => id,
+        None => {
+            let id = Uuid::now_v7();
+            let now = now();
+            // `parts.uri` đã bị router lồng cắt tiền tố (`/api/v1/<module>`): người duyệt cần đường dẫn đầy đủ.
+            let path = parts
+                .extensions
+                .get::<axum::extract::OriginalUri>()
+                .map_or_else(|| parts.uri.path(), |original| original.0.path());
+            let summary = format!("{} {}", parts.method, path);
+            let insert = SqlQuery::insert()
+                .into_table(Alias::new(TABLE))
+                .columns([
+                    "id",
+                    "tenant_id",
+                    "requested_by",
+                    "api_key_id",
+                    "summary",
+                    "body_hash",
+                    "permissions",
+                    "requester",
+                    "status",
+                    "expires_at",
+                    "created_at",
+                ])
+                .values_panic([
+                    id.into(),
+                    tenant.id().as_uuid().into(),
+                    principal.user_id().into(),
+                    api_key.into(),
+                    summary.into(),
+                    hash.clone().into(),
+                    serde_json::to_string(&permissions).map_err(Error::internal)?.into(),
+                    requester_snapshot(&principal, &permissions)?.into(),
+                    "pending".into(),
+                    (now + SignedDuration::from_hours(LIFETIME_HOURS)).into(),
+                    now.into(),
+                ])
+                .to_owned();
+            match tenant.database().write().execute(&insert).await {
+                Ok(_) => {
+                    tracing::info!(approval_id = %id, "command of an agent waits for approval");
+                    id
+                }
+                // Hai request song song cùng lệnh: chỉ mục duy nhất (một dòng `pending` cho mỗi lệnh và credential)
+                // để một bên thắng; bên thua nhận lại yêu cầu của bên thắng.
+                Err(error)
+                    if matches!(
+                        error.sql_err(),
+                        Some(sea_orm::SqlErr::UniqueConstraintViolation(_))
+                    ) =>
+                {
+                    pending_of(&tenant, principal.user_id(), api_key, &hash).await?.ok_or_else(
+                        || Error::internal("the pending approval of a command vanished"),
+                    )?
+                }
+                Err(error) => return Err(error.into()),
+            }
+        }
+    };
     // Vừa ghi: đọc qua kết nối ghi, bản sao đọc có thể chưa có dòng này.
     let view = find_view_latest(&tenant, id).await?;
     let mut response = (StatusCode::ACCEPTED, axum::Json(Data { data: view })).into_response();
     response.extensions_mut().insert(Pending(id));
     Ok(response)
+}
+
+/// The command's own rows (not a module's request) of this credential, in the shape the lookups below share.
+fn same_command(
+    user_id: Uuid,
+    credential: Option<Uuid>,
+    hash: &str,
+) -> sea_orm::sea_query::Condition {
+    let same_credential = match credential {
+        Some(id) => Expr::col(Alias::new("api_key_id")).eq(id),
+        None => Expr::col(Alias::new("api_key_id")).is_null(),
+    };
+    sea_orm::sea_query::Condition::all()
+        .add(Expr::col(Alias::new("requested_by")).eq(user_id))
+        .add(same_credential)
+        .add(Expr::col(Alias::new("body_hash")).eq(hash))
+        .add(Expr::col(Alias::new("kind")).is_null())
+}
+
+/// Marks as `expired` the old waiting request for this command that ran out of time, so that a new one may be
+/// recorded (the unique index covers `pending` rows only).
+async fn expire_stale(
+    tenant: &TenantContext,
+    user_id: Uuid,
+    credential: Option<Uuid>,
+    hash: &str,
+) -> Result<(), Error> {
+    let update = SqlQuery::update()
+        .table(Alias::new(TABLE))
+        .value(Alias::new("status"), "expired")
+        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
+        .cond_where(same_command(user_id, credential, hash))
+        .and_where(Expr::col(Alias::new("status")).eq("pending"))
+        .and_where(Expr::col(Alias::new("expires_at")).lte(now()))
+        .to_owned();
+    tenant.database().write().execute(&update).await?;
+    Ok(())
+}
+
+/// The request of this command that still waits for a person, if any (read through the write connection: it may
+/// have been recorded a moment ago).
+async fn pending_of(
+    tenant: &TenantContext,
+    user_id: Uuid,
+    credential: Option<Uuid>,
+    hash: &str,
+) -> Result<Option<Uuid>, Error> {
+    let select = SqlQuery::select()
+        .column(Alias::new("id"))
+        .from(Alias::new(TABLE))
+        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
+        .cond_where(same_command(user_id, credential, hash))
+        .and_where(Expr::col(Alias::new("status")).eq("pending"))
+        .and_where(Expr::col(Alias::new("expires_at")).gt(now()))
+        .to_owned();
+    let row = tenant.database().write().query_one(&select).await?;
+    Ok(match row {
+        Some(row) => Some(row.try_get("", "id")?),
+        None => None,
+    })
 }
 
 /// `principal` (the agent resending an approved command) narrowed, for the command's `permissions`, to the reach it
