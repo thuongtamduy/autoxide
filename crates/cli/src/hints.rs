@@ -77,12 +77,13 @@ const FIXES: &[(&str, &str)] = &[
         "Point the link at a file tracked by git (relative to the Markdown file, or `/…` from the repository root) and the `#anchor` at an existing heading, written as GitHub makes it: lower case, punctuation removed, spaces turned into `-`, `-1`, `-2`… for repeated headings; web links are not checked.",
     ),
     (
-        "docs-required",
-        "Add the missing document the message names (module guides need an English and a Vietnamese file).",
+        "docs-english-only",
+        "Delete the `.vi.md` file: documents are English only, and only `README.vi.md` has a Vietnamese version.",
     ),
+    ("docs-required", "Add the missing document the message names."),
     (
         "docs-translation",
-        "Keep the `.md` and `.vi.md` versions in sync: change both in the same commit.",
+        "Keep `README.md` and `README.vi.md` in sync: change both in the same commit.",
     ),
     (
         "entity-tenant",
@@ -213,7 +214,7 @@ const FIXES: &[(&str, &str)] = &[
     ),
     (
         "setting-tier",
-        "Keep one list of stable settings: a setting marked `.stable()` in code must be in the stable settings table of docs/COMPATIBILITY.md (and .vi.md), and the other way round; at most 60, each with a full English description. Then run `cargo xtask regen`.",
+        "Keep one list of stable settings: a setting marked `.stable()` in code must be in the stable settings table of docs/COMPATIBILITY.md, and the other way round; at most 60, each with a full English description. Then run `cargo xtask regen`.",
     ),
     (
         "single-copy",

@@ -150,8 +150,8 @@ fn file_dung_chung_thi_chay_het() {
 
 #[test]
 fn huong_dan_va_vi_du_chay_test_doc_chung() {
-    // Từng xảy ra: sửa bản tiếng Việt của một hướng dẫn mà không chạy `e2e::guides`, main đỏ ngầm.
-    assert_eq!(changed(&["docs/guides/writing-a-module.vi.md"]), crates(&["autoxide"]));
+    // Hướng dẫn chạy như test (`e2e::guides`): sửa hướng dẫn thì chạy test của `autoxide`.
+    assert_eq!(changed(&["docs/guides/writing-a-module.md"]), crates(&["autoxide"]));
     assert_eq!(changed(&["docs/guides/files/photo.png"]), crates(&["autoxide"]));
     assert_eq!(changed(&["examples/external-module/AGENTS.md"]), crates(&["xtask"]));
 }

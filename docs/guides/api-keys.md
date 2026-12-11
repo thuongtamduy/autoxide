@@ -1,6 +1,6 @@
 # API keys for programs and AI agents
 
-Vietnamese: [`api-keys.vi.md`](api-keys.vi.md). Examples use `curl` with `API` set to your server (`export API=https://api.example.com`), and the TypeScript SDK (`sdk/typescript`). They run as tests against every build, so they match the server of this version.
+Examples use `curl` with `API` set to your server (`export API=https://api.example.com`), and the TypeScript SDK (`sdk/typescript`). They run as tests against every build, so they match the server of this version.
 
 A program (a website build, a script, an AI agent) uses an **API key** instead of signing in. Give each key only the permissions it needs: it can never do more than you can, and a request beyond its permissions answers `403`.
 

@@ -1,7 +1,5 @@
 # Modules: what runs, and how to choose
 
-[Tiếng Việt](MODULES.vi.md)
-
 The Autoxide binary contains the core and its foundation modules: accounts and sign-in, the
 organization tree, files, mail, notifications, webhooks, audit, idempotent writes, personal data compliance and Vietnamese
 administrative units. It contains no business module: the modules of your product (orders, bookings,

@@ -1,7 +1,5 @@
 # Benchmarks
 
-**English** · [Tiếng Việt](BENCHMARKS.vi.md)
-
 How fast the core is, how it is measured, and what the measurements found. Every number here comes from a release
 build on a **shared 4-vCPU cloud machine** with the load generator on the same machine and PostgreSQL 16 (untuned) on
 the same machine too. Absolute numbers depend on the machine: use them to compare **before and after** a change on the

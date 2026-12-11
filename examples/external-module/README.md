@@ -1,7 +1,7 @@
 # acme-bookmarks
 
 An [Autoxide](https://github.com/thuongtamduy/autoxide) module in a repository of its own, and the
-server `acme` that runs it next to the official modules. [Tiếng Việt](README.vi.md)
+server `acme` that runs it next to the official modules.
 
 | Path | What it is |
 | --- | --- |

@@ -1,6 +1,6 @@
 # Signing in with Google, Microsoft, GitHub or OpenID Connect
 
-Vietnamese: [`oidc.vi.md`](oidc.vi.md). Examples use `curl` with `API` set to your server (`export API=https://api.example.com`). They run as tests against every build, so they match the server of this version.
+Examples use `curl` with `API` set to your server (`export API=https://api.example.com`). They run as tests against every build, so they match the server of this version.
 
 People can sign in with an outside identity provider instead of a password: Google, Microsoft (Entra ID), GitHub, or any OpenID Connect issuer. Each tenant adds its own providers. Autoxide is only the *client* of the provider; your interface drives the browser.
 

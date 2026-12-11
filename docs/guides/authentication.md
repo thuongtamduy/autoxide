@@ -1,6 +1,6 @@
 # Signing in and staying signed in
 
-Vietnamese: [`authentication.vi.md`](authentication.vi.md). Examples use `curl` with `API` set to your server (`export API=https://api.example.com`), and the TypeScript SDK (`sdk/typescript`). They run as tests against every build, so they match the server of this version.
+Examples use `curl` with `API` set to your server (`export API=https://api.example.com`), and the TypeScript SDK (`sdk/typescript`). They run as tests against every build, so they match the server of this version.
 
 ## Sign in
 

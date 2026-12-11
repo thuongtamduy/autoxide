@@ -1,7 +1,5 @@
 # Runbook
 
-**English** · [Tiếng Việt](RUNBOOK.vi.md)
-
 What to do when something goes wrong in production, in the order to do it. Every command and endpoint here exists in
 this version (the CLI help, `docs/openapi.json` and the metric names were checked against the code). The per-alert
 cases (server errors, slow requests, connections, backups, the last administrator) are in the

@@ -5,8 +5,6 @@ a CSV or Excel (`.xlsx`) file. Every module can offer it the same way: it declar
 reads and the permission it needs), and the core does the rest: keeping the file, reading it row by row in the
 background, checking every row, writing in batches, the progress, cancelling, and the errors of each row.
 
-Vietnamese: [`bulk-import.vi.md`](bulk-import.vi.md).
-
 > **Before you start: you need a module with an importer.** The core reads the files, but the importers come from
 > modules. None of the official modules of the release binary and image declares one yet, so on a standard server
 > `GET /api/v1/kernel/imports/importers` answers `"data": []`. The examples below use the importer `notes.notes` of

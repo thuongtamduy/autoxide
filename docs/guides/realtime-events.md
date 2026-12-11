@@ -1,6 +1,6 @@
 # Receiving events in real time
 
-Vietnamese: [`realtime-events.vi.md`](realtime-events.vi.md). Examples use `curl` with `API` set to your server (`export API=https://api.example.com`), and the TypeScript SDK (`sdk/typescript`). They run as tests against every build, so they match the server of this version.
+Examples use `curl` with `API` set to your server (`export API=https://api.example.com`), and the TypeScript SDK (`sdk/typescript`). They run as tests against every build, so they match the server of this version.
 
 `GET /api/v1/kernel/events/stream` keeps a connection open and pushes events to you as they happen, as [Server-Sent Events](https://html.spec.whatwg.org/multipage/server-sent-events.html): an admin screen refreshes when a record changes, a work queue when a new item comes in. Only events a module **declares streamable** are sent, with the same permission as reading the record over REST — the stream never pushes raw table changes. Systems that must not miss anything while they are offline for longer than a week use webhooks instead.
 

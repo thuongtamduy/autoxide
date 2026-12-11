@@ -1,7 +1,5 @@
 # The module ecosystem
 
-**English** · [Tiếng Việt](MODULE_ECOSYSTEM.vi.md)
-
 Autoxide's core is small and neutral; business features live in modules. This repository holds only the core and its
 foundation modules (accounts, organizations, files, mail, notifications, webhooks, audit, idempotency, addresses):
 every business module lives in **its own repository**, built against the stable contract

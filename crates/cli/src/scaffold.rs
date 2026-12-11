@@ -377,7 +377,6 @@ mod tests {
             "reading_lists/src/migration/m0001_create_reading_list.rs",
             "server/src/main.rs",
             "README.md",
-            "README.vi.md",
             "AGENTS.md",
             "CLAUDE.md",
             ".cursor/rules/module.mdc",

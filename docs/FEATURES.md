@@ -1,7 +1,5 @@
 # What the core contains
 
-English · [Tiếng Việt](FEATURES.vi.md)
-
 The core contains the project skeleton,
 foundation, login with roles and permissions, two-step sign-in, events and audit log,
 job queue, i18n and idempotency, email, file storage, MCP endpoint, sample module,

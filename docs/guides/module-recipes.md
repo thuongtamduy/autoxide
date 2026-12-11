@@ -4,8 +4,6 @@ Short steps to grow a module one part at a time, from the [first module](first-m
 code in this repository that the gate builds and tests: copy the shape from there. The rules behind them are in
 [`docs/MODULE_GUIDE.md`](../MODULE_GUIDE.md) and `CLAUDE.md`.
 
-Vietnamese: [`module-recipes.vi.md`](module-recipes.vi.md).
-
 ## Add a table or a field
 
 1. A record: `#[derive(Record)]` struct with `id` (UUIDv7) and `tenant_id`, listed in `Manifest::records` —

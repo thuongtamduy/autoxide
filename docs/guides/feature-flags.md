@@ -5,8 +5,6 @@ feature has proven itself, the flag goes away and the feature stays (or the feat
 **experiments**, temporary by design. What a tenant has **bought** is a plan feature ([plans](plans.md)): a flag
 never unlocks what the plan withholds, and a plan never reads a flag.
 
-Vietnamese: [`feature-flags.vi.md`](feature-flags.vi.md).
-
 ## How a flag is decided
 
 Each flag is declared by a module with a key (`<module>.<name>`, e.g. `notes.stats`), a description and a default.

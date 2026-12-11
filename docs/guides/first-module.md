@@ -3,8 +3,6 @@
 The smallest module that runs: one public endpoint, no table, no permission — under 50 lines of Rust.
 Start here, see it answer, then add one part at a time with the [recipes](module-recipes.md).
 
-Vietnamese: [`first-module.vi.md`](first-module.vi.md).
-
 ## 1. Generate it
 
 In a checkout of this repository:

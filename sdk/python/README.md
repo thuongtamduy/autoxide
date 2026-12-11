@@ -4,8 +4,6 @@ A typed, dependency-free client for the Autoxide HTTP API. The types in `src/aut
 typed methods in `src/autoxide_sdk/operations.py` are generated from `docs/openapi.json` by `cargo xtask sdk`, so
 they always match the server of the same version. Only the Python standard library is used (`urllib`, `json`).
 
-Vietnamese: [`README.vi.md`](README.vi.md).
-
 ## Getting it
 
 Python 3.11 or newer. Once the project publishes packages, the SDK is on PyPI as `autoxide-sdk`:

@@ -1,7 +1,5 @@
 # Threat model of the core
 
-*Tiếng Việt: [THREAT_MODEL.vi.md](THREAT_MODEL.vi.md)*
-
 > **What this is:** the maintainers' model of what an attacker could aim at in an Autoxide server, which controls
 > exist today and what is still open. It was written with AI assistance from the code, as input for a round of
 > penetration testing by people outside the project. It is **not** an audit and does not claim that Autoxide is free

@@ -5,8 +5,6 @@ staff, API requests per month…). Plans are data: platform staff create them th
 on one, and give a tenant its own levels when it needs more (or less). The core enforces them; nothing to
 install.
 
-Vietnamese: [`plans.vi.md`](plans.vi.md).
-
 What happens without plans: **nothing is limited**. A tenant with no plan assigned, when there is no default
 plan, uses everything without limits — exactly as an installation with one tenant. The platform tenant (the
 operator's own) is never limited, so you cannot lock yourself out.

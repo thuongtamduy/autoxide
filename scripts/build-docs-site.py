@@ -3,9 +3,9 @@
 
     scripts/build-docs-site.py <version> <out-dir> [--repo OWNER/REPO] [--ref GIT_REF]
 
-Với mỗi ngôn ngữ (en, vi) tạo một cuốn mdBook từ các file Markdown sẵn có và chạy `mdbook build`; kết quả ở
-<out-dir>/<version>/<lang>/. Tài liệu cho người ngoài là các file có cặp `X.md` / `X.vi.md` (luật `docs-translation`),
-cộng file trong `EN_ONLY` (chỉ tiếng Anh, hiện không có). Tài liệu nội bộ (tiếng Việt: quyết định, luật agent) không lên site.
+Tạo một cuốn mdBook tiếng Anh từ các file Markdown sẵn có và chạy `mdbook build`; kết quả ở <out-dir>/<version>/en/.
+Tài liệu cho người ngoài chỉ có tiếng Anh: `README.md` và mọi `docs/**/*.md`, trừ tài liệu nội bộ (tiếng Việt: quyết định,
+stack, quy trình phát hành) trong `INTERNAL`.
 Chỉ dùng thư viện chuẩn của Python; cần `mdbook` trong PATH.
 """
 import argparse
@@ -18,21 +18,18 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SKIP_DIRS = {"target", "node_modules", ".git", "examples", "sdk", "fuzz", ".github", "changelog.d"}
-# Chỉ EN (không có bản dịch) nhưng vẫn là tài liệu cho người ngoài.
-EN_ONLY: list[str] = []
-TITLES = {"en": "Autoxide documentation", "vi": "Tài liệu Autoxide"}
+# Tài liệu nội bộ (tiếng Việt) dưới docs/: không lên site.
+INTERNAL = {"docs/DECISIONS.md", "docs/STACK.md", "docs/RELEASING.md"}
+TITLE = "Autoxide documentation"
 
 
-def pairs():
-    """(đường dẫn bản EN, đường dẫn bản VI) của mọi cặp tài liệu, tính từ gốc repo."""
-    found = []
-    for vi in sorted(ROOT.rglob("*.vi.md")):
-        rel = vi.relative_to(ROOT)
-        if SKIP_DIRS & set(rel.parts):
-            continue
-        en = rel.with_name(rel.name[: -len(".vi.md")] + ".md")
-        if (ROOT / en).is_file():
-            found.append((en, rel))
+def documents():
+    """Đường dẫn (tính từ gốc repo) của mọi tài liệu cho người ngoài."""
+    found = [Path("README.md")]
+    for md in sorted((ROOT / "docs").rglob("*.md")):
+        rel = md.relative_to(ROOT)
+        if not (SKIP_DIRS & set(rel.parts)) and rel.as_posix() not in INTERNAL:
+            found.append(rel)
     return found
 
 
@@ -43,24 +40,15 @@ def first_heading(path: Path) -> str:
     return path.stem
 
 
-def stage(lang: str, work: Path, repo: str, ref: str):
-    """Chép tài liệu của ngôn ngữ vào work/src, giữ bố cục repo để liên kết tương đối vẫn đúng."""
+def stage(work: Path):
+    """Chép tài liệu vào work/src, giữ bố cục repo để liên kết tương đối vẫn đúng."""
     src = work / "src"
     shutil.rmtree(work, ignore_errors=True)
     src.mkdir(parents=True)
-    chosen = [vi if lang == "vi" else en for en, vi in pairs()]
-    if lang == "en":
-        chosen += [Path(p) for p in EN_ONLY if (ROOT / p).is_file()]
-    # Cả hai bản của mọi cặp được chép (liên kết chéo EN <-> VI trong tài liệu vẫn tồn tại), nhưng chỉ bản của ngôn ngữ
-    # này vào mục lục.
-    for en, vi in pairs():
-        for rel in (en, vi):
-            (src / rel).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy(ROOT / rel, src / rel)
-    for rel in EN_ONLY:
-        if (ROOT / rel).is_file():
-            (src / rel).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy(ROOT / rel, src / rel)
+    chosen = documents()
+    for rel in chosen:
+        (src / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(ROOT / rel, src / rel)
     return src, chosen
 
 
@@ -101,7 +89,7 @@ def fix_links(src: Path, repo: str, ref: str):
             md.write_text(new, encoding="utf-8")
 
 
-def reference_pages(src: Path, lang: str):
+def reference_pages(src: Path):
     """Tham chiếu API (từ docs/openapi.json) và tool MCP (docs/mcp-tools.json): Markdown sinh cùng lần dựng."""
     out = src / "reference"
     out.mkdir(exist_ok=True)
@@ -114,15 +102,10 @@ def reference_pages(src: Path, lang: str):
             tag = (op.get("tags") or ["other"])[0]
             by_tag.setdefault(tag, []).append((path, method.upper(), op))
     lines = [
-        "# REST API reference" if lang == "en" else "# Tham chiếu REST API",
+        "# REST API reference",
         "",
-        (
-            f"Generated from `docs/openapi.json` (OpenAPI {spec['openapi']}, version {spec['info']['version']}). "
-            "The full machine-readable contract is served at `/api/v1/openapi.json`."
-            if lang == "en"
-            else f"Sinh từ `docs/openapi.json` (OpenAPI {spec['openapi']}, phiên bản {spec['info']['version']}). "
-            "Hợp đồng đầy đủ cho máy được phục vụ ở `/api/v1/openapi.json`. Mô tả endpoint bằng tiếng Anh."
-        ),
+        f"Generated from `docs/openapi.json` (OpenAPI {spec['openapi']}, version {spec['info']['version']}). "
+        "The full machine-readable contract is served at `/api/v1/openapi.json`.",
         "",
     ]
     for tag in sorted(by_tag):
@@ -134,9 +117,9 @@ def reference_pages(src: Path, lang: str):
     (out / "api.md").write_text("\n".join(lines), encoding="utf-8")
     tools = json.loads((ROOT / "docs/mcp-tools.json").read_text(encoding="utf-8"))["tools"]
     lines = [
-        "# MCP tools" if lang == "en" else "# Tool MCP",
+        "# MCP tools",
         "",
-        "Generated from `docs/mcp-tools.json`." if lang == "en" else "Sinh từ `docs/mcp-tools.json`. Mô tả bằng tiếng Anh.",
+        "Generated from `docs/mcp-tools.json`.",
         "",
     ]
     for tool in sorted(tools, key=lambda t: t["name"]):
@@ -148,7 +131,7 @@ def reference_pages(src: Path, lang: str):
     return ["reference/api.md", "reference/mcp-tools.md"]
 
 
-def summary(src: Path, chosen, extra, lang: str):
+def summary(src: Path, chosen, extra):
     """SUMMARY.md: README trước, rồi tài liệu theo thư mục, rồi tham chiếu sinh tự động."""
     groups = {}
     top = []
@@ -157,11 +140,9 @@ def summary(src: Path, chosen, extra, lang: str):
         if name.startswith("README") and len(rel.parts) == 1:
             continue
         (groups.setdefault(rel.parent.as_posix(), []) if len(rel.parts) > 1 else top).append(rel)
-    readme = Path("README.vi.md" if lang == "vi" else "README.md")
+    readme = Path("README.md")
     lines = ["# Summary", "", f"[{first_heading(src / readme)}]({readme.as_posix()})", ""]
-    sections = [("Project" if lang == "en" else "Dự án", top)] + [
-        (("Documents: " if lang == "en" else "Tài liệu: ") + k, v) for k, v in sorted(groups.items())
-    ]
+    sections = [("Project", top)] + [("Documents: " + k, v) for k, v in sorted(groups.items())]
     for title, items in sections:
         if not items:
             continue
@@ -169,23 +150,23 @@ def summary(src: Path, chosen, extra, lang: str):
         for rel in sorted(items):
             lines.append(f"- [{first_heading(src / rel)}]({rel.as_posix()})")
         lines.append("")
-    lines += ["# Reference" if lang == "en" else "# Tham chiếu", ""]
+    lines += ["# Reference", ""]
     for rel in extra:
         lines.append(f"- [{first_heading(src / rel)}]({rel})")
     (src / "SUMMARY.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def build(lang: str, version: str, out: Path, repo: str, ref: str):
-    work = out.parent / f".work-{lang}"
-    src, chosen = stage(lang, work, repo, ref)
-    extra = reference_pages(src, lang)
+def build(version: str, out: Path, repo: str, ref: str):
+    work = out.parent / ".work-en"
+    src, chosen = stage(work)
+    extra = reference_pages(src)
     fix_links(src, repo, ref)
-    summary(src, chosen, extra, lang)
+    summary(src, chosen, extra)
     shutil.copy(ROOT / "docs/site/version-switcher.js", work / "version-switcher.js")
     (work / "book.toml").write_text(
         f"""[book]
-title = "{TITLES[lang]} {version}"
-language = "{lang}"
+title = "{TITLE} {version}"
+language = "en"
 src = "src"
 
 [build]
@@ -202,7 +183,7 @@ enable = true
         encoding="utf-8",
     )
     subprocess.run(["mdbook", "build"], cwd=work, check=True)
-    dest = out / lang
+    dest = out / "en"
     shutil.rmtree(dest, ignore_errors=True)
     shutil.copytree(work / "book", dest)
     shutil.rmtree(work)
@@ -218,8 +199,7 @@ def main():
     ref = args.ref or ("v" + args.version.lstrip("v") if re.match(r"^v?\d", args.version) else "main")
     out = Path(args.out) / args.version
     out.mkdir(parents=True, exist_ok=True)
-    for lang in ("en", "vi"):
-        build(lang, args.version, out, args.repo, ref)
+    build(args.version, out, args.repo, ref)
     print(f"built {args.version} into {out}")
 
 

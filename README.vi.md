@@ -16,8 +16,8 @@ MCP để AI agent làm việc với cùng permission như con người, GraphQL
 webhook, lưu file, mail, thông báo bảo mật và giao dịch, audit, tuân thủ dữ liệu cá nhân (đồng ý,
 yêu cầu của chủ thể dữ liệu, sổ sự cố), backup và restore — thêm danh mục đơn vị hành
 chính Việt Nam chính thức. Không có module nghiệp vụ nào (không danh mục sản phẩm, đơn hàng, bài viết hay thanh
-toán): core cho bạn hợp đồng và công cụ để tự viết chúng ([`docs/MODULE_GUIDE.vi.md`](docs/MODULE_GUIDE.vi.md),
-[`docs/guides/writing-a-module.vi.md`](docs/guides/writing-a-module.vi.md)).
+toán): core cho bạn hợp đồng và công cụ để tự viết chúng ([`docs/MODULE_GUIDE.md`](docs/MODULE_GUIDE.md),
+[`docs/guides/writing-a-module.md`](docs/guides/writing-a-module.md)).
 
 ## Chạy thử bằng một lệnh
 
@@ -33,7 +33,7 @@ docker run --rm -it -p 127.0.0.1:8080:8080 ghcr.io/thuongtamduy/autoxide:latest 
 ```
 
 Dữ liệu demo mất khi container dừng (`--rm`, không có volume).
-[`docs/GETTING-STARTED.vi.md`](docs/GETTING-STARTED.vi.md) có đường tải binary, cách giữ dữ liệu demo
+[`docs/GETTING-STARTED.md`](docs/GETTING-STARTED.md) có đường tải binary, cách giữ dữ liệu demo
 bằng volume, các request API đầu tiên và các bước tiếp theo.
 
 ## Chạy nhanh
@@ -73,20 +73,20 @@ curl -sS http://127.0.0.1:8080/api/v1/auth/login -H 'Content-Type: application/j
   -d '{"email":"admin@example.com","password":"<mật khẩu trong file>"}'
 ```
 
-Các hướng dẫn trong [`docs/guides/`](docs/guides/README.vi.md) viết request này gọn hơn bằng
+Các hướng dẫn trong [`docs/guides/`](docs/guides/README.md) viết request này gọn hơn bằng
 `--json '…'`, cần curl 7.82 trở lên (`curl --version`); curl cũ hơn thì viết
 `-H 'Content-Type: application/json' -d '…'` thay vào.
 
 Muốn tự chọn thì thêm `AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL=…` và `AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD=…`
 vào `.env` trước lần chạy đầu. Tiếp theo: nối một AI agent qua MCP
-([`docs/guides/mcp.vi.md`](docs/guides/mcp.vi.md#6-từ-chạy-nhanh-tới-một-agent-làm-việc-thật)). Với
+([`docs/guides/mcp.md`](docs/guides/mcp.md#6-from-the-quickstart-to-a-working-agent)). Với
 PostgreSQL, nhiều máy chủ và HTTPS, xem
-[`docs/DEPLOY.vi.md`](docs/DEPLOY.vi.md).
+[`docs/DEPLOY.md`](docs/DEPLOY.md).
 
 ### Bản chạy nhanh có những gì
 
 Image phát hành chứa core và mọi module nền (mọi thư mục trong `modules/` trừ module mẫu `notes`), và
-máy chủ mặc định chạy hết — xem [`docs/MODULES.vi.md`](docs/MODULES.vi.md) về các hạng và cách bỏ một module
+máy chủ mặc định chạy hết — xem [`docs/MODULES.md`](docs/MODULES.md) về các hạng và cách bỏ một module
 bằng `AUTOXIDE_MODULES`. `GET /api/v1/kernel/modules` liệt kê module đang chạy trên máy chủ của bạn. Mỗi module
 trả lời dưới `/api/v1/<module>`.
 
@@ -116,7 +116,7 @@ curl -sS -X PATCH http://127.0.0.1:8080/api/v1/organizations/units/<id> \
   -H 'Content-Type: application/json' -d '{"name":"A new name"}'
 ```
 
-[`docs/guides/errors.vi.md`](docs/guides/errors.vi.md) cho thấy từng câu trả lời (`428`, `412`)
+[`docs/guides/errors.md`](docs/guides/errors.md) cho thấy từng câu trả lời (`428`, `412`)
 bằng ví dụ chạy thật.
 
 ## Chạy thử bằng Docker (không cần build)
@@ -153,10 +153,10 @@ trong volume đó, thiếu nó thì mất cùng container. Bản backup phải g
 vào, không phải một đường dẫn bên trong container (`mkdir backups && sudo chown 10001 backups`,
 rồi thêm `-v "$PWD/backups:/backups"` và chạy `backup /backups/<tên>`). Đăng nhập như ở mục
 [Chạy nhanh](#chạy-nhanh) (`POST /api/v1/auth/login` tới `http://127.0.0.1:8080`). Với PostgreSQL, reverse proxy có HTTPS,
-cập nhật và restore, xem [`docs/DEPLOY.vi.md`](docs/DEPLOY.vi.md).
+cập nhật và restore, xem [`docs/DEPLOY.md`](docs/DEPLOY.md).
 
-**Không có Docker?** Build binary và chạy bằng tay (build từ mã nguồn: [`docs/BUILD-FROM-SOURCE.vi.md`](docs/BUILD-FROM-SOURCE.vi.md)): [`docs/DEPLOY.vi.md`, mục B](docs/DEPLOY.vi.md#b-một-binary-với-sqlite)
-(SQLite) hay [B+](docs/DEPLOY.vi.md#b-một-binary-với-postgresql-từ-đầu) (PostgreSQL). Hai secret để trong `.env`,
+**Không có Docker?** Build binary và chạy bằng tay (build từ mã nguồn: [`docs/BUILD-FROM-SOURCE.md`](docs/BUILD-FROM-SOURCE.md)): [`docs/DEPLOY.md`, mục B](docs/DEPLOY.md#b-one-binary-with-sqlite)
+(SQLite) hay [B+](docs/DEPLOY.md#b-one-binary-with-postgresql-from-scratch) (PostgreSQL). Hai secret để trong `.env`,
 `autoxide migrate up` chạy trước `autoxide serve`, và `AUTOXIDE_HTTP_ADDRESS` đổi địa chỉ nghe.
 
 ## Module của riêng bạn
@@ -170,7 +170,7 @@ cargo autoxide new bookmarks && cd bookmarks && ./check.sh
 
 tạo repo của một module — module, máy chủ chạy nó cạnh các module chính thức, test trên SQLite và PostgreSQL, CI,
 README và luật cho AI agent — và `cargo autoxide check` kiểm nó theo luật của core. Không cần bản checkout Autoxide:
-[`docs/GETTING-STARTED.vi.md`](docs/GETTING-STARTED.vi.md#3-module-của-riêng-bạn-cargo-autoxide-new).
+[`docs/GETTING-STARTED.md`](docs/GETTING-STARTED.md#3-your-own-module-cargo-autoxide-new).
 
 ## Bố cục dự án
 
@@ -189,38 +189,38 @@ dùng foreign key xuyên module. Gate tự động kiểm các luật này.
 
 ## Tài liệu
 
-- [`docs/GETTING-STARTED.vi.md`](docs/GETTING-STARTED.vi.md) — demo, các request đầu tiên, CORS
-- [`docs/BUILD-FROM-SOURCE.vi.md`](docs/BUILD-FROM-SOURCE.vi.md) — build từ mã nguồn, cấu hình, test
-- [`docs/FEATURES.vi.md`](docs/FEATURES.vi.md) — core gồm những gì: tài khoản, phiên, file, mail, webhook, danh sách tính năng
+- [`docs/GETTING-STARTED.md`](docs/GETTING-STARTED.md) — demo, các request đầu tiên, CORS
+- [`docs/BUILD-FROM-SOURCE.md`](docs/BUILD-FROM-SOURCE.md) — build từ mã nguồn, cấu hình, test
+- [`docs/FEATURES.md`](docs/FEATURES.md) — core gồm những gì: tài khoản, phiên, file, mail, webhook, danh sách tính năng
 - [`docs/STACK.md`](docs/STACK.md) — dùng thư viện nào và vì sao
 - [`docs/DECISIONS.md`](docs/DECISIONS.md) — các quyết định đang áp dụng, theo chủ đề (không ghi lịch sử; git giữ)
 - [`CLAUDE.md`](CLAUDE.md) — luật cho người đóng góp, là người hay AI agent
 - [`CHANGELOG.md`](CHANGELOG.md) — thay đổi của từng bản phát hành (tiếng Anh); image
   Docker đã phát hành ở `ghcr.io/thuongtamduy/autoxide`
-- [`docs/COMPATIBILITY.vi.md`](docs/COMPATIBILITY.vi.md) — thứ giữ ổn định từ phiên bản chính ổn định đầu tiên (API, mã lỗi, cấu hình,
+- [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md) — thứ giữ ổn định từ phiên bản chính ổn định đầu tiên (API, mã lỗi, cấu hình,
   migration, Rust API cho module) và thứ có thể đổi
-- [`docs/guides/`](docs/guides/README.vi.md) — hướng dẫn API theo tình huống, có ví dụ `curl` và
+- [`docs/guides/`](docs/guides/README.md) — hướng dẫn API theo tình huống, có ví dụ `curl` và
   TypeScript chạy như test: ứng dụng web hay điện thoại, đăng nhập, API key, gọi lại an toàn,
   pagination, lỗi, nối AI agent qua MCP, truy vấn bằng GraphQL
-- [`sdk/typescript/`](sdk/typescript/README.vi.md) — client TypeScript có kiểu, sinh từ
-  `docs/openapi.json` (dựng ứng dụng web với nó: [`docs/guides/web-app.vi.md`](docs/guides/web-app.vi.md)); [`docs/mcp-tools.json`](docs/mcp-tools.json) — hợp đồng của mọi tool MCP; [`docs/schema.graphql`](docs/schema.graphql) — schema GraphQL chiếu từ `docs/openapi.json`
-- [`sdk/python/`](sdk/python/README.vi.md) — client Python có kiểu (chỉ thư viện chuẩn), sinh từ
+- [`sdk/typescript/`](sdk/typescript/README.md) — client TypeScript có kiểu, sinh từ
+  `docs/openapi.json` (dựng ứng dụng web với nó: [`docs/guides/web-app.md`](docs/guides/web-app.md)); [`docs/mcp-tools.json`](docs/mcp-tools.json) — hợp đồng của mọi tool MCP; [`docs/schema.graphql`](docs/schema.graphql) — schema GraphQL chiếu từ `docs/openapi.json`
+- [`sdk/python/`](sdk/python/README.md) — client Python có kiểu (chỉ thư viện chuẩn), sinh từ
   `docs/openapi.json`: mỗi operation một method
-- [`docs/DEPLOY.vi.md`](docs/DEPLOY.vi.md) — cài đặt và deploy: Docker Compose với
+- [`docs/DEPLOY.md`](docs/DEPLOY.md) — cài đặt và deploy: Docker Compose với
   PostgreSQL hoặc một binary với SQLite, reverse proxy, cập nhật, backup
-- [`docs/MODULES.vi.md`](docs/MODULES.vi.md) — các module đi kèm core, hạng của chúng, và cách chọn module
+- [`docs/MODULES.md`](docs/MODULES.md) — các module đi kèm core, hạng của chúng, và cách chọn module
   nào chạy (`AUTOXIDE_MODULES`)
-- [`docs/ADDRESS.vi.md`](docs/ADDRESS.vi.md) — đơn vị hành chính và địa chỉ: đọc danh mục, nhập
+- [`docs/ADDRESS.md`](docs/ADDRESS.md) — đơn vị hành chính và địa chỉ: đọc danh mục, nhập
   danh mục chính thức
-- [`docs/AUDIT.vi.md`](docs/AUDIT.vi.md) — nhật ký audit: bộ lọc, ai thấy gì, xuất file, kiểm chống sửa,
+- [`docs/AUDIT.md`](docs/AUDIT.md) — nhật ký audit: bộ lọc, ai thấy gì, xuất file, kiểm chống sửa,
   che dữ liệu nhạy cảm và thời hạn giữ
-- [`docs/PRIVACY.vi.md`](docs/PRIVACY.vi.md) — tuân thủ dữ liệu cá nhân: mục đích và đồng ý, yêu cầu của chủ
+- [`docs/PRIVACY.md`](docs/PRIVACY.md) — tuân thủ dữ liệu cá nhân: mục đích và đồng ý, yêu cầu của chủ
   thể dữ liệu và thời hạn luật định, sổ sự cố
-- [`docs/NOTIFICATIONS.vi.md`](docs/NOTIFICATIONS.vi.md) — thông báo: loại tin bảo mật và giao dịch, kênh,
+- [`docs/NOTIFICATIONS.md`](docs/NOTIFICATIONS.md) — thông báo: loại tin bảo mật và giao dịch, kênh,
   hộp thư và tuỳ chọn, khai một loại trong module
-- [`docs/ACCESS.vi.md`](docs/ACCESS.vi.md) — phân quyền: permission, role, API key và agent, step-up,
+- [`docs/ACCESS.md`](docs/ACCESS.md) — phân quyền: permission, role, API key và agent, step-up,
   nhân sự nền tảng vào hỗ trợ và xem như, cách module khai permission
-- [`docs/MODULE_GUIDE.vi.md`](docs/MODULE_GUIDE.vi.md) — cách viết module nghiệp vụ của sản phẩm bạn,
+- [`docs/MODULE_GUIDE.md`](docs/MODULE_GUIDE.md) — cách viết module nghiệp vụ của sản phẩm bạn,
   bắt đầu từ module mẫu [`modules/notes`](modules/notes) (mặc định không đăng ký)
 
 Ba tài liệu điều hành dự án — `docs/STACK.md`, `docs/DECISIONS.md` và `CLAUDE.md` — viết bằng tiếng Việt, thuật ngữ
@@ -233,18 +233,18 @@ Trong lúc làm, `./gate.sh --quick` kiểm một thay đổi ở một module t
 của các crate bạn đã sửa (và của các crate phụ thuộc vào chúng), chỉ trên SQLite. Trước khi
 merge, chạy `./gate.sh` đầy đủ; một thay đổi chỉ được nhận khi gate đầy đủ xanh trên cả
 SQLite và PostgreSQL. Không bao giờ commit secret — chỉ `.env.example` được nằm
-trong Git, `.env` thì không. [`.github/CONTRIBUTING.vi.md`](.github/CONTRIBUTING.vi.md) hướng dẫn chuẩn
+trong Git, `.env` thì không. [`.github/CONTRIBUTING.md`](.github/CONTRIBUTING.md) hướng dẫn chuẩn
 bị máy, những luật quan trọng nhất và cách gửi thay đổi.
 
-Mỗi commit có một dòng `Signed-off-by` ([DCO](docs/DCO), `git commit -s`). Câu hỏi: [`.github/SUPPORT.vi.md`](.github/SUPPORT.vi.md). Quyết
-định được đưa ra thế nào và cách đề xuất thay đổi: [`.github/GOVERNANCE.vi.md`](.github/GOVERNANCE.vi.md). Xây và đăng module của riêng bạn:
-[`docs/MODULE_ECOSYSTEM.vi.md`](docs/MODULE_ECOSYSTEM.vi.md). Dùng tên dự án: [`docs/TRADEMARK.vi.md`](docs/TRADEMARK.vi.md).
+Mỗi commit có một dòng `Signed-off-by` ([DCO](docs/DCO), `git commit -s`). Câu hỏi: [`.github/SUPPORT.md`](.github/SUPPORT.md). Quyết
+định được đưa ra thế nào và cách đề xuất thay đổi: [`.github/GOVERNANCE.md`](.github/GOVERNANCE.md). Xây và đăng module của riêng bạn:
+[`docs/MODULE_ECOSYSTEM.md`](docs/MODULE_ECOSYSTEM.md). Dùng tên dự án: [`docs/TRADEMARK.md`](docs/TRADEMARK.md).
 
 ## Bảo mật
 
 Tìm thấy lỗ hổng? Đừng mở issue công khai: hãy báo riêng theo
-[`.github/SECURITY.vi.md`](.github/SECURITY.vi.md), nơi cũng ghi những phiên bản được vá bảo mật.
-[`docs/THREAT_MODEL.vi.md`](docs/THREAT_MODEL.vi.md) mô tả các ranh giới tin cậy của core, control ở từng
+[`.github/SECURITY.md`](.github/SECURITY.md), nơi cũng ghi những phiên bản được vá bảo mật.
+[`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md) mô tả các ranh giới tin cậy của core, control ở từng
 ranh giới và những gì còn mở.
 
 ## License

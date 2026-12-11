@@ -5,8 +5,6 @@ newer release of the core. It covers the Rust side: what changed in the API your
 to adapt. Running the new server (backups, migrations, Docker Compose, Kubernetes) is in
 [`docs/DEPLOY.md`](../DEPLOY.md).
 
-Vietnamese: [`upgrading-modules.vi.md`](upgrading-modules.vi.md).
-
 ## What can change
 
 Your module compiles against the **module contract**: `autoxide-kernel`, `autoxide-testkit`, `autoxide::Autoxide`

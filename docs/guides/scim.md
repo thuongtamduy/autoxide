@@ -1,6 +1,6 @@
 # Syncing staff from your identity provider (SCIM 2.0)
 
-Vietnamese: [`scim.vi.md`](scim.vi.md). Examples use `curl` with `API` set to your server (`export API=https://api.example.com`). They run as tests against every build, so they match the server of this version.
+Examples use `curl` with `API` set to your server (`export API=https://api.example.com`). They run as tests against every build, so they match the server of this version.
 
 A company that keeps its people in Microsoft Entra ID, Okta or Google Workspace can let that system manage their Autoxide accounts over [SCIM 2.0](https://www.rfc-editor.org/rfc/rfc7644): someone added there gets a staff account here; someone who leaves is disabled at once — their sessions, refresh tokens and API keys are revoked in the same step, with no one having to remember.
 

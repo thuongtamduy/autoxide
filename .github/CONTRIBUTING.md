@@ -1,7 +1,5 @@
 # Contributing to Autoxide
 
-**English** · [Tiếng Việt](CONTRIBUTING.vi.md)
-
 Thank you for helping. This guide is for people; if you work with an AI coding agent, point
 it at [`AGENTS.md`](../AGENTS.md) (short, in English; the full internal rules are in [`CLAUDE.md`](../CLAUDE.md)), which holds the rules the
 agent follows. The rules below are the same, only shorter. Everyone taking part follows the
@@ -128,9 +126,9 @@ reads it at run time, listed in `xtask/src/affected/readers.rs`) can never be in
   of SQLite or PostgreSQL the gate is running.
 - **No `unsafe`, no `unwrap` / `expect` / `panic!` outside tests.** Return an error instead.
 - **No secrets in Git.** Only `.env.example` is committed, never `.env`.
-- **Documentation in two languages.** User-facing documents (`README`, guides in `docs/`,
-  this file) have an English version and a Vietnamese one (`*.vi.md`) with the same
-  content: change both in the same commit. Internal documents (`CLAUDE.md`, `docs/STACK.md`,
+- **Documentation in English.** User-facing documents (`README`, guides in `docs/`, this
+  file) are English only; the one exception is `README.vi.md`, the Vietnamese twin of
+  `README.md`: change both in the same commit. Internal documents (`CLAUDE.md`, `docs/STACK.md`,
   `docs/DECISIONS.md`) and code comments may be in Vietnamese.
 
 The full list of rules is in [`CLAUDE.md`](../CLAUDE.md); the decisions currently in force, by topic, are in

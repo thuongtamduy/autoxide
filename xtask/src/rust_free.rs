@@ -213,7 +213,7 @@ mod tests {
         assert!(glob("docs/*.md", "docs/DEPLOY.md"));
         assert!(glob("docs/*.md", "docs/guides/x.md"), "`*` khớp cả `/`, như bash");
         assert!(!glob("docs/*.md", "docs/openapi.json"));
-        assert!(glob("docs/MODULES*", "docs/MODULES.vi.md"));
+        assert!(glob("docs/MODULES*", "docs/MODULES.md"));
         assert!(glob("a*b*c", "abc"));
         assert!(glob("a*b*c", "axxbyyc"));
         assert!(!glob("a*b*c", "axxcyyb"));
@@ -238,7 +238,6 @@ mod tests {
             "changelog.d/sdk-typescript-7.changed.md",
             "docs/DECISIONS.md",
             "sdk/typescript/README.md",
-            "sdk/typescript/README.vi.md",
             "sdk/typescript/package-lock.json",
             "sdk/typescript/package.json",
         ];
@@ -329,7 +328,6 @@ mod tests {
             (".claude/skills/ship/SKILL.md", false),
             ("CHANGELOG.md", true),
             ("docs/MODULES.md", true),
-            ("docs/MODULES.vi.md", true),
             ("docs/guides/notes.md", true),
             ("docs/guides/files/photo.png", true),
             ("docs/openapi.json", true),

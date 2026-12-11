@@ -341,8 +341,7 @@ fn render(entries: &BTreeMap<String, Entry>) -> String {
          `code`: `https://github.com/<repository>/blob/main/docs/error-codes.md#<code>`. Programs branch on `code` \
          (or `type`, which is built from it); never on the text. How to read an error: \
          [`guides/errors.md`](guides/errors.md).\n\n\
-         Tiếng Việt: mỗi mã có câu tiếng Việt ở cột cuối (server trả câu này khi request gửi `Accept-Language: vi`). \
-         Cách đọc lỗi: [`guides/errors.vi.md`](guides/errors.vi.md).\n\n\
+         The last column is the Vietnamese text, which the server sends when the request has `Accept-Language: vi`.\n\n\
          A code that is not listed comes from a module outside this repository: see that module's documentation (its `type` links to that module's own page when the module declares one with `Manifest::error_docs`). \
          The message of a row is the English text the server sends; `{name}` is filled from the request. \
          _Varies with the cause_ marks a code whose text depends on where the error happened (often a library's \

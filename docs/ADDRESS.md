@@ -1,7 +1,5 @@
 # Administrative units and addresses
 
-[Tiếng Việt](ADDRESS.vi.md)
-
 The `address` module keeps the official list of administrative units, shared by every tenant —
 for Vietnam since 2025-07-01: provinces and centrally governed cities (level 1) and communes, wards
 and special zones (level 2), without districts — and checks addresses for other modules (the

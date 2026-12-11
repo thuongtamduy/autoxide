@@ -1,7 +1,5 @@
 # Verifying a release
 
-**English** · [Tiếng Việt](VERIFYING.vi.md)
-
 Every Autoxide release is built and signed by the `Release` workflow of this repository on GitHub Actions. There is
 **no long-lived signing key**: [Sigstore](https://www.sigstore.dev/) issues a short-lived certificate tied to the
 identity of the workflow run (GitHub's OIDC token), and the signature is recorded in the public transparency log

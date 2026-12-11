@@ -7,8 +7,6 @@ by a module of your own. The core ships no adapter for SMS or push, so you write
 needs, in your own repository ([writing a module](writing-a-module.md)). This guide is for developers who add one. Every
 adapter is built the same way, so that a tenant sets up any of them with the same API.
 
-Vietnamese: [`provider-adapters.vi.md`](provider-adapters.vi.md).
-
 ## The rules
 
 1. **One small module crate per adapter**, that depends only on the kernel (and on the module that

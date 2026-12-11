@@ -1,7 +1,5 @@
 # Notifications
 
-[Tiếng Việt](NOTIFICATIONS.vi.md)
-
 The `notifications` module sends **security and transactional** notifications to people over **email,
 SMS, web push, mobile push and an in-app inbox**. Modules declare the kinds of notification
 they send; people choose which ones they get. Platform staff can send a notice to the admins of every

@@ -1,6 +1,6 @@
 # Building a web app with Autoxide
 
-Vietnamese: [`web-app.vi.md`](web-app.vi.md). Examples use `curl` with `API` set to your server (`export API=https://api.example.com`), and the TypeScript SDK (`sdk/typescript`). They run as tests against every build, so they match the server of this version.
+Examples use `curl` with `API` set to your server (`export API=https://api.example.com`), and the TypeScript SDK (`sdk/typescript`). They run as tests against every build, so they match the server of this version.
 
 This guide is for people who build the front end — an admin screen, a shop, a website — in the browser,
 with React, Vue, Svelte or plain TypeScript. Autoxide is only the API; your app is a separate project.

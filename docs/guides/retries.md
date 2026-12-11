@@ -1,6 +1,6 @@
 # Retrying safely
 
-Vietnamese: [`retries.vi.md`](retries.vi.md). Examples use `curl` with `API` set to your server (`export API=https://api.example.com`), and the TypeScript SDK (`sdk/typescript`). They run as tests against every build, so they match the server of this version.
+Examples use `curl` with `API` set to your server (`export API=https://api.example.com`), and the TypeScript SDK (`sdk/typescript`). They run as tests against every build, so they match the server of this version.
 
 A network error after you sent a write leaves you unsure whether it happened. Send an `Idempotency-Key` header (a random UUID per logical operation) with every write: a repeat with the same key within 24 hours returns the **first** result, with `Idempotent-Replayed: true`, instead of doing it twice.
 

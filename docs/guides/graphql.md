@@ -1,6 +1,6 @@
 # Querying the API with GraphQL
 
-Vietnamese: [`graphql.vi.md`](graphql.vi.md). Examples use `curl` with `API` set to your server (`export API=https://api.example.com`) and `TOKEN` set to an access token or API key.
+Examples use `curl` with `API` set to your server (`export API=https://api.example.com`) and `TOKEN` set to an access token or API key.
 
 `POST /api/v1/graphql` is a second way into the same REST API: pick only the fields you need, and read several things in one request. REST and its OpenAPI document (`/api/v1/openapi.json`) stay the main contract; GraphQL is projected from it when the server starts, so every module's operations are there without anything to declare.
 

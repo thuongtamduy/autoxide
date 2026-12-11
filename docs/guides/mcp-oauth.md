@@ -1,7 +1,5 @@
 # Connecting MCP clients with OAuth sign-in
 
-Vietnamese: [`mcp-oauth.vi.md`](mcp-oauth.vi.md).
-
 With OAuth sign-in on, a person adds your server to Claude, ChatGPT, an IDE or any MCP client by its address alone. The client opens a browser, the person signs in to **your interface** and picks what the client may do, and the client receives tokens that never carry more than that. Nobody copies or pastes a key. Without OAuth, clients still connect with an API key ([Connecting an AI agent over MCP](mcp.md)).
 
 Autoxide follows the [MCP authorization specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization) (2026-07-28): OAuth 2.1 with PKCE, Protected Resource Metadata (RFC 9728), Authorization Server Metadata (RFC 8414), resource indicators (RFC 8707), client metadata documents and, for older clients, dynamic client registration (RFC 7591).

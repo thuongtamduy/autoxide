@@ -1,7 +1,5 @@
 # Personal data compliance (`privacy`)
 
-[Tiếng Việt](PRIVACY.vi.md)
-
 The `privacy` module helps a tenant (the data controller) meet the duties of Vietnam's Law on Personal Data
 Protection No. 91/2025/QH15 and Decree 356/2025/ND-CP (both in force since 1 January 2026). It is neutral: any
 product can use it. Every route is under `/api/v1/privacy`; the full contract is in the OpenAPI document.

@@ -1,7 +1,5 @@
 # Capacity and running several servers
 
-**English** · [Tiếng Việt](CAPACITY.vi.md)
-
 How much one Autoxide server carries, when to move from SQLite to PostgreSQL, how many tenants fit on a server, and
 what the project tests when several servers share one database. Numbers come from the measurements in
 [`docs/BENCHMARKS.md`](BENCHMARKS.md): a release build on a shared 4-core machine, database on the same

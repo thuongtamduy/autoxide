@@ -1,7 +1,5 @@
 # Access control
 
-[Tiếng Việt](ACCESS.vi.md)
-
 How Autoxide decides who may do what. Written for two readers: the **operator** who sets up roles, keys and
 support access for a tenant, and the **module author** who declares permissions for a module. Everything here
 matches the code on `develop`; a short list of things that are *not built yet* is at the end.

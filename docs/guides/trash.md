@@ -5,8 +5,6 @@ removed by mistake. The kernel gives every module one way to do it: a table decl
 row into it, the row can be restored, deleted for good by hand, or purged by a daily job after a retention period.
 The sample module `notes` uses it end to end (`modules/notes`), and so does `files`.
 
-Vietnamese: [`trash.vi.md`](trash.vi.md).
-
 ## What the kernel does
 
 - **Reads hide trashed rows.** On a table with a trash, `find`, `one`, `all`, `count`, `exists`, `page`, `select`,

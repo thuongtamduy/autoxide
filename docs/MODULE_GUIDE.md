@@ -1,7 +1,5 @@
 # Writing a module
 
-[Tiếng Việt](MODULE_GUIDE.vi.md)
-
 Business features live in modules, not in the core. A module is one crate under
 `modules/<name>` that owns its tables, declares what it needs from the core through the
 `Module` trait, and is registered in exactly one place. The sample module

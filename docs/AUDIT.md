@@ -1,7 +1,5 @@
 # Audit log
 
-[Tiếng Việt](AUDIT.vi.md)
-
 The `audit` module keeps an **append-only record of every change**: who did it (a person, an AI agent,
 another program, platform staff, the system), what happened, to which record, when, and the state before
 and after. No module calls it: every module emits events about its own changes, and the audit log writes

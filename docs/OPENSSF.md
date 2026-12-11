@@ -1,7 +1,5 @@
 # OpenSSF badges: Scorecard and Best Practices
 
-**English** · [Tiếng Việt](OPENSSF.vi.md)
-
 Two independent OpenSSF programs measure how safely an open-source project is run. Autoxide uses both.
 
 ## OpenSSF Scorecard (automatic)

@@ -3,8 +3,6 @@
 A typed, dependency-free client for the Autoxide HTTP API. The types in `src/schema.ts` are generated
 from `docs/openapi.json` by `cargo xtask sdk`, so they always match the server of the same version.
 
-Vietnamese: [`README.vi.md`](README.vi.md).
-
 ## Getting it
 
 Once the project publishes packages, the SDK is on the npm registry as `@autoxide/sdk`:

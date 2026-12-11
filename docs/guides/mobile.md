@@ -1,6 +1,6 @@
 # Building a mobile or desktop app
 
-Vietnamese: [`mobile.vi.md`](mobile.vi.md). Examples use `curl` with `API` set to your server (`export API=https://api.example.com`). They run as tests against every build, so they match the server of this version.
+Examples use `curl` with `API` set to your server (`export API=https://api.example.com`). They run as tests against every build, so they match the server of this version.
 
 Autoxide is an API only: a phone app, a desktop app or a point-of-sale terminal calls the same endpoints as a website. This guide walks through what such an app needs, in the order you usually build it, and points to the guide with the details of each part.
 

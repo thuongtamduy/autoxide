@@ -1,7 +1,5 @@
 # Build and run from source
 
-English · [Tiếng Việt](BUILD-FROM-SOURCE.vi.md)
-
 To only run Autoxide, use the demo or the released image ([`GETTING-STARTED.md`](GETTING-STARTED.md), [README](../README.md)). This page is for working on the code or building your own binary.
 
 ## Requirements

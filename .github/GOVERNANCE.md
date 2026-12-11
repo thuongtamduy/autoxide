@@ -1,7 +1,5 @@
 # Governance
 
-**English** · [Tiếng Việt](GOVERNANCE.vi.md)
-
 Autoxide is an open-source project run by a small group of maintainers. This document says who decides, how, and how
 you can change the project.
 

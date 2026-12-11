@@ -72,7 +72,9 @@ cargo run -p autoxide -- demo           # a running server with an admin passwor
 - `./gate.sh --quick` is green, and `cargo xtask regen --check` after changing the API or settings
   (`cargo xtask regen` rewrites the generated files: `docs/openapi.json`, `.env.example`, the SDK).
 - A change users can see gets a fragment `changelog.d/<name>.<section>.md`; do not edit `CHANGELOG.md`.
-- Docs for outsiders come in English and Vietnamese (`X.md` + `X.vi.md`), with the same content.
+- Docs for outsiders are English only, written for AI agents to read: short, structured, no repetition, one source per
+  fact (link to it elsewhere). The one exception is `README.vi.md`, the Vietnamese twin of `README.md`: change both in the
+  same commit.
 - A long-lived choice (a library, a convention, an exception to a rule) is recorded in `docs/DECISIONS.md`, under its
   topic, editing the entry in place (the file keeps only what is in force; git keeps the history).
 

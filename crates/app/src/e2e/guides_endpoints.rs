@@ -20,7 +20,7 @@ fn guides(dir: &Path, found: &mut Vec<PathBuf>) {
             continue;
         }
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        if name.ends_with(".md") && !name.ends_with(".vi.md") && name != "writing-a-module.md" {
+        if name.ends_with(".md") && name != "writing-a-module.md" {
             found.push(path);
         }
     }

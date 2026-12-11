@@ -4,8 +4,6 @@ A sandbox is a test copy of your tenant. Change roles, templates or settings the
 notifications and webhooks without touching real people or real partners. Sandboxes exist when the server runs several tenants
 (`AUTOXIDE_TENANCY_MODE=multi`).
 
-Vietnamese: [`sandbox.vi.md`](sandbox.vi.md).
-
 ## Create a sandbox
 
 You need `kernel.sandboxes.manage` in your tenant. A tenant keeps one sandbox at a time, unless its

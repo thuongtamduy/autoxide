@@ -207,8 +207,10 @@ Quy trình chi tiết (công tắc `GATE_LOCAL`, nhánh, gộp `develop` → `ma
 
 ## Ngôn ngữ tài liệu
 
-- **Cho người ngoài** (README, hướng dẫn, mô tả OpenAPI / MCP, doc comment công khai): **tiếng Anh**; README và hướng dẫn
-  có bản **tiếng Việt song song** (`*.vi.md`), sửa bản này thì sửa bản kia trong cùng commit.
+- **Cho người ngoài** (README, hướng dẫn, mô tả OpenAPI / MCP, doc comment công khai): **chỉ tiếng Anh**, viết cho AI agent
+  đọc: ngắn, có cấu trúc, không lặp, mỗi điều một nguồn duy nhất (chỗ khác link tới). Ngoại lệ duy nhất: `README.md` có bản
+  tiếng Việt `README.vi.md` (cửa vào cho người Việt), sửa bản này thì sửa bản kia trong cùng commit (gate
+  `docs-english-only`, `docs-translation`).
 - **Nội bộ** (file này, `docs/STACK.md`, `docs/DECISIONS.md`, skill, comment `//`, báo cáo): **tiếng Việt**.
 - Trong tiếng Việt, thuật ngữ kỹ thuật giữ tiếng Anh, không dịch (gate, port, key, lock, thread, transaction, migration,
   index, event, job queue, retry, role, permission, token, trait, handler, endpoint, secret, deprecated…), cùng mọi tên thư

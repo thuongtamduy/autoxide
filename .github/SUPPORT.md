@@ -1,7 +1,5 @@
 # Getting help
 
-**English** · [Tiếng Việt](SUPPORT.vi.md)
-
 Autoxide is a community project. There is no paid support and no guaranteed response time; maintainers and other users
 help when they can.
 

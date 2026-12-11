@@ -1,7 +1,5 @@
 # Contributor Covenant 3.0 Code of Conduct
 
-**English** · [Tiếng Việt](CODE_OF_CONDUCT.vi.md)
-
 ## Our Pledge
 
 We pledge to make our community welcoming, safe, and equitable for all.

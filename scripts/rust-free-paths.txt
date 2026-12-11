@@ -21,21 +21,15 @@ changelog.d/*
 docs/DECISIONS.md
 
 # Tài liệu ở gốc repo. CHANGELOG.md KHÔNG có ở đây: kernel nhúng nó (`include_str!`, "what's new").
-# Cặp tiếng Anh / tiếng Việt và file bắt buộc do `cargo xtask check` (lint) kiểm.
+# README (bản Anh và bản Việt) và file bắt buộc do `cargo xtask check` (lint) kiểm.
 README.md
 README.vi.md
 .github/CONTRIBUTING.md
-.github/CONTRIBUTING.vi.md
 .github/SECURITY.md
-.github/SECURITY.vi.md
 .github/CODE_OF_CONDUCT.md
-.github/CODE_OF_CONDUCT.vi.md
 .github/SUPPORT.md
-.github/SUPPORT.vi.md
 .github/GOVERNANCE.md
-.github/GOVERNANCE.vi.md
 docs/TRADEMARK.md
-docs/TRADEMARK.vi.md
 docs/DCO
 REUSE.toml
 .config/about.toml

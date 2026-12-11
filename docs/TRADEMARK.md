@@ -1,7 +1,5 @@
 # Using the Autoxide name
 
-**English** · [Tiếng Việt](TRADEMARK.vi.md)
-
 The **code** of Autoxide is free: you may use, modify and redistribute it under the MIT or Apache-2.0 license, at your
 option ([`LICENSE-MIT`](../LICENSE-MIT), [`LICENSE-APACHE`](../LICENSE-APACHE)). Those licenses do not grant rights to the **name
 and logo** "Autoxide". This page says how the name may be used so that people are never misled about what is official.

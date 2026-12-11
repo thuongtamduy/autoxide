@@ -1,6 +1,6 @@
 # Mail: delivery, bounces, suppression and test mails
 
-Vietnamese: [`mail.vi.md`](mail.vi.md). Examples use `curl` with `API` set to your server (`export API=https://api.example.com`). They run as tests against every build, so they match the server of this version.
+Examples use `curl` with `API` set to your server (`export API=https://api.example.com`). They run as tests against every build, so they match the server of this version.
 
 Every module sends mail through the module `mail`: the mail is queued, sent in the background and retried on temporary errors. With `AUTOXIDE_MAIL_SMTP_URL` it goes to that SMTP server (`AUTOXIDE_MAIL_FROM` is the sender); without it, mail is written as `.eml` files to `AUTOXIDE_MAIL_FILE_DIR` (development). A tenant can use its own SMTP server and sender: the tenant settings `mail.connection.smtp.url` and `mail.connection.smtp.from`.
 

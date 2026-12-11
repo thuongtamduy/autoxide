@@ -1,7 +1,5 @@
 # Installing and deploying Autoxide
 
-[Tiếng Việt](DEPLOY.vi.md)
-
 This guide takes you from nothing to a running server you can keep up to date and back
 up. Pick one of the two ways to run it (a third, one container with SQLite and no build,
 is in [section C](#c-one-container-with-sqlite)):

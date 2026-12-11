@@ -26,7 +26,7 @@ Theo Semantic Versioning, một số cho cả workspace (`[workspace.package] ve
 - Thêm tính năng, hoặc (khi còn `0.x`) thay đổi phá vỡ ở cấu hình, CLI hay hợp đồng
   module: tăng `x` (`0.0.2` → `0.1.0`) và ghi rõ ở mục **Changed** / **Removed**.
 - Khi còn `0.x`, mọi hợp đồng (kể cả HTTP API) được đổi không báo trước: [`docs/COMPATIBILITY.md`](COMPATIBILITY.md#versions-0x).
-- **Từ phiên bản chính ổn định đầu tiên (`1.x`)** theo [`docs/COMPATIBILITY.md`](COMPATIBILITY.md) (+ `.vi.md`):
+- **Từ phiên bản chính ổn định đầu tiên (`1.x`)** theo [`docs/COMPATIBILITY.md`](COMPATIBILITY.md):
   patch chỉ sửa lỗi; minor thêm, không phá vỡ; phá vỡ hợp đồng (REST, mã lỗi, cấu hình, migration, tool MCP,
   event, CLI, các đường Rust trong `xtask/stable-surface.txt` của kernel / testkit / `autoxide`) chỉ ở
   bản major. Bản minor chạm hợp đồng thì kiểm theo bảng của trang đó trước khi merge.
@@ -74,7 +74,7 @@ Chặn hay chỉ cảnh báo do `version` của workspace quyết, không cần 
 
 ## Dòng hỗ trợ dài hạn
 
-Ghi cho người ngoài ở [`SECURITY.md`](../.github/SECURITY.md#supported-versions) (+ `.vi.md`); dự án cộng đồng, không SLA.
+Ghi cho người ngoài ở [`SECURITY.md`](../.github/SECURITY.md#supported-versions); dự án cộng đồng, không SLA.
 
 - Khi còn `0.x`: chỉ bản mới nhất được vá.
 - Từ `1.x`: bản minor mới nhất nhận mọi bản sửa; bản minor trước nhận vá bảo mật **3 tháng** sau khi minor mới

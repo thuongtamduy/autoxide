@@ -1,7 +1,5 @@
 # Security policy
 
-**English** · [Tiếng Việt](SECURITY.vi.md)
-
 ## Supported versions
 
 Autoxide is a community project maintained by a small team. The periods below are what we aim

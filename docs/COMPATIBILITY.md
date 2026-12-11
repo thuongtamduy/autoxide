@@ -1,7 +1,5 @@
 # Compatibility policy
 
-**English** · [Tiếng Việt](COMPATIBILITY.vi.md)
-
 This page says what you can rely on when you upgrade Autoxide, and what may change.
 
 ## Versions 0.x
