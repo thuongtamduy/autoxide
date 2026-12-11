@@ -129,7 +129,7 @@ Rust không có sẵn HTTP server, async runtime hay driver database trong thư 
 | Hợp đồng Rust | `cargo-semver-checks` 0.51.0 (`cargo xtask semver`: kernel, testkit, `autoxide`; job CI, không trong gate; từ 1.0 chặn) |
 | Secret | `gitleaks` (`.gitleaks.toml`, trong gate) |
 | Workflow CI | `zizmor` 1.32.0 (`.github/zizmor.yml`) + `actionlint` 1.7.12, job CI `workflows`, không trong gate |
-| Ký phát hành | Sigstore keyless: `actions/attest`, cosign 3.1.4 (`sigstore/cosign-installer` 4.1.4) (`docs/VERIFYING.md`) |
+| Ký phát hành | Sigstore keyless: `actions/attest`, cosign 3.1.4 (`sigstore/cosign-installer` 4.1.4) (`docs/VERIFYING.md`); provenance `*.intoto.jsonl` là bundle của `actions/attest` (Scorecard Signed-Releases) |
 | Gate | `./gate.sh` (chạy test trên cả hai database, gồm ghi đồng thời; `--quick` chỉ crate bị sửa, SQLite; skill `ship`) |
 
 ## Chưa làm, đã cân nhắc
