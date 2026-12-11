@@ -98,6 +98,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="invalid_request"></a>`invalid_request` | [422](#status-422) | _Varies with the cause._ A value is wrong. |
 | <a id="job_module_not_found"></a>`job_module_not_found` | [404](#status-404) | Module `{module}` has no job queue. Modules with one: {modules}. |
 | <a id="job_not_found"></a>`job_not_found` | [404](#status-404) | Module `{module}` has no failed job with id `{id}`. List failed jobs with `autoxide jobs failed`. |
+| <a id="kernel.approval_busy"></a>`kernel.approval_busy` | [503](#status-503) | The approval request for this command is changing; send it again. |
 | <a id="kernel.approval_decided"></a>`kernel.approval_decided` | [409](#status-409) | Approval request `{id}` is not pending any more (it is `{status}`). |
 | <a id="kernel.approval_forbidden"></a>`kernel.approval_forbidden` | [403](#status-403) | Only a person holding one of the command's permissions decides: {permissions}. |
 | <a id="kernel.approval_invalid"></a>`kernel.approval_invalid` | [409](#status-409) | The `Autoxide-Approval` header names no approved request for exactly this command (same method, address and body) by you: it may be pending, rejected, expired, already used, or for another command. |

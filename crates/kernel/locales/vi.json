@@ -161,6 +161,7 @@
   "invalid_request": "Request có giá trị không hợp lệ.",
   "job_module_not_found": "Module `{module}` không có job queue. Các module có job queue: {modules}.",
   "job_not_found": "Module `{module}` không có job hỏng nào mang id `{id}`. Xem các job hỏng bằng `autoxide jobs failed`.",
+  "kernel.approval_busy": "Yêu cầu duyệt của lệnh này đang đổi trạng thái; hãy gửi lại.",
   "kernel.approval_decided": "Yêu cầu duyệt `{id}` không còn chờ duyệt (đang là `{status}`).",
   "kernel.approval_forbidden": "Chỉ người có một trong các permission của lệnh mới quyết định được: {permissions}.",
   "kernel.approval_session_required": "Chỉ người đăng nhập bằng phiên mới duyệt hay từ chối được yêu cầu duyệt, không phải API key hay agent.",
