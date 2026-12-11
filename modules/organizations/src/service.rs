@@ -353,7 +353,8 @@ impl OrgService {
             Some(unit_type) => self.hold_retype(tenant, principal, id, unit_type).await?,
             None => None,
         };
-        let written = self.write_update(tenant, principal, id, checked, expected, held.as_ref()).await;
+        let written =
+            self.write_update(tenant, principal, id, checked, expected, held.as_ref()).await;
         if let Some(held) = &held {
             let change = written.as_ref().ok().map(|(before, after)| (before, after));
             self.settle_retype(tenant, held, change).await?;
@@ -518,7 +519,6 @@ impl OrgService {
         }
         Ok(after)
     }
-
 }
 
 /// Tìm toàn văn trong danh sách nút: theo từ / đầu từ của tên và mã, xếp theo mức khớp, trang keyset.

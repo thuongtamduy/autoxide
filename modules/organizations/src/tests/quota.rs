@@ -177,8 +177,9 @@ impl Entitlements for Slots {
 fn elsewhere() -> autoxide_kernel::access::Principal {
     use autoxide_kernel::access::{Grant, Principal};
     let branch = OrgId::from_uuid(Uuid::now_v7());
-    let grants = ["organizations.units.read", "organizations.units.write", "organizations.units.manage"]
-        .map(|permission| (permission.to_owned(), Grant::new(branch, Scope::Subtree)));
+    let grants =
+        ["organizations.units.read", "organizations.units.write", "organizations.units.manage"]
+            .map(|permission| (permission.to_owned(), Grant::new(branch, Scope::Subtree)));
     Principal::with_grants(Uuid::from_u128(4), grants)
 }
 
@@ -457,7 +458,10 @@ async fn khong_co_quyen_doi_trang_thai_khong_cham_han_muc() {
             let (status, answer) = call(&app, "POST", &uri, who, Some(body.clone())).await;
             assert_eq!((status, answer["code"].as_str()), (refused, Some(code)), "{who}: {answer}");
             let input = json!({"id": unit, "status": "active"});
-            assert!(tool_refused(&app, who, "organizations.change_unit_status", input).await, "{who}");
+            assert!(
+                tool_refused(&app, who, "organizations.change_unit_status", input).await,
+                "{who}"
+            );
         }
         assert_eq!(slots.calls_about(&unit), before, "{:?}", slots.calls.lock().unwrap());
         let (_, now) = call(&app, "GET", &format!("/units/{unit}"), "admin", None).await;
