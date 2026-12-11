@@ -24,11 +24,45 @@ Read when: trying roles, templates, settings, notifications or webhooks on a tes
 
 ## Example
 
+Runs in order on a multi-tenant installation with a tenant `shop` whose admin is `admin@example.com`. Each `# save:`
+line names a value the later steps use: copy that field from the response (or `jq`, e.g.
+`TOKEN=$(curl … | jq -r .data.access_token)`). Wait for the copy job to finish before the sandbox is entered.
+
+<!-- example: sign-in -->
 ```bash
-TENANT=$(curl -sS "$API/api/v1/kernel/tenant" -H "Authorization: Bearer $TOKEN" | jq -r .data.id)
+curl -sS "$API/api/v1/auth/login" -H "Autoxide-Tenant: shop" \
+  --json '{"email":"admin@example.com","password":"correct horse battery staple"}'
+# save: TOKEN=.data.access_token
+```
+
+<!-- example: my-tenant -->
+```bash
+curl -sS "$API/api/v1/kernel/tenant" -H "Authorization: Bearer $TOKEN"
+# save: TENANT=.data.id
+```
+
+<!-- example: create-sandbox -->
+```bash
 curl -sS "$API/api/v1/kernel/tenants/$TENANT/sandboxes" \
   -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
   --json '{"name": "Try the new theme", "role_id": null}'
+# expect: 201
+# save: SANDBOX=.data.id
+# save: JOB=.data.job_id
+```
+
+<!-- example: copy-job -->
+```bash
+curl -sS "$API/api/v1/kernel/jobs/$JOB" -H "Authorization: Bearer $TOKEN"
+```
+
+<!-- example: enter-sandbox -->
+```bash
+curl -sS "$API/api/v1/kernel/tenant" -H "Authorization: Bearer $TOKEN" -H "Autoxide-Tenant: $SANDBOX"
+```
+
+<!-- example: sandbox-mail -->
+```bash
 curl -sS "$API/api/v1/kernel/sandbox/messages?channel=mail" \
   -H "Authorization: Bearer $TOKEN" -H "Autoxide-Tenant: $SANDBOX"
 ```

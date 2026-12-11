@@ -54,6 +54,30 @@ image.
 | `notifications` | [`NOTIFICATIONS.md`](NOTIFICATIONS.md) |
 | `privacy` | [`PRIVACY.md`](PRIVACY.md) |
 | `address` | [`ADDRESS.md`](ADDRESS.md) |
+| `idempotency` | Safe retries with the `Idempotency-Key` header: [below](#idempotency), [retries](guides/web-app.md#saving-errors-retries) |
+
+### Idempotency
+
+Send `Idempotency-Key: <random UUID>` on a `POST`, `PUT`, `PATCH` or `DELETE` (signed-in callers; the SDK adds it to every
+`POST`). The first request runs; sending the same key again with the same request returns the stored response with
+`Idempotent-Replayed: true` and runs nothing. A key is scoped to the tenant, the caller and the API key.
+
+| Situation | Answer |
+| --- | --- |
+| Same key, same request, already finished | The stored response, `Idempotent-Replayed: true` |
+| Same key, first request still running | `409 idempotency_key_in_progress`, `Retry-After: 1`: retry shortly |
+| Same key, different method, path, query, body or `If-Match` | `422 idempotency_key_reused`: use a new key per request |
+| Same key reused by an upload (body too large to compare) | `409 idempotency_key_used_streamed`: check the earlier result or use a new key |
+| Key empty or over 255 characters | `400 idempotency_key_invalid` |
+
+Why a `4xx` is replayed too: the same input would fail the same way, so the stored answer is the truth and a retry
+cannot double-run anything; fix the cause and send a new key. Temporary failures (`5xx`, `429`, `408`, a plan state that
+will pass) are **not** stored, so retrying with the same key runs the command.
+
+Retention: a stored response (body included, so it may hold personal data) is kept one day from the first request, then
+an hourly job removes it. After an account is deleted its stored responses disappear within that day. Listed in the
+retention register as `idempotency.records`. Metrics: `idempotency_requests_total{outcome}` (`started`, `replayed`,
+`in_progress`, `key_reused`, `streamed_conflict`) and `idempotency_records_removed_total` (rows removed by the cleanup job).
 
 `GET /api/v1/kernel/modules` (permission `kernel.modules.read`) lists the modules a server runs, with `stability`.
 Experimental operations carry `"x-stability": "experimental"` in OpenAPI; `docs/mcp-tools.json` has `stability` per tool.

@@ -1,9 +1,11 @@
-//! Migrations of module `notifications`: one, `m0001_create_notifications`, which creates every table in its current shape.
+//! Migrations of module `notifications`: `m0001_create_notifications` creates every table; `m0002_mail_extras` keeps
+//! the copies and attachments of a notification email.
 
 mod m0001_create_notifications;
+mod m0002_mail_extras;
 
 use autoxide_kernel::migration::Migration;
 
 pub(crate) fn all() -> Vec<Box<dyn Migration>> {
-    vec![Box::new(m0001_create_notifications::Migration)]
+    vec![Box::new(m0001_create_notifications::Migration), Box::new(m0002_mail_extras::Migration)]
 }

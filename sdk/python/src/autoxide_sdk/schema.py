@@ -4531,6 +4531,37 @@ class NotificationDeviceTokenRequest(TypedDict):
 NotificationDigest: TypeAlias = 'Literal["off", "hourly", "daily"]'
 
 
+class NotificationEmailRequest(TypedDict):
+    """A notification sent only by email, with copies and attachments."""
+
+    #: Ids of files (module `files`) to attach; you must be able to view each of them.
+    attachments: NotRequired[list[str]]
+
+    #: Blind copy recipients (email addresses). Never shown to other recipients, nor in any response or log.
+    bcc: NotRequired[list[str]]
+
+    #: Copy recipients (email addresses), shown to every recipient.
+    cc: NotRequired[list[str]]
+
+    #: Required: sending again with the same key sends nothing new.
+    dedupe_key: str
+
+    #: Key of a declared kind that has the `email` channel (`GET /kinds`).
+    kind: str
+
+    #: Page opened from the notification: an http(s) URL or a path.
+    link: NotRequired[str | None]
+
+    #: `en` or `vi`; default the language of the user, else English.
+    locale: NotRequired[str | None]
+
+    #: Values for the `{name}` places of the text (display text only).
+    params: NotRequired[dict[str, Any]]
+
+    #: Exactly one of `user_id` or `email`.
+    recipient: NotificationRecipient
+
+
 class NotificationInboxItem(TypedDict):
     """A notification in your in-app inbox."""
 
@@ -4621,9 +4652,16 @@ class NotificationMessage(TypedDict):
     #: Email or phone number; `null` for push and in-app, and after the retention time.
     address: NotRequired[str | None]
 
+    #: Ids of the files attached to an email sent with `POST /messages/email`.
+    attachments: list[str]
+
     attempts: int
 
     category: str
+
+    #: Copy recipients of an email sent with `POST /messages/email`; emptied after the retention time. Blind copies
+    #: are never shown.
+    cc: list[str]
 
     channel: str
 

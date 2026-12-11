@@ -141,6 +141,7 @@ impl NotificationsService {
                     created_at: at,
                     sent_at: None,
                     deliver_after: None,
+                    mail_extras: None,
                 })
                 .exec()
                 .await?;

@@ -2557,8 +2557,15 @@ export type Data_NotificationMessage = {
   data: {
     /** Email or phone number; `null` for push and in-app, and after the retention time. */
     address?: string | null;
+    /** Ids of the files attached to an email sent with `POST /messages/email`. */
+    attachments: string[];
     attempts: number;
     category: string;
+    /**
+     * Copy recipients of an email sent with `POST /messages/email`; emptied after the retention time. Blind copies
+     * are never shown.
+     */
+    cc: string[];
     channel: string;
     created_at: string;
     dedupe_key: string;
@@ -5624,6 +5631,28 @@ export type NotificationDeviceTokenRequest = {
 /** How often your transactional emails are bundled into one summary email. */
 export type NotificationDigest = "off" | "hourly" | "daily";
 
+/** A notification sent only by email, with copies and attachments. */
+export type NotificationEmailRequest = {
+  /** Ids of files (module `files`) to attach; you must be able to view each of them. */
+  attachments?: string[];
+  /** Blind copy recipients (email addresses). Never shown to other recipients, nor in any response or log. */
+  bcc?: string[];
+  /** Copy recipients (email addresses), shown to every recipient. */
+  cc?: string[];
+  /** Required: sending again with the same key sends nothing new. */
+  dedupe_key: string;
+  /** Key of a declared kind that has the `email` channel (`GET /kinds`). */
+  kind: string;
+  /** Page opened from the notification: an http(s) URL or a path. */
+  link?: string | null;
+  /** `en` or `vi`; default the language of the user, else English. */
+  locale?: string | null;
+  /** Values for the `{name}` places of the text (display text only). */
+  params?: Record<string, unknown>;
+  /** Exactly one of `user_id` or `email`. */
+  recipient: NotificationRecipient;
+};
+
 /** A notification in your in-app inbox. */
 export type NotificationInboxItem = {
   body: string;
@@ -5691,8 +5720,15 @@ export type NotificationKindSchema = {
 export type NotificationMessage = {
   /** Email or phone number; `null` for push and in-app, and after the retention time. */
   address?: string | null;
+  /** Ids of the files attached to an email sent with `POST /messages/email`. */
+  attachments: string[];
   attempts: number;
   category: string;
+  /**
+   * Copy recipients of an email sent with `POST /messages/email`; emptied after the retention time. Blind copies
+   * are never shown.
+   */
+  cc: string[];
   channel: string;
   created_at: string;
   dedupe_key: string;
@@ -7345,8 +7381,15 @@ export type Page_NotificationMessage = {
   data: {
     /** Email or phone number; `null` for push and in-app, and after the retention time. */
     address?: string | null;
+    /** Ids of the files attached to an email sent with `POST /messages/email`. */
+    attachments: string[];
     attempts: number;
     category: string;
+    /**
+     * Copy recipients of an email sent with `POST /messages/email`; emptied after the retention time. Blind copies
+     * are never shown.
+     */
+    cc: string[];
     channel: string;
     created_at: string;
     dedupe_key: string;
@@ -15446,6 +15489,24 @@ export interface paths {
         403: Problem;
         422: Problem;
         429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/notifications/messages/email": {
+    /** Send a notification by email with copies and attachments. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
+      requestBody: NotificationEmailRequest;
+      responses: {
+        200: Data_NotificationOutcome;
+        202: Record<string, unknown>;
+        401: Problem;
+        403: Problem;
+        409: Problem;
+        422: Problem;
+        429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
