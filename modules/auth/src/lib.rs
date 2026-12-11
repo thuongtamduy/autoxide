@@ -255,12 +255,12 @@ impl Module for AuthModule {
                 users.clone(),
                 access_tokens,
                 config.refresh_token_ttl,
-                config.session_max,
                 throttle,
                 mfa.clone(),
                 outbox.clone(),
                 tenants.clone(),
             )?
+            .with_session_max(config.session_max)
             .with_policy(policy),
         );
         // Link trong thư theo khách: `kernel.public_url` và trang riêng `auth.link.*` (kernel kiểm host); cũng đọc

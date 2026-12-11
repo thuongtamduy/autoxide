@@ -141,25 +141,29 @@ impl SessionService {
         users: Arc<UserService>,
         access_tokens: AccessTokens,
         refresh_token_ttl: std::time::Duration,
-        session_max: std::time::Duration,
         throttle: LoginThrottle,
         mfa: Arc<MfaService>,
         outbox: Outbox,
         tenants: TenantDirectory,
     ) -> Result<Self, Error> {
         let refresh_token_ttl = Duration::from_std(refresh_token_ttl);
-        let session_max = Duration::from_std(session_max);
         Ok(SessionService {
             users,
             access_tokens,
             refresh_token_ttl,
-            session_max,
+            session_max: Duration::from_days(crate::config::SESSION_MAX_DAYS_DEFAULT),
             throttle,
             mfa,
             outbox,
             tenants,
             policy: crate::policy::TenantPolicy::default(),
         })
+    }
+
+    /// Hạn tuyệt đối của phiên theo cấu hình máy chủ (`AUTOXIDE_AUTH_SESSION_MAX_DAYS`); chưa gọi thì mặc định 30 ngày.
+    pub(crate) fn with_session_max(mut self, session_max: std::time::Duration) -> Self {
+        self.session_max = Duration::from_std(session_max);
+        self
     }
 
     /// Thời hạn phiên theo khách.

@@ -43,6 +43,9 @@ pub(crate) const REFRESH_TOKEN_DAYS: Setting = Setting::new(
 .stable()
 .with_default("30");
 
+/// Mặc định của `AUTOXIDE_AUTH_SESSION_MAX_DAYS`, cũng là hạn của `SessionService` khi chưa gọi `with_session_max`.
+pub(crate) const SESSION_MAX_DAYS_DEFAULT: i64 = 30;
+
 // Mặc định 30 ngày: NIST SP 800-63B-4 §2.1.3 (AAL1) đòi một hạn xác thực lại tổng thể và khuyên không quá 30 ngày.
 pub(crate) const SESSION_MAX_DAYS: Setting = Setting::new(
     "AUTOXIDE_AUTH_SESSION_MAX_DAYS",
@@ -603,7 +606,10 @@ mod tests {
         assert_eq!(config.token_secret, None);
         assert_eq!(config.access_token_ttl, Duration::from_secs(15 * 60));
         assert_eq!(config.refresh_token_ttl, Duration::from_secs(30 * 24 * 60 * 60));
-        assert_eq!(config.session_max, Duration::from_secs(30 * 24 * 60 * 60));
+        // Khớp mặc định của `SessionService` khi chưa gọi `with_session_max`.
+        let days = SESSION_MAX_DAYS_DEFAULT;
+        assert_eq!(config.session_max, Duration::from_secs(days.unsigned_abs() * 24 * 60 * 60));
+        assert_eq!(days, 30);
         assert!(read(&[("AUTOXIDE_AUTH_SESSION_MAX_DAYS", "0")]).is_err());
         assert!(read(&[("AUTOXIDE_AUTH_SESSION_MAX_DAYS", "366")]).is_err());
         assert_eq!(config.login_max_failures, 5);
