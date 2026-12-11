@@ -16061,6 +16061,20 @@ export interface paths {
         default: Problem;
       };
     };
+    /** Discard a draft dossier. */
+    delete: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      responses: {
+        202: Record<string, unknown>;
+        204: void;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
   };
   "/api/v1/privacy/dossiers/{id}/export": {
     /** Export a dossier version for filing or archiving. */
@@ -16082,6 +16096,7 @@ export interface paths {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
       responses: {
         200: Data_DossierResponse;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -16114,6 +16129,7 @@ export interface paths {
       requestBody: DossierSubmissionRequest;
       responses: {
         200: Data_DossierResponse;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;

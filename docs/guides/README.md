@@ -17,6 +17,7 @@ an empty `Idempotency-Key` answers `idempotency_key_required`. TypeScript exampl
 | [oidc.md](oidc.md) | users sign in with Google, Microsoft, GitHub or another OpenID Connect provider |
 | [scim.md](scim.md) | an identity provider (Entra ID, Okta, Google Workspace) manages staff accounts |
 | [api-keys.md](api-keys.md) | a program or AI agent needs a key |
+| [graphql.md](graphql.md) | you read several things in one request, or pick fields (`POST /api/v1/graphql`) |
 | [errors.md](errors.md) | you handle an error (`code`, `errors`, `Retry-After`) |
 | [realtime-events.md](realtime-events.md) | a screen should update live (Server-Sent Events) |
 | [webhooks.md](webhooks.md) | another system should receive events |

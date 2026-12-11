@@ -415,7 +415,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 ### Lỗi, đầu vào, i18n
 - **Lỗi là Problem (RFC 9457).** Lớp ngoài cùng đổi mọi lỗi, kể cả lỗi thư viện (404, 405, 413…), về Problem; lỗi nội
   bộ ra ngoài luôn là `internal_error` + câu chung, nguyên nhân chỉ vào log. Không đọc được request → 400; thân JSON thiếu
-  trường / sai kiểu → 422 `invalid_body`; giá trị sai, query sai / thiếu → 422 `validation_failed` kèm ô sai. Không thêm trường `hint`: `detail` đã nói phải sửa gì.
+  trường / sai kiểu → 422 `invalid_body` (có mảng `errors` với `field` của trường serde báo; serde dừng ở lỗi đầu tiên nên
+  lỗi kiểu chỉ ra MỘT trường mỗi lần và chưa gom với lỗi giá trị của service — giới hạn có chủ ý, ghi ở OpenAPI); tham số
+  đường dẫn sai kiểu → 400 `invalid_path_parameter` (giữ tên, giá trị, lý do để bản dịch nêu đúng chỗ sai); giá trị sai, query sai / thiếu → 422 `validation_failed` kèm ô sai. Không thêm trường `hint`: `detail` đã nói phải sửa gì.
 - **`type` trỏ danh mục lỗi trên GitHub nhánh `main`** (`docs/error-codes.md#<code>`, sinh bằng `cargo xtask regen`);
   module ngoài repo khai trang riêng bằng `Manifest::error_docs`.
   Vì: URI tuyệt đối, giống nhau trên mọi bản cài (agent nhận ra cùng lỗi), không cần `AUTOXIDE_HTTP_PUBLIC_URL`.
@@ -445,6 +447,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Một cách chia trang:** `Find::page` / `page_by` / `page_by_keyed` / `page_tiers`; `limit` 1–200 (mặc định 50); chỉ
   đếm khi `count=true`, ở trang đầu, không ước lượng. `page_of` chỉ cho danh sách bị chặn trên theo cấu trúc. Thứ tự
   chữ do collation quyết; chỉ cam kết không trùng / sót trong một lần duyệt. Hướng dẫn: `docs/guides/pagination.md`.
+- **Con trỏ gắn với `order` đã phát ra nó:** con trỏ theo id mang tiền tố `a-` / `d-`, con trỏ theo cột / khoá mang `o`;
+  gửi với `order` khác → 422 `validation_failed` với `errors[].code` `order_mismatch` trên `cursor` (đổi giữa chừng từng làm
+  mất dòng im lặng); đổi `sort` vốn đã là 422. UUID trần không còn là con trỏ hợp lệ.
 - **`sort=created_at` keyset theo id** khi `created_at` luôn đặt lúc sinh id; bảng đặt `created_at` khác (nhập, dời
   khách) thì keyset theo `created_at`. Index cũ là tiền tố của index mới thì xoá trong cùng migration.
 - **Trường thêm lấy theo lô cho cả trang** (`include=…`), không gọi từng dòng.
@@ -460,8 +465,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 
 ### Idempotency và chống ghi đè
 - **`Idempotency-Key` cho `POST/PUT/PATCH/DELETE` mọi endpoint, ở lớp HTTP, chỉ request đã xác thực;** phạm vi = khách +
-  người gọi (user, API key) + key; giữ 24 giờ qua trait `IdempotencyStore` của module `idempotency`. 5xx và response
-  `no-store` không lưu. Chi tiết: `http/idempotency.rs`, `docs/guides/retries.md`.
+  người gọi (user, API key) + key; giữ 24 giờ qua trait `IdempotencyStore` của module `idempotency`. 5xx, 429 / 408, lệnh agent đang chờ duyệt và response
+  `no-store` không lưu; lỗi 4xx được lưu và phát lại 24 giờ (sửa nguyên nhân thì dùng key mới). Chi tiết: `http/idempotency.rs`, `docs/guides/retries.md`.
 - **Key bắt buộc với `POST` của người đã đăng nhập** (`400 idempotency_key_required`) ở thao tác có `x-permissions`;
   endpoint công khai (SCIM, OAuth, webhook…) giữ key tuỳ chọn. SDK tự sinh key cho mỗi `POST`.
   Vì: `POST` là method duy nhất không idempotent (RFC 9110 §9.2.2); `PATCH` ở đây đặt giá trị và nhận `If-Match`.
@@ -577,6 +582,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `Autoxide-Approval` + cùng `Idempotency-Key`; duyệt dùng một lần, hạn 24 giờ, gắn đúng credential; như nhau REST và
   MCP. Gate `api-approval` / `mcp-approval`; ngoại lệ `xtask/approval-allow.txt` chỉ cho thu hồi quyền, dữ liệu nhỏ của
   chính người gọi, trạng thái an toàn, bước duyệt chỉ phiên đăng nhập làm được.
+- **Một yêu cầu chờ cho mỗi lệnh và credential:** gửi lại đúng lệnh (cùng method, địa chỉ, thân) khi yêu cầu cũ còn chờ trả
+  lại chính yêu cầu đó, không tạo thêm; chỉ mục duy nhất từng phần (`status = 'pending'`, lệnh của agent) chặn hai request song
+  song, yêu cầu quá hạn được đánh `expired` trước khi tạo mới. `summary` mang đường dẫn đầy đủ.
 - **Agent không tự duyệt;** lệnh không cần permission do chính chủ agent duyệt.
 - **Người duyệt phải với tới ít nhất bằng agent lúc xin:** giữ MỌI permission của lệnh mà agent giữ, mỗi cái phủ mọi
   grant của agent (`access::covered`, `ops/approvals/who.rs`); thiếu → 403 `kernel.approval_out_of_scope`.

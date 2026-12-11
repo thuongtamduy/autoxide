@@ -107,6 +107,8 @@ pub struct PageRequest {
     order: Order,
     /// The client asked for the total (`count=true`).
     count: bool,
+    /// The order the cursor was issued for, when it came from a client (a `next_cursor`).
+    issued: Option<Order>,
 }
 
 /// Where the next page starts: after the row with this ID, or (for a list sorted by another column) after
@@ -151,6 +153,9 @@ struct KeyCursor {
     #[serde(rename = "v")]
     value: SortValue,
     id: Uuid,
+    /// The order of the page that issued the cursor; a request with another `order` is refused.
+    #[serde(rename = "o")]
+    order: Order,
 }
 
 impl KeyCursor {
@@ -173,14 +178,45 @@ impl KeyCursor {
 /// starts after it ([`PageRequest::text_key_after`]). `column` names the ordering: a cursor whose name differs
 /// is refused, so give each list its own name (e.g. include the dimension it ranks) when cursors must not be
 /// reused across lists.
-pub fn text_key_cursor(column: &str, key: &str) -> String {
-    KeyCursor { column: column.to_owned(), value: SortValue::Text(key.to_owned()), id: Uuid::nil() }
-        .encode()
+pub fn text_key_cursor(column: &str, key: &str, order: Order) -> String {
+    KeyCursor {
+        column: column.to_owned(),
+        value: SortValue::Text(key.to_owned()),
+        id: Uuid::nil(),
+        order,
+    }
+    .encode()
 }
 
 /// The cursor of a page ordered by column `column` then ID (the db layer's `Find::page_by`).
-pub(crate) fn key_cursor(column: &str, value: SortValue, id: Uuid) -> String {
-    KeyCursor { column: column.to_owned(), value, id }.encode()
+pub(crate) fn key_cursor(column: &str, value: SortValue, id: Uuid, order: Order) -> String {
+    KeyCursor { column: column.to_owned(), value, id, order }.encode()
+}
+
+/// The cursor of a page of a list sorted by ID, going `order`. The prefix (`a-` / `d-`) records the order, so
+/// following it with another `order` is refused instead of silently skipping rows.
+pub(crate) fn id_cursor(id: Uuid, order: Order) -> String {
+    let prefix = match order {
+        Order::Asc => "a-",
+        Order::Desc => "d-",
+    };
+    format!("{prefix}{id}")
+}
+
+fn decode_id_cursor(raw: &str) -> Option<(Uuid, Order)> {
+    let (order, id) = match raw.split_at_checked(2)? {
+        ("a-", id) => (Order::Asc, id),
+        ("d-", id) => (Order::Desc, id),
+        _ => return None,
+    };
+    Some((Uuid::parse_str(id).ok()?, order))
+}
+
+fn order_name(order: Order) -> &'static str {
+    match order {
+        Order::Asc => "asc",
+        Order::Desc => "desc",
+    }
 }
 
 pub(crate) fn wrong_cursor() -> Error {
@@ -194,7 +230,13 @@ pub(crate) fn wrong_cursor() -> Error {
 impl PageRequest {
     /// The first page. `limit` is clamped to the range `1..=MAX_LIMIT`.
     pub fn first(limit: u32, order: Order) -> Self {
-        PageRequest { limit: limit.clamp(1, MAX_LIMIT), position: None, order, count: false }
+        PageRequest {
+            limit: limit.clamp(1, MAX_LIMIT),
+            position: None,
+            order,
+            count: false,
+            issued: None,
+        }
     }
 
     /// Also asks for the total number of rows matching the filters (`pagination.total`).
@@ -212,6 +254,7 @@ impl PageRequest {
     /// The page after the row with ID `cursor`.
     pub fn after(mut self, cursor: Uuid) -> Self {
         self.position = Some(Position::Id(cursor));
+        self.issued = None;
         self
     }
 
@@ -312,23 +355,23 @@ impl PageRequest {
                 }
             },
         };
-        let position = match query.cursor.as_deref().map(str::trim) {
-            None | Some("") => None,
-            Some(raw) => match Uuid::parse_str(raw)
-                .ok()
-                .map(Position::Id)
-                .or_else(|| KeyCursor::decode(raw).map(Position::Key))
-            {
-                Some(position) => Some(position),
-                None => {
-                    problems.push(FieldError::new(
-                        "cursor",
-                        "invalid",
-                        "must be the `next_cursor` value of a previous page, unchanged",
-                    ));
-                    None
+        let (position, issued) = match query.cursor.as_deref().map(str::trim) {
+            None | Some("") => (None, None),
+            Some(raw) => {
+                match decode_id_cursor(raw).map(|(id, order)| (Position::Id(id), order)).or_else(
+                    || KeyCursor::decode(raw).map(|key| (Position::Key(key.clone()), key.order)),
+                ) {
+                    Some((position, order)) => (Some(position), Some(order)),
+                    None => {
+                        problems.push(FieldError::new(
+                            "cursor",
+                            "invalid",
+                            "must be the `next_cursor` value of a previous page, unchanged",
+                        ));
+                        (None, None)
+                    }
                 }
-            },
+            }
         };
         let order = match query.order.as_deref().map(str::trim) {
             None | Some("") => default,
@@ -340,6 +383,20 @@ impl PageRequest {
             }
         };
 
+        if let Some(issued) = issued
+            && issued != order
+        {
+            problems.push(
+                FieldError::new(
+                    "cursor",
+                    "order_mismatch",
+                    "was issued for `order={issued}` but this request asks for `order={requested}`; keep the same `order` while following `next_cursor`",
+                )
+                .with_param("issued", order_name(issued))
+                .with_param("requested", order_name(order)),
+            );
+        }
+
         let count = match query.count.as_deref().map(str::trim) {
             None | Some("" | "false") => false,
             Some("true") => true,
@@ -350,7 +407,7 @@ impl PageRequest {
         };
 
         if problems.is_empty() {
-            Ok(PageRequest { limit, position, order, count })
+            Ok(PageRequest { limit, position, order, count, issued })
         } else {
             Err(Error::validation(problems))
         }
@@ -419,13 +476,40 @@ mod tests {
     // Con trỏ khoá chữ (danh sách sắp theo tổng): đọc lại đúng khoá; con trỏ của thứ tự khác hay của id là 422.
     #[test]
     fn con_tro_khoa_chu_doc_lai_dung_va_tu_choi_thu_tu_khac() {
-        let cursor = text_key_cursor("rank", "42\u{1f}/a");
+        let cursor = text_key_cursor("rank", "42\u{1f}/a", Order::Desc);
         let request = PageRequest::try_from(query(None, Some(&cursor), None)).unwrap();
         assert_eq!(request.text_key_after("rank").unwrap().as_deref(), Some("42\u{1f}/a"));
         assert_eq!(request.text_key_after("other").unwrap_err().fields()[0].field, "cursor");
         assert_eq!(PageRequest::default().text_key_after("rank").unwrap(), None);
         let by_id = PageRequest::default().after(Uuid::now_v7());
         assert!(by_id.text_key_after("rank").is_err());
+    }
+
+    // Con trỏ nhớ `order` của trang phát ra nó: gửi với `order` khác là 422 trên `cursor`, không đọc lệch trang.
+    #[test]
+    fn con_tro_gan_voi_order_da_phat_ra_no() {
+        let id = Uuid::now_v7();
+        for (issued, other) in [(Order::Desc, "asc"), (Order::Asc, "desc")] {
+            let cursor = id_cursor(id, issued);
+            let error = PageRequest::try_from(query(None, Some(&cursor), Some(other))).unwrap_err();
+            let field = &error.fields()[0];
+            assert_eq!((field.field.as_str(), field.code.as_str()), ("cursor", "order_mismatch"));
+            let same = if issued == Order::Asc { "asc" } else { "desc" };
+            let request = PageRequest::try_from(query(None, Some(&cursor), Some(same))).unwrap();
+            assert_eq!(request.cursor(), Some(id));
+        }
+        // Bỏ trống `order` = mặc định (`desc`): khớp con trỏ `desc`, lệch con trỏ `asc`.
+        assert!(
+            PageRequest::try_from(query(None, Some(&id_cursor(id, Order::Desc)), None)).is_ok()
+        );
+        assert!(
+            PageRequest::try_from(query(None, Some(&id_cursor(id, Order::Asc)), None)).is_err()
+        );
+        // UUID trần (con trỏ kiểu cũ) và rác đều là con trỏ sai.
+        assert!(PageRequest::try_from(query(None, Some(&id.to_string()), None)).is_err());
+        let by_key = key_cursor("size", SortValue::Integer(1), id, Order::Asc);
+        assert!(PageRequest::try_from(query(None, Some(&by_key), Some("desc"))).is_err());
+        assert!(PageRequest::try_from(query(None, Some(&by_key), Some("asc"))).is_ok());
     }
 
     fn query(limit: Option<&str>, cursor: Option<&str>, order: Option<&str>) -> PageQuery {
@@ -451,21 +535,35 @@ mod tests {
             column: "name".to_owned(),
             value: SortValue::Text("ảnh 1".to_owned()),
             id: Uuid::now_v7(),
+            order: Order::Desc,
         };
         let raw = cursor.encode();
         let request = PageRequest::try_from(query(None, Some(&raw), None)).unwrap();
         assert_eq!(request.position, Some(Position::Key(cursor)));
         assert_eq!(request.cursor(), None);
-        let number =
-            KeyCursor { column: "size".to_owned(), value: SortValue::Integer(-5), id: Uuid::nil() };
+        let number = KeyCursor {
+            column: "size".to_owned(),
+            value: SortValue::Integer(-5),
+            id: Uuid::nil(),
+            order: Order::Desc,
+        };
         assert_eq!(KeyCursor::decode(&number.encode()), Some(number));
         let time = Timestamp::from_unix_micros(1_700_000_000_123_456).unwrap();
-        let time =
-            KeyCursor { column: "at".to_owned(), value: SortValue::Time(time), id: Uuid::nil() };
+        let time = KeyCursor {
+            column: "at".to_owned(),
+            value: SortValue::Time(time),
+            id: Uuid::nil(),
+            order: Order::Desc,
+        };
         assert_eq!(KeyCursor::decode(&time.encode()), Some(time));
         // Chuỗi trông như ngày vẫn là chuỗi.
         let text = SortValue::Text("2024-01-01T00:00:00Z".to_owned());
-        let text = KeyCursor { column: "name".to_owned(), value: text, id: Uuid::nil() };
+        let text = KeyCursor {
+            column: "name".to_owned(),
+            value: text,
+            id: Uuid::nil(),
+            order: Order::Desc,
+        };
         assert_eq!(KeyCursor::decode(&text.encode()), Some(text));
         assert!(PageRequest::try_from(query(None, Some("e30"), None)).is_err());
     }
@@ -473,8 +571,12 @@ mod tests {
     #[test]
     fn tham_so_hop_le_duoc_nhan() {
         let id = Uuid::now_v7();
-        let request =
-            PageRequest::try_from(query(Some("200"), Some(&id.to_string()), Some("asc"))).unwrap();
+        let request = PageRequest::try_from(query(
+            Some("200"),
+            Some(&id_cursor(id, Order::Asc)),
+            Some("asc"),
+        ))
+        .unwrap();
         assert_eq!(
             (request.limit(), request.cursor(), request.order()),
             (200, Some(id), Order::Asc)
@@ -507,7 +609,8 @@ mod tests {
     fn count_chi_dem_o_trang_dau() {
         let first = PageRequest::try_from(PageQuery::new(None, None, None).with_count(true));
         assert!(first.unwrap().wants_total());
-        let next = PageQuery::new(None, Some(Uuid::now_v7().to_string()), None).with_count(true);
+        let next = PageQuery::new(None, Some(id_cursor(Uuid::now_v7(), Order::Desc)), None)
+            .with_count(true);
         assert!(!PageRequest::try_from(next).unwrap().wants_total());
         assert!(!PageRequest::default().wants_total());
         assert!(PageRequest::default().counted().wants_total());
@@ -562,7 +665,7 @@ mod tests {
             value in sort_value(),
             id in proptest::prelude::any::<u128>(),
         ) {
-            let cursor = KeyCursor { column, value, id: Uuid::from_u128(id) };
+            let cursor = KeyCursor { column, value, id: Uuid::from_u128(id), order: Order::Desc };
             proptest::prop_assert_eq!(KeyCursor::decode(&cursor.encode()), Some(cursor));
         }
 
@@ -581,7 +684,7 @@ mod tests {
     #[test]
     fn con_tro_theo_cot_tu_choi_cot_khac_va_gia_tri_sai_kieu() {
         let id = Uuid::from_u128(7);
-        let raw = key_cursor("size", SortValue::Integer(42), id);
+        let raw = key_cursor("size", SortValue::Integer(42), id, Order::Desc);
         assert_eq!(KeyCursor::decode(&raw).map(|cursor| cursor.column), Some("size".to_owned()));
         let request = PageRequest::try_from(query(None, Some(&raw), None)).unwrap();
         let integer = |value: &SortValue| matches!(value, SortValue::Integer(_));

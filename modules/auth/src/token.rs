@@ -313,7 +313,10 @@ fn decode_json<T: serde::de::DeserializeOwned>(part: &str) -> Result<T, Error> {
 }
 
 pub(crate) fn invalid_token() -> Error {
-    Error::unauthenticated("auth.invalid_token", "Your sign-in is not valid. Sign in again.")
+    Error::unauthenticated(
+        "auth.invalid_token",
+        "The access token or API key is not valid. Sign in again, or use a valid API key.",
+    )
 }
 
 /// Access token của một phiên đã đăng xuất hay bị thu hồi (đổi mật khẩu, thu hồi phiên, khoá tài

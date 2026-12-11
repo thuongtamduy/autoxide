@@ -10883,6 +10883,150 @@
     {
       "audience": false,
       "deprecation": null,
+      "description": "A dossier draft was discarded.",
+      "module": "privacy",
+      "name": "privacy.dossier_deleted",
+      "payload": {
+        "$defs": {
+          "Change_DossierSnapshot": {
+            "description": "A record before and after a change: `before` is absent when the record was created, `after` when it was\ndeleted.",
+            "properties": {
+              "after": {
+                "description": "What a dossier version looked like (without its content).",
+                "properties": {
+                  "finalized_at": {
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "id": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "rule_version": {
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "series_id": {
+                    "description": "Id of version 1; shared by every version of the dossier.",
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "submitted_at": {
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "superseded_by": {
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "version": {
+                    "format": "int32",
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "id",
+                  "series_id",
+                  "version",
+                  "kind",
+                  "status",
+                  "rule_version"
+                ],
+                "type": "object"
+              },
+              "before": {
+                "description": "What a dossier version looked like (without its content).",
+                "properties": {
+                  "finalized_at": {
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "id": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "rule_version": {
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "series_id": {
+                    "description": "Id of version 1; shared by every version of the dossier.",
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "submitted_at": {
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "superseded_by": {
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "version": {
+                    "format": "int32",
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "id",
+                  "series_id",
+                  "version",
+                  "kind",
+                  "status",
+                  "rule_version"
+                ],
+                "type": "object"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/Change_DossierSnapshot",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "DossierDeleted"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
       "description": "A dossier draft changed, was completed (`final`), was filed with the authority (`submitted`) or was replaced by a newer version (`superseded_by`).",
       "module": "privacy",
       "name": "privacy.dossier_updated",

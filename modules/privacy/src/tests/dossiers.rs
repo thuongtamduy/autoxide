@@ -314,7 +314,14 @@ async fn tool_mcp_ho_so() {
         assert_eq!(submitted.structured_content.unwrap()["data"]["status"], "submitted");
         let revised =
             dpo.call_tool(tool("privacy.revise_dossier", json!({"id": id}))).await.unwrap();
-        assert_eq!(revised.structured_content.unwrap()["data"]["version"], 2);
+        let revised = revised.structured_content.unwrap();
+        assert_eq!(revised["data"]["version"], 2);
+        let draft = revised["data"]["id"].as_str().unwrap().to_owned();
+        let deleted =
+            dpo.call_tool(tool("privacy.delete_dossier", json!({"id": draft}))).await.unwrap();
+        assert_ne!(deleted.is_error, Some(true), "{deleted:?}");
+        let (status, _) = rest(&app, "GET", &format!("/dossiers/{draft}"), "dpo", None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
         let listed = dpo
             .call_tool(tool("privacy.list_dossiers", json!({"series_id": id, "order": "asc"})))
             .await
@@ -344,6 +351,120 @@ async fn lap_phien_ban_moi_dong_thoi() {
         assert_eq!(statuses, [StatusCode::CREATED, StatusCode::CONFLICT], "{} {}", first.1, second.1);
         let (_, listed) = rest(&app, "GET", &format!("/dossiers?series_id={id}"), "dpo", None).await;
         assert_eq!(listed["data"].as_array().unwrap().len(), 2);
+    })
+    .await
+    .unwrap();
+}
+
+/// AI agent gọi REST (hay GraphQL, chạy cùng handler) lập / ghi nộp / bỏ nháp: chờ người duyệt (202), trạng thái không đổi
+/// — như tool MCP cùng việc.
+#[tokio::test]
+async fn agent_goi_rest_phai_cho_duyet() {
+    TestDatabase::run(async |test| {
+        let robot = autoxide_kernel::access::Principal::new(
+            uuid::Uuid::from_u128(0x70b0),
+            ALL.map(str::to_owned),
+        )
+        .via_api_key(uuid::Uuid::from_u128(0x70))
+        .with_actor_kind(autoxide_kernel::access::ActorKind::Agent);
+        let app = TestApp::builder(test)
+            .user("dpo", 0xd90, &ALL)
+            .principal("robot", robot)
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let body = json!({"kind": "processing_impact", "title": "Một", "content": complete_content(&app, "processing_impact").await});
+        let (_, created) = rest(&app, "POST", "/dossiers", "dpo", Some(body)).await;
+        let id = created["data"]["id"].as_str().unwrap().to_owned();
+        for (method, uri) in [
+            ("POST", format!("/api/v1/privacy/dossiers/{id}/finalize")),
+            ("POST", format!("/api/v1/privacy/dossiers/{id}/submission")),
+            ("DELETE", format!("/api/v1/privacy/dossiers/{id}")),
+        ] {
+            let request = match method {
+                "DELETE" => app.delete(&uri),
+                _ => app.post(&uri),
+            };
+            let answer = request
+                .token("robot")
+                .header("Idempotency-Key", &uuid::Uuid::now_v7().to_string())
+                .json(json!({}))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(answer.status_code(), StatusCode::ACCEPTED, "{method} {uri}: {}", answer.text());
+        }
+        let (_, still) = rest(&app, "GET", &format!("/dossiers/{id}"), "dpo", None).await;
+        assert_eq!(still["data"]["status"], "draft");
+    })
+    .await
+    .unwrap();
+}
+
+/// Bỏ bản nháp: chỉ nháp; bỏ xong thì lập lại được bản mới.
+#[tokio::test]
+async fn bo_ban_nhap() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let body = json!({"kind": "processing_impact", "title": "Một", "content": complete_content(&app, "processing_impact").await});
+        let (_, created) = rest(&app, "POST", "/dossiers", "dpo", Some(body)).await;
+        let id = created["data"]["id"].as_str().unwrap().to_owned();
+        rest(&app, "POST", &format!("/dossiers/{id}/finalize"), "dpo", None).await;
+        let (status, problem) = rest(&app, "DELETE", &format!("/dossiers/{id}"), "dpo", None).await;
+        assert_eq!((status, problem["code"].as_str()), (StatusCode::CONFLICT, Some("privacy.dossier_not_draft")));
+        let (_, revised) = rest(&app, "POST", &format!("/dossiers/{id}/revisions"), "dpo", None).await;
+        let draft = revised["data"]["id"].as_str().unwrap().to_owned();
+        let (status, _) = rest(&app, "DELETE", &format!("/dossiers/{draft}"), "dpo", None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        let (status, _) = rest(&app, "GET", &format!("/dossiers/{draft}"), "dpo", None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let (status, again) = rest(&app, "POST", &format!("/dossiers/{id}/revisions"), "dpo", None).await;
+        assert_eq!((status, again["data"]["version"].as_i64()), (StatusCode::CREATED, Some(2)));
+        assert!(events(app.database()).await.iter().any(|name| name == "privacy.dossier_deleted"));
+        // Tiêu đề sai và nội dung sai: báo cùng một lần.
+        let bad = json!({"title": "", "content": {"nope": "x"}});
+        let draft = again["data"]["id"].as_str().unwrap().to_owned();
+        let (status, problem) = rest(&app, "PATCH", &format!("/dossiers/{draft}"), "dpo", Some(bad)).await;
+        assert_eq!((status, problem["errors"].as_array().map(Vec::len)), (StatusCode::UNPROCESSABLE_ENTITY, Some(2)));
+    })
+    .await
+    .unwrap();
+}
+
+/// Lập bản mới song song với ghi nộp bản trước, và song song với lập bản nháp: không deadlock, không lỗi 500, trạng
+/// thái cuối nhất quán.
+#[tokio::test]
+async fn ghi_dong_thoi_tren_mot_ho_so() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let body = json!({"kind": "processing_impact", "title": "Một", "content": complete_content(&app, "processing_impact").await});
+        let (_, created) = rest(&app, "POST", "/dossiers", "dpo", Some(body)).await;
+        let v1 = created["data"]["id"].as_str().unwrap().to_owned();
+        rest(&app, "POST", &format!("/dossiers/{v1}/finalize"), "dpo", None).await;
+
+        // Lập bản mới ‖ ghi nộp v1.
+        let revise = format!("/dossiers/{v1}/revisions");
+        let submit = format!("/dossiers/{v1}/submission");
+        let (revised, submitted) = tokio::join!(
+            rest(&app, "POST", &revise, "dpo", None),
+            rest(&app, "POST", &submit, "dpo", Some(json!({"reference": "R-1"})))
+        );
+        assert_eq!((revised.0, submitted.0), (StatusCode::CREATED, StatusCode::OK), "{} {}", revised.1, submitted.1);
+        let v2 = revised.1["data"]["id"].as_str().unwrap().to_owned();
+
+        // Lập bản mới (từ v1) ‖ lập v2: một bên thắng, bên kia nhận 409 — không 500.
+        let finalize = format!("/dossiers/{v2}/finalize");
+        let (revised, finalized) = tokio::join!(
+            rest(&app, "POST", &revise, "dpo", None),
+            rest(&app, "POST", &finalize, "dpo", None)
+        );
+        assert_eq!(finalized.0, StatusCode::OK, "{}", finalized.1);
+        assert_eq!(revised.0, StatusCode::CONFLICT, "{}", revised.1);
+        let code = revised.1["code"].as_str().unwrap();
+        assert!(code == "privacy.dossier_draft_exists" || code == "privacy.dossier_superseded", "{code}");
+        let (_, v1) = rest(&app, "GET", &format!("/dossiers/{v1}"), "dpo", None).await;
+        assert_eq!((v1["data"]["status"].as_str(), v1["data"]["superseded_by"].as_str()), (Some("submitted"), Some(v2.as_str())));
     })
     .await
     .unwrap();

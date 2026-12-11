@@ -381,6 +381,96 @@ async fn agent_xoa_ten_mien_phai_cho_duyet() {
     .unwrap();
 }
 
+// Gửi lại đúng lệnh đang chờ duyệt (cùng `Idempotency-Key`, hay hai request song song) nhận lại CHÍNH yêu cầu đó, không
+// tạo thêm; `summary` mang đường dẫn đầy đủ.
+#[tokio::test]
+async fn gui_lai_lenh_dang_cho_duyet_nhan_lai_yeu_cau_cu() {
+    TestDatabase::run(async |test| {
+        let robot = Principal::new(Uuid::from_u128(1), ["kernel.domains.manage".to_owned()])
+            .via_api_key(Uuid::from_u128(10))
+            .with_actor_kind(ActorKind::Agent);
+        let app = TestApp::builder(test)
+            .user("owner", 1, &["kernel.domains.manage"])
+            .principal("robot", robot)
+            .build()
+            .await
+            .unwrap();
+        let path = format!("/api/v1/kernel/domains/{}", Uuid::now_v7());
+        let send = |key: &'static str| {
+            let (app, path) = (&app, &path);
+            async move {
+                loop {
+                    let response = app
+                        .delete(path)
+                        .token("robot")
+                        .header("Idempotency-Key", key)
+                        .send()
+                        .await
+                        .unwrap();
+                    // Hai request song song cùng key: bên đến sau có thể nhận 409 "đang chạy", gửi lại là nhận kết quả.
+                    if response.status_code() != StatusCode::CONFLICT {
+                        return response;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                }
+            }
+        };
+        let first = send("same-key").await;
+        assert_eq!(first.status_code(), StatusCode::ACCEPTED);
+        let first = first.json();
+        let id = first["data"]["id"].clone();
+        let summary = first["data"]["summary"].as_str().unwrap();
+        assert_eq!(summary, format!("DELETE {path}"), "đường dẫn đầy đủ");
+
+        let again = send("same-key").await;
+        assert_eq!(again.status_code(), StatusCode::ACCEPTED);
+        assert_eq!(again.json()["data"]["id"], id, "lần gửi lại nhận yêu cầu cũ");
+
+        // Song song, cùng key hay khác key, trên một lệnh mới: vẫn một yêu cầu.
+        let path2 = format!("/api/v1/kernel/domains/{}", Uuid::now_v7());
+        let race = |key: &'static str, path: &String| {
+            let app = &app;
+            let path = path.clone();
+            async move {
+                loop {
+                    let response = app
+                        .delete(&path)
+                        .token("robot")
+                        .header("Idempotency-Key", key)
+                        .send()
+                        .await
+                        .unwrap();
+                    if response.status_code() != StatusCode::CONFLICT {
+                        let body = response.json();
+                        assert!(body["data"]["id"].is_string(), "{body}");
+                        return body["data"]["id"].clone();
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                }
+            }
+        };
+        let (a, b, c) = tokio::join!(race("k1", &path2), race("k1", &path2), race("k2", &path2));
+        assert_eq!(a, b);
+        assert_eq!(a, c);
+        assert_ne!(a, id, "lệnh khác thì yêu cầu khác");
+        use sea_orm::ConnectionTrait;
+        use sea_orm::sea_query::ExprTrait;
+        let count = sea_orm::sea_query::Query::select()
+            .expr(sea_orm::sea_query::Expr::col(sea_orm::sea_query::Alias::new("id")).count())
+            .from(sea_orm::sea_query::Alias::new("kernel_approval_requests"))
+            .and_where(
+                sea_orm::sea_query::Expr::col(sea_orm::sea_query::Alias::new("status"))
+                    .eq("pending"),
+            )
+            .to_owned();
+        let row = app.database().write().query_one(&count).await.unwrap().unwrap();
+        let pending: i64 = row.try_get_by_index(0).unwrap();
+        assert_eq!(pending, 2, "hai lệnh, mỗi lệnh một yêu cầu");
+    })
+    .await
+    .unwrap();
+}
+
 // Bản đã duyệt chỉ dùng được bằng đúng credential đã xin: key agent khác của cùng người nhận
 // `kernel.approval_invalid`.
 #[tokio::test]

@@ -34,8 +34,6 @@ pub(crate) const FINAL: &str = "final";
 pub(crate) const SUBMITTED: &str = "submitted";
 pub(crate) const STATUSES: [&str; 3] = [DRAFT, FINAL, SUBMITTED];
 
-/// Nước "trong nước" của bộ quy định (bên nhận ngoài nước này là chuyển dữ liệu ra nước ngoài).
-const HOME: &str = "VN";
 /// Một trường chữ: tối đa chừng này ký tự; một trường danh sách: tối đa chừng này dòng, mỗi dòng tối đa chừng kia.
 const TEXT_MAX: usize = 20_000;
 const LIST_MAX: usize = 200;
@@ -196,7 +194,6 @@ impl PrivacyService {
         staff(principal, &DOSSIERS_MANAGE)?;
         let mut problems = Vec::new();
         let title = changes.title.map(|value| text(&mut problems, "title", &value, 1, 200));
-        invalid(problems)?;
         let at = now();
         // Bản nháp luôn theo bộ quy định ĐANG hiệu lực (như lúc lập): luật đổi bộ trường trong lúc soạn thì sửa nháp
         // theo bộ mới được ngay, không kẹt giữa bộ cũ (lúc mở nháp) và bộ mới (lúc lập).
@@ -208,7 +205,7 @@ impl PrivacyService {
         }
         let rule = kind_rule(rules, &before.kind)?;
         let mut content = parse_content(&before)?;
-        let mut problems = Vec::new();
+        // Lỗi tiêu đề và lỗi nội dung báo cùng một lần.
         if let Some(changes) = changes.content {
             merge(&mut problems, rule, &mut content, changes);
         }
@@ -400,6 +397,27 @@ impl PrivacyService {
         Ok(dossier)
     }
 
+    /// Bỏ một bản NHÁP (lập nhầm, hay bản mới không dùng nữa): xoá hẳn dòng — nháp chưa là hồ sơ của ai, bản đã lập
+    /// thì không bao giờ xoá. Cần `privacy.dossiers.manage` ở nút gốc.
+    pub(crate) async fn delete_dossier(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        id: Uuid,
+    ) -> Result<(), Error> {
+        staff(principal, &DOSSIERS_MANAGE)?;
+        let transaction = tenant.db().begin_write().await?;
+        let draft = locked(&transaction, id).await?;
+        if draft.status != DRAFT {
+            return Err(not_draft(id));
+        }
+        transaction.delete::<Dossier>().filter(Dossier::ID.eq(id)).exec().await?;
+        let event = events::DossierDeleted(Change::deleted(DossierSnapshot::from(&draft)));
+        let subject = events::dossier_subject(draft.series_id);
+        self.outbox.record(&transaction, tenant, Actor::from(principal), subject, &event).await?;
+        transaction.commit().await
+    }
+
     /// Bản xuất của phiên bản `id`: mọi trường theo thứ tự của bộ quy định đã dùng, kèm tên theo văn bản và căn cứ.
     /// Cần `privacy.dossiers.read` ở nút gốc.
     pub(crate) async fn export_dossier(
@@ -525,12 +543,12 @@ impl PrivacyService {
                 "recipients" => processors.iter().map(processor_line).collect(),
                 "processors_abroad" => processors
                     .iter()
-                    .filter(|processor| processor.outside(HOME))
+                    .filter(|processor| processor.outside(self.rules.country()))
                     .map(processor_line)
                     .collect(),
                 "destination_countries" => processors
                     .iter()
-                    .filter(|processor| processor.outside(HOME))
+                    .filter(|processor| processor.outside(self.rules.country()))
                     .map(|processor| {
                         processor
                             .country
@@ -578,7 +596,8 @@ impl PrivacyService {
 
 /// Mục đích đang bật của khách, với thông báo đang dùng.
 async fn declared_purposes(tenant: &TenantContext) -> Result<Vec<(Purpose, Notice)>, Error> {
-    let read = tenant.db().read();
+    // Dữ liệu này dẫn tới một lần ghi (nội dung hồ sơ): đọc bản vừa commit, không bản sao có thể trễ.
+    let read = tenant.db().read_latest();
     let purposes = read
         .find::<Purpose>()
         .filter(Purpose::ACTIVE.eq(true))
@@ -660,9 +679,6 @@ fn merge(
             continue;
         };
         match (&value, field.list) {
-            (Value::Null, _) => {
-                content.remove(&key);
-            }
             (Value::String(raw), false) => {
                 let trimmed = raw.trim();
                 if trimmed.chars().count() > TEXT_MAX {

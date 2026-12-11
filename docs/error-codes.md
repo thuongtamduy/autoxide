@@ -94,6 +94,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="invalid_body"></a>`invalid_body` | [422](#status-422) | The request body is invalid: {detail} |
 | <a id="invalid_character"></a>`invalid_character` | [400](#status-400) | The request contains the NUL character (`\u0000` in JSON, `%00` in a URL), which no text field accepts. Remove it and send again. |
 | <a id="invalid_json"></a>`invalid_json` | [400](#status-400) | The request body is not valid JSON: {detail} |
+| <a id="invalid_path_parameter"></a>`invalid_path_parameter` | [400](#status-400) | Invalid URL: the path parameter `{name}` has the invalid value `{value}`: {reason} |
 | <a id="invalid_request"></a>`invalid_request` | [422](#status-422) | _Varies with the cause._ A value is wrong. |
 | <a id="job_module_not_found"></a>`job_module_not_found` | [404](#status-404) | Module `{module}` has no job queue. Modules with one: {modules}. |
 | <a id="job_not_found"></a>`job_not_found` | [404](#status-404) | Module `{module}` has no failed job with id `{id}`. List failed jobs with `autoxide jobs failed`. |
@@ -317,7 +318,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="auth.invalid_passkey_ceremony"></a>`auth.invalid_passkey_ceremony` | [400](#status-400) | This passkey ceremony is unknown, expired (after 5 minutes) or already used. Start a new one. |
 | <a id="auth.invalid_refresh_token"></a>`auth.invalid_refresh_token` | [401](#status-401) | Your session has ended. Sign in again. |
 | <a id="auth.invalid_reset_token"></a>`auth.invalid_reset_token` | [400](#status-400) | This password-reset link is unknown, expired or already used. Ask for a new one. |
-| <a id="auth.invalid_token"></a>`auth.invalid_token` | [401](#status-401) | Your sign-in is not valid. Sign in again. |
+| <a id="auth.invalid_token"></a>`auth.invalid_token` | [401](#status-401) | The access token or API key is not valid. Sign in again, or use a valid API key. |
 | <a id="auth.invalid_verification_token"></a>`auth.invalid_verification_token` | [400](#status-400) | This verification link is unknown, expired or already used. Ask for a new verification mail. |
 | <a id="auth.invitation_email_mismatch"></a>`auth.invitation_email_mismatch` | [403](#status-403) | This invitation was sent to another email than the account you are using. |
 | <a id="auth.invitation_invalid"></a>`auth.invitation_invalid` | [400](#status-400) | This invitation is wrong, already used, revoked or expired. Ask for a new one. |
