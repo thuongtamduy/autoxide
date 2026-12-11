@@ -97,7 +97,8 @@ fn check_documents(tracked: &[String], documents: &HashMap<String, String>) -> V
             let Some(target_text) = documents.get(trimmed) else {
                 continue;
             };
-            let known = anchors.entry(trimmed.to_owned()).or_insert_with(|| heading_anchors(target_text));
+            let known =
+                anchors.entry(trimmed.to_owned()).or_insert_with(|| heading_anchors(target_text));
             let wanted = percent_decode(anchor).to_lowercase();
             if !known.contains(&wanted) {
                 violations.push(violation(
@@ -473,7 +474,9 @@ mod tests {
             documents.iter().map(|(name, text)| ((*name).to_owned(), (*text).to_owned())).collect();
         check_documents(&tracked, &documents)
             .into_iter()
-            .map(|violation| format!("[{}] {}: {}", violation.rule, violation.location, violation.message))
+            .map(|violation| {
+                format!("[{}] {}: {}", violation.rule, violation.location, violation.message)
+            })
             .collect()
     }
 

@@ -853,6 +853,7 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 - Cache `rust-cache` chỉ `main` ghi; `concurrency.cancel-in-progress` cho PR và `develop`.
 - Mọi `uses:` ghim SHA kèm comment phiên bản; công cụ cài qua `taiki-e/install-action` ghi phiên bản; image nền ghim digest; mọi workflow `permissions: contents: read`, `persist-credentials: false`, giá trị ngữ cảnh vào `run:` qua `env:`, không `pull_request_target`; job `workflows` chạy zizmor + actionlint.
 - Dependabot: cargo, npm, github-actions, docker, docker-compose; mỗi loại một nhóm; cooldown 7 ngày (trừ security updates); bỏ qua `p256` ≥ 0.14 tới khi `webauthn_rp` nâng theo (chủ dự án).
+- Link trong tài liệu kiểm bằng luật `doc-links` của `cargo xtask check` (`xtask/src/doc_links.rs`, tự viết, không thư viện): mọi `.md` git theo dõi trừ `CHANGELOG.md` (link lịch sử); link tương đối phải trỏ file / thư mục được theo dõi, `#anchor` tới file `.md` phải khớp slug GitHub của một tiêu đề (giữ chữ Unicode có dấu, trùng thì `-1`, `-2`). Không gọi mạng: link có scheme bỏ qua, để gate không đỏ vì trang ngoài chập chờn. Chạy ở mọi gate (cả gate chỉ-tài-liệu), ~50 ms.
 - Workflow chỉ chạy khi repo công khai (`if: !github.event.repository.private`), vì runner repo riêng tư tính phí.
 
 ### Phát hành
