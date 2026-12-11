@@ -4988,7 +4988,12 @@ class Operations:
         401 or 403) without sending what was still waiting; when your permissions narrowed, it stops
         sending what you may no longer see. When the server itself cannot check (database trouble), it
         keeps your last permissions through at most two failed checks in a row and closes the stream at
-        the third. Disabled unless the server sets `AUTOXIDE_EVENTS_STREAM=true`.
+        the third. When you missed more than 10000 events (1000 when you fell behind while
+        connected), you receive what was read up to there,
+        then `event: reset`. A client that reads nothing for
+        `AUTOXIDE_EVENTS_STREAM_SLOW_CLIENT_SECONDS` (30 s by default) while events wait for it is cut
+        off with `event: closed` (`data` holds `code` `kernel.stream_slow_client` and `message`);
+        reconnect with your last id. Disabled unless the server sets `AUTOXIDE_EVENTS_STREAM=true`.
         """
         return cast(
             'str',

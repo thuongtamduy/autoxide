@@ -12,110 +12,206 @@ pub(super) struct Window<'a> {
     pub names: &'a [&'static str],
     /// Events whose ID is from this time on.
     pub from: Timestamp,
+    /// Only events up to this ID (`None`: no upper bound).
+    pub until: Option<Uuid>,
     /// Leave out this event (the one the client already has).
     pub after: Option<Uuid>,
     /// Events declared `to_recipient` only when addressed to this person - filtered in SQL by the indexed
     /// `recipient_user_id` column, so a backfill never reads the other inboxes of the tenant.
     pub recipient: Option<Uuid>,
-    /// Stops once more than this many events were read (the caller then sends `reset`); `None`: reads everything.
-    pub limit: Option<usize>,
 }
 
-const COLUMNS: [&str; 8] =
-    ["tenant_id", "id", "name", "actor_user_id", "actor_kind", "subject", "payload", "occurred_at"];
+/// One batch of a read: at most [`PAGE`] events of each module's table, in ID order.
+pub(super) struct Batch {
+    pub events: Vec<StreamedEvent>,
+    /// Where the next batch starts (after this ID); `None`: the window has no more events.
+    pub next: Option<Uuid>,
+}
+
+const COLUMNS: [&str; 9] = [
+    "tenant_id",
+    "id",
+    "name",
+    "actor_user_id",
+    "recipient_user_id",
+    "actor_kind",
+    "subject",
+    "payload",
+    "occurred_at",
+];
 
 impl StreamHub {
-    /// One poll of every database that has listeners; broadcasts new events.
+    /// One poll of every database that has listeners; broadcasts new events. `Ok(true)`: a database still has events
+    /// to read (a burst larger than [`POLL_MAX`]) - poll again at once.
     ///
-    /// Reads everything new (no cap): stopping early while still moving the starting point forward would lose the
-    /// rest of a burst for every connection, with no `reset` to tell them. A burst costs one larger read; connections
-    /// that fall behind the broadcast backfill (with a small cap) or get `reset`.
-    pub(crate) async fn poll_once(&self) -> Result<usize, Error> {
-        let targets: Vec<(PlacementId, Database, Option<Timestamp>)> = {
+    /// Reads in batches (keyset on the ID, never all of a burst in memory) and stops one database after the batch that
+    /// reaches [`POLL_MAX`]; the next call carries on from there, so nothing is lost and no `reset` is needed. A call
+    /// that carries on first reads again the stretch the previous call passed within `GRACE` of its start (the
+    /// events committed late since), so a late event comes within about one round even in a long burst. A database
+    /// that cannot be read is skipped for this call (logged); the others are still read.
+    pub(crate) async fn poll_once(&self) -> Result<bool, Error> {
+        let targets: Vec<(PlacementId, Database, Position)> = {
             let mut sources = lock(&self.0.sources);
             sources.retain(|_, source| source.listeners > 0);
             sources
                 .iter()
-                .map(|(placement, source)| (*placement, source.database.clone(), source.since))
+                .map(|(placement, source)| (*placement, source.database.clone(), source.position))
                 .collect()
         };
-        let names = self.all_names();
         let mut sent = 0;
-        for (placement, database, since) in targets {
+        let mut more = false;
+        for (placement, database, position) in targets {
             let started = Timestamp::now();
-            let window = Window {
-                tenant: None,
-                names: &names,
-                from: since.unwrap_or(started) - grace(),
-                after: None,
-                recipient: None,
-                limit: None,
-            };
-            let events = self.read(&database, &window).await?;
-            let mut sources = lock(&self.0.sources);
-            let Some(source) = sources.get_mut(&placement) else { continue };
-            for event in events {
-                if source.seen.insert(event.id, event.occurred_at).is_none() {
-                    // Không ai nghe thì `send` báo lỗi: bỏ qua.
-                    let _ = self.0.sender.send(Arc::new(event));
-                    sent += 1;
+            match self.poll_source(placement, &database, position, started).await {
+                Ok((count, cursor)) => {
+                    sent += count;
+                    more |= cursor.is_some();
+                    let mut sources = lock(&self.0.sources);
+                    let Some(source) = sources.get_mut(&placement) else { continue };
+                    source.position = Position { since: Some(started), cursor };
+                    // ID lượt sau còn có thể đọc lại: từ lúc bắt đầu lượt này lùi `GRACE`.
+                    source.seen = source.seen.split_off(&lowest_id_at(started - grace()));
+                    // Trần cứng: đợt ghi dày tới mức vượt trần thì bỏ ID cũ nhất - cùng lắm gửi lại vài event (giao
+                    // "ít nhất một lần"; client bỏ trùng theo `id`), không để bộ nhớ phình theo đợt.
+                    forget_oldest(&mut source.seen, SEEN_MAX);
+                }
+                // Giữ nguyên vị trí: lượt sau đọc lại từ đó.
+                Err(error) => {
+                    tracing::warn!(error = %error, "cannot read events of one database for the event streams");
                 }
             }
-            source.since = Some(started);
-            let keep_after = started - grace();
-            source.seen.retain(|_, at| *at >= keep_after);
         }
         if sent > 0 {
             metrics::counter!("kernel_event_stream_events_total").increment(sent as u64);
         }
-        Ok(sent)
+        Ok(more)
     }
 
-    fn all_names(&self) -> Vec<&'static str> {
-        self.0.events.keys().copied().collect()
-    }
-
-    /// The streamable events in `window`, in ID order. With a `limit`, at most `limit` + 1 events (more means "too
-    /// many": the caller sends `reset`).
-    pub(super) async fn read(
+    /// One round of the shared poll on one database: the number of events broadcast, and where the next round carries
+    /// on (`None`: everything was read).
+    async fn poll_source(
         &self,
+        placement: PlacementId,
         database: &Database,
-        window: &Window<'_>,
-    ) -> Result<Vec<StreamedEvent>, Error> {
-        let floor = lowest_id_at(window.from);
-        let mut all = Vec::new();
-        for (module, names) in self.by_module(window.names) {
-            let mut cursor: Option<Uuid> = None;
+        position: Position,
+        started: Timestamp,
+    ) -> Result<(usize, Option<Uuid>), Error> {
+        let names = self.all_names();
+        let since = position.since.unwrap_or(started);
+        let mut sent = 0;
+        // Lượt trước dừng giữa chừng: đọc lại quãng con trỏ đã vượt trong vòng `GRACE` trước lúc lượt trước bắt đầu -
+        // event commit muộn (ID sớm hơn lúc commit tối đa `GRACE`) nằm đó. Con trỏ còn xa phía sau thì quãng rỗng.
+        if let Some(cursor) = position.cursor {
+            let window = Window {
+                tenant: None,
+                names: &names,
+                from: since - grace(),
+                until: Some(cursor),
+                after: None,
+                recipient: None,
+            };
+            let mut at = None;
             loop {
-                let mut select = self.select(module, &names, window.tenant);
-                select.cond_where(self.recipient_condition(&names, window.recipient));
-                match cursor {
-                    Some(cursor) => select.and_where(Expr::col(Alias::new("id")).gt(cursor)),
-                    None => select.and_where(Expr::col(Alias::new("id")).gte(floor)),
-                };
-                if let Some(after) = window.after {
-                    select.and_where(Expr::col(Alias::new("id")).ne(after));
-                }
-                select.order_by(Alias::new("id"), Order::Asc).limit(PAGE);
-                // Kết nối thấy mọi dòng đã commit (bản sao đọc có thể trễ) nhưng KHÔNG lấy từ pool ghi: đọc bù của nhiều
-                // client cùng lúc không chiếm kết nối ghi (SQLite chỉ có một), không chặn lệnh ghi của cả máy chủ.
-                let rows = database.fresh_connection().query_all(&select).await?;
-                let count = rows.len();
-                for row in rows {
-                    let event = self.streamed(&row)?;
-                    cursor = Some(event.id);
-                    all.push(event);
-                }
-                if window.limit.is_some_and(|limit| all.len() > limit) {
-                    return Ok(all);
-                }
-                if (count as u64) < PAGE {
-                    break;
+                let batch = self.read_batch(database, &window, at).await?;
+                sent += self.broadcast(placement, batch.events);
+                match batch.next {
+                    Some(next) => at = Some(next),
+                    None => break,
                 }
             }
         }
-        all.sort_by_key(|event| event.id);
-        Ok(all)
+        let window = Window {
+            tenant: None,
+            names: &names,
+            from: since - grace(),
+            until: None,
+            after: None,
+            recipient: None,
+        };
+        let mut cursor = position.cursor;
+        let mut read = 0;
+        loop {
+            let batch = self.read_batch(database, &window, cursor).await?;
+            read += batch.events.len();
+            sent += self.broadcast(placement, batch.events);
+            match batch.next {
+                None => return Ok((sent, None)),
+                Some(next) => cursor = Some(next),
+            }
+            if read >= POLL_MAX {
+                return Ok((sent, cursor));
+            }
+        }
+    }
+
+    /// Broadcasts the `events` of `placement` not broadcast yet; the number sent.
+    fn broadcast(&self, placement: PlacementId, events: Vec<StreamedEvent>) -> usize {
+        let mut sources = lock(&self.0.sources);
+        let Some(source) = sources.get_mut(&placement) else { return 0 };
+        let mut sent = 0;
+        for event in events {
+            if source.seen.insert(event.id) {
+                // Không ai nghe thì `send` báo lỗi: bỏ qua.
+                let _ = self.0.sender.send(Arc::new(event));
+                sent += 1;
+            }
+        }
+        sent
+    }
+
+    pub(super) fn all_names(&self) -> Vec<&'static str> {
+        self.0.events.keys().copied().collect()
+    }
+
+    /// The next batch of the streamable events in `window` after `cursor` (from the window's start when `None`), in ID
+    /// order: at most [`PAGE`] events of each module's table, never the whole window in memory.
+    ///
+    /// Each table is read on its own (keyset on the ID); the batch keeps only the events up to the smallest last ID of
+    /// the tables that had more, so the next batch, starting after it, misses no event of any table and the events
+    /// still come in ID order across tables. Rows past that point are read again by the next batch.
+    pub(super) async fn read_batch(
+        &self,
+        database: &Database,
+        window: &Window<'_>,
+        cursor: Option<Uuid>,
+    ) -> Result<Batch, Error> {
+        let floor = lowest_id_at(window.from);
+        let mut events = Vec::new();
+        // ID cuối nhỏ nhất của các bảng còn dòng chưa đọc: lô dừng ở đó.
+        let mut boundary: Option<Uuid> = None;
+        for (module, names) in self.by_module(window.names) {
+            let mut select = self.select(module, &names, window.tenant);
+            select.cond_where(self.recipient_condition(&names, window.recipient));
+            match cursor {
+                Some(cursor) => select.and_where(Expr::col(Alias::new("id")).gt(cursor)),
+                None => select.and_where(Expr::col(Alias::new("id")).gte(floor)),
+            };
+            if let Some(until) = window.until {
+                select.and_where(Expr::col(Alias::new("id")).lte(until));
+            }
+            if let Some(after) = window.after {
+                select.and_where(Expr::col(Alias::new("id")).ne(after));
+            }
+            select.order_by(Alias::new("id"), Order::Asc).limit(PAGE);
+            // Kết nối thấy mọi dòng đã commit (bản sao đọc có thể trễ) nhưng KHÔNG lấy từ pool ghi: đọc bù của nhiều
+            // client cùng lúc không chiếm kết nối ghi (SQLite chỉ có một), không chặn lệnh ghi của cả máy chủ.
+            let rows = database.fresh_connection().query_all(&select).await?;
+            let full = rows.len() as u64 >= PAGE;
+            let mut last = None;
+            for row in rows {
+                let event = self.streamed(&row)?;
+                last = Some(event.id);
+                events.push(event);
+            }
+            if full && let Some(last) = last {
+                boundary = Some(boundary.map_or(last, |boundary| Ord::min(boundary, last)));
+            }
+        }
+        if let Some(boundary) = boundary {
+            events.retain(|event| event.id <= boundary);
+        }
+        events.sort_by_key(|event| event.id);
+        Ok(Batch { events, next: boundary })
     }
 
     /// Event `id` of `tenant`, when it is one of `names` (the event a client resumes after).
@@ -206,8 +302,11 @@ impl StreamHub {
         };
         let audience = if access == Some(Access::Recipient) {
             // Người nhận duy nhất là `recipient`; trường `audience` lỡ có trong payload không mở thêm người nhận nào
-            // (và không gửi ra). Dòng không nêu được người nhận (Outbox đã chặn lúc ghi) thì không ai nhận.
-            let recipient = super::super::outbox::recipient_of(&payload);
+            // (và không gửi ra). Cột `recipient_user_id` (Outbox chép từ payload) và payload phải nêu CÙNG một người:
+            // dòng có cột NULL (ghi khi event chưa khai `to_recipient`, hay chèn không qua Outbox) hay hai bên vênh
+            // nhau thì không ai nhận - phát trực tiếp lẫn đọc bù (đọc bù lọc theo cột) xử như nhau, không lộ tin.
+            let column: Option<Uuid> = row.try_get("", "recipient_user_id")?;
+            let recipient = super::super::outbox::recipient_of(&payload).filter(|named| column == Some(*named));
             if let Some(object) = payload.as_object_mut() {
                 object.remove("recipient");
                 object.remove("audience");

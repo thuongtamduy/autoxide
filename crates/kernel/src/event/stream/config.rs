@@ -67,6 +67,15 @@ pub(crate) const RECHECK_SECONDS: Setting = Setting::new(
 )
 .with_default("10");
 
+pub(crate) const SLOW_CLIENT_SECONDS: Setting = Setting::new(
+    "AUTOXIDE_EVENTS_STREAM_SLOW_CLIENT_SECONDS",
+    "How long (seconds, 1 to 600) an event stream waits for a client that reads nothing while \
+     events are waiting for it (at most 256 per stream). Then the server drops what was waiting, \
+     sends `event: closed` with code `kernel.stream_slow_client` and ends the stream; the client \
+     reconnects with `Last-Event-ID` and misses nothing.",
+)
+.with_default("30");
+
 /// Stream configuration (read in the `kernel` module's `configure`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct StreamConfig {
@@ -82,6 +91,8 @@ pub(crate) struct StreamConfig {
     pub max_per_user: usize,
     /// Open streams re-evaluate credentials and permissions every this interval.
     pub recheck: Duration,
+    /// A client that takes no frame for this long while frames wait is cut off.
+    pub slow_client: Duration,
 }
 
 impl Default for StreamConfig {
@@ -95,6 +106,7 @@ impl Default for StreamConfig {
             max_end_users_per_tenant: 100,
             max_per_user: 5,
             recheck: Duration::from_secs(10),
+            slow_client: Duration::from_secs(30),
         }
     }
 }
@@ -110,6 +122,7 @@ impl StreamConfig {
             reader.get_with(&MAX_END_USERS_PER_TENANT, |raw| parse_in_range(raw, 0usize, 100_000));
         let user = reader.get_with(&MAX_PER_USER, |raw| parse_in_range(raw, 1usize, 1000));
         let recheck = reader.get_with(&RECHECK_SECONDS, |raw| parse_in_range(raw, 1u64, 3600));
+        let slow = reader.get_with(&SLOW_CLIENT_SECONDS, |raw| parse_in_range(raw, 1u64, 600));
         Ok(StreamConfig {
             enabled: enabled?,
             poll: Duration::from_millis(poll?),
@@ -119,6 +132,7 @@ impl StreamConfig {
             max_end_users_per_tenant: end_users?,
             max_per_user: user?,
             recheck: Duration::from_secs(recheck?),
+            slow_client: Duration::from_secs(slow?),
         })
     }
 }
