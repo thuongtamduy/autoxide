@@ -1,0 +1,689 @@
+<!DOCTYPE HTML>
+<html lang="vi" class="light sidebar-visible" dir="ltr">
+    <head>
+        <!-- Book generated using mdBook -->
+        <meta charset="UTF-8">
+        <title>Tham chiếu REST API - Tài liệu Autoxide v0.0.1</title>
+
+
+        <!-- Custom HTML head -->
+
+        <meta name="description" content="">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="theme-color" content="#ffffff">
+
+        <link rel="icon" href="../favicon-de23e50b.svg">
+        <link rel="shortcut icon" href="../favicon-8114d1fc.png">
+        <link rel="stylesheet" href="../css/variables-8adf115d.css">
+        <link rel="stylesheet" href="../css/general-e96d0476.css">
+        <link rel="stylesheet" href="../css/chrome-d279d366.css">
+        <link rel="stylesheet" href="../css/print-9e4910d8.css" media="print">
+
+        <!-- Fonts -->
+        <link rel="stylesheet" href="../fonts/fonts-9644e21d.css">
+
+        <!-- Highlight.js Stylesheets -->
+        <link rel="stylesheet" id="mdbook-highlight-css" href="../highlight-493f70e1.css">
+        <link rel="stylesheet" id="mdbook-tomorrow-night-css" href="../tomorrow-night-4c0ae647.css">
+        <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="../ayu-highlight-3fdfc3ac.css">
+
+        <!-- Custom theme stylesheets -->
+
+
+        <!-- Provide site root and default themes to javascript -->
+        <script>
+            const path_to_root = "../";
+            const default_light_theme = "light";
+            const default_dark_theme = "navy";
+            window.path_to_searchindex_js = "../searchindex-be074a73.js";
+        </script>
+        <!-- Start loading toc.js asap -->
+        <script src="../toc-27c2bf2e.js"></script>
+    </head>
+    <body>
+    <div id="mdbook-help-container">
+        <div id="mdbook-help-popup">
+            <h2 class="mdbook-help-title">Keyboard shortcuts</h2>
+            <div>
+                <p>Press <kbd>←</kbd> or <kbd>→</kbd> to navigate between chapters</p>
+                <p>Press <kbd>S</kbd> or <kbd>/</kbd> to search in the book</p>
+                <p>Press <kbd>?</kbd> to show this help</p>
+                <p>Press <kbd>Esc</kbd> to hide this help</p>
+            </div>
+        </div>
+    </div>
+    <div id="mdbook-body-container">
+        <!-- Work around some values being stored in localStorage wrapped in quotes -->
+        <script>
+            try {
+                let theme = localStorage.getItem('mdbook-theme');
+                let sidebar = localStorage.getItem('mdbook-sidebar');
+
+                if (theme.startsWith('"') && theme.endsWith('"')) {
+                    localStorage.setItem('mdbook-theme', theme.slice(1, theme.length - 1));
+                }
+
+                if (sidebar.startsWith('"') && sidebar.endsWith('"')) {
+                    localStorage.setItem('mdbook-sidebar', sidebar.slice(1, sidebar.length - 1));
+                }
+            } catch (e) { }
+        </script>
+
+        <!-- Set the theme before any content is loaded, prevents flash -->
+        <script>
+            const default_theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? default_dark_theme : default_light_theme;
+            let theme;
+            try { theme = localStorage.getItem('mdbook-theme'); } catch(e) { }
+            if (theme === null || theme === undefined) { theme = default_theme; }
+            const html = document.documentElement;
+            html.classList.remove('light')
+            html.classList.add(theme);
+            html.classList.add("js");
+        </script>
+
+        <input type="checkbox" id="mdbook-sidebar-toggle-anchor" class="hidden">
+
+        <!-- Hide / unhide sidebar before it is displayed -->
+        <script>
+            let sidebar = null;
+            const sidebar_toggle = document.getElementById("mdbook-sidebar-toggle-anchor");
+            if (document.body.clientWidth >= 1080) {
+                try { sidebar = localStorage.getItem('mdbook-sidebar'); } catch(e) { }
+                sidebar = sidebar || 'visible';
+            } else {
+                sidebar = 'hidden';
+                sidebar_toggle.checked = false;
+            }
+            if (sidebar === 'visible') {
+                sidebar_toggle.checked = true;
+            } else {
+                html.classList.remove('sidebar-visible');
+            }
+        </script>
+
+        <nav id="mdbook-sidebar" class="sidebar" aria-label="Table of contents">
+            <!-- populated by js -->
+            <mdbook-sidebar-scrollbox class="sidebar-scrollbox"></mdbook-sidebar-scrollbox>
+            <noscript>
+                <iframe class="sidebar-iframe-outer" src="../toc.html"></iframe>
+            </noscript>
+            <div id="mdbook-sidebar-resize-handle" class="sidebar-resize-handle">
+                <div class="sidebar-resize-indicator"></div>
+            </div>
+        </nav>
+
+        <div id="mdbook-page-wrapper" class="page-wrapper">
+
+            <div class="page">
+                <div id="mdbook-menu-bar-hover-placeholder"></div>
+                <div id="mdbook-menu-bar" class="menu-bar sticky">
+                    <div class="left-buttons">
+                        <label id="mdbook-sidebar-toggle" class="icon-button" for="mdbook-sidebar-toggle-anchor" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M0 96C0 78.3 14.3 64 32 64H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32H32c-17.7 0-32-14.3-32-32s14.3-32 32-32H416c17.7 0 32 14.3 32 32z"/></svg></span>
+                        </label>
+                        <button id="mdbook-theme-toggle" class="icon-button" type="button" title="Change theme" aria-label="Change theme" aria-haspopup="true" aria-expanded="false" aria-controls="mdbook-theme-list">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M371.3 367.1c27.3-3.9 51.9-19.4 67.2-42.9L600.2 74.1c12.6-19.5 9.4-45.3-7.6-61.2S549.7-4.4 531.1 9.6L294.4 187.2c-24 18-38.2 46.1-38.4 76.1L371.3 367.1zm-19.6 25.4l-116-104.4C175.9 290.3 128 339.6 128 400c0 3.9 .2 7.8 .6 11.6c1.8 17.5-10.2 36.4-27.8 36.4H96c-17.7 0-32 14.3-32 32s14.3 32 32 32H240c61.9 0 112-50.1 112-112c0-2.5-.1-5-.2-7.5z"/></svg></span>
+                        </button>
+                        <ul id="mdbook-theme-list" class="theme-popup" aria-label="Themes" role="menu">
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-default_theme">Auto</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-light">Light</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-rust">Rust</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-coal">Coal</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-navy">Navy</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-ayu">Ayu</button></li>
+                        </ul>
+                        <button id="mdbook-search-toggle" class="icon-button" type="button" title="Search (`/`)" aria-label="Toggle Searchbar" aria-expanded="false" aria-keyshortcuts="/ s" aria-controls="mdbook-searchbar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M416 208c0 45.9-14.9 88.3-40 122.7L502.6 457.4c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376c-34.4 25.2-76.8 40-122.7 40C93.1 416 0 322.9 0 208S93.1 0 208 0S416 93.1 416 208zM208 352c79.5 0 144-64.5 144-144s-64.5-144-144-144S64 128.5 64 208s64.5 144 144 144z"/></svg></span>
+                        </button>
+                    </div>
+
+                    <h1 class="menu-title">Tài liệu Autoxide v0.0.1</h1>
+
+                    <div class="right-buttons">
+                        <a href="../print.html" title="Print this book" aria-label="Print this book">
+                            <span class=fa-svg id="print-button"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M128 0C92.7 0 64 28.7 64 64v96h64V64H354.7L384 93.3V160h64V93.3c0-17-6.7-33.3-18.7-45.3L400 18.7C388 6.7 371.7 0 354.7 0H128zM384 352v32 64H128V384 368 352H384zm64 32h32c17.7 0 32-14.3 32-32V256c0-35.3-28.7-64-64-64H64c-35.3 0-64 28.7-64 64v96c0 17.7 14.3 32 32 32H64v64c0 35.3 28.7 64 64 64H384c35.3 0 64-28.7 64-64V384zm-16-88c-13.3 0-24-10.7-24-24s10.7-24 24-24s24 10.7 24 24s-10.7 24-24 24z"/></svg></span>
+                        </a>
+                        <a href="https://github.com/thuongtamduy/autoxide" title="Git repository" aria-label="Git repository">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 496 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M165.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6zm-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3zm44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9zM244.8 8C106.1 8 0 113.3 0 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C428.2 457.8 496 362.9 496 252 496 113.3 383.5 8 244.8 8zM97.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1zm-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7zm32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1zm-11.4-14.7c-1.6 1-1.6 3.6 0 5.9 1.6 2.3 4.3 3.3 5.6 2.3 1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2z"/></svg></span>
+                        </a>
+
+                    </div>
+                </div>
+
+                <div id="mdbook-search-wrapper" class="hidden">
+                    <form id="mdbook-searchbar-outer" class="searchbar-outer">
+                        <div class="search-wrapper">
+                            <input type="search" id="mdbook-searchbar" name="searchbar" placeholder="Search this book ..." aria-controls="mdbook-searchresults-outer" aria-describedby="searchresults-header">
+                            <div class="spinner-wrapper">
+                                <span class=fa-svg id="fa-spin"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M304 48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zm0 416c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM48 304c26.5 0 48-21.5 48-48s-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48zm464-48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM142.9 437c18.7-18.7 18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zm0-294.2c18.7-18.7 18.7-49.1 0-67.9S93.7 56.2 75 75s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zM369.1 437c18.7 18.7 49.1 18.7 67.9 0s18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9z"/></svg></span>
+                            </div>
+                        </div>
+                    </form>
+                    <div id="mdbook-searchresults-outer" class="searchresults-outer hidden">
+                        <div id="mdbook-searchresults-header" class="searchresults-header"></div>
+                        <ul id="mdbook-searchresults">
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- Apply ARIA attributes after the sidebar and the sidebar toggle button are added to the DOM -->
+                <script>
+                    document.getElementById('mdbook-sidebar-toggle').setAttribute('aria-expanded', sidebar === 'visible');
+                    document.getElementById('mdbook-sidebar').setAttribute('aria-hidden', sidebar !== 'visible');
+                    Array.from(document.querySelectorAll('#mdbook-sidebar a')).forEach(function(link) {
+                        link.setAttribute('tabIndex', sidebar === 'visible' ? 0 : -1);
+                    });
+                </script>
+
+                <div id="mdbook-content" class="content">
+                    <main>
+                        <h1 id="tham-chiếu-rest-api"><a class="header" href="#tham-chiếu-rest-api">Tham chiếu REST API</a></h1>
+<p>Sinh từ <code>docs/openapi.json</code> (OpenAPI 3.2.0, phiên bản 0.0.1). Hợp đồng đầy đủ cho máy được phục vụ ở <code>/api/v1/openapi.json</code>. Mô tả endpoint bằng tiếng Anh.</p>
+<h2 id="address"><a class="header" href="#address">address</a></h2>
+<ul>
+<li><strong><code>GET /api/v1/address/provinces</code></strong>: List the provinces.</li>
+<li><strong><code>GET /api/v1/address/provinces/{code}/communes</code></strong>: List the communes, wards and special zones of a province.</li>
+<li><strong><code>GET /api/v1/address/units</code></strong>: Search administrative units by name.</li>
+<li><strong><code>GET /api/v1/address/units/{code}</code></strong>: Get an administrative unit by code.</li>
+<li><strong><code>POST /api/v1/address/validate</code></strong>: Check an address and fill in the names.</li>
+</ul>
+<h2 id="antispam"><a class="header" href="#antispam">antispam</a></h2>
+<ul>
+<li><strong><code>GET /api/v1/antispam/token</code></strong>: Get a form token (public).</li>
+</ul>
+<h2 id="audit"><a class="header" href="#audit">audit</a></h2>
+<ul>
+<li><strong><code>GET /api/v1/audit</code></strong>: List the audit log.</li>
+<li><strong><code>GET /api/v1/audit/activity</code></strong>: List recent activity.</li>
+<li><strong><code>GET /api/v1/audit/export</code></strong>: Export the audit log.</li>
+<li><strong><code>GET /api/v1/audit/verification</code></strong>: Check the audit log.</li>
+<li><strong><code>GET /api/v1/audit/{id}</code></strong>: Get one audit entry.</li>
+</ul>
+<h2 id="auth"><a class="header" href="#auth">auth</a></h2>
+<ul>
+<li><strong><code>GET /api/v1/auth/all-api-keys</code></strong>: List the API keys of every user.</li>
+<li><strong><code>DELETE /api/v1/auth/all-api-keys/{id}</code></strong>: Revoke an API key of any user.</li>
+<li><strong><code>POST /api/v1/auth/all-api-keys/{id}/approve</code></strong>: Approve an API key that waits for approval.</li>
+<li><strong><code>GET /api/v1/auth/api-keys</code></strong>: List your API keys.</li>
+<li><strong><code>POST /api/v1/auth/api-keys</code></strong>: Create an API key for a program or an AI agent.</li>
+<li><strong><code>DELETE /api/v1/auth/api-keys/{id}</code></strong>: Revoke one of your API keys.</li>
+<li><strong><code>POST /api/v1/auth/api-keys/{id}/rotate</code></strong>: Replace one of your API keys with a new one.</li>
+<li><strong><code>GET /api/v1/auth/delegations</code></strong>: List the delegations of this tenant.</li>
+<li><strong><code>POST /api/v1/auth/delegations</code></strong>: Let holders of a role work in a child tenant.</li>
+<li><strong><code>GET /api/v1/auth/delegations/tenants</code></strong>: List the tenants below this one, to choose where a delegation goes.</li>
+<li><strong><code>DELETE /api/v1/auth/delegations/{id}</code></strong>: Revoke a delegation.</li>
+<li><strong><code>POST /api/v1/auth/email-change/report</code></strong>: Report an email change you did not make.</li>
+<li><strong><code>POST /api/v1/auth/email-verification/confirm</code></strong>: Confirm an email address with the token from a verification mail.</li>
+<li><strong><code>GET /api/v1/auth/emergency-accounts</code></strong>: List the emergency (break-glass) accounts.</li>
+<li><strong><code>GET /api/v1/auth/end-users</code></strong>: List or search the end-user accounts of the tenant.</li>
+<li><strong><code>GET /api/v1/auth/end-users/{id}</code></strong>: Get an end-user account.</li>
+<li><strong><code>PATCH /api/v1/auth/end-users/{id}</code></strong>: Rename, disable or enable an end-user account.</li>
+<li><strong><code>GET /api/v1/auth/guardrails</code></strong>: List the guardrails this tenant set for tenants below it.</li>
+<li><strong><code>GET /api/v1/auth/guardrails/applied</code></strong>: See the guardrails that limit this tenant.</li>
+<li><strong><code>DELETE /api/v1/auth/guardrails/{tenant_id}</code></strong>: Remove the guardrail this tenant set for a tenant below it.</li>
+<li><strong><code>PUT /api/v1/auth/guardrails/{tenant_id}</code></strong>: Set the most permissions a tenant below this one can use.</li>
+<li><strong><code>GET /api/v1/auth/invitations</code></strong>: List invitations.</li>
+<li><strong><code>POST /api/v1/auth/invitations</code></strong>: Invite someone by email.</li>
+<li><strong><code>POST /api/v1/auth/invitations/accept</code></strong>: Accept an invitation with the token from its mail.</li>
+<li><strong><code>DELETE /api/v1/auth/invitations/{id}</code></strong>: Revoke an invitation.</li>
+<li><strong><code>POST /api/v1/auth/invitations/{id}/resend</code></strong>: Send an invitation again.</li>
+<li><strong><code>POST /api/v1/auth/login</code></strong>: Sign in with email and password.</li>
+<li><strong><code>POST /api/v1/auth/login/link</code></strong>: Send a sign-in link by email.</li>
+<li><strong><code>POST /api/v1/auth/login/link/confirm</code></strong>: Sign in with the token from a sign-in link.</li>
+<li><strong><code>POST /api/v1/auth/login/mfa</code></strong>: Finish signing in with a code from the authenticator app or a recovery code.</li>
+<li><strong><code>POST /api/v1/auth/login/passkey</code></strong>: Sign in with a passkey: finish the ceremony from <code>POST /api/v1/auth/login/passkey/options</code>.</li>
+<li><strong><code>POST /api/v1/auth/login/passkey/options</code></strong>: Start signing in with a passkey.</li>
+<li><strong><code>POST /api/v1/auth/logout</code></strong>: Sign out: end the session of a refresh token.</li>
+<li><strong><code>DELETE /api/v1/auth/me</code></strong>: Delete your own account and everything it owns.</li>
+<li><strong><code>GET /api/v1/auth/me</code></strong>: Get the signed-in user and their permissions.</li>
+<li><strong><code>PATCH /api/v1/auth/me</code></strong>: Change your display name, preferred language or time zone.</li>
+<li><strong><code>DELETE /api/v1/auth/me/email</code></strong>: Cancel a pending email change.</li>
+<li><strong><code>POST /api/v1/auth/me/email</code></strong>: Change your email address.</li>
+<li><strong><code>POST /api/v1/auth/me/email/verification</code></strong>: Send the verification mail for your email address again.</li>
+<li><strong><code>GET /api/v1/auth/me/export</code></strong>: Download everything the server keeps about you.</li>
+<li><strong><code>GET /api/v1/auth/me/identities</code></strong>: List the outside sign-ins linked to your account.</li>
+<li><strong><code>DELETE /api/v1/auth/me/identities/{id}</code></strong>: Remove an outside sign-in from your account.</li>
+<li><strong><code>POST /api/v1/auth/me/identities/{slug}/callback</code></strong>: Finish linking a provider to your account.</li>
+<li><strong><code>POST /api/v1/auth/me/identities/{slug}/start</code></strong>: Start linking a provider to your account.</li>
+<li><strong><code>GET /api/v1/auth/me/memberships</code></strong>: List the organization units you work in, with your roles there.</li>
+<li><strong><code>GET /api/v1/auth/me/mfa</code></strong>: Get your two-step sign-in settings.</li>
+<li><strong><code>POST /api/v1/auth/me/mfa/recovery-codes</code></strong>: Replace your recovery codes with ten new ones.</li>
+<li><strong><code>POST /api/v1/auth/me/mfa/totp</code></strong>: Start turning on two-step sign-in with an authenticator app.</li>
+<li><strong><code>POST /api/v1/auth/me/mfa/totp/confirm</code></strong>: Confirm two-step sign-in with the first code from the app.</li>
+<li><strong><code>POST /api/v1/auth/me/mfa/totp/disable</code></strong>: Turn off two-step sign-in.</li>
+<li><strong><code>GET /api/v1/auth/me/oauth-grants</code></strong>: List the MCP / OAuth clients you approved.</li>
+<li><strong><code>DELETE /api/v1/auth/me/oauth-grants/{id}</code></strong>: Revoke a client you approved.</li>
+<li><strong><code>GET /api/v1/auth/me/passkeys</code></strong>: List your passkeys.</li>
+<li><strong><code>POST /api/v1/auth/me/passkeys</code></strong>: Add a passkey: finish the ceremony started with <code>POST /api/v1/auth/me/passkeys/registration</code>.</li>
+<li><strong><code>POST /api/v1/auth/me/passkeys/registration</code></strong>: Start adding a passkey to your account.</li>
+<li><strong><code>DELETE /api/v1/auth/me/passkeys/{id}</code></strong>: Remove one of your passkeys.</li>
+<li><strong><code>POST /api/v1/auth/me/password</code></strong>: Change your own password.</li>
+<li><strong><code>POST /api/v1/auth/me/reauth</code></strong>: Confirm it is you, for a sensitive change.</li>
+<li><strong><code>GET /api/v1/auth/me/role-activations</code></strong>: List your role activations.</li>
+<li><strong><code>POST /api/v1/auth/me/role-activations</code></strong>: Activate a role you are eligible for.</li>
+<li><strong><code>DELETE /api/v1/auth/me/role-activations/{id}</code></strong>: End one of your role activations early.</li>
+<li><strong><code>GET /api/v1/auth/me/role-activations/{id}</code></strong>: Get one of your role activations.</li>
+<li><strong><code>DELETE /api/v1/auth/me/sessions</code></strong>: Sign out all your sessions, or all but one.</li>
+<li><strong><code>GET /api/v1/auth/me/sessions</code></strong>: List your signed-in sessions.</li>
+<li><strong><code>DELETE /api/v1/auth/me/sessions/{id}</code></strong>: Sign out one of your sessions, e.g. a lost device.</li>
+<li><strong><code>GET /api/v1/auth/me/tenants</code></strong>: List the tenants you can work in.</li>
+<li><strong><code>DELETE /api/v1/auth/me/view-as-consent</code></strong>: Withdraw your consent (end users).</li>
+<li><strong><code>POST /api/v1/auth/me/view-as-consent</code></strong>: Allow support to view your account, read-only (end users).</li>
+<li><strong><code>GET /api/v1/auth/memberships</code></strong>: List who works in which organization unit, with which role.</li>
+<li><strong><code>GET /api/v1/auth/memberships/counts</code></strong>: Count the people of every organization unit.</li>
+<li><strong><code>GET /api/v1/auth/oauth-grants</code></strong>: List every approval people gave to MCP / OAuth clients.</li>
+<li><strong><code>DELETE /api/v1/auth/oauth-grants/{id}</code></strong>: Revoke any approval of an MCP / OAuth client.</li>
+<li><strong><code>GET /api/v1/auth/oauth/authorize</code></strong>: Start connecting an MCP / OAuth client (OAuth 2.1 authorization endpoint).</li>
+<li><strong><code>POST /api/v1/auth/oauth/register</code></strong>: Register an MCP / OAuth client (RFC 7591, deprecated).</li>
+<li><strong><code>GET /api/v1/auth/oauth/requests/{token}</code></strong>: Read an authorization request waiting for your decision.</li>
+<li><strong><code>POST /api/v1/auth/oauth/requests/{token}/approve</code></strong>: Approve a client: grant it the permissions you choose.</li>
+<li><strong><code>POST /api/v1/auth/oauth/requests/{token}/deny</code></strong>: Decline a client.</li>
+<li><strong><code>POST /api/v1/auth/oauth/revoke</code></strong>: Revoke a token (RFC 7009).</li>
+<li><strong><code>POST /api/v1/auth/oauth/token</code></strong>: Exchange a code or a refresh token for tokens (OAuth 2.1 token endpoint).</li>
+<li><strong><code>GET /api/v1/auth/oidc-providers</code></strong>: List the sign-in providers of this tenant, for administrators.</li>
+<li><strong><code>POST /api/v1/auth/oidc-providers</code></strong>: Add a sign-in provider to this tenant.</li>
+<li><strong><code>DELETE /api/v1/auth/oidc-providers/{id}</code></strong>: Remove a sign-in provider from this tenant.</li>
+<li><strong><code>GET /api/v1/auth/oidc-providers/{id}</code></strong>: Get a sign-in provider of this tenant.</li>
+<li><strong><code>PATCH /api/v1/auth/oidc-providers/{id}</code></strong>: Change a sign-in provider of this tenant.</li>
+<li><strong><code>GET /api/v1/auth/oidc/providers</code></strong>: List the sign-in providers of this tenant.</li>
+<li><strong><code>POST /api/v1/auth/oidc/{slug}/callback</code></strong>: Finish signing in with a provider.</li>
+<li><strong><code>POST /api/v1/auth/oidc/{slug}/start</code></strong>: Start signing in with a provider.</li>
+<li><strong><code>POST /api/v1/auth/password-reset</code></strong>: Ask for a password-reset mail.</li>
+<li><strong><code>POST /api/v1/auth/password-reset/confirm</code></strong>: Choose a new password with the token from the reset mail.</li>
+<li><strong><code>GET /api/v1/auth/permissions</code></strong>: List every permission that roles can grant.</li>
+<li><strong><code>POST /api/v1/auth/refresh</code></strong>: Exchange a refresh token for a new pair of tokens.</li>
+<li><strong><code>POST /api/v1/auth/registrations</code></strong>: Create your own account, without telling whether the email already has one.</li>
+<li><strong><code>GET /api/v1/auth/role-activations</code></strong>: List role activations of the tenant.</li>
+<li><strong><code>GET /api/v1/auth/roles</code></strong>: List roles.</li>
+<li><strong><code>POST /api/v1/auth/roles</code></strong>: Create a role.</li>
+<li><strong><code>GET /api/v1/auth/roles/counts</code></strong>: Count the people holding each role.</li>
+<li><strong><code>DELETE /api/v1/auth/roles/{id}</code></strong>: Delete a role.</li>
+<li><strong><code>GET /api/v1/auth/roles/{id}</code></strong>: Get a role.</li>
+<li><strong><code>PUT /api/v1/auth/roles/{id}</code></strong>: Replace a role: its name, description and permissions.</li>
+<li><strong><code>DELETE /api/v1/auth/roles/{id}/activation</code></strong>: Stop a role from being activated.</li>
+<li><strong><code>GET /api/v1/auth/roles/{id}/activation</code></strong>: See how a role is activated.</li>
+<li><strong><code>PUT /api/v1/auth/roles/{id}/activation</code></strong>: Let a role be activated just in time.</li>
+<li><strong><code>GET /api/v1/auth/scim/group-mappings</code></strong>: List the mapping rules from SCIM groups to roles.</li>
+<li><strong><code>POST /api/v1/auth/scim/group-mappings</code></strong>: Map a SCIM group to a role at a unit.</li>
+<li><strong><code>DELETE /api/v1/auth/scim/group-mappings/{id}</code></strong>: Remove a mapping rule.</li>
+<li><strong><code>GET /api/v1/auth/scim/groups</code></strong>: List the groups the identity provider pushed.</li>
+<li><strong><code>POST /api/v1/auth/scim/groups/{id}/members/{user_id}/approve</code></strong>: Approve a member of a SCIM group.</li>
+<li><strong><code>GET /api/v1/auth/scim/tokens</code></strong>: List the SCIM tokens of the tenant.</li>
+<li><strong><code>POST /api/v1/auth/scim/tokens</code></strong>: Create a SCIM token for the tenant’s identity provider.</li>
+<li><strong><code>DELETE /api/v1/auth/scim/tokens/{id}</code></strong>: Revoke a SCIM token.</li>
+<li><strong><code>GET /api/v1/auth/scim/v2/Groups</code></strong>: List or find SCIM Groups.</li>
+<li><strong><code>POST /api/v1/auth/scim/v2/Groups</code></strong>: Create a SCIM Group.</li>
+<li><strong><code>DELETE /api/v1/auth/scim/v2/Groups/{id}</code></strong>: Delete a SCIM Group.</li>
+<li><strong><code>GET /api/v1/auth/scim/v2/Groups/{id}</code></strong>: Get a SCIM Group.</li>
+<li><strong><code>PATCH /api/v1/auth/scim/v2/Groups/{id}</code></strong>: Change a SCIM Group with PATCH operations.</li>
+<li><strong><code>PUT /api/v1/auth/scim/v2/Groups/{id}</code></strong>: Replace a SCIM Group.</li>
+<li><strong><code>GET /api/v1/auth/scim/v2/ResourceTypes</code></strong>: List the SCIM resource types (<code>User</code>, <code>Group</code>).</li>
+<li><strong><code>GET /api/v1/auth/scim/v2/Schemas</code></strong>: List the SCIM schemas, with the attributes Autoxide keeps.</li>
+<li><strong><code>GET /api/v1/auth/scim/v2/ServiceProviderConfig</code></strong>: Describe what this SCIM server supports.</li>
+<li><strong><code>GET /api/v1/auth/scim/v2/Users</code></strong>: List or find SCIM Users.</li>
+<li><strong><code>POST /api/v1/auth/scim/v2/Users</code></strong>: Create a SCIM User (provision a staff account).</li>
+<li><strong><code>DELETE /api/v1/auth/scim/v2/Users/{id}</code></strong>: Delete a SCIM User.</li>
+<li><strong><code>GET /api/v1/auth/scim/v2/Users/{id}</code></strong>: Get a SCIM User.</li>
+<li><strong><code>PATCH /api/v1/auth/scim/v2/Users/{id}</code></strong>: Change a SCIM User with PATCH operations.</li>
+<li><strong><code>PUT /api/v1/auth/scim/v2/Users/{id}</code></strong>: Replace a SCIM User.</li>
+<li><strong><code>GET /api/v1/auth/support-access</code></strong>: List platform staff access to this tenant’s data.</li>
+<li><strong><code>GET /api/v1/auth/support-access/mode</code></strong>: Show how platform staff may enter this tenant’s data.</li>
+<li><strong><code>PUT /api/v1/auth/support-access/mode</code></strong>: Choose how platform staff may enter this tenant’s data.</li>
+<li><strong><code>DELETE /api/v1/auth/support-access/{id}</code></strong>: Revoke a platform staff access to this tenant.</li>
+<li><strong><code>GET /api/v1/auth/support-grants</code></strong>: List the support access grants (platform).</li>
+<li><strong><code>POST /api/v1/auth/support-grants</code></strong>: Grant platform staff time-limited access to a tenant’s data (platform).</li>
+<li><strong><code>GET /api/v1/auth/support-grants/allowed</code></strong>: Tell how a tenant lets platform staff in for support (platform).</li>
+<li><strong><code>DELETE /api/v1/auth/support-grants/{id}</code></strong>: Revoke a support access grant (platform).</li>
+<li><strong><code>POST /api/v1/auth/support-grants/{id}/disclose</code></strong>: Disclose a support access grant kept from the tenant (platform).</li>
+<li><strong><code>GET /api/v1/auth/support-requests</code></strong>: List the support access requests (platform).</li>
+<li><strong><code>POST /api/v1/auth/support-requests</code></strong>: Ask a tenant to let you into its data for support (platform).</li>
+<li><strong><code>GET /api/v1/auth/support-requests/{id}</code></strong>: Show a support access request (platform).</li>
+<li><strong><code>POST /api/v1/auth/support-requests/{id}/cancel</code></strong>: Cancel your support access request while it waits (platform).</li>
+<li><strong><code>GET /api/v1/auth/users</code></strong>: List or search user accounts.</li>
+<li><strong><code>POST /api/v1/auth/users</code></strong>: Create a user account.</li>
+<li><strong><code>DELETE /api/v1/auth/users/{id}</code></strong>: Delete a user account and everything it owns.</li>
+<li><strong><code>GET /api/v1/auth/users/{id}</code></strong>: Get a user account.</li>
+<li><strong><code>PATCH /api/v1/auth/users/{id}</code></strong>: Rename, disable or enable a user account.</li>
+<li><strong><code>POST /api/v1/auth/users/{id}/email/verification</code></strong>: Send the verification mail of a user again.</li>
+<li><strong><code>DELETE /api/v1/auth/users/{id}/emergency</code></strong>: Remove the emergency mark of an account.</li>
+<li><strong><code>PUT /api/v1/auth/users/{id}/emergency</code></strong>: Mark an account as an emergency (break-glass) account.</li>
+<li><strong><code>GET /api/v1/auth/users/{id}/memberships</code></strong>: List the organization units a user works in, with the roles there.</li>
+<li><strong><code>PUT /api/v1/auth/users/{id}/memberships</code></strong>: Replace every organization unit a user works in, and the roles there.</li>
+<li><strong><code>DELETE /api/v1/auth/users/{id}/mfa</code></strong>: Turn off two-step sign-in for a user who lost their device.</li>
+<li><strong><code>DELETE /api/v1/auth/users/{id}/passkeys</code></strong>: Remove every passkey of a user who lost their devices.</li>
+<li><strong><code>GET /api/v1/auth/users/{id}/passkeys</code></strong>: List the passkeys of a user.</li>
+<li><strong><code>DELETE /api/v1/auth/users/{id}/passkeys/{passkey_id}</code></strong>: Remove one passkey of a user who lost the device.</li>
+<li><strong><code>PUT /api/v1/auth/users/{id}/password</code></strong>: Set the password of an account created without one.</li>
+<li><strong><code>GET /api/v1/auth/users/{id}/roles</code></strong>: List the roles of a user.</li>
+<li><strong><code>PUT /api/v1/auth/users/{id}/roles</code></strong>: Replace the roles of a user.</li>
+<li><strong><code>DELETE /api/v1/auth/users/{id}/sessions</code></strong>: Sign a user out everywhere.</li>
+<li><strong><code>POST /api/v1/auth/view-as</code></strong>: View the workspace as another user, read-only.</li>
+<li><strong><code>DELETE /api/v1/auth/view-as/current</code></strong>: End the view-as session of this token.</li>
+</ul>
+<h2 id="files"><a class="header" href="#files">files</a></h2>
+<ul>
+<li><strong><code>GET /api/v1/files</code></strong>: List your files.</li>
+<li><strong><code>GET /api/v1/files/quarantine</code></strong>: List the quarantined files.</li>
+<li><strong><code>GET /api/v1/files/shared/{token}</code></strong>: Download a shared file.</li>
+<li><strong><code>GET /api/v1/files/trash</code></strong>: List the files in the trash.</li>
+<li><strong><code>DELETE /api/v1/files/trash/{id}</code></strong>: Delete a file in the trash for good.</li>
+<li><strong><code>POST /api/v1/files/uploads</code></strong>: Start an upload.</li>
+<li><strong><code>DELETE /api/v1/files/uploads/{id}</code></strong>: Cancel an upload.</li>
+<li><strong><code>GET /api/v1/files/uploads/{id}</code></strong>: Get an upload.</li>
+<li><strong><code>POST /api/v1/files/uploads/{id}/complete</code></strong>: Complete an upload: check it and create the file.</li>
+<li><strong><code>GET /api/v1/files/uploads/{id}/parts</code></strong>: List where to send each part of an upload.</li>
+<li><strong><code>PUT /api/v1/files/uploads/{id}/parts/{number}</code></strong>: Send one part of an upload to this server.</li>
+<li><strong><code>DELETE /api/v1/files/{id}</code></strong>: Move a file to the trash.</li>
+<li><strong><code>GET /api/v1/files/{id}</code></strong>: Get the details of a file.</li>
+<li><strong><code>GET /api/v1/files/{id}/content</code></strong>: Download the content of a file.</li>
+<li><strong><code>GET /api/v1/files/{id}/download</code></strong>: Download a file through a download address.</li>
+<li><strong><code>GET /api/v1/files/{id}/download-url</code></strong>: Get an address to download a file from without signing in.</li>
+<li><strong><code>POST /api/v1/files/{id}/restore</code></strong>: Restore a file from the trash.</li>
+<li><strong><code>POST /api/v1/files/{id}/scan</code></strong>: Scan a file for viruses again.</li>
+<li><strong><code>GET /api/v1/files/{id}/share-links</code></strong>: List the share links of a file.</li>
+<li><strong><code>POST /api/v1/files/{id}/share-links</code></strong>: Share a file with a public link.</li>
+<li><strong><code>DELETE /api/v1/files/{id}/share-links/{link_id}</code></strong>: Revoke a share link.</li>
+<li><strong><code>GET /api/v1/files/{id}/variants</code></strong>: List the thumbnails of an image file.</li>
+</ul>
+<h2 id="graphql"><a class="header" href="#graphql">graphql</a></h2>
+<ul>
+<li><strong><code>POST /api/v1/graphql</code></strong>: Run a GraphQL query or mutation.</li>
+</ul>
+<h2 id="health"><a class="header" href="#health">health</a></h2>
+<ul>
+<li><strong><code>GET /</code></strong>: Where to start: name, version and links to the API description.</li>
+<li><strong><code>GET /.well-known/api-catalog</code></strong>: API catalog of this server (RFC 9727).</li>
+<li><strong><code>GET /.well-known/oauth-authorization-server</code></strong>: Authorization server metadata.</li>
+<li><strong><code>GET /.well-known/oauth-protected-resource/api/v1</code></strong>: Protected resource metadata of the REST API.</li>
+<li><strong><code>GET /.well-known/oauth-protected-resource/mcp</code></strong>: Protected resource metadata of the MCP endpoint.</li>
+<li><strong><code>GET /.well-known/oauth-protected-resource/mcp/{module}</code></strong>: Protected resource metadata of one module’s MCP endpoint.</li>
+<li><strong><code>GET /api/v1/openapi/{file}</code></strong>: OpenAPI document of one module.</li>
+<li><strong><code>GET /health/live</code></strong>: Liveness probe: is the process running?</li>
+<li><strong><code>GET /health/ready</code></strong>: Readiness probe: can the service handle requests?</li>
+<li><strong><code>GET /llms-full.txt</code></strong>: Everything an AI agent needs to know about this server, in one text.</li>
+<li><strong><code>GET /llms.txt</code></strong>: Overview of this server for AI agents.</li>
+</ul>
+<h2 id="kernel"><a class="header" href="#kernel">kernel</a></h2>
+<ul>
+<li><strong><code>GET /api/v1/kernel/approvals</code></strong>: List approval requests.</li>
+<li><strong><code>GET /api/v1/kernel/approvals/{id}</code></strong>: Get an approval request.</li>
+<li><strong><code>POST /api/v1/kernel/approvals/{id}/approve</code></strong>: Approve an agent’s command.</li>
+<li><strong><code>POST /api/v1/kernel/approvals/{id}/reject</code></strong>: Reject an agent’s command.</li>
+<li><strong><code>GET /api/v1/kernel/client-config</code></strong>: Get the settings an interface needs.</li>
+<li><strong><code>GET /api/v1/kernel/connections/webhooks</code></strong>: List the webhook addresses of this tenant.</li>
+<li><strong><code>GET /api/v1/kernel/devtools/requests</code></strong>: List the calls made in this tenant.</li>
+<li><strong><code>GET /api/v1/kernel/domains</code></strong>: List this tenant’s domains.</li>
+<li><strong><code>POST /api/v1/kernel/domains</code></strong>: Add a domain to this tenant.</li>
+<li><strong><code>GET /api/v1/kernel/domains/allowed</code></strong>: Tell whether a domain may get a TLS certificate.</li>
+<li><strong><code>DELETE /api/v1/kernel/domains/{id}</code></strong>: Remove a domain from this tenant.</li>
+<li><strong><code>PATCH /api/v1/kernel/domains/{id}</code></strong>: Attach a domain to a node of the organization tree.</li>
+<li><strong><code>POST /api/v1/kernel/domains/{id}/verify</code></strong>: Verify a domain now.</li>
+<li><strong><code>GET /api/v1/kernel/events/stream</code></strong>: Stream events in real time (Server-Sent Events).</li>
+<li><strong><code>GET /api/v1/kernel/exports/download</code></strong>: Download a data export with a link.</li>
+<li><strong><code>GET /api/v1/kernel/find</code></strong>: Find records across modules.</li>
+<li><strong><code>GET /api/v1/kernel/flags</code></strong>: List the feature flags.</li>
+<li><strong><code>PUT /api/v1/kernel/flags/{key}</code></strong>: Set a feature flag’s platform-wide rollout.</li>
+<li><strong><code>DELETE /api/v1/kernel/flags/{key}/tenant</code></strong>: Remove your tenant’s override of a feature flag.</li>
+<li><strong><code>PUT /api/v1/kernel/flags/{key}/tenant</code></strong>: Turn a feature flag on or off for your tenant.</li>
+<li><strong><code>GET /api/v1/kernel/imports</code></strong>: List bulk imports.</li>
+<li><strong><code>POST /api/v1/kernel/imports</code></strong>: Start a bulk import.</li>
+<li><strong><code>GET /api/v1/kernel/imports/importers</code></strong>: List the importers you may run.</li>
+<li><strong><code>GET /api/v1/kernel/imports/importers/{key}/template</code></strong>: Download the CSV template of an importer.</li>
+<li><strong><code>GET /api/v1/kernel/imports/{id}</code></strong>: Get a bulk import.</li>
+<li><strong><code>POST /api/v1/kernel/imports/{id}/cancel</code></strong>: Cancel a bulk import.</li>
+<li><strong><code>GET /api/v1/kernel/imports/{id}/errors</code></strong>: List the row errors of a bulk import.</li>
+<li><strong><code>GET /api/v1/kernel/imports/{id}/errors/download</code></strong>: Download the row errors of a bulk import as CSV.</li>
+<li><strong><code>GET /api/v1/kernel/jobs</code></strong>: List background jobs.</li>
+<li><strong><code>GET /api/v1/kernel/jobs/{id}</code></strong>: Get a background job.</li>
+<li><strong><code>POST /api/v1/kernel/jobs/{id}/retry</code></strong>: Run a failed background job again.</li>
+<li><strong><code>GET /api/v1/kernel/modules</code></strong>: List the installed modules.</li>
+<li><strong><code>GET /api/v1/kernel/modules/{name}</code></strong>: Get one installed module.</li>
+<li><strong><code>GET /api/v1/kernel/navigation</code></strong>: Get the navigation of the admin interface.</li>
+<li><strong><code>GET /api/v1/kernel/ops/alerts</code></strong>: List what needs attention on the server.</li>
+<li><strong><code>GET /api/v1/kernel/ops/backlog</code></strong>: See the job and event backlogs of every database.</li>
+<li><strong><code>GET /api/v1/kernel/placements</code></strong>: List the placements.</li>
+<li><strong><code>GET /api/v1/kernel/placements/migrations</code></strong>: List the recent migration runs.</li>
+<li><strong><code>POST /api/v1/kernel/placements/migrations</code></strong>: Migrate the tenant databases (placements), or see what would run.</li>
+<li><strong><code>GET /api/v1/kernel/placements/migrations/{id}</code></strong>: Get a migration run.</li>
+<li><strong><code>GET /api/v1/kernel/plan</code></strong>: Get my tenant’s plan and usage.</li>
+<li><strong><code>GET /api/v1/kernel/plans</code></strong>: List the plans.</li>
+<li><strong><code>POST /api/v1/kernel/plans</code></strong>: Create a plan.</li>
+<li><strong><code>DELETE /api/v1/kernel/plans/{plan}</code></strong>: Delete a plan.</li>
+<li><strong><code>GET /api/v1/kernel/plans/{plan}</code></strong>: Get a plan.</li>
+<li><strong><code>PATCH /api/v1/kernel/plans/{plan}</code></strong>: Change a plan.</li>
+<li><strong><code>GET /api/v1/kernel/records/types</code></strong>: List the types of record that links and embeds can point to.</li>
+<li><strong><code>GET /api/v1/kernel/records/{kind}/{id}/activity</code></strong>: Get the activity of a record.</li>
+<li><strong><code>POST /api/v1/kernel/relocations</code></strong>: Split a tenant or merge tenants.</li>
+<li><strong><code>GET /api/v1/kernel/relocations/{id}</code></strong>: Get a split or merge of tenants.</li>
+<li><strong><code>GET /api/v1/kernel/sandbox/messages</code></strong>: List what this sandbox kept instead of sending out.</li>
+<li><strong><code>DELETE /api/v1/kernel/sandboxes/{id}</code></strong>: Delete a sandbox.</li>
+<li><strong><code>POST /api/v1/kernel/sandboxes/{id}/extend</code></strong>: Extend a sandbox.</li>
+<li><strong><code>GET /api/v1/kernel/settings</code></strong>: List this tenant’s settings.</li>
+<li><strong><code>DELETE /api/v1/kernel/settings/{name}</code></strong>: Remove one of this tenant’s settings.</li>
+<li><strong><code>PUT /api/v1/kernel/settings/{name}</code></strong>: Set one of this tenant’s settings.</li>
+<li><strong><code>POST /api/v1/kernel/settings/{name}/test</code></strong>: Test a connection.</li>
+<li><strong><code>GET /api/v1/kernel/shares</code></strong>: List the shares of a record.</li>
+<li><strong><code>POST /api/v1/kernel/shares</code></strong>: Share a record.</li>
+<li><strong><code>GET /api/v1/kernel/shares/kinds</code></strong>: List the kinds of records that can be shared.</li>
+<li><strong><code>DELETE /api/v1/kernel/shares/{id}</code></strong>: Revoke a share.</li>
+<li><strong><code>POST /api/v1/kernel/sync/batch</code></strong>: Send writes queued while offline.</li>
+<li><strong><code>GET /api/v1/kernel/sync/resources</code></strong>: List what an offline app can keep in sync.</li>
+<li><strong><code>GET /api/v1/kernel/tenant</code></strong>: Get my tenant.</li>
+<li><strong><code>POST /api/v1/kernel/tenant/relocation-requests</code></strong>: Ask for a split or merge of your tenant.</li>
+<li><strong><code>GET /api/v1/kernel/tenant/relocation-requests/{id}</code></strong>: Get a request of your tenant.</li>
+<li><strong><code>GET /api/v1/kernel/tenants</code></strong>: List the tenants of the platform.</li>
+<li><strong><code>POST /api/v1/kernel/tenants</code></strong>: Create a tenant.</li>
+<li><strong><code>GET /api/v1/kernel/tenants/{id}</code></strong>: Get a tenant.</li>
+<li><strong><code>PATCH /api/v1/kernel/tenants/{id}</code></strong>: Rename, suspend or resume a tenant.</li>
+<li><strong><code>POST /api/v1/kernel/tenants/{id}/erase</code></strong>: Delete a tenant and its data for good.</li>
+<li><strong><code>GET /api/v1/kernel/tenants/{id}/exports</code></strong>: List the data exports of a tenant.</li>
+<li><strong><code>POST /api/v1/kernel/tenants/{id}/exports</code></strong>: Export all the data of a tenant.</li>
+<li><strong><code>GET /api/v1/kernel/tenants/{id}/exports/{export_id}</code></strong>: Get a data export of a tenant.</li>
+<li><strong><code>POST /api/v1/kernel/tenants/{id}/exports/{export_id}/cancel</code></strong>: Cancel a data export of a tenant.</li>
+<li><strong><code>GET /api/v1/kernel/tenants/{id}/exports/{export_id}/content</code></strong>: Download a data export of a tenant.</li>
+<li><strong><code>POST /api/v1/kernel/tenants/{id}/exports/{export_id}/link</code></strong>: Create a download link for a data export.</li>
+<li><strong><code>POST /api/v1/kernel/tenants/{id}/move</code></strong>: Move a tenant to another placement.</li>
+<li><strong><code>GET /api/v1/kernel/tenants/{id}/moves/{move_id}</code></strong>: Get a move of a tenant.</li>
+<li><strong><code>DELETE /api/v1/kernel/tenants/{id}/plan</code></strong>: Take a tenant off its plan.</li>
+<li><strong><code>GET /api/v1/kernel/tenants/{id}/plan</code></strong>: Get a tenant’s plan and usage.</li>
+<li><strong><code>PUT /api/v1/kernel/tenants/{id}/plan</code></strong>: Put a tenant on a plan.</li>
+<li><strong><code>GET /api/v1/kernel/tenants/{id}/sandboxes</code></strong>: List the sandboxes of a tenant.</li>
+<li><strong><code>POST /api/v1/kernel/tenants/{id}/sandboxes</code></strong>: Create a sandbox of a tenant.</li>
+<li><strong><code>GET /api/v1/kernel/tenants/{id}/settings</code></strong>: List a tenant’s settings (platform staff).</li>
+<li><strong><code>DELETE /api/v1/kernel/tenants/{id}/settings/{name}</code></strong>: Remove a setting of a tenant (platform staff).</li>
+<li><strong><code>PUT /api/v1/kernel/tenants/{id}/settings/{name}</code></strong>: Set a setting of a tenant (platform staff).</li>
+<li><strong><code>GET /api/v1/kernel/work</code></strong>: List the work waiting for you.</li>
+<li><strong><code>GET /api/v1/kernel/work/counts</code></strong>: Count the work waiting for you, by source.</li>
+</ul>
+<h2 id="mail"><a class="header" href="#mail">mail</a></h2>
+<ul>
+<li><strong><code>GET /api/v1/mail/bounces</code></strong>: List the mail addresses of this tenant that bounced.</li>
+<li><strong><code>GET /api/v1/mail/bounces/stats</code></strong>: Get bounce figures of this tenant.</li>
+<li><strong><code>POST /api/v1/mail/bounces/suppress</code></strong>: Suppress a mail address by hand.</li>
+<li><strong><code>DELETE /api/v1/mail/bounces/{id}</code></strong>: Delete a bounce record.</li>
+<li><strong><code>GET /api/v1/mail/bounces/{id}</code></strong>: Get one bounce record.</li>
+<li><strong><code>POST /api/v1/mail/bounces/{id}/release</code></strong>: Take an address off the suppression list.</li>
+<li><strong><code>POST /api/v1/mail/feedback</code></strong>: Record what a mail provider reported about a recipient.</li>
+<li><strong><code>GET /api/v1/mail/messages</code></strong>: List this tenant’s outgoing mail.</li>
+<li><strong><code>GET /api/v1/mail/messages/{id}</code></strong>: Get one mail of the log.</li>
+<li><strong><code>POST /api/v1/mail/test</code></strong>: Send a test mail.</li>
+</ul>
+<h2 id="me"><a class="header" href="#me">me</a></h2>
+<ul>
+<li><strong><code>POST /api/v1/me/can</code></strong>: Ask what you may do, and why not.</li>
+<li><strong><code>GET /api/v1/me/feature-flags</code></strong>: List my feature flags.</li>
+<li><strong><code>GET /api/v1/me/flags</code></strong>: List my interface flags.</li>
+<li><strong><code>DELETE /api/v1/me/flags/{key}</code></strong>: Delete one of my interface flags.</li>
+<li><strong><code>PUT /api/v1/me/flags/{key}</code></strong>: Set one of my interface flags.</li>
+<li><strong><code>GET /api/v1/me/permissions</code></strong>: List your own permissions.</li>
+</ul>
+<h2 id="notifications"><a class="header" href="#notifications">notifications</a></h2>
+<ul>
+<li><strong><code>GET /api/v1/notifications/branding</code></strong>: Show the branding of the tenant’s HTML emails.</li>
+<li><strong><code>PUT /api/v1/notifications/branding</code></strong>: Change the branding of the tenant’s HTML emails.</li>
+<li><strong><code>GET /api/v1/notifications/kinds</code></strong>: List the notification kinds.</li>
+<li><strong><code>GET /api/v1/notifications/kinds/{kind}/schema</code></strong>: Show the template variables of a notification kind.</li>
+<li><strong><code>GET /api/v1/notifications/me/delivery-settings</code></strong>: Get your quiet hours and email digest.</li>
+<li><strong><code>PUT /api/v1/notifications/me/delivery-settings</code></strong>: Set your quiet hours and email digest.</li>
+<li><strong><code>GET /api/v1/notifications/me/device-tokens</code></strong>: List your registered mobile devices.</li>
+<li><strong><code>POST /api/v1/notifications/me/device-tokens</code></strong>: Register this mobile device for push notifications.</li>
+<li><strong><code>DELETE /api/v1/notifications/me/device-tokens/{id}</code></strong>: Stop push notifications to a mobile device.</li>
+<li><strong><code>GET /api/v1/notifications/me/inbox</code></strong>: List your in-app notifications.</li>
+<li><strong><code>POST /api/v1/notifications/me/inbox/read-all</code></strong>: Mark all your notifications as read.</li>
+<li><strong><code>GET /api/v1/notifications/me/inbox/unread-count</code></strong>: Count your unread notifications.</li>
+<li><strong><code>PATCH /api/v1/notifications/me/inbox/{id}</code></strong>: Mark one of your notifications done, saved, read or unread.</li>
+<li><strong><code>POST /api/v1/notifications/me/inbox/{id}/read</code></strong>: Mark one of your notifications as read.</li>
+<li><strong><code>GET /api/v1/notifications/me/preferences</code></strong>: List which notifications you get.</li>
+<li><strong><code>PUT /api/v1/notifications/me/preferences</code></strong>: Choose which notifications you get.</li>
+<li><strong><code>POST /api/v1/notifications/me/push-subscriptions</code></strong>: Register this browser for push notifications.</li>
+<li><strong><code>DELETE /api/v1/notifications/me/push-subscriptions/{id}</code></strong>: Stop push notifications to a browser.</li>
+<li><strong><code>GET /api/v1/notifications/messages</code></strong>: List the send log.</li>
+<li><strong><code>POST /api/v1/notifications/messages</code></strong>: Send a notification.</li>
+<li><strong><code>GET /api/v1/notifications/messages/{id}</code></strong>: Get one message of the send log.</li>
+<li><strong><code>POST /api/v1/notifications/messages/{id}/retry</code></strong>: Send a failed message again.</li>
+<li><strong><code>POST /api/v1/notifications/platform-notices</code></strong>: Send a notice to the admins of every tenant.</li>
+<li><strong><code>GET /api/v1/notifications/public/web-push-key</code></strong>: Get the web push public key.</li>
+<li><strong><code>DELETE /api/v1/notifications/templates/{kind}/{channel}/{locale}/draft</code></strong>: Throw the draft of a template away.</li>
+<li><strong><code>GET /api/v1/notifications/templates/{kind}/{channel}/{locale}/draft</code></strong>: Show the draft of a template.</li>
+<li><strong><code>PUT /api/v1/notifications/templates/{kind}/{channel}/{locale}/draft</code></strong>: Save the draft of a template.</li>
+<li><strong><code>POST /api/v1/notifications/templates/{kind}/{channel}/{locale}/preview</code></strong>: Preview a template.</li>
+<li><strong><code>POST /api/v1/notifications/templates/{kind}/{channel}/{locale}/publish</code></strong>: Publish the draft of a template.</li>
+<li><strong><code>DELETE /api/v1/notifications/templates/{kind}/{channel}/{locale}/published</code></strong>: Stop using the published template.</li>
+<li><strong><code>POST /api/v1/notifications/templates/{kind}/{channel}/{locale}/rollback</code></strong>: Use an older published version of a template again.</li>
+<li><strong><code>POST /api/v1/notifications/templates/{kind}/{channel}/{locale}/test-send</code></strong>: Send a template to yourself as a test.</li>
+<li><strong><code>GET /api/v1/notifications/templates/{kind}/{channel}/{locale}/versions</code></strong>: List the published versions of a template, newest first.</li>
+</ul>
+<h2 id="organizations"><a class="header" href="#organizations">organizations</a></h2>
+<ul>
+<li><strong><code>GET /api/v1/organizations/groups</code></strong>: List the unit groups of the tenant.</li>
+<li><strong><code>POST /api/v1/organizations/groups</code></strong>: Create a unit group.</li>
+<li><strong><code>DELETE /api/v1/organizations/groups/{id}</code></strong>: Delete a unit group.</li>
+<li><strong><code>GET /api/v1/organizations/groups/{id}</code></strong>: Get a unit group.</li>
+<li><strong><code>PATCH /api/v1/organizations/groups/{id}</code></strong>: Rename a unit group or change its description.</li>
+<li><strong><code>GET /api/v1/organizations/groups/{id}/members</code></strong>: List the units of a group that are within your scope.</li>
+<li><strong><code>POST /api/v1/organizations/groups/{id}/members</code></strong>: Add units to a group.</li>
+<li><strong><code>DELETE /api/v1/organizations/groups/{id}/members/{org_id}</code></strong>: Remove a unit from a group.</li>
+<li><strong><code>GET /api/v1/organizations/settings</code></strong>: List the settings units can set.</li>
+<li><strong><code>GET /api/v1/organizations/unit-types</code></strong>: List the unit types of the tenant.</li>
+<li><strong><code>POST /api/v1/organizations/unit-types</code></strong>: Create a unit type.</li>
+<li><strong><code>DELETE /api/v1/organizations/unit-types/{code}</code></strong>: Delete a unit type.</li>
+<li><strong><code>PUT /api/v1/organizations/unit-types/{code}</code></strong>: Rename a unit type or change its description.</li>
+<li><strong><code>GET /api/v1/organizations/units</code></strong>: List the organization units in your scope.</li>
+<li><strong><code>POST /api/v1/organizations/units</code></strong>: Create an organization unit.</li>
+<li><strong><code>GET /api/v1/organizations/units/{id}</code></strong>: Get an organization unit.</li>
+<li><strong><code>PATCH /api/v1/organizations/units/{id}</code></strong>: Rename an organization unit or change its code.</li>
+<li><strong><code>GET /api/v1/organizations/units/{id}/ancestors</code></strong>: List the units above an organization unit.</li>
+<li><strong><code>POST /api/v1/organizations/units/{id}/move</code></strong>: Move an organization unit, with everything below it, under another parent.</li>
+<li><strong><code>GET /api/v1/organizations/units/{id}/settings</code></strong>: Get the settings in force at an organization unit.</li>
+<li><strong><code>DELETE /api/v1/organizations/units/{id}/settings/{key}</code></strong>: Clear a setting of an organization unit, so it inherits again.</li>
+<li><strong><code>PUT /api/v1/organizations/units/{id}/settings/{key}</code></strong>: Set a setting of an organization unit.</li>
+<li><strong><code>POST /api/v1/organizations/units/{id}/status</code></strong>: Approve, suspend, archive or reactivate an organization unit.</li>
+</ul>
+<h2 id="privacy"><a class="header" href="#privacy">privacy</a></h2>
+<ul>
+<li><strong><code>GET /api/v1/privacy/breaches</code></strong>: List the personal data breaches.</li>
+<li><strong><code>POST /api/v1/privacy/breaches</code></strong>: Record a personal data breach.</li>
+<li><strong><code>GET /api/v1/privacy/breaches/{id}</code></strong>: Get a personal data breach.</li>
+<li><strong><code>PATCH /api/v1/privacy/breaches/{id}</code></strong>: Update a breach record, or contain or close it.</li>
+<li><strong><code>POST /api/v1/privacy/breaches/{id}/notifications</code></strong>: Record that the authority or the subjects were notified of a breach.</li>
+<li><strong><code>GET /api/v1/privacy/me/consents</code></strong>: List your answers to each purpose.</li>
+<li><strong><code>GET /api/v1/privacy/me/consents/history</code></strong>: List the history of your consents and withdrawals.</li>
+<li><strong><code>PUT /api/v1/privacy/me/consents/{purpose_id}</code></strong>: Give or withdraw your consent to a purpose.</li>
+<li><strong><code>GET /api/v1/privacy/me/requests</code></strong>: List your requests.</li>
+<li><strong><code>POST /api/v1/privacy/me/requests</code></strong>: Make a request about your personal data.</li>
+<li><strong><code>GET /api/v1/privacy/me/requests/{id}</code></strong>: Get one of your requests.</li>
+<li><strong><code>GET /api/v1/privacy/purposes</code></strong>: List the purposes personal data is processed for.</li>
+<li><strong><code>POST /api/v1/privacy/purposes</code></strong>: Declare a processing purpose.</li>
+<li><strong><code>GET /api/v1/privacy/purposes/{id}</code></strong>: Get a purpose and its notice in use.</li>
+<li><strong><code>PATCH /api/v1/privacy/purposes/{id}</code></strong>: Rename, re-key, describe, or turn a purpose on or off.</li>
+<li><strong><code>GET /api/v1/privacy/purposes/{id}/notices</code></strong>: List every version of the notice of a purpose.</li>
+<li><strong><code>POST /api/v1/privacy/purposes/{id}/notices</code></strong>: Publish a new version of the notice of a purpose.</li>
+<li><strong><code>GET /api/v1/privacy/requests</code></strong>: List the data subject requests.</li>
+<li><strong><code>POST /api/v1/privacy/requests</code></strong>: Record a request a data subject made on another channel.</li>
+<li><strong><code>GET /api/v1/privacy/requests/{id}</code></strong>: Get a data subject request.</li>
+<li><strong><code>PATCH /api/v1/privacy/requests/{id}</code></strong>: Assign a request, mark that third parties must act, or record the first answer.</li>
+<li><strong><code>POST /api/v1/privacy/requests/{id}/close</code></strong>: Close a request as completed or rejected.</li>
+<li><strong><code>POST /api/v1/privacy/requests/{id}/export</code></strong>: Export the data of the subject of an <code>access</code> or <code>provide</code> request.</li>
+<li><strong><code>POST /api/v1/privacy/requests/{id}/extend</code></strong>: Extend the deadline of a request, once.</li>
+<li><strong><code>GET /api/v1/privacy/rules</code></strong>: List the legal deadlines this server applies.</li>
+<li><strong><code>GET /api/v1/privacy/users/{user_id}/consents</code></strong>: List a person’s answers to each purpose.</li>
+<li><strong><code>GET /api/v1/privacy/users/{user_id}/consents/history</code></strong>: List the history of a person’s consents and withdrawals.</li>
+<li><strong><code>PUT /api/v1/privacy/users/{user_id}/consents/{purpose_id}</code></strong>: Record a consent or withdrawal a person gave on another channel.</li>
+</ul>
+<h2 id="webhooks"><a class="header" href="#webhooks">webhooks</a></h2>
+<ul>
+<li><strong><code>GET /api/v1/webhooks</code></strong>: List webhook endpoints.</li>
+<li><strong><code>POST /api/v1/webhooks</code></strong>: Create a webhook endpoint.</li>
+<li><strong><code>GET /api/v1/webhooks/deliveries</code></strong>: List the deliveries of every endpoint, e.g. the failed ones.</li>
+<li><strong><code>GET /api/v1/webhooks/deliveries/{id}</code></strong>: Get one delivery, with the body sent and the start of the endpoint’s answer.</li>
+<li><strong><code>GET /api/v1/webhooks/deliveries/{id}/attempts</code></strong>: List every attempt to send one delivery: when, the HTTP status, how long it took and why it failed.</li>
+<li><strong><code>POST /api/v1/webhooks/deliveries/{id}/redeliver</code></strong>: Send a delivery again.</li>
+<li><strong><code>GET /api/v1/webhooks/events</code></strong>: List the kinds of events endpoints can receive.</li>
+<li><strong><code>GET /api/v1/webhooks/events/{name}/example</code></strong>: Get an example body for one kind of event, to test a receiver.</li>
+<li><strong><code>DELETE /api/v1/webhooks/{id}</code></strong>: Delete a webhook endpoint and its delivery history.</li>
+<li><strong><code>GET /api/v1/webhooks/{id}</code></strong>: Get a webhook endpoint.</li>
+<li><strong><code>PATCH /api/v1/webhooks/{id}</code></strong>: Change a webhook endpoint, or turn it off and on.</li>
+<li><strong><code>GET /api/v1/webhooks/{id}/deliveries</code></strong>: List the deliveries of an endpoint, to see what was sent and what failed.</li>
+<li><strong><code>POST /api/v1/webhooks/{id}/recover</code></strong>: Send the failed deliveries of an endpoint again, e.g. after it was down.</li>
+<li><strong><code>POST /api/v1/webhooks/{id}/secret</code></strong>: Replace the signing secret of an endpoint.</li>
+<li><strong><code>POST /api/v1/webhooks/{id}/test</code></strong>: Send a test event to an endpoint.</li>
+</ul>
+
+                    </main>
+
+                    <nav class="nav-wrapper" aria-label="Page navigation">
+                        <!-- Mobile navigation buttons -->
+                            <a rel="prev" href="../docs/guides/writing-a-module.vi.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                            </a>
+
+                            <a rel="next prefetch" href="../reference/mcp-tools.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                            </a>
+
+                        <div style="clear: both"></div>
+                    </nav>
+                </div>
+            </div>
+
+            <nav class="nav-wide-wrapper" aria-label="Page navigation">
+                    <a rel="prev" href="../docs/guides/writing-a-module.vi.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                    </a>
+
+                    <a rel="next prefetch" href="../reference/mcp-tools.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                    </a>
+            </nav>
+
+        </div>
+
+        <template id=fa-eye><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M288 32c-80.8 0-145.5 36.8-192.6 80.6C48.6 156 17.3 208 2.5 243.7c-3.3 7.9-3.3 16.7 0 24.6C17.3 304 48.6 356 95.4 399.4C142.5 443.2 207.2 480 288 480s145.5-36.8 192.6-80.6c46.8-43.5 78.1-95.4 93-131.1c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C433.5 68.8 368.8 32 288 32zM432 256c0 79.5-64.5 144-144 144s-144-64.5-144-144s64.5-144 144-144s144 64.5 144 144zM288 192c0 35.3-28.7 64-64 64c-11.5 0-22.3-3-31.6-8.4c-.2 2.8-.4 5.5-.4 8.4c0 53 43 96 96 96s96-43 96-96s-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6z"/></svg></span></template>
+        <template id=fa-eye-slash><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M38.8 5.1C28.4-3.1 13.3-1.2 5.1 9.2S-1.2 34.7 9.2 42.9l592 464c10.4 8.2 25.5 6.3 33.7-4.1s6.3-25.5-4.1-33.7L525.6 386.7c39.6-40.6 66.4-86.1 79.9-118.4c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C465.5 68.8 400.8 32 320 32c-68.2 0-125 26.3-169.3 60.8L38.8 5.1zM223.1 149.5C248.6 126.2 282.7 112 320 112c79.5 0 144 64.5 144 144c0 24.9-6.3 48.3-17.4 68.7L408 294.5c5.2-11.8 8-24.8 8-38.5c0-53-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6c0 10.2-2.4 19.8-6.6 28.3l-90.3-70.8zm223.1 298L373 389.9c-16.4 6.5-34.3 10.1-53 10.1c-79.5 0-144-64.5-144-144c0-6.9 .5-13.6 1.4-20.2L83.1 161.5C60.3 191.2 44 220.8 34.5 243.7c-3.3 7.9-3.3 16.7 0 24.6c14.9 35.7 46.2 87.7 93 131.1C174.5 443.2 239.2 480 320 480c47.8 0 89.9-12.9 126.2-32.5z"/></svg></span></template>
+        <template id=fa-copy><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M502.6 70.63l-61.25-61.25C435.4 3.371 427.2 0 418.7 0H255.1c-35.35 0-64 28.66-64 64l.0195 256C192 355.4 220.7 384 256 384h192c35.2 0 64-28.8 64-64V93.25C512 84.77 508.6 76.63 502.6 70.63zM464 320c0 8.836-7.164 16-16 16H255.1c-8.838 0-16-7.164-16-16L239.1 64.13c0-8.836 7.164-16 16-16h128L384 96c0 17.67 14.33 32 32 32h47.1V320zM272 448c0 8.836-7.164 16-16 16H63.1c-8.838 0-16-7.164-16-16L47.98 192.1c0-8.836 7.164-16 16-16H160V128H63.99c-35.35 0-64 28.65-64 64l.0098 256C.002 483.3 28.66 512 64 512h192c35.2 0 64-28.8 64-64v-32h-47.1L272 448z"/></svg></span></template>
+        <template id=fa-play><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M73 39c-14.8-9.1-33.4-9.4-48.5-.9S0 62.6 0 80V432c0 17.4 9.4 33.4 24.5 41.9s33.7 8.1 48.5-.9L361 297c14.3-8.7 23-24.2 23-41s-8.7-32.2-23-41L73 39z"/></svg></span></template>
+        <template id=fa-clock-rotate-left><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M75 75L41 41C25.9 25.9 0 36.6 0 57.9V168c0 13.3 10.7 24 24 24H134.1c21.4 0 32.1-25.9 17-41l-30.8-30.8C155 85.5 203 64 256 64c106 0 192 86 192 192s-86 192-192 192c-40.8 0-78.6-12.7-109.7-34.4c-14.5-10.1-34.4-6.6-44.6 7.9s-6.6 34.4 7.9 44.6C151.2 495 201.7 512 256 512c141.4 0 256-114.6 256-256S397.4 0 256 0C185.3 0 121.3 28.7 75 75zm181 53c-13.3 0-24 10.7-24 24V256c0 6.4 2.5 12.5 7 17l72 72c9.4 9.4 24.6 9.4 33.9 0s9.4-24.6 0-33.9l-65-65V152c0-13.3-10.7-24-24-24z"/></svg></span></template>
+
+
+
+        <script>
+            window.playground_copyable = true;
+        </script>
+
+
+        <script src="../elasticlunr-ef4e11c1.min.js"></script>
+        <script src="../mark-09e88c2c.min.js"></script>
+        <script src="../searcher-09f2665d.js"></script>
+
+        <script src="../clipboard-1626706a.min.js"></script>
+        <script src="../highlight-abc7f01d.js"></script>
+        <script src="../book-609e4cb8.js"></script>
+
+        <!-- Custom JS scripts -->
+        <script src="../version-switcher-8d728334.js"></script>
+
+
+
+    </div>
+    </body>
+</html>

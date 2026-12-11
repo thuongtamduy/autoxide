@@ -1,0 +1,391 @@
+<!DOCTYPE HTML>
+<html lang="vi" class="light sidebar-visible" dir="ltr">
+    <head>
+        <!-- Book generated using mdBook -->
+        <meta charset="UTF-8">
+        <title>Tool MCP - Tài liệu Autoxide v0.0.1</title>
+
+
+        <!-- Custom HTML head -->
+
+        <meta name="description" content="">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="theme-color" content="#ffffff">
+
+        <link rel="icon" href="../favicon-de23e50b.svg">
+        <link rel="shortcut icon" href="../favicon-8114d1fc.png">
+        <link rel="stylesheet" href="../css/variables-8adf115d.css">
+        <link rel="stylesheet" href="../css/general-e96d0476.css">
+        <link rel="stylesheet" href="../css/chrome-d279d366.css">
+        <link rel="stylesheet" href="../css/print-9e4910d8.css" media="print">
+
+        <!-- Fonts -->
+        <link rel="stylesheet" href="../fonts/fonts-9644e21d.css">
+
+        <!-- Highlight.js Stylesheets -->
+        <link rel="stylesheet" id="mdbook-highlight-css" href="../highlight-493f70e1.css">
+        <link rel="stylesheet" id="mdbook-tomorrow-night-css" href="../tomorrow-night-4c0ae647.css">
+        <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="../ayu-highlight-3fdfc3ac.css">
+
+        <!-- Custom theme stylesheets -->
+
+
+        <!-- Provide site root and default themes to javascript -->
+        <script>
+            const path_to_root = "../";
+            const default_light_theme = "light";
+            const default_dark_theme = "navy";
+            window.path_to_searchindex_js = "../searchindex-be074a73.js";
+        </script>
+        <!-- Start loading toc.js asap -->
+        <script src="../toc-27c2bf2e.js"></script>
+    </head>
+    <body>
+    <div id="mdbook-help-container">
+        <div id="mdbook-help-popup">
+            <h2 class="mdbook-help-title">Keyboard shortcuts</h2>
+            <div>
+                <p>Press <kbd>←</kbd> or <kbd>→</kbd> to navigate between chapters</p>
+                <p>Press <kbd>S</kbd> or <kbd>/</kbd> to search in the book</p>
+                <p>Press <kbd>?</kbd> to show this help</p>
+                <p>Press <kbd>Esc</kbd> to hide this help</p>
+            </div>
+        </div>
+    </div>
+    <div id="mdbook-body-container">
+        <!-- Work around some values being stored in localStorage wrapped in quotes -->
+        <script>
+            try {
+                let theme = localStorage.getItem('mdbook-theme');
+                let sidebar = localStorage.getItem('mdbook-sidebar');
+
+                if (theme.startsWith('"') && theme.endsWith('"')) {
+                    localStorage.setItem('mdbook-theme', theme.slice(1, theme.length - 1));
+                }
+
+                if (sidebar.startsWith('"') && sidebar.endsWith('"')) {
+                    localStorage.setItem('mdbook-sidebar', sidebar.slice(1, sidebar.length - 1));
+                }
+            } catch (e) { }
+        </script>
+
+        <!-- Set the theme before any content is loaded, prevents flash -->
+        <script>
+            const default_theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? default_dark_theme : default_light_theme;
+            let theme;
+            try { theme = localStorage.getItem('mdbook-theme'); } catch(e) { }
+            if (theme === null || theme === undefined) { theme = default_theme; }
+            const html = document.documentElement;
+            html.classList.remove('light')
+            html.classList.add(theme);
+            html.classList.add("js");
+        </script>
+
+        <input type="checkbox" id="mdbook-sidebar-toggle-anchor" class="hidden">
+
+        <!-- Hide / unhide sidebar before it is displayed -->
+        <script>
+            let sidebar = null;
+            const sidebar_toggle = document.getElementById("mdbook-sidebar-toggle-anchor");
+            if (document.body.clientWidth >= 1080) {
+                try { sidebar = localStorage.getItem('mdbook-sidebar'); } catch(e) { }
+                sidebar = sidebar || 'visible';
+            } else {
+                sidebar = 'hidden';
+                sidebar_toggle.checked = false;
+            }
+            if (sidebar === 'visible') {
+                sidebar_toggle.checked = true;
+            } else {
+                html.classList.remove('sidebar-visible');
+            }
+        </script>
+
+        <nav id="mdbook-sidebar" class="sidebar" aria-label="Table of contents">
+            <!-- populated by js -->
+            <mdbook-sidebar-scrollbox class="sidebar-scrollbox"></mdbook-sidebar-scrollbox>
+            <noscript>
+                <iframe class="sidebar-iframe-outer" src="../toc.html"></iframe>
+            </noscript>
+            <div id="mdbook-sidebar-resize-handle" class="sidebar-resize-handle">
+                <div class="sidebar-resize-indicator"></div>
+            </div>
+        </nav>
+
+        <div id="mdbook-page-wrapper" class="page-wrapper">
+
+            <div class="page">
+                <div id="mdbook-menu-bar-hover-placeholder"></div>
+                <div id="mdbook-menu-bar" class="menu-bar sticky">
+                    <div class="left-buttons">
+                        <label id="mdbook-sidebar-toggle" class="icon-button" for="mdbook-sidebar-toggle-anchor" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M0 96C0 78.3 14.3 64 32 64H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32H32c-17.7 0-32-14.3-32-32s14.3-32 32-32H416c17.7 0 32 14.3 32 32z"/></svg></span>
+                        </label>
+                        <button id="mdbook-theme-toggle" class="icon-button" type="button" title="Change theme" aria-label="Change theme" aria-haspopup="true" aria-expanded="false" aria-controls="mdbook-theme-list">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M371.3 367.1c27.3-3.9 51.9-19.4 67.2-42.9L600.2 74.1c12.6-19.5 9.4-45.3-7.6-61.2S549.7-4.4 531.1 9.6L294.4 187.2c-24 18-38.2 46.1-38.4 76.1L371.3 367.1zm-19.6 25.4l-116-104.4C175.9 290.3 128 339.6 128 400c0 3.9 .2 7.8 .6 11.6c1.8 17.5-10.2 36.4-27.8 36.4H96c-17.7 0-32 14.3-32 32s14.3 32 32 32H240c61.9 0 112-50.1 112-112c0-2.5-.1-5-.2-7.5z"/></svg></span>
+                        </button>
+                        <ul id="mdbook-theme-list" class="theme-popup" aria-label="Themes" role="menu">
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-default_theme">Auto</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-light">Light</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-rust">Rust</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-coal">Coal</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-navy">Navy</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-ayu">Ayu</button></li>
+                        </ul>
+                        <button id="mdbook-search-toggle" class="icon-button" type="button" title="Search (`/`)" aria-label="Toggle Searchbar" aria-expanded="false" aria-keyshortcuts="/ s" aria-controls="mdbook-searchbar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M416 208c0 45.9-14.9 88.3-40 122.7L502.6 457.4c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376c-34.4 25.2-76.8 40-122.7 40C93.1 416 0 322.9 0 208S93.1 0 208 0S416 93.1 416 208zM208 352c79.5 0 144-64.5 144-144s-64.5-144-144-144S64 128.5 64 208s64.5 144 144 144z"/></svg></span>
+                        </button>
+                    </div>
+
+                    <h1 class="menu-title">Tài liệu Autoxide v0.0.1</h1>
+
+                    <div class="right-buttons">
+                        <a href="../print.html" title="Print this book" aria-label="Print this book">
+                            <span class=fa-svg id="print-button"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M128 0C92.7 0 64 28.7 64 64v96h64V64H354.7L384 93.3V160h64V93.3c0-17-6.7-33.3-18.7-45.3L400 18.7C388 6.7 371.7 0 354.7 0H128zM384 352v32 64H128V384 368 352H384zm64 32h32c17.7 0 32-14.3 32-32V256c0-35.3-28.7-64-64-64H64c-35.3 0-64 28.7-64 64v96c0 17.7 14.3 32 32 32H64v64c0 35.3 28.7 64 64 64H384c35.3 0 64-28.7 64-64V384zm-16-88c-13.3 0-24-10.7-24-24s10.7-24 24-24s24 10.7 24 24s-10.7 24-24 24z"/></svg></span>
+                        </a>
+                        <a href="https://github.com/thuongtamduy/autoxide" title="Git repository" aria-label="Git repository">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 496 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M165.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6zm-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3zm44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9zM244.8 8C106.1 8 0 113.3 0 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C428.2 457.8 496 362.9 496 252 496 113.3 383.5 8 244.8 8zM97.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1zm-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7zm32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1zm-11.4-14.7c-1.6 1-1.6 3.6 0 5.9 1.6 2.3 4.3 3.3 5.6 2.3 1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2z"/></svg></span>
+                        </a>
+
+                    </div>
+                </div>
+
+                <div id="mdbook-search-wrapper" class="hidden">
+                    <form id="mdbook-searchbar-outer" class="searchbar-outer">
+                        <div class="search-wrapper">
+                            <input type="search" id="mdbook-searchbar" name="searchbar" placeholder="Search this book ..." aria-controls="mdbook-searchresults-outer" aria-describedby="searchresults-header">
+                            <div class="spinner-wrapper">
+                                <span class=fa-svg id="fa-spin"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M304 48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zm0 416c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM48 304c26.5 0 48-21.5 48-48s-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48zm464-48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM142.9 437c18.7-18.7 18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zm0-294.2c18.7-18.7 18.7-49.1 0-67.9S93.7 56.2 75 75s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zM369.1 437c18.7 18.7 49.1 18.7 67.9 0s18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9z"/></svg></span>
+                            </div>
+                        </div>
+                    </form>
+                    <div id="mdbook-searchresults-outer" class="searchresults-outer hidden">
+                        <div id="mdbook-searchresults-header" class="searchresults-header"></div>
+                        <ul id="mdbook-searchresults">
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- Apply ARIA attributes after the sidebar and the sidebar toggle button are added to the DOM -->
+                <script>
+                    document.getElementById('mdbook-sidebar-toggle').setAttribute('aria-expanded', sidebar === 'visible');
+                    document.getElementById('mdbook-sidebar').setAttribute('aria-hidden', sidebar !== 'visible');
+                    Array.from(document.querySelectorAll('#mdbook-sidebar a')).forEach(function(link) {
+                        link.setAttribute('tabIndex', sidebar === 'visible' ? 0 : -1);
+                    });
+                </script>
+
+                <div id="mdbook-content" class="content">
+                    <main>
+                        <h1 id="tool-mcp"><a class="header" href="#tool-mcp">Tool MCP</a></h1>
+<p>Sinh từ <code>docs/mcp-tools.json</code>. Mô tả bằng tiếng Anh.</p>
+<ul>
+<li><strong><code>address.list_communes</code></strong> (read-only): List the communes, wards and special zones of a province, in code order. Follow <code>pagination.next_cursor</code> for more.</li>
+<li><strong><code>address.list_provinces</code></strong> (read-only): List the provinces of a country (Vietnam), in the order of the official list. Follow <code>pagination.next_cursor</code> for more.</li>
+<li><strong><code>address.search_units</code></strong> (read-only): Search administrative units by name, with or without accents (<code>ha noi</code> also finds the accented name).</li>
+<li><strong><code>address.validate_address</code></strong> (read-only): Check an address (the commune must belong to the province) and fill in the names of its units.</li>
+<li><strong><code>audit.get_entry</code></strong> (read-only): Get one audit log entry.</li>
+<li><strong><code>audit.list_entries</code></strong> (read-only): List audit log entries — who changed what, when, before and after — newest first; filter by user, record, action, module, kind of actor or time (<code>from</code> / <code>to</code>). Only entries about records at the units where you hold <code>audit.read</code>. Follow <code>pagination.next_cursor</code> for more.</li>
+<li><strong><code>audit.verify_chain</code></strong> (read-only): Check that the tenant’s audit log was not changed, removed or inserted into after it was written: recomputes the hash chain and compares it with the latest outside checkpoint. <code>status</code> is <code>intact</code> or <code>broken</code> (with the first broken entry). Slow on a large log; changes nothing.</li>
+<li><strong><code>auth.count_memberships</code></strong> (read-only): Count the people of every organization unit: <code>direct</code> (memberships on the unit) and <code>total</code> (on the unit or a unit above it).</li>
+<li><strong><code>auth.count_role_members</code></strong> (read-only): Count the people holding each role (at any unit, each person once).</li>
+<li><strong><code>auth.create_api_key</code></strong> (changes data): Create an API key that acts as you, limited to the listed permissions. Needs your current password and a password session: an API key cannot create keys. The result carries the key, shown only once.</li>
+<li><strong><code>auth.create_invitation</code></strong> (changes data): Invite someone by email to work at an organization unit with given roles; the mail goes out shortly and the link can be used once. You can only invite with roles whose permissions you have as widely (<code>auth.role_beyond_you</code>).</li>
+<li><strong><code>auth.create_oidc_provider</code></strong> (changes data): Add a sign-in provider to this tenant; register the application at the provider first. The client secret is stored encrypted and never shown again. A default role must be one you could give yourself (<code>auth.role_beyond_you</code>).</li>
+<li><strong><code>auth.create_role</code></strong> (changes data): Create a role that grants the listed permissions (see <code>list_permissions</code>).</li>
+<li><strong><code>auth.delete_oidc_provider</code></strong> (destructive): Remove a sign-in provider from this tenant, with every account link to it.</li>
+<li><strong><code>auth.delete_role</code></strong> (destructive): Delete a role; users who had it lose its permissions. You can only delete a role you could take away: you have its permissions as widely, and every permission it bans (<code>auth.role_beyond_you</code>). The built-in <code>admin</code> role cannot be deleted.</li>
+<li><strong><code>auth.get_role</code></strong> (read-only): Get one role.</li>
+<li><strong><code>auth.get_user_roles</code></strong> (read-only): List the roles of a user (<code>id</code> is the user’s id), by name; follow <code>pagination.next_cursor</code> for more.</li>
+<li><strong><code>auth.list_api_keys</code></strong> (read-only): List your API keys (never their secrets); called with an API key, only that key; with an OAuth token, none. Follow <code>pagination.next_cursor</code> for more.</li>
+<li><strong><code>auth.list_invitations</code></strong> (read-only): List the invitations at units in your scope, newest first; filter by status.</li>
+<li><strong><code>auth.list_memberships</code></strong> (read-only): List who works in which organization unit with which role; filter by unit, role or user, and with <code>inherited</code> also count memberships on the units above.</li>
+<li><strong><code>auth.list_my_identities</code></strong> (read-only): List the outside sign-ins (Google, Microsoft, GitHub…) linked to your own account.</li>
+<li><strong><code>auth.list_oidc_providers</code></strong> (read-only): List the sign-in providers (Google, Microsoft, GitHub, OpenID Connect) of this tenant, with disabled ones; client secrets are never shown.</li>
+<li><strong><code>auth.list_permissions</code></strong> (read-only): List every permission that roles can grant, with what each allows, by name; follow <code>pagination.next_cursor</code> for more.</li>
+<li><strong><code>auth.list_roles</code></strong> (read-only): List roles with the permissions they grant; follow <code>pagination.next_cursor</code> for more.</li>
+<li><strong><code>auth.list_users</code></strong> (read-only): List user accounts, newest first; <code>search</code> finds users by email or name. Follow <code>pagination.next_cursor</code> for more.</li>
+<li><strong><code>auth.replace_role</code></strong> (changes data): Replace the name, description and permissions of a role. You cannot add, widen, unban, remove, narrow or ban a permission you do not have as widely (<code>auth.permission_beyond_you</code>), nor turn off <code>requires_mfa</code> of a role you could not give (<code>auth.role_beyond_you</code>). The built-in <code>admin</code> role only changes <code>requires_mfa</code>.</li>
+<li><strong><code>auth.revoke_api_key</code></strong> (destructive): Revoke one of your API keys; it stops working at once. Called with an API key, only that same key can be revoked; an OAuth token revokes none.</li>
+<li><strong><code>auth.revoke_invitation</code></strong> (changes data): Revoke an invitation: its link stops working.</li>
+<li><strong><code>auth.rotate_api_key</code></strong> (changes data): Replace one of your API keys with a new one that has the same name, permissions, unit, allowed addresses and kind. The old key keeps working for <code>overlap_hours</code> (24 by default) so programs can switch. Needs your current password and a password session. The result carries the new key, shown only once.</li>
+<li><strong><code>auth.set_memberships</code></strong> (changes data): Replace every organization unit a user works in and the roles there. You can only give or take away roles whose permissions you have as widely, in units you work in, and only take away a role whose banned permissions you all have; otherwise the call is refused with <code>auth.role_beyond_you</code> (its <code>errors</code> name a role you tried to give).</li>
+<li><strong><code>auth.set_user_roles</code></strong> (changes data): Replace every role of a user with <code>role_ids</code>. You can only give or take away roles whose permissions you have yourself, as widely, and only take away a role whose banned permissions you all have (<code>auth.role_beyond_you</code>). The last administrator cannot lose the <code>admin</code> role.</li>
+<li><strong><code>auth.update_oidc_provider</code></strong> (changes data): Change a sign-in provider of this tenant (name, issuer, client, redirect pages, allowed email domains, sign-up, default role, enabled). Its default role must be one you could give yourself (<code>auth.role_beyond_you</code>).</li>
+<li><strong><code>auth.update_user</code></strong> (changes data): Rename, disable or enable a user account. Disabling signs the user out everywhere; the last active administrator cannot be disabled.</li>
+<li><strong><code>auth.whoami</code></strong> (read-only): Get the calling user (id, email, name) and the permissions they hold. Start here to learn what you may do.</li>
+<li><strong><code>files.cancel_upload</code></strong> (destructive): Cancel an upload that is not completed; what was sent is removed. Same access as <code>files.get_upload</code>.</li>
+<li><strong><code>files.complete_upload</code></strong> (changes data): Complete an upload once its bytes were sent: the server checks the size, the SHA-256 (if declared) and the real type read from the content, then creates the file. A one-part upload answers with <code>status</code> <code>completed</code> and the <code>file</code>; a larger one with <code>completing</code> — call <code>files.get_upload</code> until it is <code>completed</code> or <code>failed</code>. Calling it again does not do it twice. Same access as <code>files.get_upload</code>.</li>
+<li><strong><code>files.create_share_link</code></strong> (changes data): Share a file with a public link (no sign-in needed to download) until <code>expires_at</code>, optionally for at most <code>max_downloads</code> downloads. The answer holds the <code>url</code> once. Needs <code>files.share</code> and seeing the file (<code>files.upload</code> for your own, <code>files.manage</code> for anyone’s).</li>
+<li><strong><code>files.delete_file</code></strong> (changes data): Move a file to the trash; restore it with <code>restore_file</code> until the daily purge deletes it for good (30 days by default). Same access as <code>get_file</code>.</li>
+<li><strong><code>files.get_download_url</code></strong> (read-only): Get an address to download a file (or, with <code>variant</code>, one of its thumbnails) without signing in, valid for a few minutes: for files of any size, and straight from S3-compatible storage when files are kept there. Same access as <code>get_file</code>.</li>
+<li><strong><code>files.get_file</code></strong> (read-only): Get the details of a file (name, type, size, SHA-256). Your own files need <code>files.upload</code>; anyone’s need <code>files.manage</code>.</li>
+<li><strong><code>files.get_upload</code></strong> (read-only): See an upload: <code>status</code> (<code>pending</code>, <code>completing</code>, <code>completed</code> with the <code>file</code>, or <code>failed</code> with <code>error</code>) and <code>expires_at</code>. Your own uploads need <code>files.upload</code>; anyone’s need <code>files.manage</code>.</li>
+<li><strong><code>files.list_file_variants</code></strong> (read-only): List the thumbnails made for an image file (size, type, dimensions); get one with <code>files.get_download_url</code> and its <code>variant</code>. Same access as <code>get_file</code>.</li>
+<li><strong><code>files.list_files</code></strong> (read-only): List the files you uploaded, newest first; follow <code>pagination.next_cursor</code> for more.</li>
+<li><strong><code>files.list_quarantined_files</code></strong> (read-only): List the files of every user in which the virus scanner found a threat (nobody can download them); follow <code>pagination.next_cursor</code> for more.</li>
+<li><strong><code>files.list_share_links</code></strong> (read-only): List the share links of a file (dead ones too), newest first, with their status and download count; follow <code>pagination.next_cursor</code> for more. Same access as <code>get_file</code>.</li>
+<li><strong><code>files.list_trashed_files</code></strong> (read-only): List the files in the trash you may see, with when each is deleted for good; follow <code>pagination.next_cursor</code> for more.</li>
+<li><strong><code>files.list_upload_parts</code></strong> (read-only): List the parts of an upload in part order, each with a fresh address to send it to (method, URL, headers) and whether it has arrived. Follow <code>pagination.next_cursor</code> for more. Same access as <code>files.get_upload</code>.</li>
+<li><strong><code>files.purge_file</code></strong> (destructive): Delete a file in the trash for good, with its content; it cannot be restored. Same access as <code>get_file</code>.</li>
+<li><strong><code>files.read_file</code></strong> (read-only): Get a file with its content as base64, for files up to 1 MiB; download larger ones with <code>GET /api/v1/files/{id}/content</code>. Same access as <code>get_file</code>. A file not cleared by the virus scan answers <code>files.scan_pending</code>, <code>files.infected</code> or <code>files.scan_failed</code>.</li>
+<li><strong><code>files.restore_file</code></strong> (changes data): Restore a file from the trash, with its content. Same access as <code>get_file</code>.</li>
+<li><strong><code>files.revoke_share_link</code></strong> (changes data): Revoke a share link of a file: it stops working at once. Same access as <code>get_file</code>.</li>
+<li><strong><code>files.scan_file</code></strong> (changes data): Scan a file for viruses again, in the background: it is <code>pending_scan</code> (not downloadable) until the scan ends; check it with <code>get_file</code>.</li>
+<li><strong><code>files.start_upload</code></strong> (changes data): Start uploading a file (the only way to add one): give its name, media type, exact size and, if you have it, its SHA-256 (hex). A file of up to <code>part_size</code> bytes comes back with <code>target</code>: send its bytes yourself with that method, URL and headers exactly. A larger one has <code>part_count</code> parts: get each part’s address with <code>files.list_upload_parts</code>. Then call <code>files.complete_upload</code>. Works the same whether files are kept on disk or on S3.</li>
+<li><strong><code>kernel.add_domain</code></strong> (changes data): Add a domain (e.g. <code>shop.example</code>) to the current tenant. Returns it <code>pending</code> with the DNS TXT record to set; then call <code>kernel.verify_domain</code>. Adding a domain the tenant already has returns it unchanged.</li>
+<li><strong><code>kernel.cancel_import</code></strong> (changes data): Cancel a bulk import that has not ended: it stops before its next batch (rows already written stay).</li>
+<li><strong><code>kernel.cancel_tenant_export</code></strong> (changes data): Cancel a data export of a tenant that is still <code>pending</code> or <code>running</code>: it stops within a few seconds and its partial file is deleted. Only the person who asked for it, or platform staff. Cancelling again returns it unchanged.</li>
+<li><strong><code>kernel.create_import</code></strong> (changes data): Start a bulk import of a CSV file (text in <code>content</code>), an .xlsx / CSV file (base64 in <code>content_base64</code>) or a file you already uploaded (<code>file_id</code>) with an importer; needs the importer’s permission. It runs in the background: follow it with <code>get_import</code>, then <code>list_import_errors</code>. With <code>dry_run</code> nothing is written.</li>
+<li><strong><code>kernel.create_plan</code></strong> (changes data): Create a plan: a code, a name, the modules and features it includes (<code>["*"]</code>, the default: everything) and a level per limit key (<code>null</code>: unlimited; an unlisted limit does not limit). <code>is_default</code> makes it the plan of every tenant without one (platform staff only).</li>
+<li><strong><code>kernel.create_sandbox</code></strong> (changes data): Create a sandbox of your tenant: a test copy with its configuration and no personal data, where partners are simulated and mail and webhooks do not leave. Enter it with the header <code>Autoxide-Tenant: &lt;id&gt;</code> once it is active.</li>
+<li><strong><code>kernel.current_tenant</code></strong> (read-only): Tell which tenant (customer) this request is for, and whether the installation runs one tenant or many.</li>
+<li><strong><code>kernel.decide_approval</code></strong> (changes data): Approve or reject a command an AI agent asked to run. Only a person holding one of the command’s permissions at least as widely as the agent decides; an agent cannot.</li>
+<li><strong><code>kernel.delete_plan</code></strong> (destructive): Delete a plan no tenant is on (platform staff only).</li>
+<li><strong><code>kernel.delete_setting</code></strong> (destructive): Remove a setting of the current tenant; the module then works as when it was never set (a partner connection stops working until it is set again).</li>
+<li><strong><code>kernel.export_tenant</code></strong> (changes data): Start an export of all the data of a tenant (yours by default) into one JSON Lines file, in the background; follow it with <code>kernel.get_tenant_export</code> until it is <code>ready</code>, then download it over REST.</li>
+<li><strong><code>kernel.extend_sandbox</code></strong> (changes data): Extend a sandbox of your tenant: it is then deleted <code>AUTOXIDE_TENANCY_SANDBOX_DAYS</code> days from now.</li>
+<li><strong><code>kernel.get_import</code></strong> (read-only): Get a bulk import: its status and progress (rows read, valid, failed, written).</li>
+<li><strong><code>kernel.get_migration_run</code></strong> (read-only): Get a placement migration run: its <code>status</code> (<code>pending</code>, <code>running</code>, <code>done</code>, <code>failed</code>), the migrations applied per placement and the error.</li>
+<li><strong><code>kernel.get_module</code></strong> (read-only): Describe one installed module, like an item of <code>kernel.list_modules</code>, plus whether each of its migrations is applied to the database.</li>
+<li><strong><code>kernel.get_plan</code></strong> (read-only): Get one plan by id or code (platform staff only).</li>
+<li><strong><code>kernel.get_tenant</code></strong> (read-only): Get one tenant of the platform by id or slug (platform staff only).</li>
+<li><strong><code>kernel.get_tenant_export</code></strong> (read-only): Get a data export of a tenant: its <code>status</code> (<code>pending</code>, <code>running</code>, <code>ready</code>, <code>failed</code>, <code>expired</code>), rows per table and size.</li>
+<li><strong><code>kernel.get_tenant_move</code></strong> (read-only): Get a move of a tenant to another placement (platform staff only): its <code>state</code> (<code>copying</code>, <code>copied</code>, <code>switched</code>, <code>done</code>, <code>aborted</code>), rows copied per table and the <code>error</code> that stopped the last run, if any.</li>
+<li><strong><code>kernel.get_tenant_plan</code></strong> (read-only): Get a tenant’s plan (assigned, default or none), its own levels and every limit with its level and current use (platform staff only).</li>
+<li><strong><code>kernel.list_approvals</code></strong> (read-only): List approval requests: those of your own AI agents, and those you may decide. An agent sees here whether a person approved its command yet. A page may hold fewer items than <code>limit</code>, even none, and still have <code>pagination.next_cursor</code>: keep following it until it is null.</li>
+<li><strong><code>kernel.list_connection_webhooks</code></strong> (read-only): List the webhook addresses of the current tenant: one per webhook an installed partner connection receives (delivery reports, status updates…), to paste into the partner’s settings page.</li>
+<li><strong><code>kernel.list_domains</code></strong> (read-only): List the current tenant’s own domains, newest first, with their status (<code>pending</code>, <code>verified</code>, <code>failed</code>) and the DNS TXT record that verifies each.</li>
+<li><strong><code>kernel.list_feature_flags</code></strong> (read-only): List the feature flags of the installed modules, by key, with each one’s platform-wide default and rollout percentage and your tenant’s override.</li>
+<li><strong><code>kernel.list_import_errors</code></strong> (read-only): List the errors of the rows of a bulk import, by row: the row number, the column and what to fix.</li>
+<li><strong><code>kernel.list_importers</code></strong> (read-only): List the importers you may run (bulk import of CSV / Excel files), by key, with the columns each reads and their types.</li>
+<li><strong><code>kernel.list_imports</code></strong> (read-only): List bulk imports, newest first: your own, or every one of your tenant with <code>kernel.imports.manage</code>.</li>
+<li><strong><code>kernel.list_modules</code></strong> (read-only): List the modules installed in this server, in start order, with the permissions, events, jobs, schedules, MCP tools, deprecated endpoints and migrations each declares. Use it to learn what this server can do.</li>
+<li><strong><code>kernel.list_my_feature_flags</code></strong> (read-only): List every feature flag as it applies to you (on or off), by key.</li>
+<li><strong><code>kernel.list_plans</code></strong> (read-only): List the plans of the platform with their modules, features and limit levels, oldest first (platform staff only).</li>
+<li><strong><code>kernel.list_sandbox_messages</code></strong> (read-only): Inside a sandbox: list what it kept instead of sending out — simulated SMS and push messages, mail to people who cannot enter the sandbox and webhooks to URLs not allowed. Newest first.</li>
+<li><strong><code>kernel.list_sandboxes</code></strong> (read-only): List the sandboxes (test copies) of your tenant, newest first.</li>
+<li><strong><code>kernel.list_settings</code></strong> (read-only): List the settings of the current tenant: every setting the installed modules take per tenant, whether it is set, and its value unless it is secret. <code>group: "connection"</code> lists only the connections to partner services (mail server, SMS gateway…).</li>
+<li><strong><code>kernel.list_tenants</code></strong> (read-only): List the tenants of the platform, newest first (platform staff only).</li>
+<li><strong><code>kernel.migrate_placements</code></strong> (changes data): Migrate the tenant databases (placements), or with <code>dry_run</code> only list the pending migrations. A run goes on in the background; follow it with <code>kernel.get_migration_run</code> until <code>done</code> or <code>failed</code>. Platform staff only.</li>
+<li><strong><code>kernel.move_tenant</code></strong> (destructive): Move a tenant’s data to another placement (database) (platform staff only). Dry run by default: returns what blocks the move and the rows that would be copied, changing nothing. With <code>dry_run: false</code> the tenant is unavailable (503) while a background job copies its data, switches it and deletes the old copy (unless <code>keep_source</code>); follow it with <code>kernel.get_tenant_move</code>. Calling again with the same <code>to</code> resumes a move that stopped.</li>
+<li><strong><code>kernel.my_plan</code></strong> (read-only): Tell the current tenant’s plan, what it includes and how much of each limit is used.</li>
+<li><strong><code>kernel.navigation</code></strong> (read-only): Get the screens of the admin interface you may use in this tenant, grouped as in the side bar: <code>locked</code> screens need a feature the plan lacks. Use it to tell a person where to go; pass <code>device: "mobile"</code> for the phone layout.</li>
+<li><strong><code>kernel.ops_backlog</code></strong> (read-only): See the job and event backlogs, the dead-letter queue, the database connections and the newest backup of every database (platform staff only). Use it to find out why mail, webhooks or reports are late.</li>
+<li><strong><code>kernel.remove_tenant_feature_flag</code></strong> (changes data): Remove your tenant’s override of a feature flag, so it follows the platform-wide rollout again.</li>
+<li><strong><code>kernel.remove_tenant_plan</code></strong> (changes data): Take a tenant off its plan: it gets the default plan, or no limits when there is none (platform staff only).</li>
+<li><strong><code>kernel.request_log</code></strong> (read-only): List the recent API and MCP calls made in this tenant (who, which route or tool, status, error code), newest first. Filter by <code>actor_kind</code> (e.g. <code>agent</code>), <code>api_key_id</code>, exact <code>path</code> (e.g. <code>mcp:notes.create_note</code>), <code>status</code> or <code>status_class</code> (e.g. <code>5xx</code>).</li>
+<li><strong><code>kernel.set_feature_flag_rollout</code></strong> (changes data): Set a feature flag’s platform-wide state for every tenant: <code>enabled</code> replaces the declared default, <code>rollout_percent</code> (0 to 100) turns it on for that share of users; <code>null</code> clears each. A tenant’s own override still wins (platform staff only).</li>
+<li><strong><code>kernel.set_setting</code></strong> (changes data): Set a setting of the current tenant that is not secret, e.g. a plain field of its account at a partner (<code>&lt;module&gt;.connection.&lt;kind&gt;.&lt;field&gt;</code>). Secret settings (API keys, passwords) are refused with <code>kernel.setting_secret_rest_only</code>: a person sets them with <code>PUT /api/v1/kernel/settings/{name}</code>, so the value never passes through an agent.</li>
+<li><strong><code>kernel.set_tenant_feature_flag</code></strong> (changes data): Turn a feature flag on or off for every user of your tenant; it wins over the platform-wide rollout.</li>
+<li><strong><code>kernel.set_tenant_plan</code></strong> (changes data): Put a tenant on a plan, with its own limit levels replacing the plan’s for the keys listed; returns the tenant’s plan, limits and usage (platform staff only).</li>
+<li><strong><code>kernel.test_connection</code></strong> (changes data): Test the partner connection a setting belongs to (e.g. <code>mail.connection.smtp.url</code> tests the mail server) with the current tenant’s settings, and record the result. Answers <code>ok</code> and, when it failed, why. Gives up after 15 seconds.</li>
+<li><strong><code>kernel.update_domain</code></strong> (changes data): Attach one of the current tenant’s domains to a node of its organization tree (<code>org_id</code>, e.g. a store with its own site), or to the tenant as a whole (<code>org_id: null</code>). Status and verification are not affected.</li>
+<li><strong><code>kernel.update_plan</code></strong> (changes data): Change a plan’s name, default flag, modules, features or limit levels (<code>limits</code> replaces every level); a field left out stays (platform staff only).</li>
+<li><strong><code>kernel.verify_domain</code></strong> (changes data): Look up the DNS TXT record of one of the current tenant’s domains now and return its new status: <code>verified</code>, or still <code>pending</code> with the reason in <code>check_error</code>.</li>
+<li><strong><code>mail.delete_mail_bounce</code></strong> (destructive): Delete a bounce record (what is kept about an address); the address is no longer suppressed. It cannot be restored.</li>
+<li><strong><code>mail.get_mail_bounce</code></strong> (read-only): Get one bounce record of this tenant.</li>
+<li><strong><code>mail.get_mail_bounce_stats</code></strong> (read-only): Get bounce figures of this tenant: addresses on record, suppressed, bounced and skipped in the last 30 days.</li>
+<li><strong><code>mail.get_mail_message</code></strong> (read-only): Get one mail of this tenant’s mail log.</li>
+<li><strong><code>mail.list_mail_bounces</code></strong> (read-only): List the mail addresses of this tenant that bounced, drew a spam complaint or were suppressed, newest first; filter by <code>email</code> to answer “why does this person get no mail”. Follow <code>pagination.next_cursor</code> for more.</li>
+<li><strong><code>mail.list_mail_messages</code></strong> (read-only): List this tenant’s outgoing mail, newest first: masked recipient, template, status (<code>queued</code>, <code>waiting</code> for the sending limit, <code>sent</code>, <code>failed</code>, <code>bounced</code>, <code>complained</code>, <code>skipped</code>) and provider code — never the subject or body. Filter by <code>email</code> to answer “did the mail to this person go out”. Follow <code>pagination.next_cursor</code> for more.</li>
+<li><strong><code>mail.release_mail_bounce</code></strong> (changes data): Take an address off the suppression list, so new mail to it is sent again. Use it once the address works again.</li>
+<li><strong><code>mail.send_test_mail</code></strong> (changes data): Queue a fixed test mail to an address, to check that this tenant’s mail is delivered. At most 10 an hour per tenant.</li>
+<li><strong><code>mail.suppress_mail_address</code></strong> (changes data): Suppress a mail address by hand: new mail to it is not sent until it is released. Use it when the owner of the address asks for no more mail.</li>
+<li><strong><code>notifications.get_my_delivery_settings</code></strong> (read-only): Show your quiet hours (transactional SMS and push wait until they end) and email digest (<code>off</code>, <code>hourly</code>, <code>daily</code>).</li>
+<li><strong><code>notifications.get_template_schema</code></strong> (read-only): Show the variables a notification template of a kind may use (<code>{{ path }}</code>), which are required, and sample data.</li>
+<li><strong><code>notifications.list_kinds</code></strong> (read-only): List the notification kinds declared by modules: key, category (<code>security</code>, <code>transactional</code>) and channels, by key. Follow <code>pagination.next_cursor</code> for more.</li>
+<li><strong><code>notifications.list_messages</code></strong> (read-only): List the send log of notifications (one row per channel), newest first, with status and skip reason. Shows addresses of recipients.</li>
+<li><strong><code>notifications.list_my_devices</code></strong> (read-only): List your mobile devices registered for push notifications (platform, app, last use); tokens are never shown. Newest first; follow <code>pagination.next_cursor</code> for more.</li>
+<li><strong><code>notifications.list_my_inbox</code></strong> (read-only): List your in-app notifications, newest first, with why you received each (<code>reason</code>). By default notifications you marked done are left out; filter by <code>state</code>, <code>unread</code>, <code>kind</code>, <code>category</code> or <code>reason</code>.</li>
+<li><strong><code>notifications.mark_inbox_read</code></strong> (changes data): Mark one of your in-app notifications as read, or all of them when <code>id</code> is omitted.</li>
+<li><strong><code>notifications.preview_template</code></strong> (read-only): Render a notification template (the draft by default, or the published or an older version) with the sample data of the kind or your <code>data</code>. Nothing is sent.</li>
+<li><strong><code>notifications.retry_message</code></strong> (changes data): Send a <code>failed</code> message of the send log again (e.g. after the provider account was fixed). A message still waiting is returned unchanged; a sent, skipped or canceled one cannot be sent again.</li>
+<li><strong><code>notifications.send_notification</code></strong> (changes data): Send a notification of a declared kind to one recipient (user, email, phone or every admin). Always pass a <code>dedupe_key</code>: retrying with it sends nothing new.</li>
+<li><strong><code>notifications.set_my_delivery_settings</code></strong> (changes data): Replace your quiet hours (<code>quiet_start</code> and <code>quiet_end</code> as <code>HH:MM</code>, or neither), their <code>time_zone</code> (IANA; omit for your account’s) and email <code>digest</code> (<code>off</code>, <code>hourly</code>, <code>daily</code>). Security notifications are never held.</li>
+<li><strong><code>notifications.update_inbox_item</code></strong> (changes data): Mark one of your in-app notifications done (or back to the inbox), saved, read or unread. Send at least one of <code>done</code>, <code>saved</code> or <code>read</code>.</li>
+<li><strong><code>notifications.update_template_draft</code></strong> (changes data): Save the draft of a notification template (template engine syntax: <code>{{ name }}</code>, <code>{% if %}</code>, <code>{% for %}</code>). Checked against the variables of the kind; every problem is reported at once. A draft is not used until a person publishes it over REST.</li>
+<li><strong><code>organizations.add_group_members</code></strong> (changes data): Add units of the tenant (any branch) to a unit group; units already in it are skipped.</li>
+<li><strong><code>organizations.change_unit_status</code></strong> (destructive): Approve, suspend, archive or reactivate an organization unit. While a unit is not active, nothing can be written to it or to the units below it.</li>
+<li><strong><code>organizations.create_group</code></strong> (changes data): Create a unit group for reports. A group grants no access to its units.</li>
+<li><strong><code>organizations.create_unit</code></strong> (changes data): Create an organization unit under a parent you can write to. It is active when you can also manage units there, otherwise pending until approved.</li>
+<li><strong><code>organizations.get_settings</code></strong> (read-only): Get the settings in force at an organization unit (time zone, currency, language…) and where each value comes from: the unit, a unit above, or the default. By key; follow <code>pagination.next_cursor</code>.</li>
+<li><strong><code>organizations.get_unit</code></strong> (read-only): Get one organization unit in your scope.</li>
+<li><strong><code>organizations.list_groups</code></strong> (read-only): List the unit groups of the tenant (free sets of units such as “stores in the north”, used to filter and group reports). <code>member_count</code> counts only units in your scope.</li>
+<li><strong><code>organizations.list_units</code></strong> (read-only): List the organization units in your scope (head office, regions, stores…), newest first; filter by parent, type, status or name; follow <code>pagination.next_cursor</code>.</li>
+<li><strong><code>organizations.move_unit</code></strong> (changes data): Move an organization unit, with everything below it, under another parent.</li>
+<li><strong><code>organizations.remove_group_member</code></strong> (changes data): Remove one unit from a unit group (nothing happens when it is not in the group).</li>
+<li><strong><code>organizations.set_setting</code></strong> (changes data): Set a setting of an organization unit (units below follow unless they set their own), or clear it with <code>value</code> null so the unit inherits again.</li>
+<li><strong><code>organizations.update_unit</code></strong> (changes data): Rename an organization unit or change its internal code.</li>
+<li><strong><code>privacy.close_request</code></strong> (changes data): Close a data subject request as <code>completed</code> or <code>rejected</code>, with what was done or why not.</li>
+<li><strong><code>privacy.list_breaches</code></strong> (read-only): List the personal data breaches with their notification deadlines, newest first.</li>
+<li><strong><code>privacy.list_my_consents</code></strong> (read-only): List your answers to each purpose: whether you consent now.</li>
+<li><strong><code>privacy.list_my_requests</code></strong> (read-only): List your requests about your personal data, newest first.</li>
+<li><strong><code>privacy.list_purposes</code></strong> (read-only): List the purposes personal data is processed for, each with the notice to read before consenting.</li>
+<li><strong><code>privacy.list_requests</code></strong> (read-only): List the data subject requests of the tenant, newest first, with their deadlines; filter by <code>status</code> or <code>user_id</code>.</li>
+<li><strong><code>privacy.record_breach</code></strong> (changes data): Record a personal data breach; the answer has the deadline to notify the authority (and the subjects when location or biometric data is concerned).</li>
+<li><strong><code>privacy.record_breach_notification</code></strong> (changes data): Record that the authority or the subjects were notified of a breach.</li>
+<li><strong><code>privacy.set_my_consent</code></strong> (changes data): Give or withdraw your consent to a purpose. Consent must name the notice version in use.</li>
+<li><strong><code>privacy.submit_my_request</code></strong> (changes data): Make a request about your personal data: access, provide, rectify, delete, restrict, object, withdraw_consent or protect. The answer has its legal deadlines.</li>
+<li><strong><code>webhooks.get_delivery</code></strong> (read-only): Get one webhook delivery with the exact body sent (<code>payload</code>) and the start of the endpoint’s last answer (<code>response_body</code>), to see why it failed.</li>
+<li><strong><code>webhooks.get_event_example</code></strong> (read-only): Get an example webhook body for one kind of event (as an endpoint receives it, every payload field filled from the event’s schema), to test a receiver.</li>
+<li><strong><code>webhooks.list_attempts</code></strong> (read-only): List every attempt to send one webhook delivery, newest first: when, the HTTP status, how long it took (<code>duration_ms</code>) and why it failed.</li>
+<li><strong><code>webhooks.list_deliveries</code></strong> (read-only): List webhook deliveries of every endpoint you manage, newest first; filter by <code>status</code> (<code>pending</code>, <code>succeeded</code>, <code>failed</code>, <code>sandboxed</code>) or <code>endpoint_id</code>.</li>
+<li><strong><code>webhooks.list_endpoints</code></strong> (read-only): List the webhook endpoints you manage, newest first, each with its newest delivery; filter by <code>status</code> (<code>active</code>, <code>disabled</code>). Never shows secrets.</li>
+<li><strong><code>webhooks.recover_deliveries</code></strong> (changes data): Queue again the failed deliveries of one webhook endpoint created since <code>since</code>, oldest first, at most 100 per call (<code>more</code>: call again). The endpoint must be on.</li>
+<li><strong><code>webhooks.redeliver</code></strong> (changes data): Send a webhook delivery that succeeded or failed again, with the same body and <code>webhook-id</code>. Refused while it is still being sent.</li>
+<li><strong><code>webhooks.send_test</code></strong> (changes data): Send a <code>webhooks.test</code> event (no data) to one webhook endpoint, signed and retried like any other; follow the returned delivery with <code>get_delivery</code>.</li>
+</ul>
+
+                    </main>
+
+                    <nav class="nav-wrapper" aria-label="Page navigation">
+                        <!-- Mobile navigation buttons -->
+                            <a rel="prev" href="../reference/api.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                            </a>
+
+
+                        <div style="clear: both"></div>
+                    </nav>
+                </div>
+            </div>
+
+            <nav class="nav-wide-wrapper" aria-label="Page navigation">
+                    <a rel="prev" href="../reference/api.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                    </a>
+
+            </nav>
+
+        </div>
+
+        <template id=fa-eye><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M288 32c-80.8 0-145.5 36.8-192.6 80.6C48.6 156 17.3 208 2.5 243.7c-3.3 7.9-3.3 16.7 0 24.6C17.3 304 48.6 356 95.4 399.4C142.5 443.2 207.2 480 288 480s145.5-36.8 192.6-80.6c46.8-43.5 78.1-95.4 93-131.1c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C433.5 68.8 368.8 32 288 32zM432 256c0 79.5-64.5 144-144 144s-144-64.5-144-144s64.5-144 144-144s144 64.5 144 144zM288 192c0 35.3-28.7 64-64 64c-11.5 0-22.3-3-31.6-8.4c-.2 2.8-.4 5.5-.4 8.4c0 53 43 96 96 96s96-43 96-96s-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6z"/></svg></span></template>
+        <template id=fa-eye-slash><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M38.8 5.1C28.4-3.1 13.3-1.2 5.1 9.2S-1.2 34.7 9.2 42.9l592 464c10.4 8.2 25.5 6.3 33.7-4.1s6.3-25.5-4.1-33.7L525.6 386.7c39.6-40.6 66.4-86.1 79.9-118.4c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C465.5 68.8 400.8 32 320 32c-68.2 0-125 26.3-169.3 60.8L38.8 5.1zM223.1 149.5C248.6 126.2 282.7 112 320 112c79.5 0 144 64.5 144 144c0 24.9-6.3 48.3-17.4 68.7L408 294.5c5.2-11.8 8-24.8 8-38.5c0-53-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6c0 10.2-2.4 19.8-6.6 28.3l-90.3-70.8zm223.1 298L373 389.9c-16.4 6.5-34.3 10.1-53 10.1c-79.5 0-144-64.5-144-144c0-6.9 .5-13.6 1.4-20.2L83.1 161.5C60.3 191.2 44 220.8 34.5 243.7c-3.3 7.9-3.3 16.7 0 24.6c14.9 35.7 46.2 87.7 93 131.1C174.5 443.2 239.2 480 320 480c47.8 0 89.9-12.9 126.2-32.5z"/></svg></span></template>
+        <template id=fa-copy><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M502.6 70.63l-61.25-61.25C435.4 3.371 427.2 0 418.7 0H255.1c-35.35 0-64 28.66-64 64l.0195 256C192 355.4 220.7 384 256 384h192c35.2 0 64-28.8 64-64V93.25C512 84.77 508.6 76.63 502.6 70.63zM464 320c0 8.836-7.164 16-16 16H255.1c-8.838 0-16-7.164-16-16L239.1 64.13c0-8.836 7.164-16 16-16h128L384 96c0 17.67 14.33 32 32 32h47.1V320zM272 448c0 8.836-7.164 16-16 16H63.1c-8.838 0-16-7.164-16-16L47.98 192.1c0-8.836 7.164-16 16-16H160V128H63.99c-35.35 0-64 28.65-64 64l.0098 256C.002 483.3 28.66 512 64 512h192c35.2 0 64-28.8 64-64v-32h-47.1L272 448z"/></svg></span></template>
+        <template id=fa-play><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M73 39c-14.8-9.1-33.4-9.4-48.5-.9S0 62.6 0 80V432c0 17.4 9.4 33.4 24.5 41.9s33.7 8.1 48.5-.9L361 297c14.3-8.7 23-24.2 23-41s-8.7-32.2-23-41L73 39z"/></svg></span></template>
+        <template id=fa-clock-rotate-left><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M75 75L41 41C25.9 25.9 0 36.6 0 57.9V168c0 13.3 10.7 24 24 24H134.1c21.4 0 32.1-25.9 17-41l-30.8-30.8C155 85.5 203 64 256 64c106 0 192 86 192 192s-86 192-192 192c-40.8 0-78.6-12.7-109.7-34.4c-14.5-10.1-34.4-6.6-44.6 7.9s-6.6 34.4 7.9 44.6C151.2 495 201.7 512 256 512c141.4 0 256-114.6 256-256S397.4 0 256 0C185.3 0 121.3 28.7 75 75zm181 53c-13.3 0-24 10.7-24 24V256c0 6.4 2.5 12.5 7 17l72 72c9.4 9.4 24.6 9.4 33.9 0s9.4-24.6 0-33.9l-65-65V152c0-13.3-10.7-24-24-24z"/></svg></span></template>
+
+
+
+        <script>
+            window.playground_copyable = true;
+        </script>
+
+
+        <script src="../elasticlunr-ef4e11c1.min.js"></script>
+        <script src="../mark-09e88c2c.min.js"></script>
+        <script src="../searcher-09f2665d.js"></script>
+
+        <script src="../clipboard-1626706a.min.js"></script>
+        <script src="../highlight-abc7f01d.js"></script>
+        <script src="../book-609e4cb8.js"></script>
+
+        <!-- Custom JS scripts -->
+        <script src="../version-switcher-8d728334.js"></script>
+
+
+
+    </div>
+    </body>
+</html>

@@ -1,0 +1,460 @@
+<!DOCTYPE HTML>
+<html lang="en" class="light sidebar-visible" dir="ltr">
+    <head>
+        <!-- Book generated using mdBook -->
+        <meta charset="UTF-8">
+        <title>Autoxide - Autoxide documentation v0.0.1</title>
+
+
+        <!-- Custom HTML head -->
+
+        <meta name="description" content="">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="theme-color" content="#ffffff">
+
+        <link rel="icon" href="favicon-de23e50b.svg">
+        <link rel="shortcut icon" href="favicon-8114d1fc.png">
+        <link rel="stylesheet" href="css/variables-8adf115d.css">
+        <link rel="stylesheet" href="css/general-e96d0476.css">
+        <link rel="stylesheet" href="css/chrome-d279d366.css">
+        <link rel="stylesheet" href="css/print-9e4910d8.css" media="print">
+
+        <!-- Fonts -->
+        <link rel="stylesheet" href="fonts/fonts-9644e21d.css">
+
+        <!-- Highlight.js Stylesheets -->
+        <link rel="stylesheet" id="mdbook-highlight-css" href="highlight-493f70e1.css">
+        <link rel="stylesheet" id="mdbook-tomorrow-night-css" href="tomorrow-night-4c0ae647.css">
+        <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="ayu-highlight-3fdfc3ac.css">
+
+        <!-- Custom theme stylesheets -->
+
+
+        <!-- Provide site root and default themes to javascript -->
+        <script>
+            const path_to_root = "";
+            const default_light_theme = "light";
+            const default_dark_theme = "navy";
+            window.path_to_searchindex_js = "searchindex-47965880.js";
+        </script>
+        <!-- Start loading toc.js asap -->
+        <script src="toc-443f97ea.js"></script>
+    </head>
+    <body>
+    <div id="mdbook-help-container">
+        <div id="mdbook-help-popup">
+            <h2 class="mdbook-help-title">Keyboard shortcuts</h2>
+            <div>
+                <p>Press <kbd>←</kbd> or <kbd>→</kbd> to navigate between chapters</p>
+                <p>Press <kbd>S</kbd> or <kbd>/</kbd> to search in the book</p>
+                <p>Press <kbd>?</kbd> to show this help</p>
+                <p>Press <kbd>Esc</kbd> to hide this help</p>
+            </div>
+        </div>
+    </div>
+    <div id="mdbook-body-container">
+        <!-- Work around some values being stored in localStorage wrapped in quotes -->
+        <script>
+            try {
+                let theme = localStorage.getItem('mdbook-theme');
+                let sidebar = localStorage.getItem('mdbook-sidebar');
+
+                if (theme.startsWith('"') && theme.endsWith('"')) {
+                    localStorage.setItem('mdbook-theme', theme.slice(1, theme.length - 1));
+                }
+
+                if (sidebar.startsWith('"') && sidebar.endsWith('"')) {
+                    localStorage.setItem('mdbook-sidebar', sidebar.slice(1, sidebar.length - 1));
+                }
+            } catch (e) { }
+        </script>
+
+        <!-- Set the theme before any content is loaded, prevents flash -->
+        <script>
+            const default_theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? default_dark_theme : default_light_theme;
+            let theme;
+            try { theme = localStorage.getItem('mdbook-theme'); } catch(e) { }
+            if (theme === null || theme === undefined) { theme = default_theme; }
+            const html = document.documentElement;
+            html.classList.remove('light')
+            html.classList.add(theme);
+            html.classList.add("js");
+        </script>
+
+        <input type="checkbox" id="mdbook-sidebar-toggle-anchor" class="hidden">
+
+        <!-- Hide / unhide sidebar before it is displayed -->
+        <script>
+            let sidebar = null;
+            const sidebar_toggle = document.getElementById("mdbook-sidebar-toggle-anchor");
+            if (document.body.clientWidth >= 1080) {
+                try { sidebar = localStorage.getItem('mdbook-sidebar'); } catch(e) { }
+                sidebar = sidebar || 'visible';
+            } else {
+                sidebar = 'hidden';
+                sidebar_toggle.checked = false;
+            }
+            if (sidebar === 'visible') {
+                sidebar_toggle.checked = true;
+            } else {
+                html.classList.remove('sidebar-visible');
+            }
+        </script>
+
+        <nav id="mdbook-sidebar" class="sidebar" aria-label="Table of contents">
+            <!-- populated by js -->
+            <mdbook-sidebar-scrollbox class="sidebar-scrollbox"></mdbook-sidebar-scrollbox>
+            <noscript>
+                <iframe class="sidebar-iframe-outer" src="toc.html"></iframe>
+            </noscript>
+            <div id="mdbook-sidebar-resize-handle" class="sidebar-resize-handle">
+                <div class="sidebar-resize-indicator"></div>
+            </div>
+        </nav>
+
+        <div id="mdbook-page-wrapper" class="page-wrapper">
+
+            <div class="page">
+                <div id="mdbook-menu-bar-hover-placeholder"></div>
+                <div id="mdbook-menu-bar" class="menu-bar sticky">
+                    <div class="left-buttons">
+                        <label id="mdbook-sidebar-toggle" class="icon-button" for="mdbook-sidebar-toggle-anchor" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M0 96C0 78.3 14.3 64 32 64H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32H32c-17.7 0-32-14.3-32-32s14.3-32 32-32H416c17.7 0 32 14.3 32 32z"/></svg></span>
+                        </label>
+                        <button id="mdbook-theme-toggle" class="icon-button" type="button" title="Change theme" aria-label="Change theme" aria-haspopup="true" aria-expanded="false" aria-controls="mdbook-theme-list">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M371.3 367.1c27.3-3.9 51.9-19.4 67.2-42.9L600.2 74.1c12.6-19.5 9.4-45.3-7.6-61.2S549.7-4.4 531.1 9.6L294.4 187.2c-24 18-38.2 46.1-38.4 76.1L371.3 367.1zm-19.6 25.4l-116-104.4C175.9 290.3 128 339.6 128 400c0 3.9 .2 7.8 .6 11.6c1.8 17.5-10.2 36.4-27.8 36.4H96c-17.7 0-32 14.3-32 32s14.3 32 32 32H240c61.9 0 112-50.1 112-112c0-2.5-.1-5-.2-7.5z"/></svg></span>
+                        </button>
+                        <ul id="mdbook-theme-list" class="theme-popup" aria-label="Themes" role="menu">
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-default_theme">Auto</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-light">Light</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-rust">Rust</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-coal">Coal</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-navy">Navy</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-ayu">Ayu</button></li>
+                        </ul>
+                        <button id="mdbook-search-toggle" class="icon-button" type="button" title="Search (`/`)" aria-label="Toggle Searchbar" aria-expanded="false" aria-keyshortcuts="/ s" aria-controls="mdbook-searchbar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M416 208c0 45.9-14.9 88.3-40 122.7L502.6 457.4c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376c-34.4 25.2-76.8 40-122.7 40C93.1 416 0 322.9 0 208S93.1 0 208 0S416 93.1 416 208zM208 352c79.5 0 144-64.5 144-144s-64.5-144-144-144S64 128.5 64 208s64.5 144 144 144z"/></svg></span>
+                        </button>
+                    </div>
+
+                    <h1 class="menu-title">Autoxide documentation v0.0.1</h1>
+
+                    <div class="right-buttons">
+                        <a href="print.html" title="Print this book" aria-label="Print this book">
+                            <span class=fa-svg id="print-button"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M128 0C92.7 0 64 28.7 64 64v96h64V64H354.7L384 93.3V160h64V93.3c0-17-6.7-33.3-18.7-45.3L400 18.7C388 6.7 371.7 0 354.7 0H128zM384 352v32 64H128V384 368 352H384zm64 32h32c17.7 0 32-14.3 32-32V256c0-35.3-28.7-64-64-64H64c-35.3 0-64 28.7-64 64v96c0 17.7 14.3 32 32 32H64v64c0 35.3 28.7 64 64 64H384c35.3 0 64-28.7 64-64V384zm-16-88c-13.3 0-24-10.7-24-24s10.7-24 24-24s24 10.7 24 24s-10.7 24-24 24z"/></svg></span>
+                        </a>
+                        <a href="https://github.com/thuongtamduy/autoxide" title="Git repository" aria-label="Git repository">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 496 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M165.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6zm-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3zm44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9zM244.8 8C106.1 8 0 113.3 0 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C428.2 457.8 496 362.9 496 252 496 113.3 383.5 8 244.8 8zM97.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1zm-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7zm32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1zm-11.4-14.7c-1.6 1-1.6 3.6 0 5.9 1.6 2.3 4.3 3.3 5.6 2.3 1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2z"/></svg></span>
+                        </a>
+
+                    </div>
+                </div>
+
+                <div id="mdbook-search-wrapper" class="hidden">
+                    <form id="mdbook-searchbar-outer" class="searchbar-outer">
+                        <div class="search-wrapper">
+                            <input type="search" id="mdbook-searchbar" name="searchbar" placeholder="Search this book ..." aria-controls="mdbook-searchresults-outer" aria-describedby="searchresults-header">
+                            <div class="spinner-wrapper">
+                                <span class=fa-svg id="fa-spin"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M304 48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zm0 416c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM48 304c26.5 0 48-21.5 48-48s-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48zm464-48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM142.9 437c18.7-18.7 18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zm0-294.2c18.7-18.7 18.7-49.1 0-67.9S93.7 56.2 75 75s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zM369.1 437c18.7 18.7 49.1 18.7 67.9 0s18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9z"/></svg></span>
+                            </div>
+                        </div>
+                    </form>
+                    <div id="mdbook-searchresults-outer" class="searchresults-outer hidden">
+                        <div id="mdbook-searchresults-header" class="searchresults-header"></div>
+                        <ul id="mdbook-searchresults">
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- Apply ARIA attributes after the sidebar and the sidebar toggle button are added to the DOM -->
+                <script>
+                    document.getElementById('mdbook-sidebar-toggle').setAttribute('aria-expanded', sidebar === 'visible');
+                    document.getElementById('mdbook-sidebar').setAttribute('aria-hidden', sidebar !== 'visible');
+                    Array.from(document.querySelectorAll('#mdbook-sidebar a')).forEach(function(link) {
+                        link.setAttribute('tabIndex', sidebar === 'visible' ? 0 : -1);
+                    });
+                </script>
+
+                <div id="mdbook-content" class="content">
+                    <main>
+                        <h1 id="autoxide"><a class="header" href="#autoxide">Autoxide</a></h1>
+<p><strong>English</strong> · <a href="README.vi.html">Tiếng Việt</a></p>
+<p>Autoxide is an open-source backend core written in Rust: the core and a set of foundation
+modules. You write the business modules of your product on top of it. It runs on <strong>both SQLite and
+PostgreSQL</strong> from a single code base, exposes a REST API described by OpenAPI, and is designed
+to be used by AI agents as well as by people.</p>
+<p>It is a foundation for new products. It is not tied to any company or industry:
+the core contains no business concepts — those belong to your modules.</p>
+<p><strong>What you get.</strong> A multi-tenant core (tenants, organisation trees, settings per tenant and per unit),
+accounts and permissions (passwords, two-step sign-in, passkeys, API keys, OpenID Connect, SCIM), a REST
+API with its OpenAPI contract, an MCP endpoint so AI agents work with the same permissions as people, a
+GraphQL view of the same API, and a job queue, events, webhooks, files, mail, security and transactional
+notifications, audit, personal data compliance (consents, data subject requests, breach register), backup and
+restore — plus the official list of Vietnamese administrative units.
+There is no business module (no catalog, orders, posts or payments): the core gives you the contracts
+and the tools to write them (<a href="docs/MODULE_GUIDE.html"><code>docs/MODULE_GUIDE.md</code></a>,
+<a href="docs/guides/writing-a-module.html"><code>docs/guides/writing-a-module.md</code></a>).</p>
+<h2 id="try-it-in-one-command"><a class="header" href="#try-it-in-one-command">Try it in one command</a></h2>
+<p>Just looking around? <code>autoxide demo</code> needs no setup: it creates a folder, a SQLite database, random
+secrets and an administrator, loads the reference data (the Vietnamese administrative units), and prints the administrator’s password on
+screen. The API reference opens at <code>/api/docs</code>. Not for production.</p>
+<pre><code class="language-bash"># With Docker (nothing to install or compile):
+docker run --rm -it -p 127.0.0.1:8080:8080 ghcr.io/thuongtamduy/autoxide:latest demo
+# Or with a downloaded binary (Linux, macOS, Windows: see the release page):
+./autoxide demo
+</code></pre>
+<p>The demo’s data is gone when the container stops (<code>--rm</code>, no volume).
+<a href="docs/GETTING-STARTED.html"><code>docs/GETTING-STARTED.md</code></a> has the binary downloads, how to keep the
+demo data with a volume, your first API requests and the next steps.</p>
+<h2 id="quickstart"><a class="header" href="#quickstart">Quickstart</a></h2>
+<p>One command, nothing to compile: SQLite in a Docker volume, the tables created, a first
+administrator and the reference data loaded. You need
+<a href="https://docs.docker.com/get-docker/">Docker</a> (with Compose) and <code>openssl</code>.</p>
+<pre><code class="language-bash">mkdir autoxide &amp;&amp; cd autoxide
+curl -fsSLO https://raw.githubusercontent.com/thuongtamduy/autoxide/main/deploy/compose.quickstart.yml
+# Two secrets, kept in .env next to it (never commit it)
+printf 'AUTOXIDE_AUTH_TOKEN_SECRET=%s\nAUTOXIDE_SECRET_KEY=%s\n' \
+  "$(openssl rand -base64 48 | tr -d '\n')" "$(openssl rand -base64 48 | tr -d '\n')" &gt; .env
+
+docker compose -f compose.quickstart.yml up -d
+# The administrator's generated password (see below)
+docker compose -f compose.quickstart.yml exec autoxide autoxide initial-password
+</code></pre>
+<p><strong>The first administrator’s password.</strong> On its first start the server creates the administrator
+<code>admin@example.com</code> with a generated password. The password never goes to the log (logs are often
+collected elsewhere): it is written once to the file <code>data/initial-admin-password</code>, which only the
+server’s user can read. Inside the container that is <code>/var/lib/autoxide/data/initial-admin-password</code>,
+in the Docker volume <code>data</code> (named <code>&lt;directory&gt;_data</code> by Compose), so it survives restarts. The
+command above prints its two lines: the email, then the password. The log only says where the file
+is (<code>docker compose -f compose.quickstart.yml logs autoxide | grep "first administrator"</code>). If the command
+says the file “does not exist”, an administrator existed already (the volume was used before), or you set
+<code>AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD</code> yourself. Once you have signed in and changed the password,
+delete the file:
+<code>docker compose -f compose.quickstart.yml exec autoxide autoxide initial-password --remove</code>.</p>
+<p>Then call the API: <a href="http://127.0.0.1:8080/">http://127.0.0.1:8080/</a> answers with the name, version and links (JSON; there is no web page or sign-in form, the core is API-only). Sign in with the request below. The API reference page
+(<code>/api/docs</code>, it loads its script from a CDN) is off in the quickstart: add
+<code>AUTOXIDE_HTTP_API_DOCS=true</code> to <code>.env</code> and run <code>docker compose -f compose.quickstart.yml up -d</code>
+again to turn it on.</p>
+<pre><code class="language-bash">curl -sS http://127.0.0.1:8080/api/v1/auth/login -H 'Content-Type: application/json' \
+  -d '{"email":"admin@example.com","password":"&lt;the password from the file&gt;"}'
+</code></pre>
+<p>The guides in <a href="docs/guides/README.html"><code>docs/guides/</code></a> write the same request shorter with
+<code>--json '…'</code>, which needs curl 7.82 or newer (<code>curl --version</code>); with an older curl, write
+<code>-H 'Content-Type: application/json' -d '…'</code> instead.</p>
+<p>To choose them yourself, add <code>AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL=…</code> and
+<code>AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD=…</code> to <code>.env</code> before the first start. Next: connect an AI agent
+over MCP (<a href="docs/guides/mcp.html#6-from-the-quickstart-to-a-working-agent"><code>docs/guides/mcp.md</code></a>). For
+PostgreSQL, several servers and HTTPS, see
+<a href="docs/DEPLOY.html"><code>docs/DEPLOY.md</code></a>.</p>
+<h3 id="what-the-quickstart-contains"><a class="header" href="#what-the-quickstart-contains">What the quickstart contains</a></h3>
+<p>The released image contains the core and every foundation module (all of <code>modules/</code> except the
+sample <code>notes</code>), and the server runs them all by default — see <a href="docs/MODULES.html"><code>docs/MODULES.md</code></a>
+for the tiers and how to leave one out with <code>AUTOXIDE_MODULES</code>. <code>GET /api/v1/kernel/modules</code> lists
+what runs on your server. Each module answers under <code>/api/v1/&lt;module&gt;</code>.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Area</th><th>Modules</th></tr>
+</thead>
+<tbody>
+<tr><td>Accounts and access</td><td><code>auth</code> (sign-in, roles, API keys, two-step sign-in, passkeys), <code>organizations</code> (organization units, settings), <code>audit</code>, <code>idempotency</code></td></tr>
+<tr><td>Platform</td><td><code>files</code>, <code>mail</code>, <code>notifications</code> (security and transactional messages), <code>webhooks</code>, <code>address</code> (Vietnamese administrative units)</td></tr>
+<tr><td>Compliance</td><td><code>privacy</code> (processing purposes and consent records, data subject requests with legal deadlines, breach register)</td></tr>
+</tbody>
+</table>
+</div>
+<p>Nothing has to be turned on to try them, and a module whose data you never write costs nothing.
+Modules that talk to outside services (SMTP, S3, SMS or push providers) send nothing out until you
+configure them. Listing the modules needs the <code>kernel.modules.read</code> permission (the administrator
+has it).</p>
+<h3 id="changing-a-record-if-match"><a class="header" href="#changing-a-record-if-match">Changing a record: <code>If-Match</code></a></h3>
+<p>Reading one record returns its version in the <code>ETag</code> header. Send it back in <code>If-Match</code> when you
+change the record, so two people never overwrite each other: a stale version gets <code>412</code>, and
+endpoints that require the header answer <code>428</code> without it. (The unit endpoint in the example below takes
+the header as optional; an endpoint that requires it says so in its description.)</p>
+<pre><code class="language-bash"># Read an organization unit and keep its ETag header (a quoted number, such as "1763700000000000")
+curl -sS -i http://127.0.0.1:8080/api/v1/organizations/units/&lt;id&gt; -H 'Authorization: Bearer &lt;access token&gt;'
+# Change it with that ETag
+curl -sS -X PATCH http://127.0.0.1:8080/api/v1/organizations/units/&lt;id&gt; \
+  -H 'Authorization: Bearer &lt;access token&gt;' -H 'If-Match: &lt;the ETag&gt;' \
+  -H 'Content-Type: application/json' -d '{"name":"A new name"}'
+</code></pre>
+<p><a href="docs/guides/errors.html"><code>docs/guides/errors.md</code></a> shows each answer (<code>428</code>, <code>412</code>) as a run
+example.</p>
+<h2 id="try-it-with-docker-no-build"><a class="header" href="#try-it-with-docker-no-build">Try it with Docker (no build)</a></h2>
+<p>The same as the <a href="#quickstart">Quickstart</a>, step by step with plain <code>docker run</code> (works with every
+release): nothing to compile, SQLite inside a Docker volume. You need <a href="https://docs.docker.com/get-docker/">Docker</a> and <code>openssl</code>. The
+image is about 410 MB on disk and the server is ready about a second after it starts.</p>
+<pre><code class="language-bash"># Two secrets, made up here and kept in a file (use the same ones on every start; never commit it)
+printf 'AUTOXIDE_AUTH_TOKEN_SECRET=%s\nAUTOXIDE_SECRET_KEY=%s\n' \
+  "$(openssl rand -base64 48 | tr -d '\n')" "$(openssl rand -base64 48 | tr -d '\n')" &gt; autoxide.env
+chmod 600 autoxide.env
+
+IMAGE=ghcr.io/thuongtamduy/autoxide:latest   # or pin a release from the GitHub Releases page (X.Y.Z)
+RUN="docker run --rm --env-file autoxide.env -v autoxide-data:/var/lib/autoxide/data"
+
+# 1. Create the tables (the server will not start before this, and again after every update)
+$RUN $IMAGE migrate up
+# 2. The first administrator: a strong password is printed once
+$RUN $IMAGE user create --email you@example.com --name "Your Name" --admin
+# 3. Reference data (the administrative units); safe to run again
+$RUN $IMAGE task address.import
+# 4. Start the server (it listens inside the container; this publishes it on this machine only)
+docker run -d --name autoxide --restart unless-stopped --env-file autoxide.env \
+  -v autoxide-data:/var/lib/autoxide/data -p 127.0.0.1:8080:8080 $IMAGE serve
+
+curl http://127.0.0.1:8080/health/ready     # {"data":{"status":"ok"}}
+$RUN $IMAGE doctor                           # what is still missing before going live
+</code></pre>
+<p>Keep <code>-v autoxide-data:/var/lib/autoxide/data</code> on every command: the database, uploaded files
+and mail live in that volume, and without it they vanish with the container. A backup must go
+to a directory you mount, not to a path inside the container (<code>mkdir backups &amp;&amp; sudo chown 10001 backups</code>, then add <code>-v "$PWD/backups:/backups"</code> and run <code>backup /backups/&lt;name&gt;</code>). Sign in as
+shown in the <a href="#quickstart">Quickstart</a> (<code>POST /api/v1/auth/login</code> on <code>http://127.0.0.1:8080</code>). For PostgreSQL,
+a reverse proxy with HTTPS, updates and restore, see <a href="docs/DEPLOY.html"><code>docs/DEPLOY.md</code></a>.</p>
+<p><strong>No Docker?</strong> Build the binary and run it by hand (building from the source: <a href="docs/BUILD-FROM-SOURCE.html"><code>docs/BUILD-FROM-SOURCE.md</code></a>): <a href="docs/DEPLOY.html#b-one-binary-with-sqlite"><code>docs/DEPLOY.md</code>, section B</a>
+(SQLite) or <a href="docs/DEPLOY.html#b-one-binary-with-postgresql-from-scratch">B+</a> (PostgreSQL). The two secrets go in <code>.env</code>,
+<code>autoxide migrate up</code> runs before <code>autoxide serve</code>, and <code>AUTOXIDE_HTTP_ADDRESS</code> changes the address.</p>
+<h2 id="your-own-module"><a class="header" href="#your-own-module">Your own module</a></h2>
+<pre><code class="language-bash">cargo install --git https://github.com/thuongtamduy/autoxide --tag vX.Y.Z autoxide-cli
+cargo autoxide new bookmarks &amp;&amp; cd bookmarks &amp;&amp; ./check.sh
+</code></pre>
+<p>creates the repository of a module — the module, a server that runs it next to the official modules, tests on SQLite
+and PostgreSQL, CI, README and rules for AI agents — and <code>cargo autoxide check</code> checks it against the rules of the core.
+No checkout of Autoxide needed: <a href="docs/GETTING-STARTED.html#3-your-own-module-cargo-autoxide-new"><code>docs/GETTING-STARTED.md</code></a>.</p>
+<h2 id="project-layout"><a class="header" href="#project-layout">Project layout</a></h2>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Path</th><th>What it is</th></tr>
+</thead>
+<tbody>
+<tr><td><code>crates/kernel</code></td><td>The foundation every module builds on. Knows no module.</td></tr>
+<tr><td><code>crates/app</code></td><td>The <code>autoxide</code> binary: the one place where modules are registered.</td></tr>
+<tr><td><code>crates/testkit</code></td><td>Test support: an isolated database per test, on SQLite or PostgreSQL.</td></tr>
+<tr><td><code>modules/&lt;name&gt;</code></td><td>One crate per foundation module, each owning its tables (<code>auth</code>, <code>organizations</code>, <code>address</code>, <code>audit</code>, <code>files</code>, <code>mail</code>, <code>notifications</code>, <code>webhooks</code>, <code>idempotency</code>, <code>privacy</code>), and the sample module <code>notes</code> for module authors.</td></tr>
+<tr><td><code>crates/cli</code></td><td>The <code>cargo autoxide</code> command: create (<code>new</code>) and check (<code>check</code>) a module in a repository of your own.</td></tr>
+<tr><td><code>xtask</code></td><td>Developer tooling: <code>cargo xtask check</code> enforces the workspace boundaries.</td></tr>
+<tr><td><code>gate.sh</code></td><td>The quality gate. A change is done only when this is green.</td></tr>
+</tbody>
+</table>
+</div>
+<p>Modules own their tables, talk to each other only through published traits, and
+never share foreign keys. These rules are checked automatically by the gate.</p>
+<h2 id="documentation"><a class="header" href="#documentation">Documentation</a></h2>
+<ul>
+<li><a href="docs/GETTING-STARTED.html"><code>docs/GETTING-STARTED.md</code></a> — the demo, your first requests, CORS</li>
+<li><a href="docs/BUILD-FROM-SOURCE.html"><code>docs/BUILD-FROM-SOURCE.md</code></a> — building from the source, configuration, tests</li>
+<li><a href="docs/FEATURES.html"><code>docs/FEATURES.md</code></a> — what the core contains: accounts, sessions, files, mail, webhooks, the feature list</li>
+<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.1/docs/STACK.md"><code>docs/STACK.md</code></a> — which libraries are used and why</li>
+<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.1/docs/DECISIONS.md"><code>docs/DECISIONS.md</code></a> — the decisions in force, by topic (no history; git keeps it)</li>
+<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.1/CLAUDE.md"><code>CLAUDE.md</code></a> — the rules for contributors, human or AI agent</li>
+<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.1/CHANGELOG.md"><code>CHANGELOG.md</code></a> — what changed in each release; released Docker images
+are at <code>ghcr.io/thuongtamduy/autoxide</code></li>
+<li><a href="docs/COMPATIBILITY.html"><code>docs/COMPATIBILITY.md</code></a> — what stays stable from the first stable major version (API, error codes,
+settings, migrations, the Rust API for modules) and what may change</li>
+<li><a href="docs/guides/README.html"><code>docs/guides/</code></a> — task-by-task guides to the API, with <code>curl</code> and
+TypeScript examples that run as tests: a web or mobile app, signing in, API keys, retries,
+pagination, errors, connecting an AI agent over MCP, querying with GraphQL</li>
+<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.1/sdk/typescript/README.md"><code>sdk/typescript/</code></a> — a typed TypeScript client generated from
+<code>docs/openapi.json</code> (building a web app with it: <a href="docs/guides/web-app.html"><code>docs/guides/web-app.md</code></a>); <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.1/docs/mcp-tools.json"><code>docs/mcp-tools.json</code></a> — the contract of every MCP tool; <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.1/docs/schema.graphql"><code>docs/schema.graphql</code></a> — the GraphQL schema projected from <code>docs/openapi.json</code></li>
+<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.1/sdk/python/README.md"><code>sdk/python/</code></a> — a typed Python client (standard library only) generated from
+<code>docs/openapi.json</code>: one method per operation</li>
+<li><a href="docs/DEPLOY.html"><code>docs/DEPLOY.md</code></a> — installing and deploying: Docker Compose with
+PostgreSQL or one binary with SQLite, reverse proxy, updates, backups</li>
+<li><a href="docs/MODULES.html"><code>docs/MODULES.md</code></a> — the modules shipped with the core, their tiers, and how to choose
+which run (<code>AUTOXIDE_MODULES</code>)</li>
+<li><a href="docs/ADDRESS.html"><code>docs/ADDRESS.md</code></a> — administrative units and addresses: reading the list,
+importing the official list</li>
+<li><a href="docs/AUDIT.html"><code>docs/AUDIT.md</code></a> — the audit log: filters, who sees what, export, tamper checks,
+redaction and retention</li>
+<li><a href="docs/PRIVACY.html"><code>docs/PRIVACY.md</code></a> — personal data compliance: purposes and consents, data subject
+requests and their legal deadlines, the breach register</li>
+<li><a href="docs/NOTIFICATIONS.html"><code>docs/NOTIFICATIONS.md</code></a> — notifications: security and transactional kinds,
+channels, inbox and preferences, declaring a kind in a module</li>
+<li><a href="docs/ACCESS.html"><code>docs/ACCESS.md</code></a> — access control: permissions, roles, API keys and agents, step-up,
+support access and view-as for platform staff, and how a module declares its permissions</li>
+<li><a href="docs/MODULE_GUIDE.html"><code>docs/MODULE_GUIDE.md</code></a> — how to write the business modules of your product,
+starting from the sample module <a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.1/modules/notes"><code>modules/notes</code></a> (not registered by default)</li>
+</ul>
+<p>Three documents that steer the project — <code>docs/STACK.md</code>, <code>docs/DECISIONS.md</code> and <code>CLAUDE.md</code> — are written in
+Vietnamese, with technical terms kept in English; <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.1/AGENTS.md"><code>AGENTS.md</code></a> is a short English summary of the rules.
+User-facing documentation (this README, the installation and usage guides, API descriptions) is written in English
+with a Vietnamese translation alongside.</p>
+<h2 id="contributing"><a class="header" href="#contributing">Contributing</a></h2>
+<p>While you work, <code>./gate.sh --quick</code> checks a change to one module in under a minute: it runs the tests of
+the crates you changed (and of the crates that depend on them) on SQLite only. Before a
+change is merged, run the full <code>./gate.sh</code>; a change is accepted only when the full gate is
+green on both SQLite and PostgreSQL. Never commit secrets — only <code>.env.example</code>
+belongs in Git, never <code>.env</code>. <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.1/.github/CONTRIBUTING.md"><code>.github/CONTRIBUTING.md</code></a> explains how to set up
+your machine, the rules that matter most and how to send a change.</p>
+<p>Every commit carries a <code>Signed-off-by</code> line (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.1/docs/DCO">DCO</a>, <code>git commit -s</code>). Questions: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.1/.github/SUPPORT.md"><code>.github/SUPPORT.md</code></a>. How
+decisions are made and how to propose a change: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.1/.github/GOVERNANCE.md"><code>.github/GOVERNANCE.md</code></a>. Building and listing your own module:
+<a href="docs/MODULE_ECOSYSTEM.html"><code>docs/MODULE_ECOSYSTEM.md</code></a>. Using the name: <a href="docs/TRADEMARK.html"><code>docs/TRADEMARK.md</code></a>.</p>
+<h2 id="security"><a class="header" href="#security">Security</a></h2>
+<p>Found a vulnerability? Please do not open a public issue: report it privately as
+described in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.1/.github/SECURITY.md"><code>.github/SECURITY.md</code></a>, which also lists the versions that receive
+security fixes. <a href="docs/THREAT_MODEL.html"><code>docs/THREAT_MODEL.md</code></a> describes the trust boundaries of the core,
+the controls at each one and what is still open.</p>
+<h2 id="license"><a class="header" href="#license">License</a></h2>
+<p>Licensed under either of</p>
+<ul>
+<li>Apache License, Version 2.0 (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.1/LICENSE-APACHE">LICENSE-APACHE</a>)</li>
+<li>MIT license (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.1/LICENSE-MIT">LICENSE-MIT</a>)</li>
+</ul>
+<p>at your option.</p>
+<p>Unless you explicitly state otherwise, any contribution intentionally submitted
+for inclusion in this project by you, as defined in the Apache-2.0 license, shall
+be dual licensed as above, without any additional terms or conditions.</p>
+
+                    </main>
+
+                    <nav class="nav-wrapper" aria-label="Page navigation">
+                        <!-- Mobile navigation buttons -->
+
+                            <a rel="next prefetch" href="docs/ACCESS.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                            </a>
+
+                        <div style="clear: both"></div>
+                    </nav>
+                </div>
+            </div>
+
+            <nav class="nav-wide-wrapper" aria-label="Page navigation">
+
+                    <a rel="next prefetch" href="docs/ACCESS.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                    </a>
+            </nav>
+
+        </div>
+
+        <template id=fa-eye><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M288 32c-80.8 0-145.5 36.8-192.6 80.6C48.6 156 17.3 208 2.5 243.7c-3.3 7.9-3.3 16.7 0 24.6C17.3 304 48.6 356 95.4 399.4C142.5 443.2 207.2 480 288 480s145.5-36.8 192.6-80.6c46.8-43.5 78.1-95.4 93-131.1c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C433.5 68.8 368.8 32 288 32zM432 256c0 79.5-64.5 144-144 144s-144-64.5-144-144s64.5-144 144-144s144 64.5 144 144zM288 192c0 35.3-28.7 64-64 64c-11.5 0-22.3-3-31.6-8.4c-.2 2.8-.4 5.5-.4 8.4c0 53 43 96 96 96s96-43 96-96s-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6z"/></svg></span></template>
+        <template id=fa-eye-slash><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M38.8 5.1C28.4-3.1 13.3-1.2 5.1 9.2S-1.2 34.7 9.2 42.9l592 464c10.4 8.2 25.5 6.3 33.7-4.1s6.3-25.5-4.1-33.7L525.6 386.7c39.6-40.6 66.4-86.1 79.9-118.4c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C465.5 68.8 400.8 32 320 32c-68.2 0-125 26.3-169.3 60.8L38.8 5.1zM223.1 149.5C248.6 126.2 282.7 112 320 112c79.5 0 144 64.5 144 144c0 24.9-6.3 48.3-17.4 68.7L408 294.5c5.2-11.8 8-24.8 8-38.5c0-53-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6c0 10.2-2.4 19.8-6.6 28.3l-90.3-70.8zm223.1 298L373 389.9c-16.4 6.5-34.3 10.1-53 10.1c-79.5 0-144-64.5-144-144c0-6.9 .5-13.6 1.4-20.2L83.1 161.5C60.3 191.2 44 220.8 34.5 243.7c-3.3 7.9-3.3 16.7 0 24.6c14.9 35.7 46.2 87.7 93 131.1C174.5 443.2 239.2 480 320 480c47.8 0 89.9-12.9 126.2-32.5z"/></svg></span></template>
+        <template id=fa-copy><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M502.6 70.63l-61.25-61.25C435.4 3.371 427.2 0 418.7 0H255.1c-35.35 0-64 28.66-64 64l.0195 256C192 355.4 220.7 384 256 384h192c35.2 0 64-28.8 64-64V93.25C512 84.77 508.6 76.63 502.6 70.63zM464 320c0 8.836-7.164 16-16 16H255.1c-8.838 0-16-7.164-16-16L239.1 64.13c0-8.836 7.164-16 16-16h128L384 96c0 17.67 14.33 32 32 32h47.1V320zM272 448c0 8.836-7.164 16-16 16H63.1c-8.838 0-16-7.164-16-16L47.98 192.1c0-8.836 7.164-16 16-16H160V128H63.99c-35.35 0-64 28.65-64 64l.0098 256C.002 483.3 28.66 512 64 512h192c35.2 0 64-28.8 64-64v-32h-47.1L272 448z"/></svg></span></template>
+        <template id=fa-play><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M73 39c-14.8-9.1-33.4-9.4-48.5-.9S0 62.6 0 80V432c0 17.4 9.4 33.4 24.5 41.9s33.7 8.1 48.5-.9L361 297c14.3-8.7 23-24.2 23-41s-8.7-32.2-23-41L73 39z"/></svg></span></template>
+        <template id=fa-clock-rotate-left><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M75 75L41 41C25.9 25.9 0 36.6 0 57.9V168c0 13.3 10.7 24 24 24H134.1c21.4 0 32.1-25.9 17-41l-30.8-30.8C155 85.5 203 64 256 64c106 0 192 86 192 192s-86 192-192 192c-40.8 0-78.6-12.7-109.7-34.4c-14.5-10.1-34.4-6.6-44.6 7.9s-6.6 34.4 7.9 44.6C151.2 495 201.7 512 256 512c141.4 0 256-114.6 256-256S397.4 0 256 0C185.3 0 121.3 28.7 75 75zm181 53c-13.3 0-24 10.7-24 24V256c0 6.4 2.5 12.5 7 17l72 72c9.4 9.4 24.6 9.4 33.9 0s9.4-24.6 0-33.9l-65-65V152c0-13.3-10.7-24-24-24z"/></svg></span></template>
+
+
+
+        <script>
+            window.playground_copyable = true;
+        </script>
+
+
+        <script src="elasticlunr-ef4e11c1.min.js"></script>
+        <script src="mark-09e88c2c.min.js"></script>
+        <script src="searcher-09f2665d.js"></script>
+
+        <script src="clipboard-1626706a.min.js"></script>
+        <script src="highlight-abc7f01d.js"></script>
+        <script src="book-609e4cb8.js"></script>
+
+        <!-- Custom JS scripts -->
+        <script src="version-switcher-8d728334.js"></script>
+
+
+
+    </div>
+    </body>
+</html>

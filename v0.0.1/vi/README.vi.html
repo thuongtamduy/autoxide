@@ -1,0 +1,453 @@
+<!DOCTYPE HTML>
+<html lang="vi" class="light sidebar-visible" dir="ltr">
+    <head>
+        <!-- Book generated using mdBook -->
+        <meta charset="UTF-8">
+        <title>Autoxide - Tài liệu Autoxide v0.0.1</title>
+
+
+        <!-- Custom HTML head -->
+
+        <meta name="description" content="">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="theme-color" content="#ffffff">
+
+        <link rel="icon" href="favicon-de23e50b.svg">
+        <link rel="shortcut icon" href="favicon-8114d1fc.png">
+        <link rel="stylesheet" href="css/variables-8adf115d.css">
+        <link rel="stylesheet" href="css/general-e96d0476.css">
+        <link rel="stylesheet" href="css/chrome-d279d366.css">
+        <link rel="stylesheet" href="css/print-9e4910d8.css" media="print">
+
+        <!-- Fonts -->
+        <link rel="stylesheet" href="fonts/fonts-9644e21d.css">
+
+        <!-- Highlight.js Stylesheets -->
+        <link rel="stylesheet" id="mdbook-highlight-css" href="highlight-493f70e1.css">
+        <link rel="stylesheet" id="mdbook-tomorrow-night-css" href="tomorrow-night-4c0ae647.css">
+        <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="ayu-highlight-3fdfc3ac.css">
+
+        <!-- Custom theme stylesheets -->
+
+
+        <!-- Provide site root and default themes to javascript -->
+        <script>
+            const path_to_root = "";
+            const default_light_theme = "light";
+            const default_dark_theme = "navy";
+            window.path_to_searchindex_js = "searchindex-be074a73.js";
+        </script>
+        <!-- Start loading toc.js asap -->
+        <script src="toc-27c2bf2e.js"></script>
+    </head>
+    <body>
+    <div id="mdbook-help-container">
+        <div id="mdbook-help-popup">
+            <h2 class="mdbook-help-title">Keyboard shortcuts</h2>
+            <div>
+                <p>Press <kbd>←</kbd> or <kbd>→</kbd> to navigate between chapters</p>
+                <p>Press <kbd>S</kbd> or <kbd>/</kbd> to search in the book</p>
+                <p>Press <kbd>?</kbd> to show this help</p>
+                <p>Press <kbd>Esc</kbd> to hide this help</p>
+            </div>
+        </div>
+    </div>
+    <div id="mdbook-body-container">
+        <!-- Work around some values being stored in localStorage wrapped in quotes -->
+        <script>
+            try {
+                let theme = localStorage.getItem('mdbook-theme');
+                let sidebar = localStorage.getItem('mdbook-sidebar');
+
+                if (theme.startsWith('"') && theme.endsWith('"')) {
+                    localStorage.setItem('mdbook-theme', theme.slice(1, theme.length - 1));
+                }
+
+                if (sidebar.startsWith('"') && sidebar.endsWith('"')) {
+                    localStorage.setItem('mdbook-sidebar', sidebar.slice(1, sidebar.length - 1));
+                }
+            } catch (e) { }
+        </script>
+
+        <!-- Set the theme before any content is loaded, prevents flash -->
+        <script>
+            const default_theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? default_dark_theme : default_light_theme;
+            let theme;
+            try { theme = localStorage.getItem('mdbook-theme'); } catch(e) { }
+            if (theme === null || theme === undefined) { theme = default_theme; }
+            const html = document.documentElement;
+            html.classList.remove('light')
+            html.classList.add(theme);
+            html.classList.add("js");
+        </script>
+
+        <input type="checkbox" id="mdbook-sidebar-toggle-anchor" class="hidden">
+
+        <!-- Hide / unhide sidebar before it is displayed -->
+        <script>
+            let sidebar = null;
+            const sidebar_toggle = document.getElementById("mdbook-sidebar-toggle-anchor");
+            if (document.body.clientWidth >= 1080) {
+                try { sidebar = localStorage.getItem('mdbook-sidebar'); } catch(e) { }
+                sidebar = sidebar || 'visible';
+            } else {
+                sidebar = 'hidden';
+                sidebar_toggle.checked = false;
+            }
+            if (sidebar === 'visible') {
+                sidebar_toggle.checked = true;
+            } else {
+                html.classList.remove('sidebar-visible');
+            }
+        </script>
+
+        <nav id="mdbook-sidebar" class="sidebar" aria-label="Table of contents">
+            <!-- populated by js -->
+            <mdbook-sidebar-scrollbox class="sidebar-scrollbox"></mdbook-sidebar-scrollbox>
+            <noscript>
+                <iframe class="sidebar-iframe-outer" src="toc.html"></iframe>
+            </noscript>
+            <div id="mdbook-sidebar-resize-handle" class="sidebar-resize-handle">
+                <div class="sidebar-resize-indicator"></div>
+            </div>
+        </nav>
+
+        <div id="mdbook-page-wrapper" class="page-wrapper">
+
+            <div class="page">
+                <div id="mdbook-menu-bar-hover-placeholder"></div>
+                <div id="mdbook-menu-bar" class="menu-bar sticky">
+                    <div class="left-buttons">
+                        <label id="mdbook-sidebar-toggle" class="icon-button" for="mdbook-sidebar-toggle-anchor" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M0 96C0 78.3 14.3 64 32 64H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32H32c-17.7 0-32-14.3-32-32s14.3-32 32-32H416c17.7 0 32 14.3 32 32z"/></svg></span>
+                        </label>
+                        <button id="mdbook-theme-toggle" class="icon-button" type="button" title="Change theme" aria-label="Change theme" aria-haspopup="true" aria-expanded="false" aria-controls="mdbook-theme-list">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M371.3 367.1c27.3-3.9 51.9-19.4 67.2-42.9L600.2 74.1c12.6-19.5 9.4-45.3-7.6-61.2S549.7-4.4 531.1 9.6L294.4 187.2c-24 18-38.2 46.1-38.4 76.1L371.3 367.1zm-19.6 25.4l-116-104.4C175.9 290.3 128 339.6 128 400c0 3.9 .2 7.8 .6 11.6c1.8 17.5-10.2 36.4-27.8 36.4H96c-17.7 0-32 14.3-32 32s14.3 32 32 32H240c61.9 0 112-50.1 112-112c0-2.5-.1-5-.2-7.5z"/></svg></span>
+                        </button>
+                        <ul id="mdbook-theme-list" class="theme-popup" aria-label="Themes" role="menu">
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-default_theme">Auto</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-light">Light</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-rust">Rust</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-coal">Coal</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-navy">Navy</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-ayu">Ayu</button></li>
+                        </ul>
+                        <button id="mdbook-search-toggle" class="icon-button" type="button" title="Search (`/`)" aria-label="Toggle Searchbar" aria-expanded="false" aria-keyshortcuts="/ s" aria-controls="mdbook-searchbar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M416 208c0 45.9-14.9 88.3-40 122.7L502.6 457.4c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376c-34.4 25.2-76.8 40-122.7 40C93.1 416 0 322.9 0 208S93.1 0 208 0S416 93.1 416 208zM208 352c79.5 0 144-64.5 144-144s-64.5-144-144-144S64 128.5 64 208s64.5 144 144 144z"/></svg></span>
+                        </button>
+                    </div>
+
+                    <h1 class="menu-title">Tài liệu Autoxide v0.0.1</h1>
+
+                    <div class="right-buttons">
+                        <a href="print.html" title="Print this book" aria-label="Print this book">
+                            <span class=fa-svg id="print-button"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M128 0C92.7 0 64 28.7 64 64v96h64V64H354.7L384 93.3V160h64V93.3c0-17-6.7-33.3-18.7-45.3L400 18.7C388 6.7 371.7 0 354.7 0H128zM384 352v32 64H128V384 368 352H384zm64 32h32c17.7 0 32-14.3 32-32V256c0-35.3-28.7-64-64-64H64c-35.3 0-64 28.7-64 64v96c0 17.7 14.3 32 32 32H64v64c0 35.3 28.7 64 64 64H384c35.3 0 64-28.7 64-64V384zm-16-88c-13.3 0-24-10.7-24-24s10.7-24 24-24s24 10.7 24 24s-10.7 24-24 24z"/></svg></span>
+                        </a>
+                        <a href="https://github.com/thuongtamduy/autoxide" title="Git repository" aria-label="Git repository">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 496 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M165.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6zm-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3zm44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9zM244.8 8C106.1 8 0 113.3 0 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C428.2 457.8 496 362.9 496 252 496 113.3 383.5 8 244.8 8zM97.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1zm-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7zm32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1zm-11.4-14.7c-1.6 1-1.6 3.6 0 5.9 1.6 2.3 4.3 3.3 5.6 2.3 1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2z"/></svg></span>
+                        </a>
+
+                    </div>
+                </div>
+
+                <div id="mdbook-search-wrapper" class="hidden">
+                    <form id="mdbook-searchbar-outer" class="searchbar-outer">
+                        <div class="search-wrapper">
+                            <input type="search" id="mdbook-searchbar" name="searchbar" placeholder="Search this book ..." aria-controls="mdbook-searchresults-outer" aria-describedby="searchresults-header">
+                            <div class="spinner-wrapper">
+                                <span class=fa-svg id="fa-spin"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M304 48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zm0 416c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM48 304c26.5 0 48-21.5 48-48s-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48zm464-48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM142.9 437c18.7-18.7 18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zm0-294.2c18.7-18.7 18.7-49.1 0-67.9S93.7 56.2 75 75s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zM369.1 437c18.7 18.7 49.1 18.7 67.9 0s18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9z"/></svg></span>
+                            </div>
+                        </div>
+                    </form>
+                    <div id="mdbook-searchresults-outer" class="searchresults-outer hidden">
+                        <div id="mdbook-searchresults-header" class="searchresults-header"></div>
+                        <ul id="mdbook-searchresults">
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- Apply ARIA attributes after the sidebar and the sidebar toggle button are added to the DOM -->
+                <script>
+                    document.getElementById('mdbook-sidebar-toggle').setAttribute('aria-expanded', sidebar === 'visible');
+                    document.getElementById('mdbook-sidebar').setAttribute('aria-hidden', sidebar !== 'visible');
+                    Array.from(document.querySelectorAll('#mdbook-sidebar a')).forEach(function(link) {
+                        link.setAttribute('tabIndex', sidebar === 'visible' ? 0 : -1);
+                    });
+                </script>
+
+                <div id="mdbook-content" class="content">
+                    <main>
+                        <h1 id="autoxide"><a class="header" href="#autoxide">Autoxide</a></h1>
+<p><a href="README.html">English</a> · <strong>Tiếng Việt</strong></p>
+<p>Autoxide là một lõi backend mã nguồn mở viết bằng Rust: core và một bộ module nền. Bạn viết
+module nghiệp vụ của sản phẩm mình lên trên. Một bộ code chạy được trên <strong>cả SQLite và
+PostgreSQL</strong>, có REST API mô tả bằng OpenAPI, và được thiết kế để AI agent dùng
+được như con người.</p>
+<p>Autoxide là nền cho sản phẩm mới. Nó không gắn với một công ty hay một ngành nào:
+core không chứa khái niệm nghiệp vụ — những thứ đó thuộc về module của bạn.</p>
+<p><strong>Có gì.</strong> Một core đa khách (khách, cây tổ chức, cài đặt theo khách và theo đơn vị), tài khoản và phân quyền
+(mật khẩu, đăng nhập hai bước, passkey, API key, OpenID Connect, SCIM), REST API kèm hợp đồng OpenAPI, endpoint
+MCP để AI agent làm việc với cùng permission như con người, GraphQL chiếu từ cùng API, cùng job queue, event,
+webhook, lưu file, mail, thông báo bảo mật và giao dịch, audit, tuân thủ dữ liệu cá nhân (đồng ý,
+yêu cầu của chủ thể dữ liệu, sổ sự cố), backup và restore — thêm danh mục đơn vị hành
+chính Việt Nam chính thức. Không có module nghiệp vụ nào (không danh mục sản phẩm, đơn hàng, bài viết hay thanh
+toán): core cho bạn hợp đồng và công cụ để tự viết chúng (<a href="docs/MODULE_GUIDE.vi.html"><code>docs/MODULE_GUIDE.vi.md</code></a>,
+<a href="docs/guides/writing-a-module.vi.html"><code>docs/guides/writing-a-module.vi.md</code></a>).</p>
+<h2 id="chạy-thử-bằng-một-lệnh"><a class="header" href="#chạy-thử-bằng-một-lệnh">Chạy thử bằng một lệnh</a></h2>
+<p>Chỉ muốn xem thử? <code>autoxide demo</code> không cần cài đặt gì: tự tạo một thư mục, database SQLite, secret ngẫu
+nhiên và một quản trị viên, nạp dữ liệu tham chiếu (đơn vị hành chính Việt Nam), rồi in mật khẩu quản trị ra màn hình. Trang xem API mở
+ở <code>/api/docs</code>. Không dùng cho production.</p>
+<pre><code class="language-bash"># Bằng Docker (không phải cài hay biên dịch gì):
+docker run --rm -it -p 127.0.0.1:8080:8080 ghcr.io/thuongtamduy/autoxide:latest demo
+# Hoặc bằng binary tải về (Linux, macOS, Windows: xem trang phát hành):
+./autoxide demo
+</code></pre>
+<p>Dữ liệu demo mất khi container dừng (<code>--rm</code>, không có volume).
+<a href="docs/GETTING-STARTED.vi.html"><code>docs/GETTING-STARTED.vi.md</code></a> có đường tải binary, cách giữ dữ liệu demo
+bằng volume, các request API đầu tiên và các bước tiếp theo.</p>
+<h2 id="chạy-nhanh"><a class="header" href="#chạy-nhanh">Chạy nhanh</a></h2>
+<p>Một lệnh, không phải biên dịch gì: SQLite trong một Docker volume, bảng được tạo, có quản trị viên
+đầu tiên và dữ liệu tham chiếu đã nạp. Bạn cần <a href="https://docs.docker.com/get-docker/">Docker</a> (kèm
+Compose) và <code>openssl</code>.</p>
+<pre><code class="language-bash">mkdir autoxide &amp;&amp; cd autoxide
+curl -fsSLO https://raw.githubusercontent.com/thuongtamduy/autoxide/main/deploy/compose.quickstart.yml
+# Hai secret, giữ trong .env cạnh file đó (không commit)
+printf 'AUTOXIDE_AUTH_TOKEN_SECRET=%s\nAUTOXIDE_SECRET_KEY=%s\n' \
+  "$(openssl rand -base64 48 | tr -d '\n')" "$(openssl rand -base64 48 | tr -d '\n')" &gt; .env
+
+docker compose -f compose.quickstart.yml up -d
+# Mật khẩu tự sinh của quản trị viên (xem bên dưới)
+docker compose -f compose.quickstart.yml exec autoxide autoxide initial-password
+</code></pre>
+<p><strong>Mật khẩu của quản trị viên đầu tiên.</strong> Lần chạy đầu, máy chủ tạo quản trị viên <code>admin@example.com</code>
+với một mật khẩu tự sinh. Mật khẩu không bao giờ vào log (log hay được gom về hệ thống khác): nó được
+ghi một lần vào file <code>data/initial-admin-password</code>, chỉ người dùng của máy chủ đọc được. Trong container
+đó là <code>/var/lib/autoxide/data/initial-admin-password</code>, nằm trong Docker volume <code>data</code> (Compose đặt tên
+<code>&lt;thư mục&gt;_data</code>), nên còn nguyên qua các lần khởi động lại. Lệnh trên in hai dòng của nó: email, rồi
+mật khẩu. Log chỉ nói file ở đâu (<code>docker compose -f compose.quickstart.yml logs autoxide | grep "first administrator"</code>). Nếu lệnh báo file “does not exist” thì quản trị viên đã có từ trước (volume đã dùng rồi),
+hoặc bạn đã tự đặt <code>AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD</code>. Đăng nhập và đổi mật khẩu xong thì xoá file:
+<code>docker compose -f compose.quickstart.yml exec autoxide autoxide initial-password --remove</code>.</p>
+<p>Rồi gọi API: <a href="http://127.0.0.1:8080/">http://127.0.0.1:8080/</a> trả về tên, phiên bản và các đường dẫn (JSON; không có trang web hay form đăng nhập, core chỉ có API). Đăng nhập bằng request bên dưới. Trang xem API
+(<code>/api/docs</code>, nạp script từ CDN) tắt trong bản chạy nhanh: thêm <code>AUTOXIDE_HTTP_API_DOCS=true</code> vào <code>.env</code>
+rồi chạy lại <code>docker compose -f compose.quickstart.yml up -d</code> để bật.</p>
+<pre><code class="language-bash">curl -sS http://127.0.0.1:8080/api/v1/auth/login -H 'Content-Type: application/json' \
+  -d '{"email":"admin@example.com","password":"&lt;mật khẩu trong file&gt;"}'
+</code></pre>
+<p>Các hướng dẫn trong <a href="docs/guides/README.vi.html"><code>docs/guides/</code></a> viết request này gọn hơn bằng
+<code>--json '…'</code>, cần curl 7.82 trở lên (<code>curl --version</code>); curl cũ hơn thì viết
+<code>-H 'Content-Type: application/json' -d '…'</code> thay vào.</p>
+<p>Muốn tự chọn thì thêm <code>AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL=…</code> và <code>AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD=…</code>
+vào <code>.env</code> trước lần chạy đầu. Tiếp theo: nối một AI agent qua MCP
+(<a href="docs/guides/mcp.vi.html#6-từ-chạy-nhanh-tới-một-agent-làm-việc-thật"><code>docs/guides/mcp.vi.md</code></a>). Với
+PostgreSQL, nhiều máy chủ và HTTPS, xem
+<a href="docs/DEPLOY.vi.html"><code>docs/DEPLOY.vi.md</code></a>.</p>
+<h3 id="bản-chạy-nhanh-có-những-gì"><a class="header" href="#bản-chạy-nhanh-có-những-gì">Bản chạy nhanh có những gì</a></h3>
+<p>Image phát hành chứa core và mọi module nền (mọi thư mục trong <code>modules/</code> trừ module mẫu <code>notes</code>), và
+máy chủ mặc định chạy hết — xem <a href="docs/MODULES.vi.html"><code>docs/MODULES.vi.md</code></a> về các hạng và cách bỏ một module
+bằng <code>AUTOXIDE_MODULES</code>. <code>GET /api/v1/kernel/modules</code> liệt kê module đang chạy trên máy chủ của bạn. Mỗi module
+trả lời dưới <code>/api/v1/&lt;module&gt;</code>.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Mảng</th><th>Module</th></tr>
+</thead>
+<tbody>
+<tr><td>Tài khoản và quyền</td><td><code>auth</code> (đăng nhập, role, API key, xác thực hai bước, passkey), <code>organizations</code> (đơn vị tổ chức, cài đặt), <code>audit</code>, <code>idempotency</code></td></tr>
+<tr><td>Nền tảng</td><td><code>files</code>, <code>mail</code>, <code>notifications</code> (tin bảo mật và giao dịch), <code>webhooks</code>, <code>address</code> (đơn vị hành chính Việt Nam)</td></tr>
+<tr><td>Tuân thủ</td><td><code>privacy</code> (mục đích xử lý và sổ đồng ý, yêu cầu của chủ thể dữ liệu với thời hạn luật định, sổ sự cố lộ lọt)</td></tr>
+</tbody>
+</table>
+</div>
+<p>Không phải bật gì để thử, và module bạn không ghi dữ liệu thì không tốn gì. Module nói chuyện với dịch vụ
+bên ngoài (SMTP, S3, nhà cung cấp SMS hay push) không gửi gì ra ngoài cho tới khi bạn cấu hình. Xem danh
+sách module cần permission <code>kernel.modules.read</code> (quản trị viên có sẵn).</p>
+<h3 id="sửa-một-bản-ghi-if-match"><a class="header" href="#sửa-một-bản-ghi-if-match">Sửa một bản ghi: <code>If-Match</code></a></h3>
+<p>Đọc một bản ghi trả phiên bản của nó trong header <code>ETag</code>. Gửi lại giá trị đó trong <code>If-Match</code> khi sửa
+bản ghi, để hai người không ghi đè lên nhau: phiên bản cũ nhận <code>412</code>, và endpoint bắt buộc header này
+trả <code>428</code> khi thiếu. (Endpoint sửa đơn vị trong ví dụ dưới coi header này là tuỳ chọn; endpoint nào bắt buộc
+thì mô tả của nó nói rõ.)</p>
+<pre><code class="language-bash"># Đọc một đơn vị tổ chức và giữ header ETag (một số trong ngoặc kép, như "1763700000000000")
+curl -sS -i http://127.0.0.1:8080/api/v1/organizations/units/&lt;id&gt; -H 'Authorization: Bearer &lt;access token&gt;'
+# Sửa nó kèm ETag đó
+curl -sS -X PATCH http://127.0.0.1:8080/api/v1/organizations/units/&lt;id&gt; \
+  -H 'Authorization: Bearer &lt;access token&gt;' -H 'If-Match: &lt;the ETag&gt;' \
+  -H 'Content-Type: application/json' -d '{"name":"A new name"}'
+</code></pre>
+<p><a href="docs/guides/errors.vi.html"><code>docs/guides/errors.vi.md</code></a> cho thấy từng câu trả lời (<code>428</code>, <code>412</code>)
+bằng ví dụ chạy thật.</p>
+<h2 id="chạy-thử-bằng-docker-không-cần-build"><a class="header" href="#chạy-thử-bằng-docker-không-cần-build">Chạy thử bằng Docker (không cần build)</a></h2>
+<p>Như mục <a href="#chạy-nhanh">Chạy nhanh</a>, làm từng bước bằng <code>docker run</code> (dùng được với mọi bản phát
+hành): không phải biên dịch gì, SQLite nằm trong một Docker volume. Bạn cần <a href="https://docs.docker.com/get-docker/">Docker</a> và <code>openssl</code>.
+Image nặng khoảng 410 MB trên đĩa, máy chủ sẵn sàng khoảng một giây sau khi khởi động.</p>
+<pre><code class="language-bash"># Hai secret, tự sinh ở đây và giữ trong một file (dùng đúng giá trị này ở mọi lần chạy; không commit)
+printf 'AUTOXIDE_AUTH_TOKEN_SECRET=%s\nAUTOXIDE_SECRET_KEY=%s\n' \
+  "$(openssl rand -base64 48 | tr -d '\n')" "$(openssl rand -base64 48 | tr -d '\n')" &gt; autoxide.env
+chmod 600 autoxide.env
+
+IMAGE=ghcr.io/thuongtamduy/autoxide:latest   # hay ghim một bản ở trang GitHub Releases (X.Y.Z)
+RUN="docker run --rm --env-file autoxide.env -v autoxide-data:/var/lib/autoxide/data"
+
+# 1. Tạo bảng (máy chủ không khởi động được nếu chưa làm bước này; làm lại sau mỗi lần cập nhật)
+$RUN $IMAGE migrate up
+# 2. Quản trị viên đầu tiên: mật khẩu mạnh được in ra một lần
+$RUN $IMAGE user create --email you@example.com --name "Your Name" --admin
+# 3. Dữ liệu tham chiếu (đơn vị hành chính); chạy lại lần nữa vẫn an toàn
+$RUN $IMAGE task address.import
+# 4. Chạy máy chủ (nó lắng nghe bên trong container; lệnh này mở ra chỉ trên máy này)
+docker run -d --name autoxide --restart unless-stopped --env-file autoxide.env \
+  -v autoxide-data:/var/lib/autoxide/data -p 127.0.0.1:8080:8080 $IMAGE serve
+
+curl http://127.0.0.1:8080/health/ready     # {"data":{"status":"ok"}}
+$RUN $IMAGE doctor                           # còn thiếu gì trước khi đưa lên thật
+</code></pre>
+<p>Giữ <code>-v autoxide-data:/var/lib/autoxide/data</code> ở mọi lệnh: database, file tải lên và mail nằm
+trong volume đó, thiếu nó thì mất cùng container. Bản backup phải ghi vào một thư mục bạn gắn
+vào, không phải một đường dẫn bên trong container (<code>mkdir backups &amp;&amp; sudo chown 10001 backups</code>,
+rồi thêm <code>-v "$PWD/backups:/backups"</code> và chạy <code>backup /backups/&lt;tên&gt;</code>). Đăng nhập như ở mục
+<a href="#chạy-nhanh">Chạy nhanh</a> (<code>POST /api/v1/auth/login</code> tới <code>http://127.0.0.1:8080</code>). Với PostgreSQL, reverse proxy có HTTPS,
+cập nhật và restore, xem <a href="docs/DEPLOY.vi.html"><code>docs/DEPLOY.vi.md</code></a>.</p>
+<p><strong>Không có Docker?</strong> Build binary và chạy bằng tay (build từ mã nguồn: <a href="docs/BUILD-FROM-SOURCE.vi.html"><code>docs/BUILD-FROM-SOURCE.vi.md</code></a>): <a href="docs/DEPLOY.vi.html#b-một-binary-với-sqlite"><code>docs/DEPLOY.vi.md</code>, mục B</a>
+(SQLite) hay <a href="docs/DEPLOY.vi.html#b-một-binary-với-postgresql-từ-đầu">B+</a> (PostgreSQL). Hai secret để trong <code>.env</code>,
+<code>autoxide migrate up</code> chạy trước <code>autoxide serve</code>, và <code>AUTOXIDE_HTTP_ADDRESS</code> đổi địa chỉ nghe.</p>
+<h2 id="module-của-riêng-bạn"><a class="header" href="#module-của-riêng-bạn">Module của riêng bạn</a></h2>
+<pre><code class="language-bash">cargo install --git https://github.com/thuongtamduy/autoxide --tag vX.Y.Z autoxide-cli
+cargo autoxide new bookmarks &amp;&amp; cd bookmarks &amp;&amp; ./check.sh
+</code></pre>
+<p>tạo repo của một module — module, máy chủ chạy nó cạnh các module chính thức, test trên SQLite và PostgreSQL, CI,
+README và luật cho AI agent — và <code>cargo autoxide check</code> kiểm nó theo luật của core. Không cần bản checkout Autoxide:
+<a href="docs/GETTING-STARTED.vi.html#3-module-của-riêng-bạn-cargo-autoxide-new"><code>docs/GETTING-STARTED.vi.md</code></a>.</p>
+<h2 id="bố-cục-dự-án"><a class="header" href="#bố-cục-dự-án">Bố cục dự án</a></h2>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Đường dẫn</th><th>Là gì</th></tr>
+</thead>
+<tbody>
+<tr><td><code>crates/kernel</code></td><td>Nền mà mọi module dựa vào. Không biết module nào.</td></tr>
+<tr><td><code>crates/app</code></td><td>Binary <code>autoxide</code>: nơi duy nhất đăng ký module.</td></tr>
+<tr><td><code>crates/testkit</code></td><td>Đồ dùng cho test: mỗi test một database riêng, trên SQLite hoặc PostgreSQL.</td></tr>
+<tr><td><code>modules/&lt;tên&gt;</code></td><td>Mỗi module nền một crate, sở hữu bảng của mình (<code>auth</code>, <code>organizations</code>, <code>address</code>, <code>audit</code>, <code>files</code>, <code>mail</code>, <code>notifications</code>, <code>webhooks</code>, <code>idempotency</code>, <code>privacy</code>), cùng module mẫu <code>notes</code> cho người viết module.</td></tr>
+<tr><td><code>crates/cli</code></td><td>Lệnh <code>cargo autoxide</code>: tạo (<code>new</code>) và kiểm (<code>check</code>) module ở repo riêng.</td></tr>
+<tr><td><code>xtask</code></td><td>Công cụ cho người phát triển: <code>cargo xtask check</code> kiểm ranh giới workspace.</td></tr>
+<tr><td><code>gate.sh</code></td><td>Gate chất lượng. Một thay đổi chỉ xong khi lệnh này xanh.</td></tr>
+</tbody>
+</table>
+</div>
+<p>Module sở hữu bảng của mình, chỉ gọi nhau qua trait đã công bố, và không bao giờ
+dùng foreign key xuyên module. Gate tự động kiểm các luật này.</p>
+<h2 id="tài-liệu"><a class="header" href="#tài-liệu">Tài liệu</a></h2>
+<ul>
+<li><a href="docs/GETTING-STARTED.vi.html"><code>docs/GETTING-STARTED.vi.md</code></a> — demo, các request đầu tiên, CORS</li>
+<li><a href="docs/BUILD-FROM-SOURCE.vi.html"><code>docs/BUILD-FROM-SOURCE.vi.md</code></a> — build từ mã nguồn, cấu hình, test</li>
+<li><a href="docs/FEATURES.vi.html"><code>docs/FEATURES.vi.md</code></a> — core gồm những gì: tài khoản, phiên, file, mail, webhook, danh sách tính năng</li>
+<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.1/docs/STACK.md"><code>docs/STACK.md</code></a> — dùng thư viện nào và vì sao</li>
+<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.1/docs/DECISIONS.md"><code>docs/DECISIONS.md</code></a> — các quyết định đang áp dụng, theo chủ đề (không ghi lịch sử; git giữ)</li>
+<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.1/CLAUDE.md"><code>CLAUDE.md</code></a> — luật cho người đóng góp, là người hay AI agent</li>
+<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.1/CHANGELOG.md"><code>CHANGELOG.md</code></a> — thay đổi của từng bản phát hành (tiếng Anh); image
+Docker đã phát hành ở <code>ghcr.io/thuongtamduy/autoxide</code></li>
+<li><a href="docs/COMPATIBILITY.vi.html"><code>docs/COMPATIBILITY.vi.md</code></a> — thứ giữ ổn định từ phiên bản chính ổn định đầu tiên (API, mã lỗi, cấu hình,
+migration, Rust API cho module) và thứ có thể đổi</li>
+<li><a href="docs/guides/README.vi.html"><code>docs/guides/</code></a> — hướng dẫn API theo tình huống, có ví dụ <code>curl</code> và
+TypeScript chạy như test: ứng dụng web hay điện thoại, đăng nhập, API key, gọi lại an toàn,
+pagination, lỗi, nối AI agent qua MCP, truy vấn bằng GraphQL</li>
+<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.1/sdk/typescript/README.vi.md"><code>sdk/typescript/</code></a> — client TypeScript có kiểu, sinh từ
+<code>docs/openapi.json</code> (dựng ứng dụng web với nó: <a href="docs/guides/web-app.vi.html"><code>docs/guides/web-app.vi.md</code></a>); <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.1/docs/mcp-tools.json"><code>docs/mcp-tools.json</code></a> — hợp đồng của mọi tool MCP; <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.1/docs/schema.graphql"><code>docs/schema.graphql</code></a> — schema GraphQL chiếu từ <code>docs/openapi.json</code></li>
+<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.1/sdk/python/README.vi.md"><code>sdk/python/</code></a> — client Python có kiểu (chỉ thư viện chuẩn), sinh từ
+<code>docs/openapi.json</code>: mỗi operation một method</li>
+<li><a href="docs/DEPLOY.vi.html"><code>docs/DEPLOY.vi.md</code></a> — cài đặt và deploy: Docker Compose với
+PostgreSQL hoặc một binary với SQLite, reverse proxy, cập nhật, backup</li>
+<li><a href="docs/MODULES.vi.html"><code>docs/MODULES.vi.md</code></a> — các module đi kèm core, hạng của chúng, và cách chọn module
+nào chạy (<code>AUTOXIDE_MODULES</code>)</li>
+<li><a href="docs/ADDRESS.vi.html"><code>docs/ADDRESS.vi.md</code></a> — đơn vị hành chính và địa chỉ: đọc danh mục, nhập
+danh mục chính thức</li>
+<li><a href="docs/AUDIT.vi.html"><code>docs/AUDIT.vi.md</code></a> — nhật ký audit: bộ lọc, ai thấy gì, xuất file, kiểm chống sửa,
+che dữ liệu nhạy cảm và thời hạn giữ</li>
+<li><a href="docs/PRIVACY.vi.html"><code>docs/PRIVACY.vi.md</code></a> — tuân thủ dữ liệu cá nhân: mục đích và đồng ý, yêu cầu của chủ
+thể dữ liệu và thời hạn luật định, sổ sự cố</li>
+<li><a href="docs/NOTIFICATIONS.vi.html"><code>docs/NOTIFICATIONS.vi.md</code></a> — thông báo: loại tin bảo mật và giao dịch, kênh,
+hộp thư và tuỳ chọn, khai một loại trong module</li>
+<li><a href="docs/ACCESS.vi.html"><code>docs/ACCESS.vi.md</code></a> — phân quyền: permission, role, API key và agent, step-up,
+nhân sự nền tảng vào hỗ trợ và xem như, cách module khai permission</li>
+<li><a href="docs/MODULE_GUIDE.vi.html"><code>docs/MODULE_GUIDE.vi.md</code></a> — cách viết module nghiệp vụ của sản phẩm bạn,
+bắt đầu từ module mẫu <a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.1/modules/notes"><code>modules/notes</code></a> (mặc định không đăng ký)</li>
+</ul>
+<p>Ba tài liệu điều hành dự án — <code>docs/STACK.md</code>, <code>docs/DECISIONS.md</code> và <code>CLAUDE.md</code> — viết bằng tiếng Việt, thuật ngữ
+kỹ thuật giữ nguyên tiếng Anh; <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.1/AGENTS.md"><code>AGENTS.md</code></a> là bản tóm tắt luật bằng tiếng Anh. Tài liệu cho người dùng
+(README này, hướng dẫn cài đặt và sử dụng, mô tả API) viết bằng tiếng Anh, kèm bản dịch tiếng Việt song song.</p>
+<h2 id="đóng-góp"><a class="header" href="#đóng-góp">Đóng góp</a></h2>
+<p>Trong lúc làm, <code>./gate.sh --quick</code> kiểm một thay đổi ở một module trong chưa tới một phút: nó chạy test
+của các crate bạn đã sửa (và của các crate phụ thuộc vào chúng), chỉ trên SQLite. Trước khi
+merge, chạy <code>./gate.sh</code> đầy đủ; một thay đổi chỉ được nhận khi gate đầy đủ xanh trên cả
+SQLite và PostgreSQL. Không bao giờ commit secret — chỉ <code>.env.example</code> được nằm
+trong Git, <code>.env</code> thì không. <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.1/.github/CONTRIBUTING.vi.md"><code>.github/CONTRIBUTING.vi.md</code></a> hướng dẫn chuẩn
+bị máy, những luật quan trọng nhất và cách gửi thay đổi.</p>
+<p>Mỗi commit có một dòng <code>Signed-off-by</code> (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.1/docs/DCO">DCO</a>, <code>git commit -s</code>). Câu hỏi: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.1/.github/SUPPORT.vi.md"><code>.github/SUPPORT.vi.md</code></a>. Quyết
+định được đưa ra thế nào và cách đề xuất thay đổi: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.1/.github/GOVERNANCE.vi.md"><code>.github/GOVERNANCE.vi.md</code></a>. Xây và đăng module của riêng bạn:
+<a href="docs/MODULE_ECOSYSTEM.vi.html"><code>docs/MODULE_ECOSYSTEM.vi.md</code></a>. Dùng tên dự án: <a href="docs/TRADEMARK.vi.html"><code>docs/TRADEMARK.vi.md</code></a>.</p>
+<h2 id="bảo-mật"><a class="header" href="#bảo-mật">Bảo mật</a></h2>
+<p>Tìm thấy lỗ hổng? Đừng mở issue công khai: hãy báo riêng theo
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.1/.github/SECURITY.vi.md"><code>.github/SECURITY.vi.md</code></a>, nơi cũng ghi những phiên bản được vá bảo mật.
+<a href="docs/THREAT_MODEL.vi.html"><code>docs/THREAT_MODEL.vi.md</code></a> mô tả các ranh giới tin cậy của core, control ở từng
+ranh giới và những gì còn mở.</p>
+<h2 id="license"><a class="header" href="#license">License</a></h2>
+<p>Phát hành theo một trong hai license, bạn tự chọn:</p>
+<ul>
+<li>Apache License, phiên bản 2.0 (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.1/LICENSE-APACHE">LICENSE-APACHE</a>)</li>
+<li>MIT license (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.1/LICENSE-MIT">LICENSE-MIT</a>)</li>
+</ul>
+<p>Trừ khi bạn nêu rõ điều ngược lại, mọi đóng góp bạn chủ ý gửi để đưa vào dự án này,
+theo định nghĩa trong license Apache-2.0, sẽ được cấp phép kép như trên, không kèm
+thêm điều khoản hay điều kiện nào.</p>
+
+                    </main>
+
+                    <nav class="nav-wrapper" aria-label="Page navigation">
+                        <!-- Mobile navigation buttons -->
+
+                            <a rel="next prefetch" href="docs/ACCESS.vi.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                            </a>
+
+                        <div style="clear: both"></div>
+                    </nav>
+                </div>
+            </div>
+
+            <nav class="nav-wide-wrapper" aria-label="Page navigation">
+
+                    <a rel="next prefetch" href="docs/ACCESS.vi.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                    </a>
+            </nav>
+
+        </div>
+
+        <template id=fa-eye><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M288 32c-80.8 0-145.5 36.8-192.6 80.6C48.6 156 17.3 208 2.5 243.7c-3.3 7.9-3.3 16.7 0 24.6C17.3 304 48.6 356 95.4 399.4C142.5 443.2 207.2 480 288 480s145.5-36.8 192.6-80.6c46.8-43.5 78.1-95.4 93-131.1c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C433.5 68.8 368.8 32 288 32zM432 256c0 79.5-64.5 144-144 144s-144-64.5-144-144s64.5-144 144-144s144 64.5 144 144zM288 192c0 35.3-28.7 64-64 64c-11.5 0-22.3-3-31.6-8.4c-.2 2.8-.4 5.5-.4 8.4c0 53 43 96 96 96s96-43 96-96s-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6z"/></svg></span></template>
+        <template id=fa-eye-slash><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M38.8 5.1C28.4-3.1 13.3-1.2 5.1 9.2S-1.2 34.7 9.2 42.9l592 464c10.4 8.2 25.5 6.3 33.7-4.1s6.3-25.5-4.1-33.7L525.6 386.7c39.6-40.6 66.4-86.1 79.9-118.4c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C465.5 68.8 400.8 32 320 32c-68.2 0-125 26.3-169.3 60.8L38.8 5.1zM223.1 149.5C248.6 126.2 282.7 112 320 112c79.5 0 144 64.5 144 144c0 24.9-6.3 48.3-17.4 68.7L408 294.5c5.2-11.8 8-24.8 8-38.5c0-53-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6c0 10.2-2.4 19.8-6.6 28.3l-90.3-70.8zm223.1 298L373 389.9c-16.4 6.5-34.3 10.1-53 10.1c-79.5 0-144-64.5-144-144c0-6.9 .5-13.6 1.4-20.2L83.1 161.5C60.3 191.2 44 220.8 34.5 243.7c-3.3 7.9-3.3 16.7 0 24.6c14.9 35.7 46.2 87.7 93 131.1C174.5 443.2 239.2 480 320 480c47.8 0 89.9-12.9 126.2-32.5z"/></svg></span></template>
+        <template id=fa-copy><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M502.6 70.63l-61.25-61.25C435.4 3.371 427.2 0 418.7 0H255.1c-35.35 0-64 28.66-64 64l.0195 256C192 355.4 220.7 384 256 384h192c35.2 0 64-28.8 64-64V93.25C512 84.77 508.6 76.63 502.6 70.63zM464 320c0 8.836-7.164 16-16 16H255.1c-8.838 0-16-7.164-16-16L239.1 64.13c0-8.836 7.164-16 16-16h128L384 96c0 17.67 14.33 32 32 32h47.1V320zM272 448c0 8.836-7.164 16-16 16H63.1c-8.838 0-16-7.164-16-16L47.98 192.1c0-8.836 7.164-16 16-16H160V128H63.99c-35.35 0-64 28.65-64 64l.0098 256C.002 483.3 28.66 512 64 512h192c35.2 0 64-28.8 64-64v-32h-47.1L272 448z"/></svg></span></template>
+        <template id=fa-play><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M73 39c-14.8-9.1-33.4-9.4-48.5-.9S0 62.6 0 80V432c0 17.4 9.4 33.4 24.5 41.9s33.7 8.1 48.5-.9L361 297c14.3-8.7 23-24.2 23-41s-8.7-32.2-23-41L73 39z"/></svg></span></template>
+        <template id=fa-clock-rotate-left><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M75 75L41 41C25.9 25.9 0 36.6 0 57.9V168c0 13.3 10.7 24 24 24H134.1c21.4 0 32.1-25.9 17-41l-30.8-30.8C155 85.5 203 64 256 64c106 0 192 86 192 192s-86 192-192 192c-40.8 0-78.6-12.7-109.7-34.4c-14.5-10.1-34.4-6.6-44.6 7.9s-6.6 34.4 7.9 44.6C151.2 495 201.7 512 256 512c141.4 0 256-114.6 256-256S397.4 0 256 0C185.3 0 121.3 28.7 75 75zm181 53c-13.3 0-24 10.7-24 24V256c0 6.4 2.5 12.5 7 17l72 72c9.4 9.4 24.6 9.4 33.9 0s9.4-24.6 0-33.9l-65-65V152c0-13.3-10.7-24-24-24z"/></svg></span></template>
+
+
+
+        <script>
+            window.playground_copyable = true;
+        </script>
+
+
+        <script src="elasticlunr-ef4e11c1.min.js"></script>
+        <script src="mark-09e88c2c.min.js"></script>
+        <script src="searcher-09f2665d.js"></script>
+
+        <script src="clipboard-1626706a.min.js"></script>
+        <script src="highlight-abc7f01d.js"></script>
+        <script src="book-609e4cb8.js"></script>
+
+        <!-- Custom JS scripts -->
+        <script src="version-switcher-8d728334.js"></script>
+
+
+
+    </div>
+    </body>
+</html>

@@ -1,0 +1,411 @@
+<!DOCTYPE HTML>
+<html lang="vi" class="light sidebar-visible" dir="ltr">
+    <head>
+        <!-- Book generated using mdBook -->
+        <meta charset="UTF-8">
+        <title>Tải file lên - Tài liệu Autoxide v0.0.1</title>
+
+
+        <!-- Custom HTML head -->
+
+        <meta name="description" content="">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="theme-color" content="#ffffff">
+
+        <link rel="icon" href="../../favicon-de23e50b.svg">
+        <link rel="shortcut icon" href="../../favicon-8114d1fc.png">
+        <link rel="stylesheet" href="../../css/variables-8adf115d.css">
+        <link rel="stylesheet" href="../../css/general-e96d0476.css">
+        <link rel="stylesheet" href="../../css/chrome-d279d366.css">
+        <link rel="stylesheet" href="../../css/print-9e4910d8.css" media="print">
+
+        <!-- Fonts -->
+        <link rel="stylesheet" href="../../fonts/fonts-9644e21d.css">
+
+        <!-- Highlight.js Stylesheets -->
+        <link rel="stylesheet" id="mdbook-highlight-css" href="../../highlight-493f70e1.css">
+        <link rel="stylesheet" id="mdbook-tomorrow-night-css" href="../../tomorrow-night-4c0ae647.css">
+        <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="../../ayu-highlight-3fdfc3ac.css">
+
+        <!-- Custom theme stylesheets -->
+
+
+        <!-- Provide site root and default themes to javascript -->
+        <script>
+            const path_to_root = "../../";
+            const default_light_theme = "light";
+            const default_dark_theme = "navy";
+            window.path_to_searchindex_js = "../../searchindex-be074a73.js";
+        </script>
+        <!-- Start loading toc.js asap -->
+        <script src="../../toc-27c2bf2e.js"></script>
+    </head>
+    <body>
+    <div id="mdbook-help-container">
+        <div id="mdbook-help-popup">
+            <h2 class="mdbook-help-title">Keyboard shortcuts</h2>
+            <div>
+                <p>Press <kbd>←</kbd> or <kbd>→</kbd> to navigate between chapters</p>
+                <p>Press <kbd>S</kbd> or <kbd>/</kbd> to search in the book</p>
+                <p>Press <kbd>?</kbd> to show this help</p>
+                <p>Press <kbd>Esc</kbd> to hide this help</p>
+            </div>
+        </div>
+    </div>
+    <div id="mdbook-body-container">
+        <!-- Work around some values being stored in localStorage wrapped in quotes -->
+        <script>
+            try {
+                let theme = localStorage.getItem('mdbook-theme');
+                let sidebar = localStorage.getItem('mdbook-sidebar');
+
+                if (theme.startsWith('"') && theme.endsWith('"')) {
+                    localStorage.setItem('mdbook-theme', theme.slice(1, theme.length - 1));
+                }
+
+                if (sidebar.startsWith('"') && sidebar.endsWith('"')) {
+                    localStorage.setItem('mdbook-sidebar', sidebar.slice(1, sidebar.length - 1));
+                }
+            } catch (e) { }
+        </script>
+
+        <!-- Set the theme before any content is loaded, prevents flash -->
+        <script>
+            const default_theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? default_dark_theme : default_light_theme;
+            let theme;
+            try { theme = localStorage.getItem('mdbook-theme'); } catch(e) { }
+            if (theme === null || theme === undefined) { theme = default_theme; }
+            const html = document.documentElement;
+            html.classList.remove('light')
+            html.classList.add(theme);
+            html.classList.add("js");
+        </script>
+
+        <input type="checkbox" id="mdbook-sidebar-toggle-anchor" class="hidden">
+
+        <!-- Hide / unhide sidebar before it is displayed -->
+        <script>
+            let sidebar = null;
+            const sidebar_toggle = document.getElementById("mdbook-sidebar-toggle-anchor");
+            if (document.body.clientWidth >= 1080) {
+                try { sidebar = localStorage.getItem('mdbook-sidebar'); } catch(e) { }
+                sidebar = sidebar || 'visible';
+            } else {
+                sidebar = 'hidden';
+                sidebar_toggle.checked = false;
+            }
+            if (sidebar === 'visible') {
+                sidebar_toggle.checked = true;
+            } else {
+                html.classList.remove('sidebar-visible');
+            }
+        </script>
+
+        <nav id="mdbook-sidebar" class="sidebar" aria-label="Table of contents">
+            <!-- populated by js -->
+            <mdbook-sidebar-scrollbox class="sidebar-scrollbox"></mdbook-sidebar-scrollbox>
+            <noscript>
+                <iframe class="sidebar-iframe-outer" src="../../toc.html"></iframe>
+            </noscript>
+            <div id="mdbook-sidebar-resize-handle" class="sidebar-resize-handle">
+                <div class="sidebar-resize-indicator"></div>
+            </div>
+        </nav>
+
+        <div id="mdbook-page-wrapper" class="page-wrapper">
+
+            <div class="page">
+                <div id="mdbook-menu-bar-hover-placeholder"></div>
+                <div id="mdbook-menu-bar" class="menu-bar sticky">
+                    <div class="left-buttons">
+                        <label id="mdbook-sidebar-toggle" class="icon-button" for="mdbook-sidebar-toggle-anchor" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M0 96C0 78.3 14.3 64 32 64H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32H32c-17.7 0-32-14.3-32-32s14.3-32 32-32H416c17.7 0 32 14.3 32 32z"/></svg></span>
+                        </label>
+                        <button id="mdbook-theme-toggle" class="icon-button" type="button" title="Change theme" aria-label="Change theme" aria-haspopup="true" aria-expanded="false" aria-controls="mdbook-theme-list">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M371.3 367.1c27.3-3.9 51.9-19.4 67.2-42.9L600.2 74.1c12.6-19.5 9.4-45.3-7.6-61.2S549.7-4.4 531.1 9.6L294.4 187.2c-24 18-38.2 46.1-38.4 76.1L371.3 367.1zm-19.6 25.4l-116-104.4C175.9 290.3 128 339.6 128 400c0 3.9 .2 7.8 .6 11.6c1.8 17.5-10.2 36.4-27.8 36.4H96c-17.7 0-32 14.3-32 32s14.3 32 32 32H240c61.9 0 112-50.1 112-112c0-2.5-.1-5-.2-7.5z"/></svg></span>
+                        </button>
+                        <ul id="mdbook-theme-list" class="theme-popup" aria-label="Themes" role="menu">
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-default_theme">Auto</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-light">Light</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-rust">Rust</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-coal">Coal</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-navy">Navy</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-ayu">Ayu</button></li>
+                        </ul>
+                        <button id="mdbook-search-toggle" class="icon-button" type="button" title="Search (`/`)" aria-label="Toggle Searchbar" aria-expanded="false" aria-keyshortcuts="/ s" aria-controls="mdbook-searchbar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M416 208c0 45.9-14.9 88.3-40 122.7L502.6 457.4c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376c-34.4 25.2-76.8 40-122.7 40C93.1 416 0 322.9 0 208S93.1 0 208 0S416 93.1 416 208zM208 352c79.5 0 144-64.5 144-144s-64.5-144-144-144S64 128.5 64 208s64.5 144 144 144z"/></svg></span>
+                        </button>
+                    </div>
+
+                    <h1 class="menu-title">Tài liệu Autoxide v0.0.1</h1>
+
+                    <div class="right-buttons">
+                        <a href="../../print.html" title="Print this book" aria-label="Print this book">
+                            <span class=fa-svg id="print-button"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M128 0C92.7 0 64 28.7 64 64v96h64V64H354.7L384 93.3V160h64V93.3c0-17-6.7-33.3-18.7-45.3L400 18.7C388 6.7 371.7 0 354.7 0H128zM384 352v32 64H128V384 368 352H384zm64 32h32c17.7 0 32-14.3 32-32V256c0-35.3-28.7-64-64-64H64c-35.3 0-64 28.7-64 64v96c0 17.7 14.3 32 32 32H64v64c0 35.3 28.7 64 64 64H384c35.3 0 64-28.7 64-64V384zm-16-88c-13.3 0-24-10.7-24-24s10.7-24 24-24s24 10.7 24 24s-10.7 24-24 24z"/></svg></span>
+                        </a>
+                        <a href="https://github.com/thuongtamduy/autoxide" title="Git repository" aria-label="Git repository">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 496 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M165.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6zm-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3zm44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9zM244.8 8C106.1 8 0 113.3 0 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C428.2 457.8 496 362.9 496 252 496 113.3 383.5 8 244.8 8zM97.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1zm-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7zm32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1zm-11.4-14.7c-1.6 1-1.6 3.6 0 5.9 1.6 2.3 4.3 3.3 5.6 2.3 1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2z"/></svg></span>
+                        </a>
+
+                    </div>
+                </div>
+
+                <div id="mdbook-search-wrapper" class="hidden">
+                    <form id="mdbook-searchbar-outer" class="searchbar-outer">
+                        <div class="search-wrapper">
+                            <input type="search" id="mdbook-searchbar" name="searchbar" placeholder="Search this book ..." aria-controls="mdbook-searchresults-outer" aria-describedby="searchresults-header">
+                            <div class="spinner-wrapper">
+                                <span class=fa-svg id="fa-spin"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M304 48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zm0 416c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM48 304c26.5 0 48-21.5 48-48s-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48zm464-48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM142.9 437c18.7-18.7 18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zm0-294.2c18.7-18.7 18.7-49.1 0-67.9S93.7 56.2 75 75s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zM369.1 437c18.7 18.7 49.1 18.7 67.9 0s18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9z"/></svg></span>
+                            </div>
+                        </div>
+                    </form>
+                    <div id="mdbook-searchresults-outer" class="searchresults-outer hidden">
+                        <div id="mdbook-searchresults-header" class="searchresults-header"></div>
+                        <ul id="mdbook-searchresults">
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- Apply ARIA attributes after the sidebar and the sidebar toggle button are added to the DOM -->
+                <script>
+                    document.getElementById('mdbook-sidebar-toggle').setAttribute('aria-expanded', sidebar === 'visible');
+                    document.getElementById('mdbook-sidebar').setAttribute('aria-hidden', sidebar !== 'visible');
+                    Array.from(document.querySelectorAll('#mdbook-sidebar a')).forEach(function(link) {
+                        link.setAttribute('tabIndex', sidebar === 'visible' ? 0 : -1);
+                    });
+                </script>
+
+                <div id="mdbook-content" class="content">
+                    <main>
+                        <h1 id="tải-file-lên"><a class="header" href="#tải-file-lên">Tải file lên</a></h1>
+<p>Tiếng Anh: <a href="files.html"><code>files.md</code></a>. Ví dụ dùng <code>curl</code> với <code>API</code> là địa chỉ máy chủ của bạn (<code>export API=https://api.example.com</code>), và SDK TypeScript (<code>sdk/typescript</code>). Các ví dụ chạy như test với mọi bản build, nên luôn khớp máy chủ của phiên bản này.</p>
+<p>Chỉ có <strong>một cách</strong> tải file lên, dù máy chủ lưu file ở đâu — ổ đĩa của chính nó, Amazon S3, Cloudflare R2 hay dịch vụ tương thích S3 khác. Client không bao giờ gửi nội dung file trong thân một lời gọi API thường:</p>
+<ol>
+<li><strong>Bắt đầu</strong> một lượt tải lên: <code>POST /api/v1/files/uploads</code> với tên, loại và cỡ của file. Câu trả lời cho biết gửi nội dung tới đâu (một URL, một method và các header).</li>
+<li><strong>Gửi</strong> nội dung tới đó, đúng method và header đã cho. Trên S3 hay R2 đó là URL đã ký của bucket; trên ổ đĩa đó là một địa chỉ của chính API này kèm <code>token</code> đã ký. Cả hai đều không cần đăng nhập.</li>
+<li><strong>Hoàn tất</strong> lượt tải lên: <code>POST /api/v1/files/uploads/{id}/complete</code>. Máy chủ đọc lại nội dung, kiểm tra rồi tạo file.</li>
+</ol>
+<p>Viết một lần: đổi máy chủ từ ổ đĩa sang S3 hay R2 không đổi gì ở client.</p>
+<!-- example: sign-in -->
+<pre><code class="language-bash">curl -sS "$API/api/v1/auth/login" \
+  --json '{"email":"admin@example.com","password":"correct horse battery staple"}'
+# save: TOKEN=.data.access_token
+</code></pre>
+<h2 id="1-bắt-đầu-lượt-tải-lên"><a class="header" href="#1-bắt-đầu-lượt-tải-lên">1. Bắt đầu lượt tải lên</a></h2>
+<p>Đưa tên, loại nội dung và cỡ chính xác (byte) của file; có SHA-256 thì đưa luôn (64 chữ số hex, vd <code>sha256sum file</code>) — nó được kiểm lúc cuối, và S3 từ chối ngay nội dung khác. Mọi lỗi báo một lần (<code>422</code>). Từ lúc này lượt giữ cỡ của nó trong hạn mức dung lượng của khách (<code>403 limit_exceeded</code> nếu không đủ chỗ), tới khi hoàn tất, bị huỷ, hỏng hay hết hạn.</p>
+<p>Ví dụ này tải lên <code>hello world</code> (11 byte).</p>
+<!-- example: start-upload -->
+<pre><code class="language-bash">curl -sS "$API/api/v1/files/uploads" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
+  --json '{"name":"hello.txt","content_type":"text/plain","size":11,"sha256":"b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9"}'
+# expect: 201
+# save: ID=.data.id
+# save: URL=.data.target.url
+</code></pre>
+<p>Câu trả lời có <code>id</code> của lượt (cũng là id của file sẽ thành), <code>part_count</code>, <code>part_size</code>, <code>expires_at</code> và, với file gửi một phần, <code>target</code>:</p>
+<pre><code class="language-json">{"data": {"id": "0193f2a0-…", "status": "pending", "size": 11, "part_size": 11, "part_count": 1,
+  "target": {"method": "PUT", "url": "/api/v1/files/uploads/0193f2a0-…/parts/1?token=1765363200-9f2c…",
+    "headers": {"content-length": "11"}, "expires_at": "2026-12-10T11:00:00Z"},
+  "expires_at": "2026-12-11T10:00:00Z", "…": "…"}}
+</code></pre>
+<p>Trên S3, cùng <code>target</code> đó trỏ tới bucket, ví dụ
+<code>"url": "https://my-bucket.s3.amazonaws.com/files-parts/0193f2a0-…/…?X-Amz-Signature=…"</code> kèm các header
+<code>content-type</code> và <code>x-amz-checksum-sha256</code>.</p>
+<h2 id="2-gửi-nội-dung"><a class="header" href="#2-gửi-nội-dung">2. Gửi nội dung</a></h2>
+<p>Gửi nội dung làm thân request <code>target.method</code> tới <code>target.url</code>, đúng <code>target.headers</code>, trước <code>target.expires_at</code> (mặc định một giờ, <code>AUTOXIDE_FILES_UPLOAD_LINK_SECONDS</code>). Đừng thêm header <code>Authorization</code> của bạn: URL tự mang quyền. <code>url</code> bắt đầu bằng <code>/</code> là địa chỉ của chính API này (máy chủ chưa đặt địa chỉ công khai, <code>AUTOXIDE_HTTP_PUBLIC_URL</code>): ghép địa chỉ API của bạn vào trước.</p>
+<!-- example: send-bytes -->
+<pre><code class="language-bash">curl -sS -X PUT "$API$URL" -H 'Content-Type: application/octet-stream' --data-binary @hello.txt
+# expect: 200
+</code></pre>
+<p>Gửi lại thì thay nội dung đã gửi, nên thử lại luôn an toàn. Trên ổ đĩa máy chủ dừng đọc ở đúng cỡ đã khai và trả <code>422 files.part_mismatch</code> khi cỡ sai; địa chỉ sai hay hết hạn trả <code>403</code> (<code>files.upload_link_invalid</code>, <code>files.upload_link_expired</code>), như S3.</p>
+<h2 id="3-hoàn-tất-lượt-tải-lên"><a class="header" href="#3-hoàn-tất-lượt-tải-lên">3. Hoàn tất lượt tải lên</a></h2>
+<!-- example: complete-upload -->
+<pre><code class="language-bash">curl -sS -X POST "$API/api/v1/files/uploads/$ID/complete" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)"
+# expect: 200
+# save: FILE=.data.file.id
+</code></pre>
+<p>Máy chủ đọc lại nội dung và kiểm:</p>
+<ul>
+<li>cỡ và SHA-256 (nếu đã khai) phải khớp, không thì lượt hỏng với <code>422 files.upload_mismatch</code>;</li>
+<li><strong>loại thật</strong> đọc từ các byte đầu (magic bytes). Nó phải được phép ở đây (<code>AUTOXIDE_FILES_ALLOWED_TYPES</code>), không thì lượt hỏng với <code>415 files.type_not_allowed</code> nêu loại thật. Nó phải cùng nhóm với loại đã khai (<code>image/…</code>, <code>video/…</code>, <code>application/…</code>): file khai <code>image/png</code> mà là chương trình hay trang web thì hỏng với <code>422 files.type_mismatch</code>. Trong cùng nhóm, file mang loại thật (khai <code>image/jpg</code>, thật là PNG: file là <code>image/png</code>). Loại chữ đã khai (<code>text/*</code>, JSON, XML, SVG…) thì nội dung phải là UTF-8, không có byte nhị phân. Loại không có chữ ký nhận ra được thì giữ loại đã khai.</li>
+</ul>
+<p>Rồi file được tạo như mọi file khác (event, quét virus, hạn mức) và câu trả lời là <code>200</code> với <code>status</code> <code>completed</code> và <code>file</code>. Gọi lại trả y như vậy. Nội dung của lượt hỏng bị xoá và hạn mức được trả lại; hãy bắt đầu lượt mới. <code>409 files.upload_incomplete</code> nghĩa là nội dung chưa tới: gửi đi rồi hoàn tất lại.</p>
+<p>File tải xuống được như thường (trừ khi máy quét virus còn chưa cho qua):</p>
+<!-- example: download -->
+<pre><code class="language-bash">curl -sS "$API/api/v1/files/$FILE/content" -H "Authorization: Bearer $TOKEN"
+# expect: 200
+</code></pre>
+<h3 id="khai-sai-loại"><a class="header" href="#khai-sai-loại">Khai sai loại</a></h3>
+<p>Ở đây cùng nội dung đó được khai là ảnh PNG. Gửi vẫn được; hoàn tất thấy nội dung là chữ, không phải PNG, và lượt hỏng:</p>
+<!-- example: start-wrong-type -->
+<pre><code class="language-bash">curl -sS "$API/api/v1/files/uploads" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
+  --json '{"name":"photo.png","content_type":"image/png","size":11}'
+# expect: 201
+# save: WRONG=.data.id
+# save: WRONG_URL=.data.target.url
+</code></pre>
+<!-- example: send-wrong-type -->
+<pre><code class="language-bash">curl -sS -X PUT "$API$WRONG_URL" -H 'Content-Type: application/octet-stream' --data-binary @hello.txt
+# expect: 200
+</code></pre>
+<!-- example: complete-wrong-type -->
+<pre><code class="language-bash">curl -sS -X POST "$API/api/v1/files/uploads/$WRONG/complete" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)"
+# expect: 422
+</code></pre>
+<h2 id="file-lớn-từng-phần"><a class="header" href="#file-lớn-từng-phần">File lớn: từng phần</a></h2>
+<p>File lớn hơn <code>part_size</code> (mặc định 8 MiB, <code>AUTOXIDE_FILES_UPLOAD_PART_BYTES</code>) có <code>part_count</code> phần và không có <code>target</code>. Mọi phần trừ phần cuối đúng <code>part_size</code> byte. Lấy địa chỉ của từng phần ở <code>GET /api/v1/files/uploads/{id}/parts</code> (phân trang như mọi danh sách, <code>limit</code> tới 200):</p>
+<pre><code class="language-json">{"data": [{"number": 1, "size": 8388608, "received": false,
+  "target": {"method": "PUT", "url": "…", "headers": {"content-length": "8388608"}, "expires_at": "…"}}, "…"],
+  "pagination": {"limit": 50, "next_cursor": null}}
+</code></pre>
+<ul>
+<li>Gửi các phần theo thứ tự nào cũng được, nhiều phần cùng lúc cũng được; gửi lại một phần thì thay phần đó.</li>
+<li><strong>Sau khi rớt mạng</strong>, hỏi lại đúng danh sách đó: <code>received</code> cho biết phần nào đã tới; gửi phần còn lại. Mỗi lần gọi cho địa chỉ mới, nên đây cũng là cách làm mới địa chỉ đã hết hạn.</li>
+<li>Rồi hoàn tất. Ghép một file lớn mất một lúc, nên câu trả lời là <code>202</code> với <code>status</code> <code>completing</code>; hỏi <code>GET /api/v1/files/uploads/{id}</code> tới khi <code>status</code> là <code>completed</code> (<code>file</code>) hay <code>failed</code> (<code>error</code>). Thiếu phần thì <code>409 files.upload_incomplete</code> nêu phần thiếu đầu tiên; phần sai cỡ thì <code>422 files.part_mismatch</code> (gửi lại rồi hoàn tất lại).</li>
+</ul>
+<p>Lượt phải hoàn tất trong <code>AUTOXIDE_FILES_UPLOAD_HOURS</code> (mặc định 24) giờ kể từ lúc bắt đầu; quá hạn thì bị một job chạy mỗi giờ xoá cùng nội dung đã gửi. <code>DELETE /api/v1/files/uploads/{id}</code> huỷ sớm hơn. File lớn nhất là <code>AUTOXIDE_FILES_MAX_BYTES</code> (mặc định 5 GiB, tối đa 64 GiB).</p>
+<h2 id="tải-xuống"><a class="header" href="#tải-xuống">Tải xuống</a></h2>
+<p><code>GET /api/v1/files/{id}/content</code> gửi file (file của bạn với <code>files.upload</code>, của mọi người với <code>files.manage</code>), kèm loại, cỡ và tên dạng <code>attachment</code>. Chỉ file máy quét virus đã cho qua (hay không quét) mới tải được.</p>
+<ul>
+<li><strong>Một đoạn của file</strong>: gửi <code>Range: bytes=đầu-cuối</code> (một đoạn; <code>bytes=100-</code> và <code>bytes=-100</code> cũng được). Câu trả lời là <code>206</code> kèm <code>Content-Range</code>; đoạn nằm ngoài file trả <code>416 files.range_not_satisfiable</code> kèm <code>Content-Range: bytes */&lt;cỡ&gt;</code>. Thêm <code>If-Range: &lt;etag&gt;</code> để nhận cả file khi file đã đổi. Nhiều đoạn trong một request thì nhận cả file.</li>
+<li><strong>Không qua API này</strong>: <code>GET /api/v1/files/{id}/download-url</code> cho một địa chỉ dùng được vài phút (<code>AUTOXIDE_FILES_DOWNLOAD_LINK_SECONDS</code>, mặc định 5) mà không cần đăng nhập — cho trình duyệt tải về, thẻ <code>&lt;img&gt;</code> hay trình phát video. Trên S3 hay R2 đó là URL ký sẵn của bucket, byte không đi qua máy chủ; trên ổ đĩa đó là <code>GET /api/v1/files/{id}/download?token=…</code> của API này. Cả hai nhận <code>Range</code>. Như URL ký sẵn của S3, nó không thu hồi được, chỉ hết hạn; trên ổ đĩa nó còn thôi dùng được ngay khi file vào thùng rác hay bị cách ly.</li>
+</ul>
+<!-- example: download-range -->
+<pre><code class="language-bash">curl -sS "$API/api/v1/files/$FILE/content" -H "Authorization: Bearer $TOKEN" -H 'Range: bytes=0-4'
+# expect: 206
+</code></pre>
+<!-- example: download-url -->
+<pre><code class="language-bash">curl -sS "$API/api/v1/files/$FILE/download-url" -H "Authorization: Bearer $TOKEN"
+# expect: 200
+# save: DOWNLOAD=.data.url
+</code></pre>
+<!-- example: download-by-url -->
+<pre><code class="language-bash">curl -sS "$API$DOWNLOAD"
+# expect: 200
+</code></pre>
+<h2 id="chia-sẻ-bằng-link-công-khai"><a class="header" href="#chia-sẻ-bằng-link-công-khai">Chia sẻ bằng link công khai</a></h2>
+<p>Người có <code>files.share</code> và được xem một file có thể chia sẻ nó bằng một link không cần đăng nhập. Link phải có hạn (<code>expires_at</code>, không quá <code>AUTOXIDE_FILES_SHARE_LINK_MAX_DAYS</code> ngày, mặc định 30) và có thể giới hạn số lượt tải (<code>max_downloads</code>; khi đó mỗi request tính là một lượt tải cả file và <code>Range</code> bị bỏ qua):</p>
+<pre><code class="language-bash">curl -sS "$API/api/v1/files/$FILE/share-links" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
+  --json '{"expires_at":"2026-12-31T00:00:00Z","max_downloads":5}'
+</code></pre>
+<p>Câu trả lời (<code>201</code>) chứa link ở <code>url</code> — <code>/api/v1/files/shared/&lt;token&gt;</code> — <strong>một lần duy nhất</strong>: máy chủ chỉ giữ băm của token. Ai có link thì tải file bằng một lệnh <code>GET</code> thường. <code>GET /api/v1/files/{id}/share-links</code> liệt kê link của một file kèm <code>status</code> (<code>active</code>, <code>expired</code>, <code>used_up</code>, <code>revoked</code>) và <code>downloads</code>; <code>DELETE /api/v1/files/{id}/share-links/{link_id}</code> thu hồi ngay một link. Đưa file vào thùng rác, hay file bị phát hiện virus, thu hồi mọi link của nó (khôi phục file không làm link sống lại). Tạo, thu hồi và mỗi lượt tải đều ghi vào audit log. Link đã chết trả <code>410</code> (<code>files.share_link_revoked</code>, <code>files.share_link_expired</code>, <code>files.share_link_used_up</code>); link không có trả <code>404 files.share_link_not_found</code>.</p>
+<h2 id="ảnh-thu-nhỏ"><a class="header" href="#ảnh-thu-nhỏ">Ảnh thu nhỏ</a></h2>
+<p>Khi một ảnh (JPEG, PNG, WebP, GIF tĩnh) tải xuống được, máy chủ dựng ảnh thu nhỏ ở nền, theo các cỡ của <code>AUTOXIDE_FILES_THUMBNAIL_SIZES</code> (cạnh dài <code>256</code> và <code>1024</code> theo mặc định; <code>off</code> để tắt): không bao giờ lớn hơn ảnh gốc, dạng JPEG (WebP khi ảnh có vùng trong suốt). <code>GET /api/v1/files/{id}/variants</code> liệt kê các ảnh đã dựng; <code>GET /api/v1/files/{id}/content?variant=256</code> (và <code>download-url?variant=256</code>) tải một ảnh. Ảnh không đọc được, lớn hơn <code>AUTOXIDE_FILES_THUMBNAIL_MAX_PIXELS</code> hay ảnh động thì không có ảnh thu nhỏ; bản thân file không bị ảnh hưởng. Ảnh thu nhỏ tính vào hạn mức dung lượng (khách hết chỗ thì không có) và bị xoá cùng file.</p>
+<h2 id="lỗi"><a class="header" href="#lỗi">Lỗi</a></h2>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Mã trạng thái</th><th><code>code</code></th><th>Cần làm gì</th></tr>
+</thead>
+<tbody>
+<tr><td>403</td><td><code>files.upload_link_invalid</code>, <code>files.upload_link_expired</code></td><td>Lấy địa chỉ mới: <code>GET /api/v1/files/uploads/{id}/parts</code></td></tr>
+<tr><td>409</td><td><code>files.upload_incomplete</code></td><td>Gửi (các) phần còn thiếu rồi hoàn tất lại</td></tr>
+<tr><td>409</td><td><code>files.upload_expired</code>, <code>files.upload_failed</code></td><td>Bắt đầu lượt mới</td></tr>
+<tr><td>409</td><td><code>files.upload_completing</code>, <code>files.upload_completed</code></td><td>Không còn gì để gửi: theo dõi lượt, hay dùng file của nó</td></tr>
+<tr><td>413</td><td><code>files.part_too_large</code></td><td>Phần lớn hơn mức máy chủ này nhận: xem <code>part_size</code></td></tr>
+<tr><td>415</td><td><code>files.type_not_allowed</code></td><td>Loại thật không được nhận ở đây</td></tr>
+<tr><td>422</td><td><code>files.part_mismatch</code></td><td>Gửi lại phần đó với đúng nội dung</td></tr>
+<tr><td>422</td><td><code>files.upload_mismatch</code>, <code>files.type_mismatch</code></td><td>Lượt đã hỏng: bắt đầu lại với đúng file và đúng loại</td></tr>
+<tr><td>403</td><td><code>files.download_link_invalid</code>, <code>files.download_link_expired</code></td><td>Lấy địa chỉ mới: <code>GET /api/v1/files/{id}/download-url</code></td></tr>
+<tr><td>404</td><td><code>files.variant_not_found</code></td><td>Chưa có ảnh thu nhỏ cỡ đó: xem <code>GET /api/v1/files/{id}/variants</code></td></tr>
+<tr><td>404</td><td><code>files.share_link_not_found</code></td><td>Link chia sẻ sai</td></tr>
+<tr><td>410</td><td><code>files.share_link_revoked</code>, <code>files.share_link_expired</code>, <code>files.share_link_used_up</code></td><td>Xin người chia sẻ file một link mới</td></tr>
+<tr><td>416</td><td><code>files.range_not_satisfiable</code></td><td>Xin một đoạn nằm trong file (<code>Content-Range</code> cho biết cỡ file)</td></tr>
+</tbody>
+</table>
+</div>
+<h2 id="cho-ai-agent-mcp"><a class="header" href="#cho-ai-agent-mcp">Cho AI agent (MCP)</a></h2>
+<p>Các tool <code>files.start_upload</code>, <code>files.list_upload_parts</code>, <code>files.complete_upload</code>, <code>files.get_upload</code> và <code>files.cancel_upload</code> làm đúng như vậy với cùng permission; nội dung file không bao giờ đi qua MCP. Agent tự gửi nội dung tới <code>target</code> (một lệnh HTTP <code>PUT</code>), rồi gọi <code>files.complete_upload</code>. <code>files.get_download_url</code> cho địa chỉ tải một file cỡ bất kỳ (hay một ảnh thu nhỏ, <code>variant</code>); <code>files.create_share_link</code>, <code>files.list_share_links</code> và <code>files.revoke_share_link</code> quản lý link chia sẻ; <code>files.list_file_variants</code> liệt kê ảnh thu nhỏ.</p>
+<h2 id="thiết-lập-bucket-s3-r2"><a class="header" href="#thiết-lập-bucket-s3-r2">Thiết lập bucket (S3, R2)</a></h2>
+<ul>
+<li><strong>CORS</strong>, cho trình duyệt: cho phép <code>PUT</code> từ origin của website với các header <code>content-type</code> và <code>x-amz-checksum-sha256</code> — xem “Tải thẳng lên S3” trong <a href="../DEPLOY.vi.html"><code>docs/DEPLOY.vi.md</code></a>.</li>
+<li><strong>Lifecycle</strong>: thêm rule huỷ multipart upload dở sau một ngày. Máy chủ tự huỷ những multipart upload nó biết, nhưng máy chủ chết giữa lúc tạo một multipart upload và lúc ghi lại nó thì để sót một cái.</li>
+<li>Cloudflare R2 chạy như S3 (<code>AWS_ENDPOINT_URL=https://&lt;account&gt;.r2.cloudflarestorage.com</code>). Các phần không mang header checksum, vì R2 không nhận checksum cho từng phần; dù sao máy chủ cũng kiểm cỡ từng phần và đọc lại cả file.</li>
+</ul>
+<h2 id="với-sdk"><a class="header" href="#với-sdk">Với SDK</a></h2>
+<pre><code class="language-ts">import { createClient } from "@autoxide/sdk";
+
+const API = "https://api.example.com";
+const api = createClient({ baseUrl: API, token: "axk1_…" /* read it from your secret store */ });
+declare const file: File; // e.g. from &lt;input type="file"&gt;
+
+const upload = await api.post("/api/v1/files/uploads", {
+  body: { name: file.name, content_type: file.type || "application/octet-stream", size: file.size },
+});
+const send = async (target: { method: string; url: string; headers: Record&lt;string, string&gt; }, body: Blob) =&gt; {
+  const headers = { ...target.headers };
+  delete headers["content-length"]; // the browser sets it
+  const url = target.url.startsWith("/") ? API + target.url : target.url;
+  const sent = await fetch(url, { method: target.method, headers, body });
+  if (!sent.ok) throw new Error(`upload failed: ${sent.status}`);
+};
+if (upload.target) {
+  await send(upload.target, file);
+} else {
+  const parts = await api.get("/api/v1/files/uploads/{id}/parts", { path: { id: upload.id }, query: { limit: 200 } });
+  // A file of more than 200 parts: follow `pagination.next_cursor`.
+  for (const part of parts.data) {
+    const start = (part.number - 1) * upload.part_size;
+    await send(part.target, file.slice(start, start + part.size));
+  }
+}
+const done = await api.post("/api/v1/files/uploads/{id}/complete", { path: { id: upload.id } });
+</code></pre>
+
+                    </main>
+
+                    <nav class="nav-wrapper" aria-label="Page navigation">
+                        <!-- Mobile navigation buttons -->
+                            <a rel="prev" href="../../docs/guides/feature-flags.vi.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                            </a>
+
+                            <a rel="next prefetch" href="../../docs/guides/first-module.vi.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                            </a>
+
+                        <div style="clear: both"></div>
+                    </nav>
+                </div>
+            </div>
+
+            <nav class="nav-wide-wrapper" aria-label="Page navigation">
+                    <a rel="prev" href="../../docs/guides/feature-flags.vi.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                    </a>
+
+                    <a rel="next prefetch" href="../../docs/guides/first-module.vi.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                    </a>
+            </nav>
+
+        </div>
+
+        <template id=fa-eye><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M288 32c-80.8 0-145.5 36.8-192.6 80.6C48.6 156 17.3 208 2.5 243.7c-3.3 7.9-3.3 16.7 0 24.6C17.3 304 48.6 356 95.4 399.4C142.5 443.2 207.2 480 288 480s145.5-36.8 192.6-80.6c46.8-43.5 78.1-95.4 93-131.1c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C433.5 68.8 368.8 32 288 32zM432 256c0 79.5-64.5 144-144 144s-144-64.5-144-144s64.5-144 144-144s144 64.5 144 144zM288 192c0 35.3-28.7 64-64 64c-11.5 0-22.3-3-31.6-8.4c-.2 2.8-.4 5.5-.4 8.4c0 53 43 96 96 96s96-43 96-96s-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6z"/></svg></span></template>
+        <template id=fa-eye-slash><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M38.8 5.1C28.4-3.1 13.3-1.2 5.1 9.2S-1.2 34.7 9.2 42.9l592 464c10.4 8.2 25.5 6.3 33.7-4.1s6.3-25.5-4.1-33.7L525.6 386.7c39.6-40.6 66.4-86.1 79.9-118.4c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C465.5 68.8 400.8 32 320 32c-68.2 0-125 26.3-169.3 60.8L38.8 5.1zM223.1 149.5C248.6 126.2 282.7 112 320 112c79.5 0 144 64.5 144 144c0 24.9-6.3 48.3-17.4 68.7L408 294.5c5.2-11.8 8-24.8 8-38.5c0-53-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6c0 10.2-2.4 19.8-6.6 28.3l-90.3-70.8zm223.1 298L373 389.9c-16.4 6.5-34.3 10.1-53 10.1c-79.5 0-144-64.5-144-144c0-6.9 .5-13.6 1.4-20.2L83.1 161.5C60.3 191.2 44 220.8 34.5 243.7c-3.3 7.9-3.3 16.7 0 24.6c14.9 35.7 46.2 87.7 93 131.1C174.5 443.2 239.2 480 320 480c47.8 0 89.9-12.9 126.2-32.5z"/></svg></span></template>
+        <template id=fa-copy><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M502.6 70.63l-61.25-61.25C435.4 3.371 427.2 0 418.7 0H255.1c-35.35 0-64 28.66-64 64l.0195 256C192 355.4 220.7 384 256 384h192c35.2 0 64-28.8 64-64V93.25C512 84.77 508.6 76.63 502.6 70.63zM464 320c0 8.836-7.164 16-16 16H255.1c-8.838 0-16-7.164-16-16L239.1 64.13c0-8.836 7.164-16 16-16h128L384 96c0 17.67 14.33 32 32 32h47.1V320zM272 448c0 8.836-7.164 16-16 16H63.1c-8.838 0-16-7.164-16-16L47.98 192.1c0-8.836 7.164-16 16-16H160V128H63.99c-35.35 0-64 28.65-64 64l.0098 256C.002 483.3 28.66 512 64 512h192c35.2 0 64-28.8 64-64v-32h-47.1L272 448z"/></svg></span></template>
+        <template id=fa-play><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M73 39c-14.8-9.1-33.4-9.4-48.5-.9S0 62.6 0 80V432c0 17.4 9.4 33.4 24.5 41.9s33.7 8.1 48.5-.9L361 297c14.3-8.7 23-24.2 23-41s-8.7-32.2-23-41L73 39z"/></svg></span></template>
+        <template id=fa-clock-rotate-left><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M75 75L41 41C25.9 25.9 0 36.6 0 57.9V168c0 13.3 10.7 24 24 24H134.1c21.4 0 32.1-25.9 17-41l-30.8-30.8C155 85.5 203 64 256 64c106 0 192 86 192 192s-86 192-192 192c-40.8 0-78.6-12.7-109.7-34.4c-14.5-10.1-34.4-6.6-44.6 7.9s-6.6 34.4 7.9 44.6C151.2 495 201.7 512 256 512c141.4 0 256-114.6 256-256S397.4 0 256 0C185.3 0 121.3 28.7 75 75zm181 53c-13.3 0-24 10.7-24 24V256c0 6.4 2.5 12.5 7 17l72 72c9.4 9.4 24.6 9.4 33.9 0s9.4-24.6 0-33.9l-65-65V152c0-13.3-10.7-24-24-24z"/></svg></span></template>
+
+
+
+        <script>
+            window.playground_copyable = true;
+        </script>
+
+
+        <script src="../../elasticlunr-ef4e11c1.min.js"></script>
+        <script src="../../mark-09e88c2c.min.js"></script>
+        <script src="../../searcher-09f2665d.js"></script>
+
+        <script src="../../clipboard-1626706a.min.js"></script>
+        <script src="../../highlight-abc7f01d.js"></script>
+        <script src="../../book-609e4cb8.js"></script>
+
+        <!-- Custom JS scripts -->
+        <script src="../../version-switcher-8d728334.js"></script>
+
+
+
+    </div>
+    </body>
+</html>
