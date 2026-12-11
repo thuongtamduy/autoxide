@@ -30,6 +30,7 @@ mod store;
 
 pub use anchor::{AuditAnchor, Checkpoint};
 pub use local::LocalKeyProvider;
+pub(crate) use local::{KEK_PURPOSE, LOCAL_PROVIDER, file_name as key_file_name, kek_marker};
 pub(crate) use probe::KeysProbe;
 pub use provider::{KeyCheck, KeyProvider, WrapKey};
 pub use store::{ACTIVE_TTL, DataKey, DataKeys, DataKeysOn, KeyCount, KeyKind, TenantKeyState};

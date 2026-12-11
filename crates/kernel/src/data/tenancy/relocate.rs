@@ -31,6 +31,9 @@ mod prepare;
 mod run;
 mod steps;
 mod store;
+
+/// States of a split / merge between planning and its end (rows may be travelling between databases).
+pub(crate) use store::UNFINISHED as UNFINISHED_STATES;
 mod stray;
 
 use crate::time::Timestamp;

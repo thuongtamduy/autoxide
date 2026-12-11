@@ -249,9 +249,7 @@ impl ProviderAccounts {
     /// nowhere; the same tenant and path always yield the same identifier.
     async fn raw_token(&self, tenant: TenantId, path: &str) -> Result<String, Error> {
         let key = self.0.secret.derive_for(tenant, WEBHOOK_PURPOSE).await?;
-        let mut encoded = URL_SAFE_NO_PAD.encode(hmac_sha256(&key, path.as_bytes()));
-        encoded.truncate(WEBHOOK_TOKEN_LEN);
-        Ok(encoded)
+        Ok(token_under(&key, path))
     }
 
     /// Webhook identifier of tenant `tenant` for path `path` (see [`WebhookEndpoint::new`]): the last segment
@@ -277,8 +275,13 @@ impl ProviderAccounts {
         let Some((tenant, raw)) = resolve_link_token(&self.0.registry, None, token).await? else {
             return Err(webhook_unknown());
         };
-        let expected = self.raw_token(tenant.id(), path).await?;
-        if !constant_time_eq(expected.as_bytes(), raw.as_bytes()) {
+        // Mọi khoá còn kiểm được (khoá gốc cũ khi đang xoay): URL đã dán ở trang nhà cung cấp vẫn dùng được tới khi
+        // khoá cũ bị bỏ.
+        let keys = self.0.secret.verification_keys_for(tenant.id(), WEBHOOK_PURPOSE).await?;
+        if !keys
+            .iter()
+            .any(|key| constant_time_eq(token_under(key, path).as_bytes(), raw.as_bytes()))
+        {
             return Err(webhook_unknown());
         }
         // Webhook ghi dữ liệu: khách chỉ đọc từ chối (nhà cung cấp gửi lại sau), như mọi request ghi.
@@ -377,6 +380,13 @@ pub fn not_configured(setting: &str) -> Error {
          `GET /api/v1/kernel/settings?group=connection` lists what a connection needs.",
     )
     .with_param("setting", setting)
+}
+
+/// Raw webhook identifier of `path` under `key`: HMAC-SHA256, base64url, cut to `WEBHOOK_TOKEN_LEN`.
+fn token_under(key: &[u8; 32], path: &str) -> String {
+    let mut encoded = URL_SAFE_NO_PAD.encode(hmac_sha256(key, path.as_bytes()));
+    encoded.truncate(WEBHOOK_TOKEN_LEN);
+    encoded
 }
 
 /// `provider.webhook_unknown` (404): the identifier in the webhook URL belongs to no tenant.

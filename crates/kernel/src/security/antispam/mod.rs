@@ -524,8 +524,11 @@ impl SpamGuard {
                     .form_token
                     .filter(|token| !token.trim().is_empty())
                     .ok_or_else(token_missing)?;
-                let key = self.secret.derive_for(tenant.id(), token::PURPOSE).await?;
-                let form = token::open(&key, raw)
+                // Mọi khoá còn kiểm được: form mở ngay trước khi xoay khoá gốc vẫn gửi được.
+                let keys = self.secret.verification_keys_for(tenant.id(), token::PURPOSE).await?;
+                let form = keys
+                    .iter()
+                    .find_map(|key| token::open(key, raw))
                     .filter(|form| form.scope == submission.scope)
                     .ok_or_else(token_invalid)?;
                 if form.issued_at + self.max_age() < now {

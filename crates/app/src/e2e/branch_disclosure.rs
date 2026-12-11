@@ -75,16 +75,16 @@ async fn note(app: &TestApp, who: &str, org: Option<OrgId>, title: &str) -> Stri
     created["data"]["id"].as_str().unwrap().to_owned()
 }
 
-/// Mọi câu hoạt động `who` thấy, theo từng trang `limit` (đi hết `next_cursor`).
+/// Chủ thể (`subject`, `notes.note:<id>`) của mọi dòng hoạt động `who` thấy, theo từng trang `limit` (đi hết `next_cursor`).
 async fn activity(app: &TestApp, who: &str, limit: u32) -> Vec<String> {
-    let mut sentences = Vec::new();
+    let mut subjects = Vec::new();
     let mut uri = format!("/api/v1/audit/activity?limit={limit}");
     loop {
         let (status, page) = call(app, who, "GET", &uri, None).await;
         assert_eq!(status, StatusCode::OK, "{page}");
         let data = page["data"].as_array().unwrap();
         assert!(data.len() <= limit as usize, "{page}");
-        sentences.extend(data.iter().map(|line| line["sentence"].as_str().unwrap().to_owned()));
+        subjects.extend(data.iter().map(|line| line["subject"].as_str().unwrap().to_owned()));
         match page["pagination"]["next_cursor"].as_str() {
             Some(cursor) => {
                 // Trang giữa luôn đầy: lọc nằm trong câu truy vấn, không cắt sau khi lấy trang.
@@ -94,7 +94,7 @@ async fn activity(app: &TestApp, who: &str, limit: u32) -> Vec<String> {
             None => break,
         }
     }
-    sentences
+    subjects
 }
 
 #[tokio::test]
@@ -102,11 +102,13 @@ async fn hoat_dong_chi_co_muc_nguoi_goi_doc_duoc() {
     TestDatabase::run(async |test| {
         let Setup { app, north, south } = setup(test).await;
         let south_note = note(&app, "admin", Some(south), "South HR complaints").await;
+        let mut north_notes = Vec::new();
         for index in 0..3 {
-            note(&app, "north", Some(north), &format!("North note {index}")).await;
+            north_notes.push(note(&app, "north", Some(north), &format!("North note {index}")).await);
         }
         let tenant_note = note(&app, "admin", None, "Confidential admin draft").await;
         drain(&app).await;
+        let subject = |id: &String| format!("notes.note:{id}");
 
         // REST đọc chính các bản ghi: ngoài phạm vi → 404.
         for id in [&south_note, &tenant_note] {
@@ -114,22 +116,22 @@ async fn hoat_dong_chi_co_muc_nguoi_goi_doc_duoc() {
             assert_eq!(status, StatusCode::NOT_FOUND);
         }
 
-        // Người có mọi quyền thấy cả.
-        let all = activity(&app, "admin", 100).await.join("\n");
-        assert!(
-            all.contains("South HR complaints") && all.contains("Confidential admin draft"),
-            "{all}"
-        );
-
-        // Người ở nhánh bắc: chỉ ghi chú của nhánh bắc, đi từng trang 2 dòng.
+        // Người có mọi quyền thấy đủ 5 mục: 3 của nhánh bắc, 1 của nhánh nam, 1 cấp khách.
+        let mut every: Vec<String> = north_notes.iter().chain([&south_note, &tenant_note]).map(subject).collect();
+        every.sort();
         for limit in [2, 100] {
-            let seen = activity(&app, "north", limit).await;
-            let text = seen.join("\n");
-            assert!(!text.contains("South HR complaints"), "{text}");
-            assert!(!text.contains("Confidential admin draft"), "{text}");
-            for index in 0..3 {
-                assert!(text.contains(&format!("North note {index}")), "{text}");
-            }
+            let mut seen = activity(&app, "admin", limit).await;
+            seen.sort();
+            assert_eq!(seen, every, "limit {limit}");
+        }
+
+        // Người ở nhánh bắc: đúng 3 mục của nhánh bắc, đi từng trang 2 dòng và một trang 100 dòng.
+        let mut own: Vec<String> = north_notes.iter().map(subject).collect();
+        own.sort();
+        for limit in [2, 100] {
+            let mut seen = activity(&app, "north", limit).await;
+            seen.sort();
+            assert_eq!(seen, own, "limit {limit}");
         }
 
         // GraphQL chạy cùng handler: cùng kết quả.
@@ -143,9 +145,10 @@ async fn hoat_dong_chi_co_muc_nguoi_goi_doc_duoc() {
             .unwrap();
         assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
         let text = answer.text();
-        assert!(text.contains("North note 0"), "{text}");
-        assert!(!text.contains("South HR complaints") && !text.contains(&south_note), "{text}");
-        assert!(!text.contains("Confidential admin draft") && !text.contains(&tenant_note), "{text}");
+        for id in &north_notes {
+            assert!(text.contains(id.as_str()), "{text}");
+        }
+        assert!(!text.contains(&south_note) && !text.contains(&tenant_note), "{text}");
     })
     .await
     .unwrap();
