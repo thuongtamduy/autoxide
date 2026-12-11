@@ -87,6 +87,8 @@ impl LinkTrust {
                     .with_param("host", host),
             ));
         }
+        // Link trong thư mang token (đặt lại mật khẩu, xác nhận): chỉ host nền tảng hay tên miền khách đang `verified`
+        // lúc này, để token không tới tên miền khách khác giữ hay tên miền đã đổi chủ.
         let owner = self.owner(&host).await?;
         let own = owner == Some(tenant.id());
         let platform = owner.is_none() && self.platform_host.as_deref() == Some(host.as_str());

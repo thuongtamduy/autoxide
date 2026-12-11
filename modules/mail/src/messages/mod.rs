@@ -4,7 +4,7 @@
 //! - **Trạng thái:** `queued` (vào hàng đợi) → `waiting` (chờ hạn mức gửi của khách) → `sent`; `failed` (hết lần thử),
 //!   `bounced` (máy chủ nhận từ chối hẳn, hay nhà cung cấp báo dội sau đó), `complained` (người nhận báo spam),
 //!   `skipped` (địa chỉ đang bị chặn: thư không đi).
-//! - **Dữ liệu cá nhân (Nghị định 13/2023/NĐ-CP, nguyên tắc tối thiểu hoá):** người nhận lưu dạng che bớt
+//! - **Dữ liệu cá nhân (Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15, nguyên tắc tối thiểu hoá):** người nhận lưu dạng che bớt
 //!   (`a***@example.com`, đủ để người quản trị nhận ra) và mã HMAC-SHA256 của địa chỉ đã chuẩn hoá, khoá dẫn xuất
 //!   riêng cho từng khách từ khoá gốc của máy chủ (`AUTOXIDE_SECRET_KEY`): tra được "thư gửi tới ada@example.com"
 //!   (`?email=`) mà bảng không chứa địa chỉ, và bản chép bảng không có khoá thì không thử ngược được. Mẫu thư là phần

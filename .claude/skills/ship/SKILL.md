@@ -71,7 +71,7 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
      thì gộp được. Không còn nhãn `full-ci`.
   3. Push `main`, mỗi đêm và phát hành: đầy đủ (PostgreSQL 16, 18, 19, image, ví dụ module ngoài, test nâng cấp…).
      Đêm đỏ thì tự mở issue; lỗi ở mức này sửa trên `develop` như thường.
-  Muốn kiểm đủ trên một nhánh ngay: `gh api -X POST repos/<owner>/<repo>/actions/workflows/ci.yml/dispatches -f ref=<nhánh>
+  Chi tiết bước bỏ ở từng mức và lý do: `docs/DECISIONS.md`, mục "CI (GitHub Actions)". Muốn kiểm đủ trên một nhánh ngay: `gh api -X POST repos/<owner>/<repo>/actions/workflows/ci.yml/dispatches -f ref=<nhánh>
   -f 'inputs[databases]=all'`. Xanh ở mức 1 KHÔNG có nghĩa là đã kiểm Postgres; luật "chạy được trên cả hai database"
   vẫn nguyên, chỉ dời lúc kiểm.
 - Lỗi CI: tìm nguyên nhân gốc và sửa; một job được chạy lại tối đa một lần; không bỏ qua test, không nới gate.

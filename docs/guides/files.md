@@ -148,7 +148,7 @@ Tools `files.start_upload`, `files.list_upload_parts`, `files.complete_upload`, 
 
 ## Bucket setup (S3, R2)
 
-- **CORS** for browsers: allow `PUT` from your origin with headers `content-type` and `x-amz-checksum-sha256` — "Uploads straight to S3" in [`DEPLOY.md`](../DEPLOY.md).
+- **CORS** for browsers: allow `PUT` from your origin with headers `content-type` and `x-amz-checksum-sha256` — [uploads straight to S3](../OPERATIONS.md#uploads-straight-to-s3).
 - **Lifecycle**: abort incomplete multipart uploads after a day (a server dying between starting and recording one leaves it behind).
 - R2 = S3 with `AWS_ENDPOINT_URL=https://<account>.r2.cloudflarestorage.com`; parts carry no checksum header (R2 takes none per part), sizes are still checked and the whole file read back.
 

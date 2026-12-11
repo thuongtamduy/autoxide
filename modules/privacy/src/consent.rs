@@ -398,7 +398,8 @@ impl PrivacyService {
         let at = now();
         let tenant_key = TenantKey::new(tenant.id());
         // Trạng thái hiện tại TRƯỚC: upsert khoá dòng (người, mục đích), nên lần ghi đồng thời thứ hai chờ tới khi lần
-        // đầu commit — rồi mới sinh ID của dòng sổ, nên thứ tự ID trong sổ đúng thứ tự trạng thái.
+        // đầu commit — rồi mới sinh ID của dòng sổ, nên thứ tự ID trong sổ đúng thứ tự trạng thái. Nhiều máy lệch đồng
+        // hồ vẫn có thể đảo thứ tự ID: trạng thái hiện tại mới là nguồn đúng.
         let state = ConsentState {
             id: Uuid::now_v7(),
             tenant_id: tenant_key,

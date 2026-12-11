@@ -27,7 +27,6 @@ README.vi.md
 .github/CONTRIBUTING.md
 .github/SECURITY.md
 .github/CODE_OF_CONDUCT.md
-.github/SUPPORT.md
 .github/GOVERNANCE.md
 docs/TRADEMARK.md
 docs/DCO
@@ -58,5 +57,4 @@ docs/*.md
 # Cấu hình devcontainer / Codespaces: máy đọc, không phải Rust.
 .devcontainer/*
 .cursor/rules/*
-.github/copilot-instructions.md
 AGENTS.md

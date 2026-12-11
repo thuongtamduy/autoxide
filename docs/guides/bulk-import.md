@@ -6,7 +6,7 @@ A module declares an **importer** (key `<module>.<kind>`, columns, permission); 
 the background, checks every row, writes in batches and reports progress and row errors. No official module of the
 release binary declares one, so `GET /api/v1/kernel/imports/importers` answers `"data": []` on a standard server. The
 examples use `notes.notes` of the sample module `notes`: to try them, build from source
-([`BUILD-FROM-SOURCE.md`](../BUILD-FROM-SOURCE.md)) with `notes` registered in `all()` of `crates/app/src/modules.rs`
+([`DEPLOY.md`](../DEPLOY.md#building-from-source)) with `notes` registered in `all()` of `crates/app/src/modules.rs`
 (and `autoxide-notes` moved to `[dependencies]` in `crates/app/Cargo.toml`).
 
 ## Rules

@@ -641,9 +641,9 @@ fn new_minimal_module(module: &str) -> ExitCode {
                 written.len()
             );
             println!();
-            println!("Next (docs/guides/first-module.md):");
+            println!("Next (docs/MODULE_GUIDE.md):");
             println!("  1. cargo test -p autoxide-{module}");
-            println!("  2. Register it (docs/MODULE_GUIDE.md, step 1):");
+            println!("  2. Register it (docs/MODULE_GUIDE.md, \"A module in this repository\"):");
             println!(
                 "       Cargo.toml:            autoxide-{module} = {{ path = \"modules/{module}\", version = \"=<workspace version>\" }}"
             );
@@ -681,7 +681,7 @@ fn new_module(module: &str, entity: &str) -> ExitCode {
             println!(
                 "  2. Rewrite the tables, service, descriptions and locales/vi.json for your feature."
             );
-            println!("  3. Register it (docs/MODULE_GUIDE.md, step 1):");
+            println!("  3. Register it (docs/MODULE_GUIDE.md, \"A module in this repository\"):");
             println!(
                 "       Cargo.toml:            autoxide-{module} = {{ path = \"modules/{module}\", version = \"=<workspace version>\" }}"
             );

@@ -132,6 +132,9 @@ impl Seeds {
 }
 
 /// The caller is platform-tenant staff, working inside the platform tenant itself.
+//
+// Kiểm khách, không chỉ permission: admin của khách nào cũng có mọi permission trong khách mình, nên permission một
+// mình không tách được nhân sự nền tảng khỏi admin khách.
 pub fn require_platform(principal: &Principal) -> Result<(), Error> {
     if principal.tenant_id() == DEFAULT_TENANT && principal.operator_from().is_none() {
         Ok(())

@@ -1,6 +1,6 @@
 # A module that lives OUTSIDE the Autoxide repository, and a server that runs it next to the
 # official modules. This folder is its own Cargo workspace: nothing here is part of the workspace
-# at the root of the repository. The guide that walks through it: docs/guides/writing-a-module.md.
+# at the root of the repository. The guide that walks through it: docs/MODULE_GUIDE.md.
 [workspace]
 resolver = "3"
 members = ["bookmarks", "hello", "server"]
