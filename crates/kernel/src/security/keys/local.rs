@@ -31,6 +31,8 @@ pub(crate) const KEK_PURPOSE: &str = "autoxide/kernel/kek/v1";
 const KEK_FORMAT: &str = "kek:v1";
 /// Format of values wrapped with a tenant key.
 const TENANT_FORMAT: &str = "tk:v1";
+/// Name of this provider, recorded with each tenant key in `kernel_tenant_keys`.
+pub(crate) const LOCAL_PROVIDER: &str = "local";
 
 /// The start of every value wrapped with the KEK `kek` (`kek:v1:<key_id>:`): finds what still needs that key.
 pub(crate) fn kek_marker(kek: &[u8; 32]) -> String {
@@ -136,7 +138,7 @@ impl LocalKeyProvider {
 #[async_trait::async_trait]
 impl KeyProvider for LocalKeyProvider {
     fn name(&self) -> &'static str {
-        "local"
+        LOCAL_PROVIDER
     }
 
     async fn create_tenant_key(&self, tenant: TenantId) -> Result<KeyCheck, Error> {
@@ -291,7 +293,8 @@ pub(crate) fn check_value(key: &[u8; 32]) -> KeyCheck {
     KeyCheck::new(digest.iter().take(8).map(|byte| format!("{byte:02x}")).collect::<String>())
 }
 
-fn file_name(tenant: TenantId) -> String {
+/// Name of the key store file of tenant `tenant`.
+pub(crate) fn file_name(tenant: TenantId) -> String {
     format!("tenant-{}.key", tenant.as_uuid())
 }
 

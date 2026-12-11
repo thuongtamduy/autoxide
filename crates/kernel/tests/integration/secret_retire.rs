@@ -301,3 +301,160 @@ async fn url_webhook_cu_dung_duoc_khi_xoay_khoa() {
     .await
     .unwrap();
 }
+
+/// Kho khoá không có trong môi trường của lệnh, hay thư mục trống (chưa gắn ổ): khoá của khách đã ghi nhận mà không
+/// thấy file thì từ chối — không coi là "không còn gì bọc bằng khoá cũ".
+#[tokio::test]
+async fn kho_khoa_thieu_hay_chua_gan_thi_tu_choi() {
+    TestDatabase::run(async |test| {
+        let store = Scratch::new();
+        let empty = Scratch::new();
+        std::fs::create_dir_all(&empty.0).unwrap();
+        let first = start(test, &[("AUTOXIDE_KEY_STORE", store.path())]).await;
+        first.data_keys.init_tenant(&first.database, DEFAULT_TENANT).await.unwrap();
+
+        let server =
+            start(test, &[("AUTOXIDE_SECRET_KEY", KEY), ("AUTOXIDE_KEY_STORE", store.path())])
+                .await;
+        // Bọc lại đúng kho: file không còn dấu khoá cũ.
+        let provider = server.data_keys.provider().await.unwrap();
+        assert_eq!(provider.rewrap_tenant_keys().await.unwrap(), 1);
+
+        let error = server.key.retire_stored_key(&server.registry, None).await.unwrap_err();
+        assert_eq!(error.code(), "kernel.stored_root_key_in_use");
+        assert!(error.message().contains("AUTOXIDE_KEY_STORE is not set"), "{}", error.message());
+        let error =
+            server.key.retire_stored_key(&server.registry, Some(&empty.0)).await.unwrap_err();
+        assert!(
+            error.message().contains("missing from AUTOXIDE_KEY_STORE (1)"),
+            "{}",
+            error.message()
+        );
+        assert_eq!(stored_rows(&server.database, "signing_key").await, 1);
+
+        assert!(server.key.retire_stored_key(&server.registry, Some(&store.0)).await.unwrap());
+    })
+    .await
+    .unwrap();
+}
+
+/// Người vận hành chép đúng khoá tự sinh sang `AUTOXIDE_SECRET_KEY`: không giá trị nào cần riêng bản trong database,
+/// gỡ được ngay, dữ liệu cũ vẫn đọc được bằng khoá env.
+#[tokio::test]
+async fn khoa_env_trung_khoa_luu_thi_go_ngay() {
+    TestDatabase::run(async |test| {
+        let first = start(test, &[]).await;
+        vault(&first.database).await;
+        let sealed =
+            first.key.sealer().await.unwrap().seal(DEFAULT_TENANT, "v", "r", b"x").unwrap();
+        put(&first.database, "r", &sealed).await;
+        let connection = first.database.write();
+        let backend = connection.get_database_backend();
+        let value: String = connection
+            .query_one_raw(autoxide_kernel::database::statement(
+                backend,
+                "SELECT value FROM kernel_secrets WHERE name = 'signing_key'",
+                [],
+            ))
+            .await
+            .unwrap()
+            .unwrap()
+            .try_get_by_index(0)
+            .unwrap();
+
+        let server = start(test, &[("AUTOXIDE_SECRET_KEY", value.as_str())]).await;
+        assert!(server.key.retire_stored_key(&server.registry, None).await.unwrap());
+        let sealer = start(test, &[("AUTOXIDE_SECRET_KEY", value.as_str())]).await.key;
+        let opened =
+            sealer.sealer().await.unwrap().open(DEFAULT_TENANT, "v", "r", &sealed).unwrap();
+        assert_eq!(opened.as_slice(), b"x");
+    })
+    .await
+    .unwrap();
+}
+
+/// Giá trị cần khoá cũ nằm ở database của một placement riêng cũng chặn việc gỡ; đang có lượt chuyển khách thì từ
+/// chối (dòng đi giữa các database trong lúc quét).
+#[tokio::test]
+async fn quet_ca_placement_va_tu_choi_khi_dang_chuyen_khach() {
+    use autoxide_kernel::time::Timestamp;
+    use sea_orm::sea_query::{Alias, Query};
+
+    TestDatabase::run(async |test| {
+        let app = autoxide_testkit::TestApp::builder(test)
+            .setting("AUTOXIDE_SECRET_KEY", KEY)
+            .placement("eu")
+            .build()
+            .await
+            .unwrap();
+        let key = app.api::<SecretKey>().unwrap();
+        let registry = app.registry();
+        // Khoá tự sinh từ một lần chạy trước khi đặt biến môi trường.
+        let generated = SecretKey::new(app.database().clone(), None);
+        let sealed =
+            generated.sealer().await.unwrap().seal(DEFAULT_TENANT, "v", "r", b"x").unwrap();
+
+        let connection = app.database().write();
+        let backend = connection.get_database_backend();
+        let id: uuid::Uuid = connection
+            .query_one_raw(autoxide_kernel::database::statement(
+                backend,
+                "SELECT id FROM kernel_placements WHERE name = 'eu'",
+                [],
+            ))
+            .await
+            .unwrap()
+            .unwrap()
+            .try_get_by_index(0)
+            .unwrap();
+        let eu = registry
+            .placement_database(autoxide_kernel::unstable::tenancy::PlacementId::from_uuid(id))
+            .await
+            .unwrap();
+        vault(&eu).await;
+        put(&eu, "r", &sealed).await;
+        let error = key.retire_stored_key(registry, None).await.unwrap_err();
+        assert_eq!(error.code(), "kernel.stored_root_key_in_use");
+        assert!(error.message().contains("eu: vault_items.secret (1)"), "{}", error.message());
+        execute(&eu, "DELETE FROM vault_items").await;
+
+        let now = Timestamp::now();
+        let insert = Query::insert()
+            .into_table(Alias::new("kernel_tenant_moves"))
+            .columns(
+                [
+                    "id",
+                    "tenant_id",
+                    "from_placement_id",
+                    "to_placement_id",
+                    "keep_source",
+                    "state",
+                    "tables",
+                    "moving_since",
+                    "created_at",
+                    "updated_at",
+                ]
+                .map(Alias::new),
+            )
+            .values_panic([
+                uuid::Uuid::now_v7().into(),
+                uuid::Uuid::now_v7().into(),
+                uuid::Uuid::now_v7().into(),
+                id.into(),
+                false.into(),
+                "copying".into(),
+                "[]".into(),
+                now.into(),
+                now.into(),
+                now.into(),
+            ])
+            .to_owned();
+        connection.execute(&insert).await.unwrap();
+        let error = key.retire_stored_key(registry, None).await.unwrap_err();
+        assert_eq!(error.code(), "kernel.stored_root_key_busy");
+        execute(app.database(), "DELETE FROM kernel_tenant_moves").await;
+        assert!(key.retire_stored_key(registry, None).await.unwrap());
+    })
+    .await
+    .unwrap();
+}

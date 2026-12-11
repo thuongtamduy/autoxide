@@ -417,6 +417,14 @@ fn probe_rate_limit_store(config: &autoxide_kernel::unstable::config::Config) ->
 
 async fn probe_secret_key(key: Option<&SecretKey>) -> Finding {
     match key {
+        // Khoá tự sinh đã bị gỡ sau khi đặt biến môi trường, rồi biến môi trường lại mất: mọi việc cần khoá đều lỗi.
+        Some(key) if !key.is_configured() && key.stored_key_removed().await.unwrap_or(false) => {
+            Finding::failed(
+                "AUTOXIDE_SECRET_KEY is not set, and the key generated earlier was removed from the database \
+                 after AUTOXIDE_SECRET_KEY replaced it: nothing that needs the root key works.",
+            )
+            .with_hint("Set AUTOXIDE_SECRET_KEY to the key this installation uses, on every server.")
+        }
         Some(key) if !key.is_configured() => Finding::warning(
             "AUTOXIDE_SECRET_KEY is not set: the root key is kept in the database, so a copy of \
              the database (a backup) holds the key too — it can open the secrets stored \
@@ -437,8 +445,8 @@ async fn probe_secret_key(key: Option<&SecretKey>) -> Finding {
                  database: a copy of the database (a backup) can still open what that key encrypted.",
             )
             .with_hint(
-                "Run `autoxide secrets reseal` and `autoxide keys rotate-kek`: they encrypt the stored \
-                 secrets again with AUTOXIDE_SECRET_KEY and then remove the old key, or name what still needs it.",
+                "Run `autoxide secrets reseal` (each module's re-encryption task) and `autoxide keys \
+                 rotate-kek`: they then remove the old key, or name the tables that still need it.",
             ),
             Err(error) => Finding::warning(format!(
                 "cannot tell whether a root key is still stored in the database: {error}"
@@ -570,6 +578,17 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(probe_secret_key(Some(&configured)).await.status, Status::Ok);
+
+            // Khoá tự sinh đã gỡ (có dấu) mà máy chủ lại không đặt biến môi trường: lỗi, không phải cảnh báo.
+            let mark = "INSERT INTO kernel_secrets (name, value, created_at) \
+                        VALUES ('signing_key_retired', '', CURRENT_TIMESTAMP)";
+            write
+                .execute_raw(autoxide_kernel::database::statement(backend, mark, []))
+                .await
+                .unwrap();
+            let unset = SecretKey::new(database.clone(), None);
+            let finding = probe_secret_key(Some(&unset)).await;
+            assert_eq!(finding.status, Status::Failed, "{}", finding.message);
             database.close().await.unwrap();
         })
         .await

@@ -45,11 +45,13 @@ pub fn run(arguments: &Arguments) -> ExitCode {
     let config = settings.config.clone();
     let outcome = run_with_observability(&config, async move {
         let runtime = runtime::start(settings, Migrations::RequireApplied).await?;
+        // Bước gỡ khoá lỗi (vd không mở được một placement) thì vẫn in phần đã mã hoá lại.
         let outcome = match reseal(&runtime.modules).await {
-            Ok(report) => retire_stored_key(&runtime.modules).await.map(|note| match note {
-                Some(note) => format!("{report}\n{note}"),
-                None => report,
-            }),
+            Ok(report) => match retire_stored_key(&runtime.modules).await {
+                Ok(Some(note)) => Ok(format!("{report}\n{note}")),
+                Ok(None) => Ok(report),
+                Err(error) => Err(format!("{report}\n{error}")),
+            },
             Err(error) => Err(error),
         };
         runtime.close_after(Ok(outcome)).await

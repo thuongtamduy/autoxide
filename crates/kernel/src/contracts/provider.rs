@@ -382,7 +382,6 @@ pub fn not_configured(setting: &str) -> Error {
     .with_param("setting", setting)
 }
 
-/// `provider.webhook_unknown` (404): the identifier in the webhook URL belongs to no tenant.
 /// Raw webhook identifier of `path` under `key`: HMAC-SHA256, base64url, cut to `WEBHOOK_TOKEN_LEN`.
 fn token_under(key: &[u8; 32], path: &str) -> String {
     let mut encoded = URL_SAFE_NO_PAD.encode(hmac_sha256(key, path.as_bytes()));
@@ -390,6 +389,7 @@ fn token_under(key: &[u8; 32], path: &str) -> String {
     encoded
 }
 
+/// `provider.webhook_unknown` (404): the identifier in the webhook URL belongs to no tenant.
 pub fn webhook_unknown() -> Error {
     Error::not_found(
         "provider.webhook_unknown",

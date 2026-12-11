@@ -192,6 +192,7 @@
   "kernel.record_not_found": "Không có bản ghi `{kind}` `{id}` nào bạn được xem.",
   "kernel.record_history_unavailable": "Chương trình không ghi audit log nên bản ghi không có dòng hoạt động; hãy thêm module `audit`.",
   "kernel.secret_key_required": "Chưa đặt AUTOXIDE_SECRET_KEY, mà khoá tự sinh trước đây đã được gỡ khỏi database sau khi AUTOXIDE_SECRET_KEY thay nó: hãy đặt AUTOXIDE_SECRET_KEY bằng khoá bản cài này đang dùng.",
+  "kernel.stored_root_key_busy": "Đang có {count} lượt chuyển, tách hay gộp khách: khoá tự sinh trước đây còn nằm trong database tới khi chúng xong. Hãy thử lại lúc đó.",
   "kernel.stored_root_key_current": "Chưa đặt AUTOXIDE_SECRET_KEY: khoá lưu trong database là khoá hiện tại nên không gỡ được. Hãy đặt AUTOXIDE_SECRET_KEY trên mọi máy chủ trước.",
   "kernel.stored_root_key_in_use": "Khoá tự sinh trước đây vẫn nằm trong database: còn {count} giá trị đã lưu cần nó ({places}). Hãy mã hoá lại chúng bằng `autoxide secrets reseal` và `autoxide keys rotate-kek` (giữ nguyên AUTOXIDE_SECRET_KEY), rồi thử lại.",
   "kernel.stream_disabled": "Máy chủ này chưa bật stream event (`AUTOXIDE_EVENTS_STREAM`).",

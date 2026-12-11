@@ -3,8 +3,10 @@
 //! While that key stays in `kernel_secrets`, every copy of the database (a backup, a replica) carries a key that
 //! opens what it sealed. It can go once nothing stored needs it: no value sealed with it (`sealed:v1:<id>:` in
 //! any text column of any database, also inside JSON) and no key wrapped with the installation key derived from
-//! it (`kek:v1:<id>:` in `kernel_data_keys` or in a key store file). The check reads every text column: it is an
-//! operator step (`autoxide secrets reseal`, `autoxide keys rotate-kek`), never on a request path.
+//! it (`kek:v1:<id>:` in `kernel_data_keys` or in a key store file; every tenant key a database records must have
+//! its file in the key store, so a key store missing from the command's environment never passes). Refused while a
+//! tenant move, split or merge runs (rows travel between databases during the scan). The check reads every text
+//! column: it is an operator step (`autoxide secrets reseal`, `autoxide keys rotate-kek`), never on a request path.
 
 use std::path::Path;
 
@@ -15,7 +17,7 @@ use uuid::Uuid;
 use super::{SIGNING_KEY, SIGNING_KEY_RETIRED, SecretKey, derive_from, read_key};
 use crate::database::Database;
 use crate::error::Error;
-use crate::tenancy::DatabaseRegistry;
+use crate::tenancy::{DatabaseRegistry, TenantId};
 use crate::time::Timestamp;
 
 /// Where values that need the stored key remain: `(place, count)`.
@@ -59,7 +61,19 @@ impl SecretKey {
                     crate::security::keys::KEK_PURPOSE,
                 )?),
             ];
+            // Chuyển / tách / gộp khách chép dòng giữa các database trong lúc quét từng database một: một giá trị có
+            // thể rời database chưa quét sang database đã quét. Không gỡ khi có lượt đang chạy.
+            let busy = unfinished_moves(control).await?;
+            if busy > 0 {
+                return Err(Error::conflict(
+                    "kernel.stored_root_key_busy",
+                    "{count} tenant move(s), split(s) or merge(s) are under way: the key generated earlier stays \
+                     in the database until they finish. Try again then.",
+                )
+                .with_param("count", busy));
+            }
             let mut uses = Uses::new();
+            let mut tenant_keys = Vec::new();
             for (name, database) in every_database(registry).await? {
                 uses.extend(
                     scan_database(&database, &markers)
@@ -67,10 +81,9 @@ impl SecretKey {
                         .into_iter()
                         .map(|(place, count)| (format!("{name}: {place}"), count)),
                 );
+                tenant_keys.extend(local_tenant_keys(&database).await?);
             }
-            if let Some(store) = key_store {
-                uses.extend(scan_key_store(store, &markers).await?);
-            }
+            uses.extend(check_key_store(key_store, &tenant_keys, &markers).await?);
             if !uses.is_empty() {
                 return Err(in_use(&uses));
             }
@@ -150,6 +163,78 @@ async fn scan_database(database: &Database, markers: &[String]) -> Result<Uses, 
                 uses.push((format!("{table}.{}", column.name), u64::try_from(rows).unwrap_or(0)));
             }
         }
+    }
+    Ok(uses)
+}
+
+/// Lượt chuyển khách và lượt tách / gộp chưa xong (`finished_at` trống), ở database điều khiển.
+async fn unfinished_moves(control: &Database) -> Result<u64, Error> {
+    let mut busy = 0;
+    for table in ["kernel_tenant_moves", "kernel_relocations"] {
+        // tenant-scope: đếm lượt đang chạy của mọi khách.
+        let select = Query::select()
+            .expr_as(Expr::cust("COUNT(*)"), Alias::new("rows"))
+            .from(Alias::new(table))
+            .and_where(Expr::col(Alias::new("finished_at")).is_null())
+            .to_owned();
+        let rows: i64 = match control.write().query_one(&select).await? {
+            Some(row) => row.try_get("", "rows")?,
+            None => 0,
+        };
+        busy += u64::try_from(rows).unwrap_or(0);
+    }
+    Ok(busy)
+}
+
+/// Khách có khoá (chưa huỷ) do kho khoá mặc định giữ, ghi nhận ở `database`: mỗi khoá là một file trong kho, bọc bằng
+/// KEK — có thể còn là KEK dẫn xuất từ khoá cũ.
+async fn local_tenant_keys(database: &Database) -> Result<Vec<TenantId>, Error> {
+    // tenant-scope: đối chiếu khoá của mọi khách với kho khoá.
+    let select = Query::select()
+        .column(Alias::new("tenant_id"))
+        .from(Alias::new("kernel_tenant_keys"))
+        .and_where(Expr::col(Alias::new("destroyed_at")).is_null())
+        .and_where(Expr::col(Alias::new("provider")).eq(crate::security::keys::LOCAL_PROVIDER))
+        .to_owned();
+    let mut tenants = Vec::new();
+    for row in database.write().query_all(&select).await? {
+        tenants.push(TenantId::from_uuid(row.try_get::<Uuid>("", "tenant_id")?));
+    }
+    Ok(tenants)
+}
+
+/// The key store `store` against the tenant keys `recorded`: every recorded key must have its file here (a key
+/// store not configured in this process, or not mounted, would otherwise pass as "nothing wrapped with the old
+/// key"), and no file may contain one of `markers` (tenant keys still wrapped with the old installation key).
+async fn check_key_store(
+    store: Option<&Path>,
+    recorded: &[TenantId],
+    markers: &[String],
+) -> Result<Uses, Error> {
+    let Some(store) = store else {
+        return Ok(if recorded.is_empty() {
+            Vec::new()
+        } else {
+            vec![(
+                "tenant keys recorded while AUTOXIDE_KEY_STORE is not set for this command"
+                    .to_owned(),
+                u64::try_from(recorded.len()).unwrap_or(u64::MAX),
+            )]
+        });
+    };
+    let mut missing = 0;
+    for tenant in recorded {
+        let path = store.join(crate::security::keys::key_file_name(*tenant));
+        if !tokio::fs::try_exists(&path)
+            .await
+            .map_err(|error| Error::internal(format!("cannot read the key store: {error}")))?
+        {
+            missing += 1;
+        }
+    }
+    let mut uses = scan_key_store(store, markers).await?;
+    if missing > 0 {
+        uses.push(("tenant keys missing from AUTOXIDE_KEY_STORE".to_owned(), missing));
     }
     Ok(uses)
 }

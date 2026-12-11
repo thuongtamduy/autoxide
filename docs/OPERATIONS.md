@@ -48,10 +48,12 @@ their tier.
 
 Setting `AUTOXIDE_SECRET_KEY` for the first time on a server that ran without it: set it on every server and restart
 (the key kept in the database still opens what it encrypted, and verifies tokens and webhook URLs made with it), then
-run `autoxide secrets reseal` and `autoxide keys rotate-kek`. They encrypt the stored values again and then remove the
-generated key from the database, or name the tables and files that still need it and keep it. Restart every server
-afterwards; backups made before still hold the old key. After that a start without `AUTOXIDE_SECRET_KEY` fails
-(`kernel.secret_key_required`) instead of generating a key that opens nothing. Without `AUTOXIDE_SECRET_KEY`
+run `autoxide secrets reseal` (each module's `reseal_secrets` task) and `autoxide keys rotate-kek` (wraps keys again).
+They then remove the generated key from the database, or name the tables and files that still need it and keep it. Restart every server
+afterwards; backups made before still hold the old key, and provider webhook URLs made with it stop working: copy them
+again into each provider's page (`GET /api/v1/kernel/connections/webhooks`). After that, without `AUTOXIDE_SECRET_KEY` every use
+of the root key fails (`kernel.secret_key_required`, `autoxide doctor` reports it) instead of generating a key that
+opens nothing. Without `AUTOXIDE_SECRET_KEY`
 (development only), or while the generated key is still in the database, a database backup alone opens the stored
 secrets and the IP hashes; `autoxide doctor` warns.
 

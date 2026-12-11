@@ -122,8 +122,14 @@ async fn act(modules: &Modules, action: Action) -> Result<String, String> {
                 let rows = keys.rewrap(&database).await.map_err(|error| error.message())?;
                 lines.push(format!("placement {name}: {rows} data key(s) wrapped again"));
             }
-            if let Some(note) = super::secrets::retire_stored_key(modules).await? {
-                lines.push(note);
+            // Bước gỡ khoá lỗi thì vẫn in phần đã bọc lại.
+            match super::secrets::retire_stored_key(modules).await {
+                Ok(Some(note)) => lines.push(note),
+                Ok(None) => {}
+                Err(error) => {
+                    lines.push(error);
+                    return Err(lines.join("\n"));
+                }
             }
         }
     }
