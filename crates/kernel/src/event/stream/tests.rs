@@ -305,8 +305,9 @@ fn id_at(at: Timestamp) -> Uuid {
 }
 
 // Đồng hồ giả, không ngủ: chèn một đợt `total` event (ID ngay sau `start`), rồi chạy các lượt hỏi vòng - lượt thứ i
-// muộn hơn lượt trước `steps[i].0` giây và báo còn việc đúng `steps[i].1` (đúng đường đọc định
-// thử). Mỗi event của đợt phát đúng một lần; event mới sau đó tới đúng một lần, kể cả qua một lượt chậm.
+// muộn hơn lượt trước `steps[i].0` giây và báo còn việc đúng `steps[i].1` (đúng đường đọc định thử). Mỗi event của đợt
+// phát đúng một lần; event mới sau đó tới đúng một lần, kể cả qua một lượt chậm. Dãy `more` tính theo `PAGE` = 500, hai
+// bảng xen 2:1 (749 event một lô, 10486 một lượt chạm trần): đổi các hằng đó thì tính lại dãy.
 async fn hoi_vong_theo_nhip(test: &TestDatabase, total: usize, steps: &[(i64, bool)]) {
     let (tenant, hub) = setup(test).await;
     let _source = hub.attach(&tenant);
