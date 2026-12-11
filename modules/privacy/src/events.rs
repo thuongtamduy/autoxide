@@ -163,7 +163,8 @@ pub(crate) fn all() -> Vec<EventInfo> {
         EventInfo::of::<PurposeCreated>("A processing purpose was declared.").about_tenant(),
         EventInfo::of::<PurposeUpdated>(
             "A processing purpose changed, or a new version of its notice was published. Consents stop counting \
-             when `after.active` is `false` or `after.consent_from_version` rose above the version they were given to.",
+             when `after.active` is `false` or `after.consent_from_version` rose above the version they were given to \
+             (a notice requiring consent again, or a key change).",
         )
         .about_tenant(),
         EventInfo::of::<ConsentRecorded>(

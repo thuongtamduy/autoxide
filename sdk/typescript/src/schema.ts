@@ -883,7 +883,8 @@ export type ConsentStateResponse = {
   channel: string;
   /**
    * The consent counts now, the same answer other modules get before processing data: the latest answer is a
-   * consent, to a notice version not replaced by a change that requires consent again, and the purpose is on.
+   * consent, given to version `consent_from_version` of the purpose or later, the purpose is on, and its notice in
+   * use was published by this tenant (not `inherited`).
    */
   effective: boolean;
   /** The latest answer: `true` consented, `false` refused or withdrew. */
@@ -892,8 +893,9 @@ export type ConsentStateResponse = {
   notice_version: number;
   purpose_id: string;
   /**
-   * The latest answer is a consent that no longer counts while the purpose is on: show the notice in use and
-   * ask again.
+   * The latest answer is a consent that no longer counts while the purpose is on: ask again with the notice in
+   * use (if the purpose is `inherited` or `consent_from_version` is above its notice version, publish a new notice
+   * version first).
    */
   reconsent_required: boolean;
   updated_at: string;
@@ -1604,7 +1606,8 @@ export type Data_ConsentStateResponse = {
     channel: string;
     /**
      * The consent counts now, the same answer other modules get before processing data: the latest answer is a
-     * consent, to a notice version not replaced by a change that requires consent again, and the purpose is on.
+     * consent, given to version `consent_from_version` of the purpose or later, the purpose is on, and its notice in
+     * use was published by this tenant (not `inherited`).
      */
     effective: boolean;
     /** The latest answer: `true` consented, `false` refused or withdrew. */
@@ -1613,8 +1616,9 @@ export type Data_ConsentStateResponse = {
     notice_version: number;
     purpose_id: string;
     /**
-     * The latest answer is a consent that no longer counts while the purpose is on: show the notice in use and
-     * ask again.
+     * The latest answer is a consent that no longer counts while the purpose is on: ask again with the notice in
+     * use (if the purpose is `inherited` or `consent_from_version` is above its notice version, publish a new notice
+     * version first).
      */
     reconsent_required: boolean;
     updated_at: string;
@@ -2808,7 +2812,10 @@ export type Data_PurposeResponse = {
   data: {
     /** `false`: takes no new consent (withdrawing still works). */
     active: boolean;
-    /** Lowest notice version a consent still counts for; consents to older versions must be asked again. */
+    /**
+     * Lowest notice version a consent still counts for; consents to older versions must be asked again. Above
+     * `notice.version` after a key change: publish a new notice version before asking for consent.
+     */
     consent_from_version: number;
     created_at: string;
     description: string;
@@ -6294,7 +6301,8 @@ export type Page_ConsentStateResponse = {
     channel: string;
     /**
      * The consent counts now, the same answer other modules get before processing data: the latest answer is a
-     * consent, to a notice version not replaced by a change that requires consent again, and the purpose is on.
+     * consent, given to version `consent_from_version` of the purpose or later, the purpose is on, and its notice in
+     * use was published by this tenant (not `inherited`).
      */
     effective: boolean;
     /** The latest answer: `true` consented, `false` refused or withdrew. */
@@ -6303,8 +6311,9 @@ export type Page_ConsentStateResponse = {
     notice_version: number;
     purpose_id: string;
     /**
-     * The latest answer is a consent that no longer counts while the purpose is on: show the notice in use and
-     * ask again.
+     * The latest answer is a consent that no longer counts while the purpose is on: ask again with the notice in
+     * use (if the purpose is `inherited` or `consent_from_version` is above its notice version, publish a new notice
+     * version first).
      */
     reconsent_required: boolean;
     updated_at: string;
@@ -7303,7 +7312,10 @@ export type Page_PurposeResponse = {
   data: {
     /** `false`: takes no new consent (withdrawing still works). */
     active: boolean;
-    /** Lowest notice version a consent still counts for; consents to older versions must be asked again. */
+    /**
+     * Lowest notice version a consent still counts for; consents to older versions must be asked again. Above
+     * `notice.version` after a key change: publish a new notice version before asking for consent.
+     */
     consent_from_version: number;
     created_at: string;
     description: string;
@@ -8435,7 +8447,10 @@ export type PurposeRequest = {
 export type PurposeResponse = {
   /** `false`: takes no new consent (withdrawing still works). */
   active: boolean;
-  /** Lowest notice version a consent still counts for; consents to older versions must be asked again. */
+  /**
+   * Lowest notice version a consent still counts for; consents to older versions must be asked again. Above
+   * `notice.version` after a key change: publish a new notice version before asking for consent.
+   */
   consent_from_version: number;
   created_at: string;
   description: string;
@@ -10139,15 +10154,18 @@ export type UpdateMeRequest = {
  * `POST /api/v1/privacy/purposes/{id}/notices`.
  */
 export type UpdatePurposeRequest = {
-  /** `false`: take no new consent. */
+  /** `false`: take no new consent, and existing consents stop counting until it is `true` again. */
   active?: boolean | null;
+  /** A label, like `name`. */
   description?: string | null;
   /**
    * A new key, 1 to 100 lowercase letters, digits, `_` or `.`: to resolve two purposes with the same key before
    * merging tenants (change it at the tenant being merged). Only for a purpose turned off (or turned off in the same
-   * request). Modules that ask by the old key get `privacy.purpose_not_found` afterwards.
+   * request). Modules that ask by the old key get `privacy.purpose_not_found` afterwards. Every consent stops
+   * counting: publish a new notice version, then ask again.
    */
   key?: string | null;
+  /** A label. What a consent covers is the notice text: to change the purpose itself, publish a new notice version. */
   name?: string | null;
 };
 

@@ -23,8 +23,9 @@ async fn answers(app: &TestApp, key: &str, id: &str) -> (bool, bool, bool) {
     client.cancel().await.unwrap();
     assert_eq!(only(&listed, id), item, "MCP và REST phải trả cùng trạng thái");
     // Nhân sự xem trạng thái của người đó: cùng câu trả lời.
-    let (_, staff) =
+    let (status, staff) =
         rest(app, "GET", &format!("/users/{}/consents", Uuid::from_u128(ADA)), "dpo", None).await;
+    assert_eq!(status, StatusCode::OK, "{staff}");
     assert_eq!(only(&staff, id), item);
     let effective = item["effective"].as_bool().unwrap();
     assert_eq!(has, effective, "has_consent phải đúng bằng `effective`: {item}");
@@ -204,4 +205,201 @@ async fn dong_y_va_dang_thong_bao_dong_thoi() {
     })
     .await
     .unwrap();
+}
+
+/// Bỏ một loại dữ liệu rồi thêm lại, đều đánh dấu "chỉ sửa câu chữ": lần thêm lại bị từ chối — so với bản đang dùng.
+#[tokio::test]
+async fn bo_roi_them_lai_loai_du_lieu_van_phai_xin_lai() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let id = purpose(&app, "chain").await["id"].as_str().unwrap().to_owned();
+        let (status, _) = publish(
+            &app,
+            &id,
+            json!({"text": "Email and phone.", "data_kinds": ["email", "phone"]}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        grant(&app, &id, 2).await;
+        let narrower = json!({"text": "Email only.", "data_kinds": ["email"], "reconsent": false});
+        let (status, _) = publish(&app, &id, narrower).await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(answers(&app, "chain", &id).await, (true, true, false));
+        let back = json!({"text": "Email and phone.", "data_kinds": ["email", "phone"], "reconsent": false});
+        let (status, problem) = publish(&app, &id, back).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        assert_eq!(problem["errors"][0]["field"], "reconsent");
+    })
+    .await
+    .unwrap();
+}
+
+/// Đổi khoá (để gỡ trùng khi gộp khách) rồi bật lại: đồng ý cho khoá cũ không tự tính cho khoá mới; phải đăng thông
+/// báo mới rồi mới xin được đồng ý.
+#[tokio::test]
+async fn doi_khoa_cham_dut_dong_y() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let id = purpose(&app, "analytics").await["id"].as_str().unwrap().to_owned();
+        grant(&app, &id, 1).await;
+        let uri = format!("/purposes/{id}");
+        let renamed = json!({"key": "marketing.partners", "active": false});
+        let (status, body) = rest(&app, "PATCH", &uri, "dpo", Some(renamed)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["data"]["consent_from_version"], 2);
+        let (status, _) = rest(&app, "PATCH", &uri, "dpo", Some(json!({"active": true}))).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(answers(&app, "marketing.partners", &id).await, (false, false, true));
+
+        // Chưa có thông báo mới: không nhận đồng ý.
+        let body = json!({"granted": true, "notice_version": 1});
+        let (status, problem) =
+            rest(&app, "PUT", &format!("/me/consents/{id}"), "ada", Some(body)).await;
+        assert_eq!(
+            (status, problem["code"].as_str()),
+            (StatusCode::CONFLICT, Some("privacy.notice_required"))
+        );
+        // Thông báo mới, kể cả chỉ sửa câu chữ: đồng ý theo bản 2 tính.
+        let fix =
+            json!({"text": "Partner marketing.", "data_kinds": ["email"], "reconsent": false});
+        let (status, published) = publish(&app, &id, fix).await;
+        assert_eq!(status, StatusCode::CREATED, "{published}");
+        assert_eq!(published["data"]["consent_from_version"], 2);
+        assert_eq!(answers(&app, "marketing.partners", &id).await, (false, false, true));
+        grant(&app, &id, 2).await;
+        assert_eq!(answers(&app, "marketing.partners", &id).await, (true, true, false));
+    })
+    .await
+    .unwrap();
+}
+
+/// Bản sao đọc trễ (đóng băng): `has_consent` và danh sách trạng thái vẫn thấy ngay lần rút đồng ý, thông báo đòi xin
+/// lại và lần tắt mục đích.
+#[tokio::test]
+async fn ban_sao_doc_tre_van_thay_thay_doi_moi() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let first = purpose(&app, "frozen.a").await["id"].as_str().unwrap().to_owned();
+        let second = purpose(&app, "frozen.b").await["id"].as_str().unwrap().to_owned();
+        let third = purpose(&app, "frozen.c").await["id"].as_str().unwrap().to_owned();
+        for id in [&first, &second, &third] {
+            grant(&app, id, 1).await;
+        }
+        test.freeze_reads(app.database()).await.unwrap();
+
+        let withdraw = json!({"granted": false, "notice_version": 1});
+        let (status, _) =
+            rest(&app, "PUT", &format!("/me/consents/{first}"), "ada", Some(withdraw)).await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, _) =
+            publish(&app, &second, json!({"text": "v2", "data_kinds": ["email"]})).await;
+        assert_eq!(status, StatusCode::CREATED);
+        let off = json!({"active": false});
+        let (status, _) =
+            rest(&app, "PATCH", &format!("/purposes/{third}"), "dpo", Some(off)).await;
+        assert_eq!(status, StatusCode::OK);
+
+        assert_eq!(answers(&app, "frozen.a", &first).await, (false, false, false));
+        assert_eq!(answers(&app, "frozen.b", &second).await, (false, false, true));
+        assert_eq!(answers(&app, "frozen.c", &third).await, (false, false, false));
+    })
+    .await
+    .unwrap();
+}
+
+/// Tắt mục đích cùng lúc với một lần đồng ý: dù lệnh nào xong trước, kết cục không tính — trên cả hai database.
+#[tokio::test]
+async fn dong_y_va_tat_muc_dich_dong_thoi() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        for round in 0..4 {
+            let key = format!("toggle.{round}");
+            let id = purpose(&app, &key).await["id"].as_str().unwrap().to_owned();
+            let shared = &app;
+            let calls = [
+                (
+                    "PUT",
+                    format!("/me/consents/{id}"),
+                    "ada",
+                    json!({"granted": true, "notice_version": 1}),
+                ),
+                ("PATCH", format!("/purposes/{id}"), "dpo", json!({"active": false})),
+            ]
+            .map(|(method, uri, who, body)| async move {
+                rest(shared, method, &uri, who, Some(body)).await
+            });
+            let [consent, off] = super::requests::futures_join(calls).await.try_into().unwrap();
+            assert_eq!(off.0, StatusCode::OK, "{off:?}");
+            match consent.0 {
+                StatusCode::OK => assert_eq!(answers(&app, &key, &id).await, (false, false, false)),
+                StatusCode::CONFLICT => assert_eq!(consent.1["code"], "privacy.purpose_inactive"),
+                other => panic!("unexpected {other}: {consent:?}"),
+            }
+            let consents = app.api::<dyn Consents>().unwrap();
+            let tenant = app.default_tenant();
+            assert!(!consents.has_consent(&tenant, Uuid::from_u128(ADA), &key).await.unwrap());
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// Quy tắc thuần, không qua database: điều kiện bên kiểm soát (mục đích chuyển sang từ khách đã gộp) và lỗi
+/// `reconsent` khi đổi bên kiểm soát — trường hợp REST chỉ dựng được qua lần gộp khách.
+#[test]
+fn quy_tac_ben_kiem_soat() {
+    use autoxide_kernel::db::TenantKey;
+    use autoxide_kernel::time::Timestamp;
+    use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
+
+    use crate::consent::{counts, material_change};
+    use crate::entity::{ConsentState, Notice, Purpose};
+
+    let at = Timestamp::now();
+    let tenant_key = TenantKey::new(DEFAULT_TENANT);
+    let mut purpose = Purpose {
+        id: Uuid::now_v7(),
+        tenant_id: tenant_key,
+        key: "inherited".to_owned(),
+        name: "x".to_owned(),
+        description: String::new(),
+        version: 1,
+        consent_from_version: 1,
+        active: true,
+        controller_id: DEFAULT_TENANT.as_uuid(),
+        created_at: at,
+        updated_at: at,
+    };
+    let state = ConsentState {
+        id: Uuid::now_v7(),
+        tenant_id: tenant_key,
+        user_id: Uuid::from_u128(ADA),
+        purpose_id: purpose.id,
+        granted: true,
+        notice_version: 1,
+        channel: "web".to_owned(),
+        updated_at: at,
+    };
+    assert!(counts(&purpose, &state));
+    purpose.controller_id = Uuid::now_v7();
+    assert!(!counts(&purpose, &state), "thông báo của bên kiểm soát khác");
+
+    let notice = Notice {
+        id: Uuid::now_v7(),
+        tenant_id: tenant_key,
+        purpose_id: purpose.id,
+        version: 1,
+        text: "x".to_owned(),
+        data_kinds: "email".to_owned(),
+        sensitive: false,
+        reconsent: false,
+        created_at: at,
+        created_by: None,
+    };
+    assert!(material_change(&notice, "email", false, false).is_none());
+    let problem = material_change(&notice, "email", false, true).unwrap();
+    assert_eq!(
+        (problem.field.as_str(), problem.message.as_str()),
+        ("reconsent", "must be true: the new version names another controller")
+    );
 }

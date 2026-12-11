@@ -512,6 +512,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="privacy.breach_notification_pending"></a>`privacy.breach_notification_pending` | [409](#status-409) | Breach `{id}` cannot be closed before the authority (and the subjects, when required) are notified. |
 | <a id="privacy.notice_of_other_controller"></a>`privacy.notice_of_other_controller` | [409](#status-409) | The notice of `{key}` was published by another tenant that was merged into this one. Publish your own notice version before asking for consent. |
 | <a id="privacy.notice_outdated"></a>`privacy.notice_outdated` | [409](#status-409) | The notice of `{key}` is now version {version}. Show it to the person and send that version. |
+| <a id="privacy.notice_required"></a>`privacy.notice_required` | [409](#status-409) | The key of `{key}` changed after its notice was published. Publish a new notice version before asking for consent. |
 | <a id="privacy.purpose_active"></a>`privacy.purpose_active` | [409](#status-409) | Turn purpose `{key}` off before changing its key. |
 | <a id="privacy.purpose_inactive"></a>`privacy.purpose_inactive` | [409](#status-409) | The purpose `{key}` is turned off and takes no new consent. |
 | <a id="privacy.purpose_key_taken"></a>`privacy.purpose_key_taken` | [409](#status-409) | A purpose with key `{key}` already exists. Choose another key. |

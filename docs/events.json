@@ -10787,7 +10787,7 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "A processing purpose changed, or a new version of its notice was published. Consents stop counting when `after.active` is `false` or `after.consent_from_version` rose above the version they were given to.",
+      "description": "A processing purpose changed, or a new version of its notice was published. Consents stop counting when `after.active` is `false` or `after.consent_from_version` rose above the version they were given to (a notice requiring consent again, or a key change).",
       "module": "privacy",
       "name": "privacy.purpose_updated",
       "payload": {

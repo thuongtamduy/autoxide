@@ -95,8 +95,8 @@ impl CurrentConsent {
 
 /// Một lần đồng ý còn tính khi: câu trả lời gần nhất là đồng ý; mục đích đang bật; thông báo đang dùng do chính khách
 /// này đăng (mục đích chuyển sang từ khách đã gộp thì chưa — Luật 91/2025 Điều 9 khoản 2 điểm b); và người đó đồng ý
-/// với một phiên bản chưa bị thông báo đổi trọng yếu thay (`consent_from_version` — Điều 9 khoản 2: đồng ý chỉ có
-/// hiệu lực khi biết rõ loại dữ liệu, mục đích, bên kiểm soát, quyền).
+/// với một phiên bản chưa bị thay bởi thông báo đổi trọng yếu hay lần đổi khoá (`consent_from_version` — Điều 9
+/// khoản 2: đồng ý chỉ có hiệu lực khi biết rõ loại dữ liệu, mục đích, bên kiểm soát, quyền).
 pub(crate) fn counts(purpose: &Purpose, state: &ConsentState) -> bool {
     state.purpose_id == purpose.id
         && state.granted
@@ -245,6 +245,12 @@ impl PrivacyService {
             )
             .with_param("key", &before.key));
         }
+        // Khoá mới: module khác hỏi `has_consent` theo khoá, nên đồng ý đã cho dưới khoá cũ không được tự tính cho khoá
+        // mới (đổi khoá rồi bật lại, hay tráo khoá hai mục đích). Mọi đồng ý cũ thôi tính; khách đăng phiên bản thông
+        // báo mới rồi mới nhận đồng ý.
+        if after.key != before.key {
+            after.consent_from_version = before.version + 1;
+        }
         after.name = name.unwrap_or(after.name);
         after.description = description.unwrap_or(after.description);
         after.active = changes.active.unwrap_or(after.active);
@@ -255,6 +261,7 @@ impl PrivacyService {
             .set(Purpose::NAME, after.name.clone())
             .set(Purpose::DESCRIPTION, after.description.clone())
             .set(Purpose::ACTIVE, after.active)
+            .set(Purpose::CONSENT_FROM_VERSION, after.consent_from_version)
             .set(Purpose::UPDATED_AT, after.updated_at)
             .filter(Purpose::ID.eq(id))
             .exec()
@@ -438,6 +445,15 @@ impl PrivacyService {
                 )
                 .with_param("key", &purpose.key));
             }
+            // Khoá đã đổi: thông báo đang dùng nói về mục đích dưới khoá cũ — phải đăng bản mới trước.
+            if purpose.consent_from_version > purpose.version {
+                return Err(Error::conflict(
+                    "privacy.notice_required",
+                    "The key of `{key}` changed after its notice was published. Publish a new notice version before \
+                     asking for consent.",
+                )
+                .with_param("key", &purpose.key));
+            }
             // Đồng ý chỉ có hiệu lực khi người đó biết rõ nội dung (Luật 91/2025 Điều 9 khoản 2): phải là bản hiện
             // hành, không phải bản cũ họ từng thấy.
             if input.notice_version != purpose.version {
@@ -530,9 +546,9 @@ impl PrivacyService {
         page: &PageRequest,
     ) -> Result<Page<CurrentConsent>, Error> {
         own_or(principal, user_id)?;
-        // `read()`: chỉ để trả về, không dẫn tới lần ghi nào. Module khác quyết xử lý dữ liệu qua `has_consent`
-        // (`read_latest()`).
-        let read = tenant.db().read();
+        // `read_latest()` như `has_consent`: `effective` phải đúng câu trả lời module khác nhận, kể cả ngay sau một lần
+        // rút đồng ý (bản sao đọc có thể trễ). Danh sách của một người, theo index: rẻ.
+        let read = tenant.db().read_latest();
         let states = read
             .find::<ConsentState>()
             .filter(ConsentState::USER_ID.eq(user_id))
@@ -603,13 +619,29 @@ impl Consents for PrivacyService {
                 Error::not_found("privacy.purpose_not_found", "There is no purpose `{id}`.")
                     .with_param("id", purpose)
             })?;
-        let state = read
+        let Some(state) = read
             .find::<ConsentState>()
             .filter(ConsentState::USER_ID.eq(user_id))
             .filter(ConsentState::PURPOSE_ID.eq(found.id))
             .one()
-            .await?;
-        Ok(state.is_some_and(|state| counts(&found, &state)))
+            .await?
+        else {
+            return Ok(false);
+        };
+        if !state.granted {
+            return Ok(false);
+        }
+        // Đọc lại mục đích SAU trạng thái: hai câu đọc không cùng một thời điểm, và đọc mục đích trước có thể ghép
+        // `consent_from_version` cũ với một lần đồng ý ghi sau đó — câu trả lời chưa từng đúng lúc nào. Thứ tự này thì
+        // khác: đồng ý được ghi với bản đang dùng lúc ghi, `consent_from_version` chỉ tăng, nên kết quả đúng tại một
+        // thời điểm giữa hai câu đọc.
+        let purpose = read
+            .find::<Purpose>()
+            .filter(Purpose::ID.eq(found.id))
+            .one()
+            .await?
+            .filter(|purpose| purpose.key == found.key);
+        Ok(purpose.is_some_and(|purpose| counts(&purpose, &state)))
     }
 }
 
@@ -682,7 +714,7 @@ fn check_notice(problems: &mut Vec<FieldError>, notice: &NewNotice) -> (String, 
 /// phải biết rõ loại dữ liệu; Nghị định 356/2025 Điều 6 khoản 4: phải được báo khi có dữ liệu nhạy cảm): thêm loại dữ
 /// liệu, bắt đầu có dữ liệu nhạy cảm, hay đổi bên kiểm soát (Điều 9 khoản 2 điểm b). Trả lỗi cho trường `reconsent`
 /// nếu người đăng nói "chỉ sửa câu chữ"; `None`: không thấy (nội dung chữ thì người đăng tự đánh giá).
-fn material_change(
+pub(crate) fn material_change(
     previous: &Notice,
     kinds: &str,
     sensitive: bool,

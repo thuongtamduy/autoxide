@@ -2444,7 +2444,7 @@
             "x-autoxide-untrusted": true
           },
           "effective": {
-            "description": "The consent counts now, the same answer other modules get before processing data: the latest answer is a\nconsent, to a notice version not replaced by a change that requires consent again, and the purpose is on.",
+            "description": "The consent counts now, the same answer other modules get before processing data: the latest answer is a\nconsent, given to version `consent_from_version` of the purpose or later, the purpose is on, and its notice in\nuse was published by this tenant (not `inherited`).",
             "type": "boolean"
           },
           "granted": {
@@ -2461,7 +2461,7 @@
             "type": "string"
           },
           "reconsent_required": {
-            "description": "The latest answer is a consent that no longer counts while the purpose is on: show the notice in use and\nask again.",
+            "description": "The latest answer is a consent that no longer counts while the purpose is on: ask again with the notice in\nuse (if the purpose is `inherited` or `consent_from_version` is above its notice version, publish a new notice\nversion first).",
             "type": "boolean"
           },
           "updated_at": {
@@ -4285,7 +4285,7 @@
                 "x-autoxide-untrusted": true
               },
               "effective": {
-                "description": "The consent counts now, the same answer other modules get before processing data: the latest answer is a\nconsent, to a notice version not replaced by a change that requires consent again, and the purpose is on.",
+                "description": "The consent counts now, the same answer other modules get before processing data: the latest answer is a\nconsent, given to version `consent_from_version` of the purpose or later, the purpose is on, and its notice in\nuse was published by this tenant (not `inherited`).",
                 "type": "boolean"
               },
               "granted": {
@@ -4302,7 +4302,7 @@
                 "type": "string"
               },
               "reconsent_required": {
-                "description": "The latest answer is a consent that no longer counts while the purpose is on: show the notice in use and\nask again.",
+                "description": "The latest answer is a consent that no longer counts while the purpose is on: ask again with the notice in\nuse (if the purpose is `inherited` or `consent_from_version` is above its notice version, publish a new notice\nversion first).",
                 "type": "boolean"
               },
               "updated_at": {
@@ -7805,7 +7805,7 @@
                 "type": "boolean"
               },
               "consent_from_version": {
-                "description": "Lowest notice version a consent still counts for; consents to older versions must be asked again.",
+                "description": "Lowest notice version a consent still counts for; consents to older versions must be asked again. Above\n`notice.version` after a key change: publish a new notice version before asking for consent.",
                 "format": "int32",
                 "type": "integer"
               },
@@ -17835,7 +17835,7 @@
                   "x-autoxide-untrusted": true
                 },
                 "effective": {
-                  "description": "The consent counts now, the same answer other modules get before processing data: the latest answer is a\nconsent, to a notice version not replaced by a change that requires consent again, and the purpose is on.",
+                  "description": "The consent counts now, the same answer other modules get before processing data: the latest answer is a\nconsent, given to version `consent_from_version` of the purpose or later, the purpose is on, and its notice in\nuse was published by this tenant (not `inherited`).",
                   "type": "boolean"
                 },
                 "granted": {
@@ -17852,7 +17852,7 @@
                   "type": "string"
                 },
                 "reconsent_required": {
-                  "description": "The latest answer is a consent that no longer counts while the purpose is on: show the notice in use and\nask again.",
+                  "description": "The latest answer is a consent that no longer counts while the purpose is on: ask again with the notice in\nuse (if the purpose is `inherited` or `consent_from_version` is above its notice version, publish a new notice\nversion first).",
                   "type": "boolean"
                 },
                 "updated_at": {
@@ -21163,7 +21163,7 @@
                   "type": "boolean"
                 },
                 "consent_from_version": {
-                  "description": "Lowest notice version a consent still counts for; consents to older versions must be asked again.",
+                  "description": "Lowest notice version a consent still counts for; consents to older versions must be asked again. Above\n`notice.version` after a key change: publish a new notice version before asking for consent.",
                   "format": "int32",
                   "type": "integer"
                 },
@@ -24549,7 +24549,7 @@
             "type": "boolean"
           },
           "consent_from_version": {
-            "description": "Lowest notice version a consent still counts for; consents to older versions must be asked again.",
+            "description": "Lowest notice version a consent still counts for; consents to older versions must be asked again. Above\n`notice.version` after a key change: publish a new notice version before asking for consent.",
             "format": "int32",
             "type": "integer"
           },
@@ -29076,13 +29076,14 @@
         "description": "Changes to a purpose; omitted fields stay as they are. A new notice text is a new version:\n`POST /api/v1/privacy/purposes/{id}/notices`.",
         "properties": {
           "active": {
-            "description": "`false`: take no new consent.",
+            "description": "`false`: take no new consent, and existing consents stop counting until it is `true` again.",
             "type": [
               "boolean",
               "null"
             ]
           },
           "description": {
+            "description": "A label, like `name`.",
             "type": [
               "string",
               "null"
@@ -29090,7 +29091,7 @@
             "x-autoxide-untrusted": true
           },
           "key": {
-            "description": "A new key, 1 to 100 lowercase letters, digits, `_` or `.`: to resolve two purposes with the same key before\nmerging tenants (change it at the tenant being merged). Only for a purpose turned off (or turned off in the same\nrequest). Modules that ask by the old key get `privacy.purpose_not_found` afterwards.",
+            "description": "A new key, 1 to 100 lowercase letters, digits, `_` or `.`: to resolve two purposes with the same key before\nmerging tenants (change it at the tenant being merged). Only for a purpose turned off (or turned off in the same\nrequest). Modules that ask by the old key get `privacy.purpose_not_found` afterwards. Every consent stops\ncounting: publish a new notice version, then ask again.",
             "type": [
               "string",
               "null"
@@ -29098,6 +29099,7 @@
             "x-autoxide-untrusted": true
           },
           "name": {
+            "description": "A label. What a consent covers is the notice text: to change the purpose itself, publish a new notice version.",
             "type": [
               "string",
               "null"
@@ -72710,7 +72712,7 @@
                 }
               }
             },
-            "description": "The notice changed since you read it (`privacy.notice_outdated`: read the new version), the purpose is turned off (`privacy.purpose_inactive`), or its notice comes from a merged tenant (`privacy.notice_of_other_controller`)."
+            "description": "The notice changed since you read it (`privacy.notice_outdated`: read the new version), the purpose is turned off (`privacy.purpose_inactive`), its notice comes from a merged tenant (`privacy.notice_of_other_controller`), or its key changed since the notice was published (`privacy.notice_required`)."
           },
           "422": {
             "content": {
@@ -75258,7 +75260,7 @@
                 }
               }
             },
-            "description": "The notice changed (`privacy.notice_outdated`), or the purpose is turned off (`privacy.purpose_inactive`)."
+            "description": "The notice changed (`privacy.notice_outdated`), the purpose is turned off (`privacy.purpose_inactive`), its notice comes from a merged tenant (`privacy.notice_of_other_controller`), or its key changed since the notice was published (`privacy.notice_required`)."
           },
           "422": {
             "content": {

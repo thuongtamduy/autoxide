@@ -23193,7 +23193,7 @@
                 "type": "string"
               },
               "effective": {
-                "description": "The consent counts now, the same answer other modules get before processing data: the latest answer is a\nconsent, to a notice version not replaced by a change that requires consent again, and the purpose is on.",
+                "description": "The consent counts now, the same answer other modules get before processing data: the latest answer is a\nconsent, given to version `consent_from_version` of the purpose or later, the purpose is on, and its notice in\nuse was published by this tenant (not `inherited`).",
                 "type": "boolean"
               },
               "granted": {
@@ -23210,7 +23210,7 @@
                 "type": "string"
               },
               "reconsent_required": {
-                "description": "The latest answer is a consent that no longer counts while the purpose is on: show the notice in use and\nask again.",
+                "description": "The latest answer is a consent that no longer counts while the purpose is on: ask again with the notice in\nuse (if the purpose is `inherited` or `consent_from_version` is above its notice version, publish a new notice\nversion first).",
                 "type": "boolean"
               },
               "updated_at": {
@@ -23664,7 +23664,7 @@
                 "type": "boolean"
               },
               "consent_from_version": {
-                "description": "Lowest notice version a consent still counts for; consents to older versions must be asked again.",
+                "description": "Lowest notice version a consent still counts for; consents to older versions must be asked again. Above\n`notice.version` after a key change: publish a new notice version before asking for consent.",
                 "format": "int32",
                 "type": "integer"
               },
@@ -24512,7 +24512,7 @@
                 "type": "string"
               },
               "effective": {
-                "description": "The consent counts now, the same answer other modules get before processing data: the latest answer is a\nconsent, to a notice version not replaced by a change that requires consent again, and the purpose is on.",
+                "description": "The consent counts now, the same answer other modules get before processing data: the latest answer is a\nconsent, given to version `consent_from_version` of the purpose or later, the purpose is on, and its notice in\nuse was published by this tenant (not `inherited`).",
                 "type": "boolean"
               },
               "granted": {
@@ -24529,7 +24529,7 @@
                 "type": "string"
               },
               "reconsent_required": {
-                "description": "The latest answer is a consent that no longer counts while the purpose is on: show the notice in use and\nask again.",
+                "description": "The latest answer is a consent that no longer counts while the purpose is on: ask again with the notice in\nuse (if the purpose is `inherited` or `consent_from_version` is above its notice version, publish a new notice\nversion first).",
                 "type": "boolean"
               },
               "updated_at": {

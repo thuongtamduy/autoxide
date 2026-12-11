@@ -107,7 +107,8 @@ pub(crate) struct PurposeResponse {
     pub inherited: bool,
     /// The notice in use; consent must be given to this version.
     pub notice: NoticeResponse,
-    /// Lowest notice version a consent still counts for; consents to older versions must be asked again.
+    /// Lowest notice version a consent still counts for; consents to older versions must be asked again. Above
+    /// `notice.version` after a key change: publish a new notice version before asking for consent.
     pub consent_from_version: i32,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
@@ -138,10 +139,12 @@ pub(crate) struct ConsentStateResponse {
     /// The latest answer: `true` consented, `false` refused or withdrew.
     pub granted: bool,
     /// The consent counts now, the same answer other modules get before processing data: the latest answer is a
-    /// consent, to a notice version not replaced by a change that requires consent again, and the purpose is on.
+    /// consent, given to version `consent_from_version` of the purpose or later, the purpose is on, and its notice in
+    /// use was published by this tenant (not `inherited`).
     pub effective: bool,
-    /// The latest answer is a consent that no longer counts while the purpose is on: show the notice in use and
-    /// ask again.
+    /// The latest answer is a consent that no longer counts while the purpose is on: ask again with the notice in
+    /// use (if the purpose is `inherited` or `consent_from_version` is above its notice version, publish a new notice
+    /// version first).
     pub reconsent_required: bool,
     /// The notice version of the latest answer.
     pub notice_version: i32,
