@@ -390,7 +390,7 @@ Không ai dán token vào trò chuyện hay commit vào repo. Giá trị phải 
       `CARGO_REGISTRY_TOKEN` trên GitHub và thu hồi token trên crates.io. Crate mới thêm sau này (module mới) lại cần
       token cho lần đầu của nó.
 
-Sau bản đầu tiên đã đăng: sửa hướng dẫn cài (`README*`, `docs/GETTING-STARTED*`, `docs/guides/writing-a-module*`,
+Sau bản đầu tiên đã đăng: sửa hướng dẫn cài (`README*`, `docs/GETTING-STARTED*`, `docs/MODULE_GUIDE*`,
 `upgrading-modules*`, README của `sdk/typescript` và `sdk/python`, README / AGENTS của `examples/external-module`) từ
 URL file / git tag sang `npm install @autoxide/sdk`, `pip install autoxide-sdk`, `cargo install autoxide-cli`, và
 `examples/external-module/Cargo.toml` phụ thuộc core bằng phiên bản crates.io.

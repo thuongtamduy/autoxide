@@ -92,20 +92,21 @@ data/
 *.sqlite-wal
 .env
 
-file: AGENTS.md 2756
+file: AGENTS.md 2797
 # AGENTS.md
 
 Rules for AI agents (and people) working in this repository. `CLAUDE.md` links to this file.
 
 This repository holds an [Autoxide](https://github.com/thuongtamduy/autoxide) module (`bookmarks/`) and a
 server that runs it next to the official modules (`server/`). The guide that explains every part:
-[Writing a module in your own repository](https://github.com/thuongtamduy/autoxide/blob/main/docs/guides/writing-a-module.md).
+[Writing a module](https://github.com/thuongtamduy/autoxide/blob/main/docs/MODULE_GUIDE.md).
 
 ## Rules
 
 1. **Both databases.** Everything that touches the database — migrations, entities, queries, tests —
-   runs on SQLite and PostgreSQL. Use the SeaORM schema builder, never SQL that only one of them
-   understands. A feature that works on one database only is not done.
+   runs on SQLite and PostgreSQL. Migrations use the `Plan` of `autoxide_kernel::migration` and queries the
+   `autoxide_kernel::db` layer, never SQL that only one of them understands. A feature that works on one database
+   only is not done.
 2. **Only public contracts.** Use `autoxide_kernel` and the `api` module of other modules
    (`autoxide_<name>::api::…`); never their internals. Talk to another module through the trait it
    provides (`context.require::<dyn Trait>()`), never through its tables. No foreign key to a table you
@@ -138,10 +139,10 @@ change is done when `./check.sh` is green on both databases and `cargo autoxide 
 violations.
 
 link: CLAUDE.md AGENTS.md
-file: Cargo.toml 3065
+file: Cargo.toml 3054
 # A module that lives OUTSIDE the Autoxide repository, and a server that runs it next to the
 # official modules. This folder is its own Cargo workspace: nothing here is part of the workspace
-# at the root of the repository. The guide that walks through it: docs/guides/writing-a-module.md.
+# at the root of the repository. The guide that walks through it: docs/MODULE_GUIDE.md.
 [workspace]
 resolver = "3"
 members = ["bookmarks", "hello", "server"]
@@ -211,7 +212,7 @@ opt-level = 3
 [profile.dev.package.blake2]
 opt-level = 3
 
-file: README.md 2557
+file: README.md 2134
 # acme-bookmarks
 
 An [Autoxide](https://github.com/thuongtamduy/autoxide) module in a repository of its own, and the
@@ -227,29 +228,16 @@ server `acme` that runs it next to the official modules.
 
 ## Run it
 
-```bash
-./check.sh                                  # SQLite only
-POSTGRES_URL=postgres://postgres:postgres@127.0.0.1:5432/postgres ./check.sh
-cargo run -p acme-server -- migrate up
-cargo run -p acme-server -- serve
-```
-
-The API document is at `/api/v1/openapi.json` and the MCP endpoint at `/mcp`.
-
-## Try it
-
-Three steps, with the server from the previous block (`curl` 7.82 or newer for `--json`; `jq` only picks the token out):
+`curl` 7.82+ for `--json`; `jq` only picks the token out.
 
 ```bash
-# 1. Create the tables, then an administrator (the password is printed once).
+./check.sh                                  # SQLite; add POSTGRES_URL=postgres://… for PostgreSQL too
 cargo run -p acme-server -- migrate up
-cargo run -p acme-server -- user create --email you@example.com --name "You" --admin
+cargo run -p acme-server -- user create --email you@example.com --name "You" --admin   # prints the password once
+cargo run -p acme-server -- serve           # in another terminal; API document at /api/v1/openapi.json, MCP at /mcp
 
-# 2. Start the server in another terminal: cargo run -p acme-server -- serve
 API=http://127.0.0.1:8080
 TOKEN=$(curl -sS $API/api/v1/auth/login --json '{"email":"you@example.com","password":"<printed password>"}' | jq -r .data.access_token)
-
-# 3. Save a bookmark, then list your bookmarks.
 curl -sS $API/api/v1/bookmarks -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
   --json '{"url":"https://www.rust-lang.org/","title":"Rust"}'
 curl -sS $API/api/v1/bookmarks -H "Authorization: Bearer $TOKEN"
@@ -257,15 +245,12 @@ curl -sS $API/api/v1/bookmarks -H "Authorization: Bearer $TOKEN"
 
 ## Next
 
-1. Rewrite the table, the service, the descriptions and `bookmarks/locales/vi.json` for your feature,
-   and rename `acme` to a name of your own.
-2. Check the architecture rules: `cargo autoxide check` (install once with
-   `cargo install --git https://github.com/thuongtamduy/autoxide --tag vX.Y.Z autoxide-cli`, the same tag
-   as in `Cargo.toml`; `./check.sh` runs it when it is installed).
+1. Rewrite the table, the service, the descriptions and `bookmarks/locales/vi.json` for your feature; rename `acme`.
+2. `cargo autoxide check` checks the rules of the core (`./check.sh` runs it when installed; install with
+   `cargo install --git https://github.com/thuongtamduy/autoxide --tag vX.Y.Z autoxide-cli`, the tag of `Cargo.toml`).
 3. To upgrade Autoxide, change the `tag` of the three `autoxide*` lines in `Cargo.toml`.
 
-Every part is explained in the guide
-[Writing a module in your own repository](https://github.com/thuongtamduy/autoxide/blob/main/docs/guides/writing-a-module.md).
+Every part is explained in [Writing a module](https://github.com/thuongtamduy/autoxide/blob/main/docs/MODULE_GUIDE.md).
 
 file: bookmarks/Cargo.toml 781
 [package]

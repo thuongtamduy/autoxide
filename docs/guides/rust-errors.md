@@ -1,8 +1,7 @@
 # Common Rust compiler errors when writing a module
 
-Nine errors that almost everyone meets in the first week, with the line to look for, why it happens in an
-Autoxide module, and the fix. The messages are real output of the pinned toolchain. When the error is not
-here, run `rustc --explain E0xxx` (the code in the first line) and read the "help:" lines: they are usually right.
+Real output of the pinned toolchain. Not here: `rustc --explain E0xxx` and the `help:` lines. Rule findings of
+`cargo xtask check` / `cargo autoxide check` print their own `how to fix:`.
 
 ## 1. `no field … on type impl Future` (E0609)
 
@@ -100,7 +99,3 @@ error[E0597]: `title` does not live long enough
 A struct or return value that holds a `&str` needs a lifetime, and the borrow must not outlive its owner. In
 module code the simple fix is almost always to own the data: use `String` / `Vec<T>` in request and response
 types and clone at the boundary. Reach for lifetimes only on a hot path you have measured.
-
-## Errors from the repository's own checks
-
-`cargo xtask check` and `cargo autoxide check` print `how to fix:` under every violation. Start there.

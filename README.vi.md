@@ -16,8 +16,7 @@ MCP để AI agent làm việc với cùng permission như con người, GraphQL
 webhook, lưu file, mail, thông báo bảo mật và giao dịch, audit, tuân thủ dữ liệu cá nhân (đồng ý,
 yêu cầu của chủ thể dữ liệu, sổ sự cố), backup và restore — thêm danh mục đơn vị hành
 chính Việt Nam chính thức. Không có module nghiệp vụ nào (không danh mục sản phẩm, đơn hàng, bài viết hay thanh
-toán): core cho bạn hợp đồng và công cụ để tự viết chúng ([`docs/MODULE_GUIDE.md`](docs/MODULE_GUIDE.md),
-[`docs/guides/writing-a-module.md`](docs/guides/writing-a-module.md)).
+toán): core cho bạn hợp đồng và công cụ để tự viết chúng ([`docs/MODULE_GUIDE.md`](docs/MODULE_GUIDE.md)).
 
 ## Chạy thử bằng một lệnh
 

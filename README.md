@@ -17,8 +17,7 @@ GraphQL view of the same API, and a job queue, events, webhooks, files, mail, se
 notifications, audit, personal data compliance (consents, data subject requests, breach register), backup and
 restore — plus the official list of Vietnamese administrative units.
 There is no business module (no catalog, orders, posts or payments): the core gives you the contracts
-and the tools to write them ([`docs/MODULE_GUIDE.md`](docs/MODULE_GUIDE.md),
-[`docs/guides/writing-a-module.md`](docs/guides/writing-a-module.md)).
+and the tools to write them ([`docs/MODULE_GUIDE.md`](docs/MODULE_GUIDE.md)).
 
 ## Try it in one command
 

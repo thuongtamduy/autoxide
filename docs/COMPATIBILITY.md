@@ -231,7 +231,7 @@ scheduled backup job) and the data export of a tenant (`exports/<id>.jsonl`, dow
 
 ### Rust API for modules
 
-For people who write modules in their own repository ([guide](guides/writing-a-module.md)), the
+For people who write modules in their own repository ([guide](MODULE_GUIDE.md#a-module-in-its-own-repository)), the
 contract is a **small** part of the public Rust API: what a module needs to declare itself, serve
 endpoints, store data and react to events. It is the API that `examples/external-module` uses, and no
 more:

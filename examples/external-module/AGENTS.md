@@ -4,13 +4,14 @@ Rules for AI agents (and people) working in this repository. `CLAUDE.md` links t
 
 This repository holds an [Autoxide](https://github.com/thuongtamduy/autoxide) module (`bookmarks/`) and a
 server that runs it next to the official modules (`server/`). The guide that explains every part:
-[Writing a module in your own repository](https://github.com/thuongtamduy/autoxide/blob/main/docs/guides/writing-a-module.md).
+[Writing a module](https://github.com/thuongtamduy/autoxide/blob/main/docs/MODULE_GUIDE.md).
 
 ## Rules
 
 1. **Both databases.** Everything that touches the database — migrations, entities, queries, tests —
-   runs on SQLite and PostgreSQL. Use the SeaORM schema builder, never SQL that only one of them
-   understands. A feature that works on one database only is not done.
+   runs on SQLite and PostgreSQL. Migrations use the `Plan` of `autoxide_kernel::migration` and queries the
+   `autoxide_kernel::db` layer, never SQL that only one of them understands. A feature that works on one database
+   only is not done.
 2. **Only public contracts.** Use `autoxide_kernel` and the `api` module of other modules
    (`autoxide_<name>::api::…`); never their internals. Talk to another module through the trait it
    provides (`context.require::<dyn Trait>()`), never through its tables. No foreign key to a table you

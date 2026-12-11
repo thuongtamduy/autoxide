@@ -3,7 +3,7 @@
 The Autoxide binary contains the core and its foundation modules: accounts and sign-in, the
 organization tree, files, mail, notifications, webhooks, audit, idempotent writes, personal data compliance and Vietnamese
 administrative units. It contains no business module: the modules of your product (orders, bookings,
-posts…) are yours to write, in your own repository ([writing a module](guides/writing-a-module.md)).
+posts…) are yours to write, in your own repository ([writing a module](MODULE_GUIDE.md)).
 An installation only runs the modules it needs. One setting chooses them: `AUTOXIDE_MODULES`.
 
 ## Three tiers
