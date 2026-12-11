@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Access control - Autoxide documentation v0.0.2</title>
+        <title>Access control - Autoxide documentation v0.0.3</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-4e7d6989.js";
+            window.path_to_searchindex_js = "../searchindex-6f3c0609.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-3c5f93d5.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.2</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.3</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -178,7 +178,7 @@
                 <div id="mdbook-content" class="content">
                     <main>
                         <h1 id="access-control"><a class="header" href="#access-control">Access control</a></h1>
-<p>Who may do what. Gaps: <a href="#6-not-built-yet-do-not-rely-on-these">Not built yet</a>. Every error code:
+<p>Who may do what. Limits of what exists: <a href="#6-known-limits">Known limits</a>. Every error code:
 <a href="error-codes.html"><code>error-codes.md</code></a>.</p>
 <h2 id="1-the-model-in-one-page"><a class="header" href="#1-the-model-in-one-page">1. The model in one page</a></h2>
 <ul>
@@ -357,8 +357,7 @@ The grant gets the asked scope and hours; role permissions frozen at grant time.
 MCP tool → 403 <code>read_only_access</code> before the handler.</li>
 <li><strong><code>legal_request</code></strong>: <code>POST /api/v1/auth/support-grants</code> with required <code>legal_reference</code>, any mode; scope <code>read</code> when
 <code>withhold_notice = true</code> (grant, events and request log hidden from the tenant until
-<code>POST /support-grants/{id}/disclose</code>); the tenant cannot revoke it (403 <code>auth.support_grant_legal_request</code>). AI
-review of 03/12/2026; law texts to be checked against the originals by a person with legal expertise.</li>
+<code>POST /support-grants/{id}/disclose</code>); the tenant cannot revoke it (403 <code>auth.support_grant_legal_request</code>).</li>
 <li>The tenant lists grants (<code>GET /api/v1/auth/support-access</code>) and revokes (<code>DELETE /support-access/{id}</code>,
 <code>auth.support_access.revoke</code>), effective next request. Each use logs the staff member’s id, <code>actor_kind = support</code>.</li>
 </ul>
@@ -385,7 +384,8 @@ ending the session. Events <code>auth.view_as_started</code>, <code>auth.view_as
 <h2 id="4-for-module-authors"><a class="header" href="#4-for-module-authors">4. For module authors</a></h2>
 <p>Walk-through: <a href="MODULE_GUIDE.html"><code>MODULE_GUIDE.md</code></a>; example: <code>modules/notes</code> (<code>src/permissions.rs</code>, <code>src/service.rs</code>).</p>
 <ol>
-<li><strong>Declare</strong>: <code>Permission::new("notes.read", "…").scoped()</code>, listed in <code>Manifest::permissions</code>; optional
+<li><strong>Declare</strong>: <code>Permission::new("notes.read", "…").scoped()</code> (or <code>ScopedPermission::new</code>, see
+<a href="MODULE_GUIDE.html#organization-units">Organization units</a>), listed in <code>Manifest::permissions</code>; optional
 <code>.conflicts([PermissionConflict::new(&amp;A, &amp;B, "why")])</code>.</li>
 <li><strong>Endpoint</strong>: <code>#[endpoint(…, permission = "notes.read")]</code> (<code>["a.x", "b.y"]</code> = any one; <code>signed_in</code>; <code>public</code>;
 <code>approval = "agent"</code>); missing = compile error. Handler takes <code>principal: Principal</code>; its doc names the permission.</li>
@@ -409,17 +409,18 @@ registered with <code>StartContext::shareable(kind, target)</code>; <code>ShareT
 </ul>
 <h2 id="5-error-codes"><a class="header" href="#5-error-codes">5. Error codes</a></h2>
 <p>All in <a href="error-codes.html"><code>error-codes.md</code></a> (English and Vietnamese); each is named above where its rule is.</p>
-<h2 id="6-not-built-yet-do-not-rely-on-these"><a class="header" href="#6-not-built-yet-do-not-rely-on-these">6. Not built yet (do not rely on these)</a></h2>
+<h2 id="6-known-limits"><a class="header" href="#6-known-limits">6. Known limits</a></h2>
 <ul>
-<li>Role simulation, “who can access this record”, unused-permission report, periodic access reviews, OpenID AuthZEN,
-<code>on_behalf_of</code> for agents, a permission-decision cache, metric <code>access_denied_total</code> (none planned).
+<li>Not available: role simulation, a “who can access this record” query, an unused-permission report, periodic access
+reviews, OpenID AuthZEN, <code>on_behalf_of</code> for agents, a permission-decision cache, the metric <code>access_denied_total</code>.
 <code>POST /api/v1/me/can</code> explains only <code>missing_permission</code>, module off, plan and quota.</li>
-<li><code>Autoxide-View-As</code> response header; dropping <code>secret</code> fields in view-as; notifying the viewed user.</li>
-<li>Request-log columns tying a row to a support grant or view-as session; <code>GET /support-access/{id}/requests</code>.</li>
-<li>A <code>read_financial</code> permission (no module declares one).</li>
+<li>View-as: no <code>Autoxide-View-As</code> response header, <code>secret</code> fields are not dropped, the viewed user is not notified.</li>
+<li>Request-log rows are not tied to a support grant or view-as session; there is no
+<code>GET /support-access/{id}/requests</code>.</li>
+<li>No <code>read_financial</code> permission (no module declares one).</li>
+<li>Conditional-membership IP / hour checks do not apply to jobs.</li>
+<li>Deleting a unit does not remove shares to it.</li>
 </ul>
-<p>Known limits: conditional-membership IP/hour checks do not apply to jobs; deleting a unit does not remove shares to
-it; risk <code>sensitive_data</code> alone does not ask step-up.</p>
 
                     </main>
 

@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Runbook - Autoxide documentation v0.0.2</title>
+        <title>Runbook - Autoxide documentation v0.0.3</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-4e7d6989.js";
+            window.path_to_searchindex_js = "../searchindex-6f3c0609.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-3c5f93d5.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.2</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.3</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -192,7 +192,7 @@ backups copied off their storage and a restore practised (<a href="OPERATIONS.ht
 can sign in as platform staff and one can run <code>autoxide</code> on the server; <code>AUTOXIDE_SECRET_KEY</code> and
 <code>AUTOXIDE_AUTH_TOKEN_SECRET</code> stored outside the repository and the backups.</p>
 <h2 id="alerts"><a class="header" href="#alerts">Alerts</a></h2>
-<p>Each rule in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.2/deploy/prometheus/autoxide-alerts.yml"><code>deploy/prometheus/autoxide-alerts.yml</code></a> has an <code>action</code>
+<p>Each rule in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.3/deploy/prometheus/autoxide-alerts.yml"><code>deploy/prometheus/autoxide-alerts.yml</code></a> has an <code>action</code>
 annotation. Thresholds are starting points: tune them after a few weeks.</p>
 <div class="table-wrapper">
 <table>
@@ -215,6 +215,15 @@ annotation. Thresholds are starting points: tune them after a few weeks.</p>
 <p>Worth a panel without an alert: <code>database_write_retries_total</code>, <code>kernel_request_log_dropped_total</code>,
 <code>entitlement_denials_total</code>, <code>mcp_tool_calls_total</code>, <code>jobs_retried_total</code>, <code>backup_size_bytes</code>,
 <code>backup_duration_seconds</code>.</p>
+<p><code>kernel_placement_failures_total</code> (multi-database setups): the job worker and event dispatcher could not open, or got a
+database error from, a tenant placement’s own database, and skipped that placement. It counts one per failed try; the
+placement is skipped and retried after 5 seconds, doubling per consecutive failure up to 5 minutes, so one broken
+placement cannot stall the others. Each try logs <code>placement database failed</code> (fields <code>placement</code>, <code>failures</code>, <code>error</code>);
+<code>placement database works again</code> follows recovery. Alert when <code>increase(kernel_placement_failures_total[15m]) &gt; 0</code>
+persists: that placement’s jobs and events are not running, and its tenants see delayed mail, webhooks and
+notifications. Fix: read the <code>error</code> in the log (wrong or rotated URL, database down, network, missing tables), repair
+the placement database or its URL, then run <code>autoxide migrate up --all</code> if tables are missing. No restart is needed.
+Errors of the control (<code>main</code>) database are not counted here; they stop the worker round as usual.</p>
 <h2 id="server-errors"><a class="header" href="#server-errors">Server errors</a></h2>
 <ul>
 <li><strong>Check:</strong> search the logs for the <code>request_id</code>; <code>autoxide doctor</code> checks configuration, database, migrations,
@@ -294,9 +303,11 @@ restart, <strong>without</strong> the leaked one in <code>AUTOXIDE_AUTH_TOKEN_SE
 tokens stay valid — if they may be stolen too, see <a href="#mass-revocation-of-api-keys-and-sessions">mass revocation</a>.</li>
 <li><strong><code>AUTOXIDE_SECRET_KEY</code></strong> (stored secrets, IP hashes): new value with the old in <code>AUTOXIDE_SECRET_KEY_PREVIOUS</code> on every
 server, restart, <code>autoxide secrets reseal</code> (and <code>autoxide keys rotate-kek</code> with a key store), remove the old, restart.
-Older backups still open with the old key: delete them or guard them like the key. If the database or a backup
-leaked with it, treat the stored secrets as exposed: tenants rotate provider credentials and webhook secrets.
-IP-based counters restart.</li>
+Old keys (<code>AUTOXIDE_SECRET_KEY_PREVIOUS</code>, a key generated earlier in the database) still verify tokens and webhook
+URLs until removed. <code>secrets reseal</code> / <code>keys rotate-kek</code> also remove a generated key left in the database once nothing
+needs it (<code>autoxide doctor</code> warns while it stays). Older backups still open with the old key: delete them or guard them
+like the key. If the database or a backup leaked with it, treat the stored secrets as exposed: tenants rotate provider
+credentials and webhook secrets. IP-based counters restart.</li>
 <li><strong>Key store (<code>AUTOXIDE_KEY_STORE</code>)</strong>: with the database and the master key it opens encrypted fields. Rotate the master
 key as above, <code>autoxide keys rotate-kek</code>, back up the key store, delete old key store backups.</li>
 <li><strong>API key</strong>: <code>DELETE /api/v1/auth/all-api-keys/{id}</code> (<code>auth.users.manage</code>) or <code>DELETE /api/v1/auth/api-keys/{id}</code> (own);
@@ -383,12 +394,12 @@ access); <a href="#restoring-one-tenant-from-a-backup">restore</a>.</li>
 </ol>
 <h2 id="personal-data-breaches"><a class="header" href="#personal-data-breaches">Personal data breaches</a></h2>
 <p>In Vietnam the report to the authority is due <strong>72 hours after detection</strong>. The core keeps no breach register: record it
-in your own process at once (<code>incident.alert_emails</code> sends the reminders). Find what was reached with the audit log
+in your own process at once. Find what was reached with the audit log
 (<code>GET /api/v1/audit</code>), the request log (<code>GET /api/v1/kernel/devtools/requests</code>) and the server logs.</p>
 <h2 id="after-the-incident"><a class="header" href="#after-the-incident">After the incident</a></h2>
 <p>Within a week: what happened and when, how it was found, what was done, the cost, what changes (an alert, a check, a
 step here). Fix this page where reality differed. A vulnerability in Autoxide goes through
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.2/.github/SECURITY.md"><code>SECURITY.md</code></a>, not a public issue.</p>
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.3/.github/SECURITY.md"><code>SECURITY.md</code></a>, not a public issue.</p>
 
                     </main>
 

@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Connecting an AI agent over MCP - Autoxide documentation v0.0.2</title>
+        <title>Connecting an AI agent over MCP - Autoxide documentation v0.0.3</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-4e7d6989.js";
+            window.path_to_searchindex_js = "../../searchindex-6f3c0609.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../../toc-3c5f93d5.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.2</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.3</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -267,7 +267,7 @@
 </div>
 <h2 id="what-the-agent-can-do"><a class="header" href="#what-the-agent-can-do">What the agent can do</a></h2>
 <ul>
-<li>Tools: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.2/docs/mcp-tools.json"><code>docs/mcp-tools.json</code></a> (input schemas, permission, kind) or <code>/llms-full.txt</code> on the server. <code>tools/list</code> shows only what the credential allows; a hidden tool answers <code>Unknown tool</code>, like one that does not exist. <code>auth.create_api_key</code> and <code>auth.rotate_api_key</code> need a password session and are hidden from API keys.</li>
+<li>Tools: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.3/docs/mcp-tools.json"><code>docs/mcp-tools.json</code></a> (input schemas, permission, kind) or <code>/llms-full.txt</code> on the server. <code>tools/list</code> shows only what the credential allows; a hidden tool answers <code>Unknown tool</code>, like one that does not exist. <code>auth.create_api_key</code> and <code>auth.rotate_api_key</code> need a password session and are hidden from API keys.</li>
 <li>Results have the REST shape (<code>{"data": …}</code> or a page with <code>pagination</code>); errors carry the REST <code>code</code>. Deprecated tools say so in their description and in <code>_meta.autoxide/deprecation</code>.</li>
 <li>A record with <code>version</code>: send it as returned (quoted or not); a stale one answers <code>precondition_failed</code>.</li>
 <li>An unknown filter value (e.g. <code>audit.list_entries</code> <code>module</code>) is an error listing accepted values, not an empty list.</li>
@@ -284,7 +284,7 @@
 <li><code>/llms.txt</code> (<a href="https://llmstxt.org">llmstxt.org</a>): where OpenAPI and <code>/mcp</code> are, authentication, conventions, modules with their own OpenAPI and MCP endpoint. Generated at start; absolute links when <code>AUTOXIDE_HTTP_PUBLIC_URL</code> is set. <code>/llms-full.txt</code> adds every endpoint (permission, <code>[approval]</code>) and every tool.</li>
 <li><code>/api/v1/openapi/&lt;module&gt;.json</code>: one module’s endpoints and schemas.</li>
 <li><code>/.well-known/api-catalog</code> (RFC 9727): linkset of the OpenAPI document, overview, reference, health probe and MCP endpoint.</li>
-<li>Multi-step flows (agent key, approval, token exchange) in Arazzo: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.2/docs/arazzo.json"><code>docs/arazzo.json</code></a>.</li>
+<li>Multi-step flows (agent key, approval, token exchange) in Arazzo: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.3/docs/arazzo.json"><code>docs/arazzo.json</code></a>.</li>
 </ul>
 <!-- example: llms-txt -->
 <pre><code class="language-bash">curl -sS "$API/llms.txt"

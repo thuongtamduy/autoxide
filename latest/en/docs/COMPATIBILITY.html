@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Compatibility policy - Autoxide documentation v0.0.2</title>
+        <title>Compatibility policy - Autoxide documentation v0.0.3</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-4e7d6989.js";
+            window.path_to_searchindex_js = "../searchindex-6f3c0609.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-3c5f93d5.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.2</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.3</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -180,10 +180,10 @@
                         <h1 id="compatibility-policy"><a class="header" href="#compatibility-policy">Compatibility policy</a></h1>
 <h2 id="versions-0x"><a class="header" href="#versions-0x">Versions 0.x</a></h2>
 <p>While the version is <code>0.x</code>, any release may change the HTTP API, the Rust contract, unreleased migrations and
-settings without notice. Every user-visible change is in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.2/CHANGELOG.md"><code>CHANGELOG.md</code></a>; breaks go under
+settings without notice. Every user-visible change is in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.3/CHANGELOG.md"><code>CHANGELOG.md</code></a>; breaks go under
 <strong>Changed</strong> or <strong>Removed</strong> with what to do instead.</p>
 <p>The rest of this page is the promise from the first stable major version (<code>1.x</code>) on. Its checks
-(<code>cargo xtask api-diff</code>, <code>cargo xtask semver</code>, <code>migration-safety</code>) already run on every change: with major version
+(<code>cargo xtask api-diff</code>, <code>cargo xtask semver</code>, the <code>migration-safety</code> check) already run on every change: with major version
 <code>0</code> they only report a break (log, CI job summary); from <code>1</code> on a break fails the gate.</p>
 <h2 id="semantic-versioning"><a class="header" href="#semantic-versioning">Semantic Versioning</a></h2>
 <p><a href="https://semver.org">Semantic Versioning</a>, one version number for the server, the Rust crates and the SDKs.</p>
@@ -355,7 +355,7 @@ a value, or stops accepting a value.</li>
 </ul>
 <h3 id="backup-and-export-files"><a class="header" href="#backup-and-export-files">Backup and export files</a></h3>
 <p>The backup directory of <code>autoxide backup</code> (and the scheduled backup job), and a tenant’s data export
-(<code>exports/&lt;id&gt;.jsonl</code>, via <code>/api/v1/tenant/exports</code>).</p>
+(<code>exports/&lt;id&gt;.jsonl</code>, via <code>/api/v1/kernel/tenants/{id}/exports</code>).</p>
 <ul>
 <li><strong>Every file states its format version:</strong> <code>"format": N</code> in <code>backup.json</code>; an export starts with
 <code>{"format": "autoxide-tenant-export", "version": N, "tenant_id": …, "created_at": …}</code>.</li>
@@ -395,9 +395,9 @@ what <code>examples/external-module</code> uses:</p>
 <tr><td><code>autoxide_kernel::mcp</code></td><td>declaring tools, prompts and resources (<code>Tool</code>, <code>Prompt…</code>, <code>McpResource</code>, <code>NoInput</code>, <code>PageInput</code>, <code>Deleted</code>)</td></tr>
 <tr><td><code>autoxide_kernel::config</code></td><td><code>Setting</code>, <code>ConfigReader</code>, <code>Invalid</code>, <code>parse_in_range</code>, <code>parse_bool</code>, <code>DatabaseBackend</code></td></tr>
 <tr><td><code>autoxide_kernel::i18n</code></td><td>declaring translations</td></tr>
-<tr><td><code>autoxide_kernel::tenancy</code></td><td><code>TenantContext</code>, <code>TenantId</code>, <code>OrgId</code>, <code>OrgTree</code>, <code>root_of</code>, <code>TenantSeed</code>, <code>TenantSetting</code>, <code>TenantSettings</code>, <code>SettingValue</code>, <code>parsed_setting</code>, <code>migration</code> (upgrading a table to per-tenant keys)</td></tr>
+<tr><td><code>autoxide_kernel::tenancy</code></td><td><code>TenantContext</code>, <code>TenantId</code>, <code>OrgId</code>, <code>OrgTree</code>, <code>root_of</code>, <code>CrossTenant</code>, <code>TenantSeed</code>, <code>TenantSetting</code>, <code>TenantSettings</code>, <code>SettingValue</code>, <code>parsed_setting</code></td></tr>
 <tr><td><code>autoxide_kernel::{privacy, version, time, currency, secret}</code></td><td><code>PersonalData</code>, <code>DataProcessors</code> (<code>Processor</code>); ETags (<code>IfMatch</code>); <code>Timestamp</code>, <code>Date</code>, <code>Duration</code>, <code>TimeZone</code>; <code>Currency</code>, <code>CURRENCIES</code>; <code>SecretKey</code></td></tr>
-<tr><td><code>autoxide_testkit</code></td><td><code>TestDatabase</code>, <code>TestApp</code>, the request builders, the fakes of stable contracts</td></tr>
+<tr><td><code>autoxide_testkit</code></td><td><code>TestDatabase</code>, <code>TestApp</code>, the request builders, the fakes of stable contracts, the test-only handles <code>all_tenants</code> and <code>control_plane</code></td></tr>
 <tr><td><code>autoxide</code></td><td><code>Autoxide</code></td></tr>
 </tbody>
 </table>
@@ -405,7 +405,7 @@ what <code>examples/external-module</code> uses:</p>
 <p>The table is the promise, whatever path an item has today. Everything else public in <code>autoxide-kernel</code> and
 <code>autoxide-testkit</code> is <strong>unstable</strong> (see <a href="#contract-tiers-of-the-rust-api">Contract tiers</a>); the Rust <code>api</code> of every
 module crate (core and official included) is not a contract — use a module through its REST API, MCP tools and events.
-The list is <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.2/xtask/stable-surface.txt"><code>xtask/stable-surface.txt</code></a>, enforced by <code>cargo xtask stable-signatures</code>: a
+The list is <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.3/xtask/stable-surface.txt"><code>xtask/stable-surface.txt</code></a>, enforced by <code>cargo xtask stable-signatures</code>: a
 new <code>pub</code> item outside it fails the gate; signatures are checked for listed items.</p>
 <p>Rules (<a href="https://doc.rust-lang.org/cargo/reference/semver.html">Cargo’s SemVer guide</a>):</p>
 <ul>
@@ -461,11 +461,10 @@ catalog, the <code>Authenticator</code> a sign-in module publishes, OAuth access
 (background tools, tool deprecations). Serving the app (<code>serve</code>, health routes) is internal (<code>autoxide_host::http</code>);</li>
 <li>the non-stable parts of the data paths: hand-written SQL (<code>unstable::db::SqlQueries</code> gives every handle <code>sql(…)</code>;
 <code>Sql</code>, <code>FromRow</code>, <code>QUERY_TIMEOUT</code>), running migrations (<code>unstable::migration::Migrator</code> and its errors), event
-catalog, dispatcher and stream hub (<code>unstable::event</code>), job worker, <code>JobRecord</code>, <code>runs</code>, <code>backlog</code> (<code>unstable::job</code>).
-Test-only handles: <code>autoxide_testkit::{all_tenants, control_plane}</code>.</li>
+catalog, dispatcher and stream hub (<code>unstable::event</code>), job worker, <code>JobRecord</code>, <code>runs</code>, <code>backlog</code> (<code>unstable::job</code>).</li>
 </ul>
-<p>Other public items outside <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.2/xtask/stable-surface.txt"><code>xtask/stable-surface.txt</code></a> are moving to the unstable tier
-(remaining: <code>xtask/stable-surface-baseline.txt</code>, only shrinks). Promoting an item to stable is a recorded decision. A
+<p>Public items outside <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.3/xtask/stable-surface.txt"><code>xtask/stable-surface.txt</code></a> carry no promise, including those still
+listed in <code>xtask/stable-surface-baseline.txt</code>. Promoting an item to stable is a recorded decision. A
 <a href="MODULE_GUIDE.html#declaring-a-module"><code>Manifest</code></a> declares experimental concepts through <code>Manifest::unstable</code>.</p>
 <p>Using it: turn the feature on for the kernel (and for the testkit, for fakes of experimental contracts such as
 <code>FakeSmsSender</code>, <code>FakeWebPushSender</code>), then write the <code>unstable::</code> path:</p>
@@ -487,8 +486,7 @@ listed stable item exposes an experimental type or a wrapped-library type (<code
 tiers.</p>
 <p>Stable public enums and structs expected to grow are <code>#[non_exhaustive]</code> (build structs with their constructor, add a
 <code>_ =&gt;</code> arm); adding a variant or field to them is not a break. Done today for the module contract (<code>Stability</code>,
-<code>SelectionError</code>, <code>InactiveModule</code>, <code>DormantModule</code>; <code>Manifest</code> has no public fields) and some operations types; the
-rest of the stable tier is still to get it, with a check in <code>cargo xtask check</code>.</p>
+<code>SelectionError</code>, <code>InactiveModule</code>, <code>DormantModule</code>; <code>Manifest</code> has no public fields) and some operations types.</p>
 <h4 id="tenant-isolation-in-the-rust-api"><a class="header" href="#tenant-isolation-in-the-rust-api">Tenant isolation in the Rust API</a></h4>
 <p>A module reaches its handed tenant’s data through <code>tenant.db()</code> and its own control-plane tables through
 <code>ControlPlane</code>. Anything wider is a named door:</p>
@@ -514,13 +512,12 @@ configuration (<code>DatabaseConfig::read</code>, <code>DatabaseUrl::expose</cod
 <code>unstable::config::Config::read</code>), even with <code>unstable</code> on. A module declaring a <code>Setting</code> under a kernel name
 (<code>DATABASE_URL</code>) still reads it: deliberate, and outside this promise. <code>cargo autoxide check</code> builds each module alone
 (<code>cargo check --lib</code>), so using such an item fails even if a workspace turns the feature on for tests.</p>
-<p><strong>Still open</strong> (removed from this list when done): <code>unstable::tenancy::DatabaseRegistry</code> and
+<p><strong>Known limits</strong> (all in the unstable tier): <code>unstable::tenancy::DatabaseRegistry</code> and
 <code>DormantContext::tenancy()</code> hand out the whole tenant registry; <code>ControlPlane::all_tenants_in</code> and
 <code>JobContext::database</code> reach a raw database (<code>unstable::throttle::Throttle::purge</code> accepts one);
 <code>ControlPlane::all_tenants</code> and <code>JobContext::all_tenants</code> take a free-form reason, not a
 declared <code>CrossTenant</code> (their <code>sweep_all_tenants</code> already do); <code>unstable::tenancy::resolve_link_token</code> takes the whole
-registry (<code>TenantDirectory::resolve_link_token</code> takes a declared reason). New code uses <code>TenantDirectory</code>; the rest is
-leaving the module-facing API.</p>
+registry (<code>TenantDirectory::resolve_link_token</code> takes a declared reason). New code uses <code>TenantDirectory</code>.</p>
 <p><strong>Not a sandbox.</strong> These rules stop accidental cross-tenant access and make deliberate access visible (named call,
 declared reason, metric, list reviewed with every change). A module runs in the server process with its permissions,
 so a malicious module can bypass them (read the environment, open its own connection). Run only modules you trust;
@@ -624,7 +621,7 @@ promise (never enable them in an application):</p>
 </div>
 <p>Features are additive; a new feature never changes the default build.</p>
 <h3 id="reproducible-builds"><a class="header" href="#reproducible-builds">Reproducible builds</a></h3>
-<p>A goal, not yet tested (nothing builds twice and compares), so do not rely on byte-for-byte identity. In place:</p>
+<p>Not verified (nothing builds twice and compares), so do not rely on byte-for-byte identity. In place:</p>
 <ul>
 <li><code>Cargo.lock</code> committed, release builds <code>--locked</code>; toolchain pinned (<code>rust-toolchain.toml</code>, Docker <code>RUST_VERSION</code>);
 base images pinned by digest.</li>
@@ -645,12 +642,12 @@ Release and attested; the image carries an SPDX SBOM (<code>sbom.spdx.json</code
 <h2 id="support"><a class="header" href="#support">Support</a></h2>
 <ul>
 <li>Supported lines and fix periods (from <code>1.x</code>: latest minor every fix; previous minor security fixes for 3 months; last
-minor of the previous major for 6 months): <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.2/.github/SECURITY.md#supported-versions"><code>SECURITY.md</code></a>.</li>
+minor of the previous major for 6 months): <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.3/.github/SECURITY.md#supported-versions"><code>SECURITY.md</code></a>.</li>
 <li><strong>Backporting.</strong> Fixed on <code>main</code> first. For a supported older line, a maintainer cherry-picks onto <code>release/X.Y</code> cut
 from the latest <code>vX.Y.Z</code> tag, runs the full gate on both databases, and ships <code>X.Y.Z+1</code> with only that fix. A patch
 release never has new features, new required settings or contract changes, so it is safe on its own.</li>
 <li>Database compatibility between versions (upgrade-from version, manual steps) is in each release’s changelog.</li>
-<li>Release process: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.2/docs/RELEASING.md"><code>docs/RELEASING.md</code></a> (Vietnamese).</li>
+<li>Release process: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.3/docs/RELEASING.md"><code>docs/RELEASING.md</code></a> (Vietnamese).</li>
 </ul>
 
                     </main>

@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Webhooks: sending events to other systems - Autoxide documentation v0.0.2</title>
+        <title>Webhooks: sending events to other systems - Autoxide documentation v0.0.3</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-4e7d6989.js";
+            window.path_to_searchindex_js = "../../searchindex-6f3c0609.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../../toc-3c5f93d5.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.2</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.3</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -197,9 +197,15 @@ trusting the body; reject old timestamps; dedupe on <code>webhook-id</code> (ret
 <li><strong>History:</strong> <code>GET /api/v1/webhooks/deliveries[?status=failed]</code>, <code>…/deliveries/{id}</code> (exact <code>payload</code>, last status,
 first 2048 bytes of <code>response_body</code>), <code>…/deliveries/{id}/attempts</code> (<code>duration_ms</code>, error). Deliveries kept 30 days;
 attempts <code>AUTOXIDE_WEBHOOKS_KEEP_ATTEMPTS_DAYS</code> (never longer than their delivery).</li>
-<li><strong>Retries:</strong> 13 attempts over about two hours, then <code>failed</code>. If nothing succeeded for 5 days (tenant setting
+<li><strong>Retries:</strong> up to 13 attempts over about two hours, then <code>failed</code>. If nothing succeeded for 5 days (tenant setting
 <code>webhooks.pause_after_days</code>, 1–90) after a final failure, the next final failure pauses the endpoint
 (<code>paused_reason: delivery_failing</code>, event <code>webhooks.endpoint_paused</code>).</li>
+<li><strong>Per-endpoint load:</strong> at most <code>AUTOXIDE_WEBHOOKS_ENDPOINT_CONCURRENCY</code> (default 2) deliveries to one endpoint are in
+flight at once; the others wait in the queue without using an attempt. After 3 failed attempts in a row (any
+deliveries), the endpoint backs off (5 s, doubling, at most 5 min): its other deliveries wait, and those sent after
+the wait probe it; a success ends the backoff. A delivery still waiting when its retry window is over (the ~2 hours of
+13 attempts plus 15 minutes, counted from creation, redelivery or recovery) fails without being sent (<code>last_error</code>
+says so). Deliveries are not ordered: use the event <code>timestamp</code>.</li>
 <li><strong>Resend:</strong> after fixing the receiver, <code>PATCH</code> <code>"disabled": false</code>, then <code>POST /api/v1/webhooks/{id}/recover</code> with
 <code>since</code> (100 per call, <code>more: true</code> = call again; 60 calls/hour per address). One delivery:
 <code>POST …/deliveries/{id}/redeliver</code> (60/minute per address). Both keep the body and <code>webhook-id</code>.</li>

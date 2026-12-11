@@ -1,0 +1,482 @@
+<!DOCTYPE HTML>
+<html lang="en" class="light sidebar-visible" dir="ltr">
+    <head>
+        <!-- Book generated using mdBook -->
+        <meta charset="UTF-8">
+        <title>Access control - Autoxide documentation v0.0.3</title>
+
+
+        <!-- Custom HTML head -->
+
+        <meta name="description" content="">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="theme-color" content="#ffffff">
+
+        <link rel="icon" href="../favicon-de23e50b.svg">
+        <link rel="shortcut icon" href="../favicon-8114d1fc.png">
+        <link rel="stylesheet" href="../css/variables-8adf115d.css">
+        <link rel="stylesheet" href="../css/general-e96d0476.css">
+        <link rel="stylesheet" href="../css/chrome-d279d366.css">
+        <link rel="stylesheet" href="../css/print-9e4910d8.css" media="print">
+
+        <!-- Fonts -->
+        <link rel="stylesheet" href="../fonts/fonts-9644e21d.css">
+
+        <!-- Highlight.js Stylesheets -->
+        <link rel="stylesheet" id="mdbook-highlight-css" href="../highlight-493f70e1.css">
+        <link rel="stylesheet" id="mdbook-tomorrow-night-css" href="../tomorrow-night-4c0ae647.css">
+        <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="../ayu-highlight-3fdfc3ac.css">
+
+        <!-- Custom theme stylesheets -->
+
+
+        <!-- Provide site root and default themes to javascript -->
+        <script>
+            const path_to_root = "../";
+            const default_light_theme = "light";
+            const default_dark_theme = "navy";
+            window.path_to_searchindex_js = "../searchindex-6f3c0609.js";
+        </script>
+        <!-- Start loading toc.js asap -->
+        <script src="../toc-3c5f93d5.js"></script>
+    </head>
+    <body>
+    <div id="mdbook-help-container">
+        <div id="mdbook-help-popup">
+            <h2 class="mdbook-help-title">Keyboard shortcuts</h2>
+            <div>
+                <p>Press <kbd>←</kbd> or <kbd>→</kbd> to navigate between chapters</p>
+                <p>Press <kbd>S</kbd> or <kbd>/</kbd> to search in the book</p>
+                <p>Press <kbd>?</kbd> to show this help</p>
+                <p>Press <kbd>Esc</kbd> to hide this help</p>
+            </div>
+        </div>
+    </div>
+    <div id="mdbook-body-container">
+        <!-- Work around some values being stored in localStorage wrapped in quotes -->
+        <script>
+            try {
+                let theme = localStorage.getItem('mdbook-theme');
+                let sidebar = localStorage.getItem('mdbook-sidebar');
+
+                if (theme.startsWith('"') && theme.endsWith('"')) {
+                    localStorage.setItem('mdbook-theme', theme.slice(1, theme.length - 1));
+                }
+
+                if (sidebar.startsWith('"') && sidebar.endsWith('"')) {
+                    localStorage.setItem('mdbook-sidebar', sidebar.slice(1, sidebar.length - 1));
+                }
+            } catch (e) { }
+        </script>
+
+        <!-- Set the theme before any content is loaded, prevents flash -->
+        <script>
+            const default_theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? default_dark_theme : default_light_theme;
+            let theme;
+            try { theme = localStorage.getItem('mdbook-theme'); } catch(e) { }
+            if (theme === null || theme === undefined) { theme = default_theme; }
+            const html = document.documentElement;
+            html.classList.remove('light')
+            html.classList.add(theme);
+            html.classList.add("js");
+        </script>
+
+        <input type="checkbox" id="mdbook-sidebar-toggle-anchor" class="hidden">
+
+        <!-- Hide / unhide sidebar before it is displayed -->
+        <script>
+            let sidebar = null;
+            const sidebar_toggle = document.getElementById("mdbook-sidebar-toggle-anchor");
+            if (document.body.clientWidth >= 1080) {
+                try { sidebar = localStorage.getItem('mdbook-sidebar'); } catch(e) { }
+                sidebar = sidebar || 'visible';
+            } else {
+                sidebar = 'hidden';
+                sidebar_toggle.checked = false;
+            }
+            if (sidebar === 'visible') {
+                sidebar_toggle.checked = true;
+            } else {
+                html.classList.remove('sidebar-visible');
+            }
+        </script>
+
+        <nav id="mdbook-sidebar" class="sidebar" aria-label="Table of contents">
+            <!-- populated by js -->
+            <mdbook-sidebar-scrollbox class="sidebar-scrollbox"></mdbook-sidebar-scrollbox>
+            <noscript>
+                <iframe class="sidebar-iframe-outer" src="../toc.html"></iframe>
+            </noscript>
+            <div id="mdbook-sidebar-resize-handle" class="sidebar-resize-handle">
+                <div class="sidebar-resize-indicator"></div>
+            </div>
+        </nav>
+
+        <div id="mdbook-page-wrapper" class="page-wrapper">
+
+            <div class="page">
+                <div id="mdbook-menu-bar-hover-placeholder"></div>
+                <div id="mdbook-menu-bar" class="menu-bar sticky">
+                    <div class="left-buttons">
+                        <label id="mdbook-sidebar-toggle" class="icon-button" for="mdbook-sidebar-toggle-anchor" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M0 96C0 78.3 14.3 64 32 64H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32H32c-17.7 0-32-14.3-32-32s14.3-32 32-32H416c17.7 0 32 14.3 32 32z"/></svg></span>
+                        </label>
+                        <button id="mdbook-theme-toggle" class="icon-button" type="button" title="Change theme" aria-label="Change theme" aria-haspopup="true" aria-expanded="false" aria-controls="mdbook-theme-list">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M371.3 367.1c27.3-3.9 51.9-19.4 67.2-42.9L600.2 74.1c12.6-19.5 9.4-45.3-7.6-61.2S549.7-4.4 531.1 9.6L294.4 187.2c-24 18-38.2 46.1-38.4 76.1L371.3 367.1zm-19.6 25.4l-116-104.4C175.9 290.3 128 339.6 128 400c0 3.9 .2 7.8 .6 11.6c1.8 17.5-10.2 36.4-27.8 36.4H96c-17.7 0-32 14.3-32 32s14.3 32 32 32H240c61.9 0 112-50.1 112-112c0-2.5-.1-5-.2-7.5z"/></svg></span>
+                        </button>
+                        <ul id="mdbook-theme-list" class="theme-popup" aria-label="Themes" role="menu">
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-default_theme">Auto</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-light">Light</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-rust">Rust</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-coal">Coal</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-navy">Navy</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-ayu">Ayu</button></li>
+                        </ul>
+                        <button id="mdbook-search-toggle" class="icon-button" type="button" title="Search (`/`)" aria-label="Toggle Searchbar" aria-expanded="false" aria-keyshortcuts="/ s" aria-controls="mdbook-searchbar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M416 208c0 45.9-14.9 88.3-40 122.7L502.6 457.4c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376c-34.4 25.2-76.8 40-122.7 40C93.1 416 0 322.9 0 208S93.1 0 208 0S416 93.1 416 208zM208 352c79.5 0 144-64.5 144-144s-64.5-144-144-144S64 128.5 64 208s64.5 144 144 144z"/></svg></span>
+                        </button>
+                    </div>
+
+                    <h1 class="menu-title">Autoxide documentation v0.0.3</h1>
+
+                    <div class="right-buttons">
+                        <a href="../print.html" title="Print this book" aria-label="Print this book">
+                            <span class=fa-svg id="print-button"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M128 0C92.7 0 64 28.7 64 64v96h64V64H354.7L384 93.3V160h64V93.3c0-17-6.7-33.3-18.7-45.3L400 18.7C388 6.7 371.7 0 354.7 0H128zM384 352v32 64H128V384 368 352H384zm64 32h32c17.7 0 32-14.3 32-32V256c0-35.3-28.7-64-64-64H64c-35.3 0-64 28.7-64 64v96c0 17.7 14.3 32 32 32H64v64c0 35.3 28.7 64 64 64H384c35.3 0 64-28.7 64-64V384zm-16-88c-13.3 0-24-10.7-24-24s10.7-24 24-24s24 10.7 24 24s-10.7 24-24 24z"/></svg></span>
+                        </a>
+                        <a href="https://github.com/thuongtamduy/autoxide" title="Git repository" aria-label="Git repository">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 496 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M165.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6zm-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3zm44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9zM244.8 8C106.1 8 0 113.3 0 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C428.2 457.8 496 362.9 496 252 496 113.3 383.5 8 244.8 8zM97.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1zm-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7zm32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1zm-11.4-14.7c-1.6 1-1.6 3.6 0 5.9 1.6 2.3 4.3 3.3 5.6 2.3 1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2z"/></svg></span>
+                        </a>
+
+                    </div>
+                </div>
+
+                <div id="mdbook-search-wrapper" class="hidden">
+                    <form id="mdbook-searchbar-outer" class="searchbar-outer">
+                        <div class="search-wrapper">
+                            <input type="search" id="mdbook-searchbar" name="searchbar" placeholder="Search this book ..." aria-controls="mdbook-searchresults-outer" aria-describedby="searchresults-header">
+                            <div class="spinner-wrapper">
+                                <span class=fa-svg id="fa-spin"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M304 48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zm0 416c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM48 304c26.5 0 48-21.5 48-48s-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48zm464-48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM142.9 437c18.7-18.7 18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zm0-294.2c18.7-18.7 18.7-49.1 0-67.9S93.7 56.2 75 75s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zM369.1 437c18.7 18.7 49.1 18.7 67.9 0s18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9z"/></svg></span>
+                            </div>
+                        </div>
+                    </form>
+                    <div id="mdbook-searchresults-outer" class="searchresults-outer hidden">
+                        <div id="mdbook-searchresults-header" class="searchresults-header"></div>
+                        <ul id="mdbook-searchresults">
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- Apply ARIA attributes after the sidebar and the sidebar toggle button are added to the DOM -->
+                <script>
+                    document.getElementById('mdbook-sidebar-toggle').setAttribute('aria-expanded', sidebar === 'visible');
+                    document.getElementById('mdbook-sidebar').setAttribute('aria-hidden', sidebar !== 'visible');
+                    Array.from(document.querySelectorAll('#mdbook-sidebar a')).forEach(function(link) {
+                        link.setAttribute('tabIndex', sidebar === 'visible' ? 0 : -1);
+                    });
+                </script>
+
+                <div id="mdbook-content" class="content">
+                    <main>
+                        <h1 id="access-control"><a class="header" href="#access-control">Access control</a></h1>
+<p>Who may do what. Limits of what exists: <a href="#6-known-limits">Known limits</a>. Every error code:
+<a href="error-codes.html"><code>error-codes.md</code></a>.</p>
+<h2 id="1-the-model-in-one-page"><a class="header" href="#1-the-model-in-one-page">1. The model in one page</a></h2>
+<ul>
+<li><strong>Permission</strong> <code>&lt;module&gt;.&lt;action&gt;</code> (<code>notes.read</code>): declared by modules, names checked at start-up.</li>
+<li><strong>Role</strong>: named set of permissions, made by the tenant via the API. Only built-in role: <code>admin</code> (every permission,
+future ones too; not editable or deletable; assigned only at the root unit).</li>
+<li><strong>Membership</strong>: roles for a user at a node of the organization tree. A <em>scoped</em> permission takes a depth: <code>own</code>
+(records you own; read anywhere, but create / move / change / delete only at this node and below), <code>unit</code>,
+<code>subtree</code>, <code>tenant</code>. Unscoped permissions are granted only at <code>tenant</code>.</li>
+<li>The access token carries identity only: roles, denies, conditions and key limits load per request, so changes apply
+to the next request.</li>
+<li>Every endpoint declares <code>x-permissions</code> or <code>x-public</code> in OpenAPI; a gate test checks it (no token → 401, no
+permission → 403). REST, MCP and GraphQL run the <strong>same service code</strong> with the same <code>Principal</code>: an agent can never
+do what the same permission cannot do over REST.</li>
+</ul>
+<h3 id="how-a-request-is-decided"><a class="header" href="#how-a-request-is-decided">How a request is decided</a></h3>
+<ol>
+<li>Load the user’s role permissions (one query).</li>
+<li>Drop grants of a membership whose <strong>conditions</strong> fail, of a role that <code>requires_mfa</code> when the account has no MFA,
+and of an <em>eligible</em> role not activated.</li>
+<li>Subtract role <strong>denies</strong> (beat every allow, <code>admin</code> included). Entering another tenant (delegation, support grant),
+a person keeps the denies of every role they hold at home.</li>
+<li>API key: intersect with the key’s permissions; apply its unit fence, record fence and IP list.</li>
+<li>Subtract what is outside the parent tenants’ <strong>guardrail</strong>.</li>
+</ol>
+<p>Results: missing → 403 <code>permission_denied</code> with <code>reason</code> <code>missing</code> / <code>denied_by_role</code> / <code>outside_guardrail</code> /
+<code>read_only</code> / <code>outside_grant_scope</code>; held back only by <code>requires_mfa</code> → 403 <code>mfa_enrollment_required</code> (not for
+delegation into a child tenant); record or unit outside scope → 403 <code>org_out_of_scope</code> (a module may answer 404 to
+hide existence, as <code>notes</code> does). A <code>POST</code> to an endpoint with permissions needs <code>Idempotency-Key</code> (400
+<code>idempotency_key_required</code>).</p>
+<h2 id="2-for-operators"><a class="header" href="#2-for-operators">2. For operators</a></h2>
+<h3 id="roles-and-memberships"><a class="header" href="#roles-and-memberships">Roles and memberships</a></h3>
+<p>Under <code>/api/v1/auth</code>: <code>GET /permissions</code>, <code>GET /roles[/{id}]</code> (<code>auth.roles.read</code>); <code>POST /roles</code>,
+<code>PUT</code> / <code>DELETE /roles/{id}</code> (<code>auth.roles.manage</code>); <code>GET</code> / <code>PUT /users/{id}/memberships</code> (<code>auth.users.read</code> /
+<code>auth.roles.manage</code>); <code>GET /me/memberships</code> (signed in).</p>
+<ul>
+<li>A role has <code>permissions</code>, <code>grants</code> (permission + scope) and <code>denies</code>, each permission in one of them. Name:
+lowercase letters, digits, <code>_</code>, <code>-</code>, starting with a letter.</li>
+<li>You give only roles whose permissions you hold at least as widely (403 <code>auth.role_beyond_you</code>); acting on an account
+(lock, reset MFA, revoke keys) needs covering all its permissions (403 <code>auth.target_has_more_permissions</code>); removing
+a deny needs that permission at <code>tenant</code>; moving a unit must not widen the mover’s access there or below (403
+<code>organizations.move_widens_access</code>).</li>
+</ul>
+<p><strong>Conditions</strong> on a membership: <code>allowed_ips</code> (IPs / CIDRs, ≤ 50) and <code>hours</code> (<code>days</code> 1–7, <code>from</code>, <code>to</code>, IANA
+<code>time_zone</code>). All must hold on each request (sessions, the owner’s API keys, OAuth); a failure just drops that
+membership’s grants (<code>reason: missing</code>); an unknown client IP fails. An automation rule running as the user checks
+<code>hours</code> at run time, not <code>allowed_ips</code>. Checks <em>about</em> a user (an inviter, a SCIM token owner) count conditions as
+met. Platform staff on a support grant must meet their own platform memberships’ conditions. A user with conditional
+memberships cannot give themselves roles or change their conditions (403 <code>auth.own_conditions</code>).</p>
+<h3 id="guardrails-parent-tenant-limits-like-an-aws-scp"><a class="header" href="#guardrails-parent-tenant-limits-like-an-aws-scp">Guardrails (parent tenant limits, like an AWS SCP)</a></h3>
+<p>A parent with <code>auth.guardrails.manage</code> sets a child’s <code>max_permissions</code>: <code>PUT</code> / <code>DELETE /api/v1/auth/guardrails/{tenant_id}</code>, <code>GET /guardrails</code>, <code>GET /guardrails/applied</code> (what applies to you). The
+effective guardrail is the intersection along the path from the root; nothing outside it can be granted in the child,
+<code>admin</code> included (<code>reason: outside_guardrail</code>). Applies to sessions, API keys, delegation, support access and a
+view-as viewer (re-checked per request). Single-tenant installs have none. Granting a delegation needs the right to
+give its role (403 <code>auth.role_beyond_you</code>).</p>
+<h3 id="api-keys-and-scope"><a class="header" href="#api-keys-and-scope">API keys and scope</a></h3>
+<p>Create / use / revoke / rate limits: <a href="guides/api-keys.html"><code>guides/api-keys.md</code></a>.</p>
+<ul>
+<li>Permissions = the key’s list ∩ the owner’s <strong>current</strong> permissions (same unit and depth), re-read per request.</li>
+<li>Only a signed-in person creates or rotates keys (403 <code>auth.api_key_cannot_create_keys</code>), confirming with password,
+TOTP, passkey or <code>reauth_token</code>; ≤ 100 keys per person, only permissions the creator holds.</li>
+<li><strong>Expiry mandatory</strong>: default and maximum <code>AUTOXIDE_AUTH_API_KEY_MAX_DAYS</code> (365, range 1–3650).</li>
+<li><code>allowed_ips</code> (≤ 50) → 403 <code>network_not_allowed</code> outside (REST and MCP). Fence to one unit (<code>org_id</code>) or to records
+(<code>records</code>, ≤ 100 <code>{kind, id, relation}</code>, stored as <a href="#sharing-a-record-with-an-expiry">shares</a>); a records-only key
+sees only those records.</li>
+<li><code>POST /api/v1/auth/api-keys/{id}/rotate</code>: the new key inherits everything; the old one lives <code>overlap_hours</code> more
+(default 24, max 72, <code>0</code> = stop now).</li>
+<li>Setting <code>auth.api_keys.require_approval</code>: new keys stay <code>pending</code> (401 <code>auth.api_key_pending</code>) until a person with
+<code>auth.api_keys.approve</code> calls <code>POST /all-api-keys/{id}/approve</code>; a key cannot approve.</li>
+<li><code>kind</code> <code>human</code> (default) / <code>service</code> / <code>agent</code>. An <code>x-approval: agent</code> endpoint answers an agent key 202 with an
+approval request (<a href="guides/mcp.html#commands-that-wait-for-a-person">flow</a>). One approval = one run, valid 24 hours,
+that credential only (409 <code>kernel.approval_invalid</code>), never reaching further than the agent did when it asked. MCP
+tools marked so answer 403 <code>approval_required</code>: call REST.</li>
+</ul>
+<h3 id="ai-agents-and-mcp"><a class="header" href="#ai-agents-and-mcp">AI agents and MCP</a></h3>
+<p><code>tools/list</code> shows only tools you may call; the full check (step-up included) runs per call. <code>read_only</code> tools need
+only <code>read</code>-risk permissions (checked for every tool by <code>crates/app/src/e2e/access.rs</code>). A read-only caller (support
+grant of scope <code>read</code>, view-as) gets 403 <code>read_only_access</code> on other tools. Setup: <a href="guides/mcp.html"><code>guides/mcp.md</code></a>.</p>
+<h3 id="step-up-re-confirm-before-sensitive-actions"><a class="header" href="#step-up-re-confirm-before-sensitive-actions">Step-up (re-confirm before sensitive actions)</a></h3>
+<p>Risk <code>destructive</code> or <code>money</code>, or a tenant-marked permission, needs a sign-in or <code>POST /api/v1/auth/me/reauth</code>
+(<code>method</code> <code>password</code> / <code>totp</code> / <code>passkey</code> / <code>email_link</code>) within <code>AUTOXIDE_AUTH_STEP_UP_MINUTES</code> (default 15, 1–120);
+else 401 <code>step_up_required</code> with <code>WWW-Authenticate: Bearer error="insufficient_user_authentication", …, max_age=&lt;s&gt;</code>
+(RFC 9470); retry with the token <code>reauth</code> returns. Risk <code>sensitive_data</code> alone does <strong>not</strong> ask (mostly <em>seeing</em>
+personal data, which OAuth clients — never recently authenticated — must still do).</p>
+<p>Asked explicitly by the service (REST and MCP): approving an API key; deciding a module-raised approval (support
+access, role activation); changing the support access mode; opening view-as; any agent command approval (the agent is
+never asked); settings <code>auth.step_up</code>, <code>auth.step_up_permissions</code>, <code>auth.api_keys.require_approval</code>, provider
+connections, <code>kernel.public_url</code>, <code>auth.link.*</code>, <code>auth.passkey_rp_id</code>; another user’s first password
+(<code>PUT /users/{id}/password</code>), turning off their MFA (<code>DELETE /users/{id}/mfa</code>), enabling a disabled account
+(<code>PATCH /users/{id}</code>); creating a webhook endpoint or changing its <code>url</code> / <code>events</code> (<code>webhooks.manage</code> is
+<code>sensitive_data</code>). An automation rule never does these (403 <code>step_up_not_automatable</code>). Protect exports or reads by
+adding their permissions to <code>auth.step_up_permissions</code>.</p>
+<p><strong>Giving high-risk access</strong> asks too (error names <code>auth.roles.grant</code>). High-risk role: <code>admin</code>, or holding a
+<code>destructive</code>, <code>money</code>, <code>sensitive_data</code> or tenant-marked permission (wider than for use: an accomplice always passes
+step-up in its own new session). Asked when a person gives such a role (<code>PUT /users/{id}/roles</code>,
+<code>PUT /users/{id}/memberships</code>, also as eligible or changing its conditions / eligibility) or invites with it; adds or
+widens such a permission in a role or lifts a ban on one (<code>PUT /roles/{id}</code>, even if nobody holds it: SCIM / OIDC
+rules may point at it); drops <code>requires_mfa</code> of such a role; deletes or removes a role banning such a permission; sets
+its activation rule; shares a record with a relation carrying such a permission; changes a per-unit setting a module
+declares as loosening a control, or moves a unit while such settings exist. SCIM group mappings and tokens, OIDC
+providers, delegations, platform support grants and guardrails need a <code>destructive</code> permission, so always ask; SCIM
+syncs and OIDC sign-ins then follow saved rules. A SCIM group mapping gives its role for good: its author must be able
+to give the role with lasting permissions, not an activated eligible role (403 <code>auth.role_beyond_you</code>).</p>
+<p>Tenant settings (<code>PUT /api/v1/kernel/settings/{name}</code>, <code>kernel.settings.manage</code> at the root): <code>auth.step_up</code> =
+<code>true</code> (default) / <code>multi_factor</code> (needs <code>acr = mfa</code>, TOTP or passkey) / <code>false</code> (off for every caller, OAuth
+included; while on, OAuth clients cannot do these actions); <code>auth.step_up_permissions</code> = extra permissions. <strong>API keys
+are never asked</strong>: sensitive agent work goes through approval; keep <code>kernel.settings.manage</code> off keys. With
+<code>auth.api_keys.require_approval</code> on, a key made by a holder of <code>auth.api_keys.approve</code> works at once only if their
+session would pass step-up.</p>
+<h3 id="field-level-access-personal-data"><a class="header" href="#field-level-access-personal-data">Field-level access (personal data)</a></h3>
+<p>OpenAPI marks fields <code>x-data-class</code> (<code>personal</code>, <code>sensitive</code>, <code>financial</code>). Without <code>&lt;module&gt;.read_personal</code> the
+<strong>service</strong> masks them (<code>a•••@example.com</code>, <code>090•••567</code>, <code>•••</code>), so REST, MCP and GraphQL agree; your own data is
+never masked; filtering or sorting on such a field needs the permission. Among foundation modules only <code>auth</code> declares
+<code>read_personal</code>; yours may, also per unit. Held but session too old for a tenant that requires step-up → 401
+<code>step_up_required</code>, never a silently masked answer. A masked body has its own <code>ETag</code> (<code>"…-masked"</code>), valid in
+<code>If-Match</code>. Reading <code>sensitive</code> fields writes <code>kernel.sensitive_data_read</code> (module, kind, ids, fields). Events with
+personal data list a <code>personal_permission</code> in <code>GET /api/v1/kernel/modules</code>: a webhook endpoint subscribes only if its
+creator holds it; they are never streamed.</p>
+<h3 id="sharing-a-record-with-an-expiry"><a class="header" href="#sharing-a-record-with-an-expiry">Sharing a record (with an expiry)</a></h3>
+<p>A shareable kind lets people share one record with a user, role, unit (or a key at creation). A share widens <em>which
+records</em> a permission reaches, never adds a permission; deny and guardrail still win; you share only what you hold on
+the record (403 <code>kernel.share_escalation</code>). Under <code>/api/v1/kernel</code>: <code>GET /shares/kinds</code>, <code>GET</code> / <code>POST /shares</code>,
+<code>DELETE /shares/{id}</code> (MCP <code>list_share_kinds</code>, <code>list_shares</code>, <code>share_record</code>, <code>revoke_share</code>). <code>expires_at</code> must be
+in the future; expired shares stop at once. Sharing with yourself, a role you hold or your unit is cut to your
+activation’s end and refused if some of your permissions have IP/hour conditions (403 <code>kernel.share_self_temporary</code>).
+Events <code>kernel.share_granted</code>, <code>kernel.share_revoked</code>.</p>
+<h3 id="just-in-time-roles-and-emergency-accounts"><a class="header" href="#just-in-time-roles-and-emergency-accounts">Just-in-time roles and emergency accounts</a></h3>
+<ul>
+<li>A role given as <strong>eligible</strong> (<code>eligible_role_ids</code>) grants nothing until activated. Rule: <code>PUT /roles/{id}/activation</code>
+(<code>auth.roles.manage</code>): <code>max_minutes</code> (1–1440), <code>requires_approval</code>.</li>
+<li><code>POST /me/role-activations</code> <code>{role_id, org_id, reason (10–500 chars), minutes}</code> (session only, step-up) → 201
+<code>active</code>, or <code>pending</code> until another person with <code>auth.roles.manage</code> approves in <code>/kernel/approvals</code> (lapses after 24
+hours). Ends at <code>expires_at</code>; job <code>auth.role_activation_sweep</code> (every 5 minutes) records it;
+<code>DELETE /me/role-activations/{id}</code> ends early.</li>
+<li><strong>Emergency account</strong>: <code>PUT /users/{id}/emergency</code> (<code>auth.users.manage</code> and the caller must hold every permission; session and step-up) marks a staff account holding
+<code>admin</code> at the root; each sign-in writes <code>auth.emergency_sign_in</code>, sent by <code>notifications</code> to every tenant admin.</li>
+</ul>
+<h3 id="conflicting-permissions-and-the-approvals-inbox"><a class="header" href="#conflicting-permissions-and-the-approvals-inbox">Conflicting permissions and the approvals inbox</a></h3>
+<p>Conflicting pairs a module declares do not block: saving a role granting both returns a <code>conflicts</code> warning (denies do
+not count; <code>reason</code> follows <code>Accept-Language</code>).</p>
+<p><strong>Approvals inbox</strong> <code>/api/v1/kernel/approvals</code> (<code>GET</code>, <code>GET /{id}</code>, <code>POST /{id}/approve|reject</code>): only a signed-in
+person decides (no key or agent). The decider holds each of the command’s permissions the agent holds, at least as
+widely (403 <code>kernel.approval_out_of_scope</code>): one grant covering each agent grant, or <code>unit</code> / <code>subtree</code> grants
+together covering its branch; <code>subtree</code> at the root covers the tenant; an agent’s <code>own</code> grant (its owner’s records at
+every unit) is covered only by the same person’s <code>own</code> at that unit or reach over the whole tree. Module-raised
+requests (role activation, support access) need a person of the same tenant, entered directly, with step-up, not the
+requester (403 <code>kernel.approval_self</code>), checked against the approver’s permissions at decision time (that request’s
+guardrail and membership conditions applied).</p>
+<h2 id="3-platform-staff-entering-a-tenants-data"><a class="header" href="#3-platform-staff-entering-a-tenants-data">3. Platform staff entering a tenant’s data</a></h2>
+<p>Only through a <strong>support grant</strong>: <code>basis = support</code>, or <code>legal_request</code> for an authority’s order. Mode per tenant
+(table <code>auth_support_policy</code>):</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Mode</th><th>Meaning</th></tr>
+</thead>
+<tbody>
+<tr><td><code>disabled</code></td><td><code>support</code> grants do not work (403 <code>auth.support_access_disabled</code>); <code>legal_request</code> does</td></tr>
+<tr><td><code>per_request</code> (<strong>default</strong>, also with no row)</td><td>staff request, a tenant person approves; direct grant → 409 <code>auth.support_request_required</code></td></tr>
+<tr><td><code>standing</code></td><td><code>auth.support.grant</code> holders grant directly, ≤ <code>AUTOXIDE_AUTH_SUPPORT_ACCESS_MAX_HOURS</code> (default 8, 1–72)</td></tr>
+</tbody>
+</table>
+</div>
+<ul>
+<li><strong>Mode</strong>: <code>GET</code> / <code>PUT /api/v1/auth/support-access/mode</code> (<code>auth.support_access.read</code> / <code>.manage</code>); changing needs a
+tenant person signed in themselves (403 <code>auth.support_owner_only</code>), at the root, step-up; event
+<code>auth.support_access_mode_changed</code>. <code>disabled</code> revokes live <code>support</code> grants and cancels pending requests; a grant
+made before the latest change never returns.</li>
+<li><strong>Request</strong>: <code>POST /api/v1/auth/support-requests</code> (<code>auth.support.request</code>, platform tenant only) <code>{tenant_id, role_id, scope, hours (1–4, fixed), reason (10–500), ticket_reference? (≤ 64)}</code>. The requester (also for direct
+grants) must hold every permission of the role at the platform root at least as widely as the role gives. Waits 24
+hours; <code>GET /support-requests[/{id}]</code>; <code>POST /support-requests/{id}/cancel</code> (requester only; 409
+<code>auth.support_request_closed</code>).</li>
+<li><strong>Approval</strong>: kind <code>auth.support_access</code> in <code>/kernel/approvals</code>; <code>auth.support_access.approve</code> at the root, step-up.
+The grant gets the asked scope and hours; role permissions frozen at grant time.</li>
+<li><strong>Scope <code>read</code></strong>: only <code>read</code>-risk permissions; any method but <code>GET</code> / <code>HEAD</code> / <code>OPTIONS</code> and any non-<code>read_only</code>
+MCP tool → 403 <code>read_only_access</code> before the handler.</li>
+<li><strong><code>legal_request</code></strong>: <code>POST /api/v1/auth/support-grants</code> with required <code>legal_reference</code>, any mode; scope <code>read</code> when
+<code>withhold_notice = true</code> (grant, events and request log hidden from the tenant until
+<code>POST /support-grants/{id}/disclose</code>); the tenant cannot revoke it (403 <code>auth.support_grant_legal_request</code>).</li>
+<li>The tenant lists grants (<code>GET /api/v1/auth/support-access</code>) and revokes (<code>DELETE /support-access/{id}</code>,
+<code>auth.support_access.revoke</code>), effective next request. Each use logs the staff member’s id, <code>actor_kind = support</code>.</li>
+</ul>
+<h3 id="view-as-a-user-read-only"><a class="header" href="#view-as-a-user-read-only">View as a user (read-only)</a></h3>
+<p>For debugging; <strong>never acts for the user</strong>. <code>POST /api/v1/auth/view-as</code> <code>{target_user_id, consent_code?}</code>
+(<code>auth.view_as</code>, step-up, signed-in session) → 201 <code>{token, session_id, expires_at, target}</code>: a JWT (<code>sub</code> = viewed,
+<code>act.sub</code> = viewer), no refresh token, ≤ <strong>30 minutes</strong>, re-checked against <code>auth_view_as_sessions</code> per request (401
+<code>auth.view_as_session_ended</code>). End: <code>DELETE /api/v1/auth/view-as/current</code>.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Viewed user</th><th>Condition</th></tr>
+</thead>
+<tbody>
+<tr><td>Staff of the same tenant</td><td>viewer covers all their permissions (403 <code>auth.target_has_more_permissions</code>); never a holder of <code>admin</code> at the root (403 <code>auth.view_as_owner</code>)</td></tr>
+<tr><td>End user</td><td>their consent code (<code>POST /api/v1/auth/me/view-as-consent</code>: 6 digits, 30 minutes, single use, hashed, dead after 5 wrong tries; <code>DELETE /me/view-as-consent</code> withdraws it and ends open sessions; 403 <code>auth.view_as_consent_required</code> / <code>_invalid</code>)</td></tr>
+<tr><td>Any, by platform staff</td><td>only inside a live <code>support</code> grant, not <code>legal_request</code> (403 <code>auth.view_as_legal_request</code>)</td></tr>
+</tbody>
+</table>
+</div>
+<p>Refused from an API key, another view-as session, a read-only grant or a delegation (403 <code>auth.view_as_not_allowed</code>),
+and for yourself (403 <code>auth.view_as_self</code>). Read-only at the kernel (REST and MCP, 403 <code>read_only_access</code>) except
+ending the session. Events <code>auth.view_as_started</code>, <code>auth.view_as_ended</code>, <code>auth.view_as_consent_issued</code>.</p>
+<h2 id="4-for-module-authors"><a class="header" href="#4-for-module-authors">4. For module authors</a></h2>
+<p>Walk-through: <a href="MODULE_GUIDE.html"><code>MODULE_GUIDE.md</code></a>; example: <code>modules/notes</code> (<code>src/permissions.rs</code>, <code>src/service.rs</code>).</p>
+<ol>
+<li><strong>Declare</strong>: <code>Permission::new("notes.read", "…").scoped()</code> (or <code>ScopedPermission::new</code>, see
+<a href="MODULE_GUIDE.html#organization-units">Organization units</a>), listed in <code>Manifest::permissions</code>; optional
+<code>.conflicts([PermissionConflict::new(&amp;A, &amp;B, "why")])</code>.</li>
+<li><strong>Endpoint</strong>: <code>#[endpoint(…, permission = "notes.read")]</code> (<code>["a.x", "b.y"]</code> = any one; <code>signed_in</code>; <code>public</code>;
+<code>approval = "agent"</code>); missing = compile error. Handler takes <code>principal: Principal</code>; its doc names the permission.</li>
+<li><strong>Service</strong> (the real check, shared by REST and MCP): <code>principal.require(&amp;P)?</code> (any depth); <code>require_at</code> /
+<code>require_write_at(db, &amp;P, org)</code> for a unit; <code>scope_on(…)</code> for lists (same rules as per record, so lists match);
+<code>require_on(…)</code> for one record (with shares).</li>
+<li><strong>MCP tool</strong>: <code>.requires(P)</code>, plus <code>.read_only()</code> for reads; calls the same service.</li>
+</ol>
+<ul>
+<li><strong>Risk</strong>: <code>Permission::with_risk(Risk::…)</code> (<code>read</code>, <code>write</code>, <code>destructive</code>, <code>sensitive_data</code>, <code>money</code>); default from
+the name (<code>….read</code> → <code>read</code>, else <code>write</code>). For a <code>sensitive_data</code> action handing out access call
+<code>principal.require_fresh(&amp;P)?</code>.</li>
+<li><strong>Field classes</strong>: <code>#[schema(extensions(("x-data-class" = json!("personal"))))]</code>; mask in the service (never the
+handler) unless <code>principal.sees_personal(&amp;READ_PERSONAL)?</code> (<code>sees_personal_at</code> per unit), with
+<code>autoxide_kernel::privacy</code> (<code>mask_email</code>, <code>mask_phone</code>, <code>mask_url</code>, <code>mask_text</code>; <code>SensitiveReads::record</code> for the
+event); wrap a masked <code>Tagged</code> in <code>version::Masked</code>. Personal-data events: <code>EventInfo::personal(READ_PERSONAL)</code>.</li>
+<li><strong>Shares</strong>: <code>ShareKind::new("notes.note", NOTES_WRITE, &amp;[ShareRelation::new("viewer", &amp;[NOTES_READ]), …])</code>,
+registered with <code>StartContext::shareable(kind, target)</code>; <code>ShareTarget</code> reads with <code>read_latest()</code>.
+<code>Principal::grants()</code> returns nothing for a fenced permission of a records-only key, so listing by grants instead of
+<code>scope_on</code> fails closed (the module still applies the key’s unit fence itself).</li>
+</ul>
+<h2 id="5-error-codes"><a class="header" href="#5-error-codes">5. Error codes</a></h2>
+<p>All in <a href="error-codes.html"><code>error-codes.md</code></a> (English and Vietnamese); each is named above where its rule is.</p>
+<h2 id="6-known-limits"><a class="header" href="#6-known-limits">6. Known limits</a></h2>
+<ul>
+<li>Not available: role simulation, a “who can access this record” query, an unused-permission report, periodic access
+reviews, OpenID AuthZEN, <code>on_behalf_of</code> for agents, a permission-decision cache, the metric <code>access_denied_total</code>.
+<code>POST /api/v1/me/can</code> explains only <code>missing_permission</code>, module off, plan and quota.</li>
+<li>View-as: no <code>Autoxide-View-As</code> response header, <code>secret</code> fields are not dropped, the viewed user is not notified.</li>
+<li>Request-log rows are not tied to a support grant or view-as session; there is no
+<code>GET /support-access/{id}/requests</code>.</li>
+<li>No <code>read_financial</code> permission (no module declares one).</li>
+<li>Conditional-membership IP / hour checks do not apply to jobs.</li>
+<li>Deleting a unit does not remove shares to it.</li>
+</ul>
+
+                    </main>
+
+                    <nav class="nav-wrapper" aria-label="Page navigation">
+                        <!-- Mobile navigation buttons -->
+                            <a rel="prev" href="../index.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                            </a>
+
+                            <a rel="next prefetch" href="../docs/ADDRESS.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                            </a>
+
+                        <div style="clear: both"></div>
+                    </nav>
+                </div>
+            </div>
+
+            <nav class="nav-wide-wrapper" aria-label="Page navigation">
+                    <a rel="prev" href="../index.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                    </a>
+
+                    <a rel="next prefetch" href="../docs/ADDRESS.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                    </a>
+            </nav>
+
+        </div>
+
+        <template id=fa-eye><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M288 32c-80.8 0-145.5 36.8-192.6 80.6C48.6 156 17.3 208 2.5 243.7c-3.3 7.9-3.3 16.7 0 24.6C17.3 304 48.6 356 95.4 399.4C142.5 443.2 207.2 480 288 480s145.5-36.8 192.6-80.6c46.8-43.5 78.1-95.4 93-131.1c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C433.5 68.8 368.8 32 288 32zM432 256c0 79.5-64.5 144-144 144s-144-64.5-144-144s64.5-144 144-144s144 64.5 144 144zM288 192c0 35.3-28.7 64-64 64c-11.5 0-22.3-3-31.6-8.4c-.2 2.8-.4 5.5-.4 8.4c0 53 43 96 96 96s96-43 96-96s-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6z"/></svg></span></template>
+        <template id=fa-eye-slash><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M38.8 5.1C28.4-3.1 13.3-1.2 5.1 9.2S-1.2 34.7 9.2 42.9l592 464c10.4 8.2 25.5 6.3 33.7-4.1s6.3-25.5-4.1-33.7L525.6 386.7c39.6-40.6 66.4-86.1 79.9-118.4c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C465.5 68.8 400.8 32 320 32c-68.2 0-125 26.3-169.3 60.8L38.8 5.1zM223.1 149.5C248.6 126.2 282.7 112 320 112c79.5 0 144 64.5 144 144c0 24.9-6.3 48.3-17.4 68.7L408 294.5c5.2-11.8 8-24.8 8-38.5c0-53-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6c0 10.2-2.4 19.8-6.6 28.3l-90.3-70.8zm223.1 298L373 389.9c-16.4 6.5-34.3 10.1-53 10.1c-79.5 0-144-64.5-144-144c0-6.9 .5-13.6 1.4-20.2L83.1 161.5C60.3 191.2 44 220.8 34.5 243.7c-3.3 7.9-3.3 16.7 0 24.6c14.9 35.7 46.2 87.7 93 131.1C174.5 443.2 239.2 480 320 480c47.8 0 89.9-12.9 126.2-32.5z"/></svg></span></template>
+        <template id=fa-copy><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M502.6 70.63l-61.25-61.25C435.4 3.371 427.2 0 418.7 0H255.1c-35.35 0-64 28.66-64 64l.0195 256C192 355.4 220.7 384 256 384h192c35.2 0 64-28.8 64-64V93.25C512 84.77 508.6 76.63 502.6 70.63zM464 320c0 8.836-7.164 16-16 16H255.1c-8.838 0-16-7.164-16-16L239.1 64.13c0-8.836 7.164-16 16-16h128L384 96c0 17.67 14.33 32 32 32h47.1V320zM272 448c0 8.836-7.164 16-16 16H63.1c-8.838 0-16-7.164-16-16L47.98 192.1c0-8.836 7.164-16 16-16H160V128H63.99c-35.35 0-64 28.65-64 64l.0098 256C.002 483.3 28.66 512 64 512h192c35.2 0 64-28.8 64-64v-32h-47.1L272 448z"/></svg></span></template>
+        <template id=fa-play><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M73 39c-14.8-9.1-33.4-9.4-48.5-.9S0 62.6 0 80V432c0 17.4 9.4 33.4 24.5 41.9s33.7 8.1 48.5-.9L361 297c14.3-8.7 23-24.2 23-41s-8.7-32.2-23-41L73 39z"/></svg></span></template>
+        <template id=fa-clock-rotate-left><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M75 75L41 41C25.9 25.9 0 36.6 0 57.9V168c0 13.3 10.7 24 24 24H134.1c21.4 0 32.1-25.9 17-41l-30.8-30.8C155 85.5 203 64 256 64c106 0 192 86 192 192s-86 192-192 192c-40.8 0-78.6-12.7-109.7-34.4c-14.5-10.1-34.4-6.6-44.6 7.9s-6.6 34.4 7.9 44.6C151.2 495 201.7 512 256 512c141.4 0 256-114.6 256-256S397.4 0 256 0C185.3 0 121.3 28.7 75 75zm181 53c-13.3 0-24 10.7-24 24V256c0 6.4 2.5 12.5 7 17l72 72c9.4 9.4 24.6 9.4 33.9 0s9.4-24.6 0-33.9l-65-65V152c0-13.3-10.7-24-24-24z"/></svg></span></template>
+
+
+
+        <script>
+            window.playground_copyable = true;
+        </script>
+
+
+        <script src="../elasticlunr-ef4e11c1.min.js"></script>
+        <script src="../mark-09e88c2c.min.js"></script>
+        <script src="../searcher-09f2665d.js"></script>
+
+        <script src="../clipboard-1626706a.min.js"></script>
+        <script src="../highlight-abc7f01d.js"></script>
+        <script src="../book-609e4cb8.js"></script>
+
+        <!-- Custom JS scripts -->
+        <script src="../version-switcher-aa4af6ac.js"></script>
+
+
+
+    </div>
+    </body>
+</html>

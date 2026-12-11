@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Personal data compliance (privacy) - Autoxide documentation v0.0.2</title>
+        <title>Personal data compliance (privacy) - Autoxide documentation v0.0.3</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-4e7d6989.js";
+            window.path_to_searchindex_js = "../searchindex-6f3c0609.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-3c5f93d5.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.2</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.3</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -188,12 +188,18 @@ texts. A request or breach keeps the version in force on the day it was received
 <li>
 <p>Staff (<code>privacy.purposes.manage</code>) declare each <strong>purpose</strong> (<code>POST /purposes</code>): stable <code>key</code> (<code>marketing.email</code>),
 name, and the <strong>notice</strong> the person reads — data processed, purpose, controller, the person’s rights (Law 91/2025,
-Article 9). New text = new immutable <strong>version</strong> (<code>POST /purposes/{id}/notices</code>).</p>
+Article 9). New text = new immutable <strong>version</strong> (<code>POST /purposes/{id}/notices</code>). By default a new version
+requires consent again (<code>reconsent: true</code>): consents to earlier versions stop counting, since the person did not
+know the new content (Article 9, clause 2). <code>reconsent: false</code> is for wording fixes only, refused when the version
+adds data kinds, adds sensitive data, or the notice in use came from a merged tenant.</p>
 </li>
 <li>
 <p>A person answers for themselves: <code>PUT /me/consents/{purpose_id}</code> with <code>granted</code> and the <code>notice_version</code> read.
 Consent must name the version in use (else <code>409 privacy.notice_outdated</code>); withdrawing always works. Silence is never
-consent: no answer = <code>false</code>.</p>
+consent: no answer = <code>false</code>. A consent <strong>counts</strong> (<code>effective: true</code>) only while it is the latest answer, the
+purpose is on, its notice in use was published by this tenant (not <code>inherited</code>), and it was given to version
+<code>consent_from_version</code> of the purpose or later; <code>reconsent_required: true</code> marks a consent to a replaced notice.
+Changing a purpose’s <code>key</code> also ends every consent to it: publish a new notice version, then ask again.</p>
 </li>
 <li>
 <p>Every answer is appended to an unchangeable history (<code>GET /me/consents/history</code>), the proof the controller must keep
@@ -207,6 +213,7 @@ consent: no answer = <code>false</code>.</p>
 </span>let consents = context.require::&lt;dyn autoxide_privacy::api::Consents&gt;()?;
 if consents.has_consent(&amp;tenant, user_id, "marketing.email").await? { /* send */ }
 <span class="boring">}</span></code></pre>
+<p><code>has_consent</code> answers exactly <code>effective</code> above.</p>
 <p>Ongoing processing subscribes to <code>privacy.consent_recorded</code> and stops when
 <code>autoxide_privacy::api::withdrawal(&amp;event)</code> returns the person and purpose.</p>
 </li>

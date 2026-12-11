@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Writing a module - Autoxide documentation v0.0.2</title>
+        <title>Writing a module - Autoxide documentation v0.0.3</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-4e7d6989.js";
+            window.path_to_searchindex_js = "../searchindex-6f3c0609.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-3c5f93d5.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.2</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.3</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -190,9 +190,9 @@ Working examples, built and tested by CI on both databases:</p>
 <tr><th>Example</th><th>Shows</th></tr>
 </thead>
 <tbody>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.2/examples/external-module"><code>examples/external-module</code></a></td><td>a module (<code>bookmarks/</code>) and its server (<code>server/</code>) in a repository of their own — what <code>cargo autoxide new</code> generates</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.2/examples/external-module/hello/src/lib.rs"><code>examples/external-module/hello</code></a></td><td>the smallest module: one public endpoint, no table</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.2/modules/notes"><code>modules/notes</code></a></td><td>every part of the contract (tenants, units, sync, trash, plans, import)</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.3/examples/external-module"><code>examples/external-module</code></a></td><td>a module (<code>bookmarks/</code>) and its server (<code>server/</code>) in a repository of their own — what <code>cargo autoxide new</code> generates</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.3/examples/external-module/hello/src/lib.rs"><code>examples/external-module/hello</code></a></td><td>the smallest module: one public endpoint, no table</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.3/modules/notes"><code>modules/notes</code></a></td><td>every part of the contract (tenants, units, sync, trash, plans, import)</td></tr>
 </tbody>
 </table>
 </div>
@@ -333,7 +333,7 @@ customer’s <code>TenantContext</code> (handlers get it as an extractor next to
 <code>enqueue_database</code> and <code>job.all_tenants("reason")</code>.</p>
 </li>
 <li>
-<p>Anything else that crosses tenants goes through <code>TenantDirectory</code> (experimental) with a reason declared in
+<p>Anything else that crosses tenants goes through <code>TenantDirectory</code> (unstable tier) with a reason declared in
 <code>Manifest::cross_tenant</code>:</p>
 <pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
 </span><span class="boring">fn main() {
@@ -479,7 +479,7 @@ breaks (refuses them from <code>1.x</code>).</li>
 (reaches outside systems), <code>.titled("…")</code>, <code>.requires_approval_for_agent()</code>.</li>
 <li>Lists take <code>PageInput</code> and return <code>Page&lt;T&gt;</code> (<code>pagination</code>). Return typed values (<code>Schema</code> structs, <code>Page&lt;T&gt;</code>,
 <code>mcp::Deleted</code>), never <code>json!</code> — the <code>outputSchema</code> comes from the type (rule <code>mcp-tool-contract</code>).</li>
-<li>Background work: <code>.runs_in_background(Background::new(…))</code> (experimental). Missing plain fields:
+<li>Background work: <code>.runs_in_background(Background::new(…))</code> (unstable tier). Missing plain fields:
 <code>.asks_for(&amp;["title"], "…")</code> — never for a password, key or payment detail.</li>
 <li><strong>Resources</strong> (<code>context.mcp_resource</code>): <code>McpResource::text(…, include_str!("guide.md"))</code> or
 <code>McpResource::schema::&lt;T&gt;</code>, named <code>autoxide://&lt;module&gt;/&lt;path&gt;</code>. <strong>Prompts</strong> (<code>context.prompt</code>): <code>Prompt::new(…)</code>
@@ -488,7 +488,7 @@ the server at start.</li>
 <li>Breaking change: a new tool, the old one as <code>Deprecation::tool(…).successor(…)</code> in <code>Manifest::deprecations</code>.</li>
 </ul>
 <p>Everything a module declares is listed at <code>GET /api/v1/kernel/modules</code>; GraphQL fields come from the REST handlers
-(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.2/docs/openapi.json">graphql</a>). After changing the API or settings run <code>cargo xtask regen</code> (this repository) —
+(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.3/docs/openapi.json">graphql</a>). After changing the API or settings run <code>cargo xtask regen</code> (this repository) —
 <code>docs/openapi.json</code>, <code>docs/mcp-tools.json</code>, <code>docs/events.json</code>, <code>.env.example</code>.</p>
 <h2 id="events"><a class="header" href="#events">Events</a></h2>
 <p>Declare in <code>src/events.rs</code>, return from <code>Manifest::events</code>. The payload type implements <code>Event</code> and derives
@@ -497,7 +497,7 @@ type is left only in experimental modules). Example: <code>modules/auth/src/even
 <pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
 </span><span class="boring">fn main() {
 </span>#[derive(Debug, Serialize, Schema)]
-pub(crate) struct NoteCreated(pub Change&lt;NoteSnapshot&gt;); // {"before": …, "after": …}; never a secret
+pub(crate) struct NoteCreated(pub Change&lt;NoteRef&gt;); // {"before": …, "after": …}; ids only, never content or a secret
 
 impl Event for NoteCreated {
     const NAME: &amp;'static str = "notes.note_created";
@@ -506,6 +506,9 @@ impl Event for NoteCreated {
 pub(crate) const NOTE_CREATED: EventInfo = EventInfo::of::&lt;NoteCreated&gt;("A note was created.").about_unit();
 <span class="boring">}</span></code></pre>
 <ul>
+<li>Keep the payload to ids and the few fields receivers need: it goes into the outbox, the audit log and webhooks. User
+content (a note’s title or body) stays in the module’s table. A payload that does carry personal data (an email, a
+name) is declared <code>.personal(&lt;MODULE&gt;_READ_PERSONAL)</code>, as in <code>auth</code>.</li>
 <li>Subscribers (<code>context.subscribe</code>) must accept the same event twice. Each module is retried on its own (2, 4, 8…
 seconds, at most an hour apart; after 10 attempts to the dead-letter queue, except <code>privacy::USER_DELETED</code>, retried
 hourly until it succeeds); an error, panic or run past 50 seconds does not stop other modules.</li>
@@ -573,7 +576,7 @@ match self.insert(tenant, input, id).await {
     Err(error) =&gt; { entitlements.release(tenant.id(), &amp;PRODUCTS, &amp;reference).await?; Err(error) }
 }
 <span class="boring">}</span></code></pre>
-<p>Release when the record goes away. Holds expire (<code>AUTOXIDE_PLANS_HOLD_MINUTES</code>); a daily job resets usage from the
+<p>Release when the record goes away. A hold that is never confirmed expires after 15 minutes; a daily job resets usage from the
 <code>UsageCounter</code> registered with <code>context.usage_counter</code>.</p>
 </li>
 <li>
@@ -598,7 +601,7 @@ Device batches go through <code>POST /api/v1/kernel/sync/batch</code> with no ex
 (<code>ACME_…</code>) elsewhere.</li>
 <li><strong>Jobs</strong>: handlers with <code>context.job</code>, recurring ones in <code>Manifest::schedules</code>, enqueue with <code>JobQueue</code>. Handlers
 are retried, so they must be safe to run twice.</li>
-<li><strong>Body limits</strong> above the default: <code>Manifest::body_limits</code> (experimental).</li>
+<li><strong>Body limits</strong> above the default: <code>Manifest::body_limits</code> (unstable tier).</li>
 <li><strong>Client configuration</strong> (<code>context.client_config</code>, <code>ClientSection</code>): shown without sign-in at
 <code>GET /api/v1/kernel/client-config</code> — never a secret.</li>
 <li><strong>Doctor checks</strong> (<code>context.check</code>): read-only probes for what an installer can get wrong (<code>modules/files/src/doctor.rs</code>).</li>
@@ -662,16 +665,16 @@ concurrently (unique values, single-use tokens, counters), a tenant leak test, t
 </ol>
 <p>Dependencies are <code>&lt;library&gt;.workspace = true</code>, with <code>license.workspace = true</code> and <code>[lints] workspace = true</code>. Done
 means <code>./gate.sh --quick</code> green before each commit and the full <code>./gate.sh</code> (both databases) before a release
-(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.2/AGENTS.md"><code>AGENTS.md</code></a>).</p>
+(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.3/AGENTS.md"><code>AGENTS.md</code></a>).</p>
 <h2 id="a-module-in-its-own-repository"><a class="header" href="#a-module-in-its-own-repository">A module in its own repository</a></h2>
 <p><code>cargo autoxide new &lt;module&gt;</code> writes a workspace with the module, a server, <code>check.sh</code>, CI, a README and <code>AGENTS.md</code>
-for AI agents; <a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.2/examples/external-module"><code>examples/external-module</code></a> is its source. Options: <code>--entity &lt;name&gt;</code>
+for AI agents; <a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.3/examples/external-module"><code>examples/external-module</code></a> is its source. Options: <code>--entity &lt;name&gt;</code>
 (when the singular is not the name without its final <code>s</code>), <code>--dir</code>, <code>--db postgres</code> (for <code>.env.example</code>),
 <code>--core-path &lt;checkout&gt;</code> (a local Autoxide instead of the tag).</p>
 <ul>
 <li>
 <p><strong>Dependencies</strong>: <code>autoxide</code>, <code>autoxide-kernel</code> and <code>autoxide-testkit</code> from git, <strong>all at the same tag</strong> (two tags
-give two kernels whose types do not match). The core crates are not on crates.io yet.</p>
+give two kernels whose types do not match). The core crates are not published on crates.io.</p>
 </li>
 <li>
 <p><strong><code>Cargo.lock</code></strong>: a git dependency does not bring the core’s lock. Copy the tag’s <code>Cargo.lock</code> before the first
@@ -703,10 +706,8 @@ administrator, who holds your permissions too). SQLite under <code>./data</code>
 PostgreSQL. <code>acme config</code>, <code>acme doctor</code>, <code>acme openapi</code>, <code>acme mcp-manifest</code> as for the official binary.</p>
 </li>
 <li>
-<p><strong>Build time</strong>: the first <code>./check.sh</code> compiles the core twice (tests and server) — about 10–15 minutes on 4 cores
-(measured December 2026: 664 s, <code>target/</code> 3.6 GB); later builds 4 s, tests 8 s. Keep <code>target/</code> (CI caches it with
-<code>Swatinem/rust-cache</code>). A release build or <code>sccache</code> does not speed up a first build; <code>opt-level = 1</code> for libraries
-made the first run about 18 minutes for tests about a second faster.</p>
+<p><strong>Build time</strong>: the first <code>./check.sh</code> compiles the core twice (tests and server) — about 10–15 minutes on 4 cores,
+<code>target/</code> about 4 GB; later builds take seconds. Keep <code>target/</code> (CI caches it with <code>Swatinem/rust-cache</code>).</p>
 </li>
 <li>
 <p><strong>Checks</strong>: <code>cargo autoxide check [&lt;dir&gt;]</code> runs the source rules and builds each module alone (rule

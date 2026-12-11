@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Error codes - Autoxide documentation v0.0.2</title>
+        <title>Error codes - Autoxide documentation v0.0.3</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-4e7d6989.js";
+            window.path_to_searchindex_js = "../searchindex-6f3c0609.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-3c5f93d5.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.2</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.3</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -299,6 +299,9 @@
 <tr><td><a id="kernel.job_not_failed"></a><code>kernel.job_not_failed</code></td><td><a href="#status-409">409</a></td><td>Job <code>{id}</code> has not failed; only failed jobs run again.</td></tr>
 <tr><td><a id="kernel.job_not_found"></a><code>kernel.job_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no job <code>{id}</code>.</td></tr>
 <tr><td><a id="kernel.key_store_not_configured"></a><code>kernel.key_store_not_configured</code></td><td><a href="#status-503">503</a></td><td>Tenant keys need a key store: set AUTOXIDE_KEY_STORE to a directory outside the database and its backups, then run <code>autoxide keys init</code>.</td></tr>
+<tr><td><a id="kernel.migration_alter_empty"></a><code>kernel.migration_alter_empty</code></td><td><a href="#status-400">400</a></td><td><code>Alter::table("{table}")</code> has no operation: add one (<code>add_column</code>, <code>rename_column</code>, <code>drop_column</code> or <code>modify_column</code>)</td></tr>
+<tr><td><a id="kernel.migration_alter_operations"></a><code>kernel.migration_alter_operations</code></td><td><a href="#status-400">400</a></td><td>SQLite runs one operation per <code>ALTER TABLE</code>, but <code>Alter::table("{table}")</code> has {count}: use one <code>Alter</code> (one <code>plan.alter_table</code>) per operation</td></tr>
+<tr><td><a id="kernel.migration_alter_unsupported"></a><code>kernel.migration_alter_unsupported</code></td><td><a href="#status-400">400</a></td><td>SQLite cannot change the type or nullability of column <code>{column}</code> of table <code>{table}</code> (<code>Alter::modify_column</code>): on SQLite rebuild the table (create the new table, copy the rows, drop the old table, rename the new one) and keep <code>modify_column</code> for Postgres with <code>Plan::backend()</code></td></tr>
 <tr><td><a id="kernel.migration_run_busy"></a><code>kernel.migration_run_busy</code></td><td><a href="#status-409">409</a></td><td>A migration run is already in progress (<code>{run}</code>); wait for it to finish.</td></tr>
 <tr><td><a id="kernel.migration_run_not_found"></a><code>kernel.migration_run_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no migration run <code>{run}</code>.</td></tr>
 <tr><td><a id="kernel.migrations_pending"></a><code>kernel.migrations_pending</code></td><td><a href="#status-409">409</a></td><td>{count} migration(s) have not been applied to the database (first: {first}); run <code>autoxide migrate up</code> first, or <code>autoxide migrate status</code> to list them</td></tr>
@@ -306,6 +309,7 @@
 <tr><td><a id="kernel.public_url_not_allowed"></a><code>kernel.public_url_not_allowed</code></td><td><a href="#status-422">422</a></td><td>must start with <code>https://</code><br><code>{host}</code> is a verified domain of another tenant<br><code>{host}</code> is not a verified domain of this tenant: add it with <code>POST /api/v1/kernel/domains</code> and verify it first<br>use <code>{host}</code> without a port: a verified domain is trusted on its default port only<br>must start with <code>https://</code> (<code>http://</code> only for <code>localhost</code> or <code>127.0.0.1</code>)</td></tr>
 <tr><td><a id="kernel.record_history_unavailable"></a><code>kernel.record_history_unavailable</code></td><td><a href="#status-404">404</a></td><td>This program keeps no audit log, so records have no activity; add the <code>audit</code> module.</td></tr>
 <tr><td><a id="kernel.record_not_found"></a><code>kernel.record_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no <code>{kind}</code> record <code>{id}</code> for you.</td></tr>
+<tr><td><a id="kernel.secret_key_required"></a><code>kernel.secret_key_required</code></td><td><a href="#status-503">503</a></td><td>AUTOXIDE_SECRET_KEY is not set, and the key generated earlier was removed from the database after AUTOXIDE_SECRET_KEY replaced it: set AUTOXIDE_SECRET_KEY to the key this installation uses.</td></tr>
 <tr><td><a id="kernel.setting_secret_rest_only"></a><code>kernel.setting_secret_rest_only</code></td><td><a href="#status-403">403</a></td><td>Setting <code>{name}</code> is secret: set it with <code>PUT /api/v1/kernel/settings/{name}</code>, not through a tool.</td></tr>
 <tr><td><a id="kernel.share_busy"></a><code>kernel.share_busy</code></td><td><a href="#status-409">409</a></td><td>This record was being shared with the same subject at the same moment. Send the request again.</td></tr>
 <tr><td><a id="kernel.share_escalation"></a><code>kernel.share_escalation</code></td><td><a href="#status-403">403</a></td><td>You cannot share access you do not have yourself: you lack <code>{permission}</code> on this record. Choose a relation that gives only permissions you hold on it.</td></tr>
@@ -313,6 +317,9 @@
 <tr><td><a id="kernel.share_not_found"></a><code>kernel.share_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no share with this id that you can manage.</td></tr>
 <tr><td><a id="kernel.share_object_not_found"></a><code>kernel.share_object_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no <code>{kind}</code> record <code>{id}</code> for you.</td></tr>
 <tr><td><a id="kernel.share_self_temporary"></a><code>kernel.share_self_temporary</code></td><td><a href="#status-403">403</a></td><td>Part of your permissions holds only from some addresses or at some hours; you cannot share a record with yourself, a role you hold or a unit of yours. Ask someone else to share it.</td></tr>
+<tr><td><a id="kernel.stored_root_key_busy"></a><code>kernel.stored_root_key_busy</code></td><td><a href="#status-409">409</a></td><td>{count} tenant move(s), split(s) or merge(s) are under way: the key generated earlier stays in the database until they finish or are aborted. Try again then.</td></tr>
+<tr><td><a id="kernel.stored_root_key_current"></a><code>kernel.stored_root_key_current</code></td><td><a href="#status-409">409</a></td><td>AUTOXIDE_SECRET_KEY is not set: the key stored in the database is the current key and cannot be removed. Set AUTOXIDE_SECRET_KEY on every server first.</td></tr>
+<tr><td><a id="kernel.stored_root_key_in_use"></a><code>kernel.stored_root_key_in_use</code></td><td><a href="#status-409">409</a></td><td>The key generated earlier stays in the database: {count} stored value(s) still need it ({places}). Encrypt them again with <code>autoxide secrets reseal</code> and <code>autoxide keys rotate-kek</code> (keep AUTOXIDE_SECRET_KEY set), then try again.</td></tr>
 <tr><td><a id="kernel.stream_disabled"></a><code>kernel.stream_disabled</code></td><td><a href="#status-404">404</a></td><td>Event streaming is not enabled on this server (<code>AUTOXIDE_EVENTS_STREAM</code>).</td></tr>
 <tr><td><a id="kernel.stream_slow_client"></a><code>kernel.stream_slow_client</code></td><td><a href="#status-503">503</a></td><td>The stream was closed because your client did not read events fast enough. Reconnect with <code>Last-Event-ID</code> set to the last event you received.</td></tr>
 <tr><td><a id="kernel.stream_too_many"></a><code>kernel.stream_too_many</code></td><td><a href="#status-429">429</a></td><td>Too many event streams are open ({limit}). Close some before opening another.</td></tr>
@@ -518,6 +525,7 @@
 <tr><td><a id="auth.login_link_passkey_required"></a><code>auth.login_link_passkey_required</code></td><td><a href="#status-403">403</a></td><td>This account’s email is not verified yet and a passkey is its only second step for a role requiring two-step sign-in: sign in with the passkey.</td></tr>
 <tr><td><a id="auth.login_throttled"></a><code>auth.login_throttled</code></td><td><a href="#status-429">429</a></td><td>Too many failed sign-in attempts for this email. Wait {seconds} seconds, then try again.</td></tr>
 <tr><td><a id="auth.mfa_already_enabled"></a><code>auth.mfa_already_enabled</code></td><td><a href="#status-409">409</a></td><td>Two-step sign-in is already on.<br>Two-step sign-in is already on. Turn it off first to set up a new device.</td></tr>
+<tr><td><a id="auth.mfa_locked"></a><code>auth.mfa_locked</code></td><td><a href="#status-429">429</a></td><td>Too many wrong codes for this account. Wait {seconds} seconds, then try again, or ask an administrator to reset two-step sign-in.</td></tr>
 <tr><td><a id="auth.mfa_not_enabled"></a><code>auth.mfa_not_enabled</code></td><td><a href="#status-409">409</a></td><td>Two-step sign-in is not on.</td></tr>
 <tr><td><a id="auth.mfa_setup_not_started"></a><code>auth.mfa_setup_not_started</code></td><td><a href="#status-409">409</a></td><td>There is no two-step sign-in setup to confirm. Start the setup again.</td></tr>
 <tr><td><a id="auth.missing_token"></a><code>auth.missing_token</code></td><td><a href="#status-401">401</a></td><td>You need to sign in.</td></tr>
@@ -721,7 +729,7 @@
 <tr><td><a id="organizations.setting_unknown"></a><code>organizations.setting_unknown</code></td><td><a href="#status-404">404</a></td><td>There is no setting <code>{key}</code>; see <code>GET /api/v1/organizations/settings</code>.</td></tr>
 <tr><td><a id="organizations.unit_code_taken"></a><code>organizations.unit_code_taken</code></td><td><a href="#status-409">409</a></td><td>The code <code>{code}</code> is already used by another unit. Choose another code.</td></tr>
 <tr><td><a id="organizations.unit_not_found"></a><code>organizations.unit_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no organization unit <code>{id}</code>.</td></tr>
-<tr><td><a id="organizations.unit_type_in_use"></a><code>organizations.unit_type_in_use</code></td><td><a href="#status-409">409</a></td><td>The unit type <code>{code}</code> is used by {count} units; change their type first.</td></tr>
+<tr><td><a id="organizations.unit_type_in_use"></a><code>organizations.unit_type_in_use</code></td><td><a href="#status-409">409</a></td><td>The unit type <code>{code}</code> is used by {count} units, so it cannot be deleted; a type that units use stays in place.</td></tr>
 <tr><td><a id="organizations.unit_type_not_found"></a><code>organizations.unit_type_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no unit type <code>{code}</code>; see <code>GET /api/v1/organizations/unit-types</code>.</td></tr>
 <tr><td><a id="organizations.unit_type_reserved"></a><code>organizations.unit_type_reserved</code></td><td><a href="#status-409">409</a></td><td>The unit type <code>tenant</code> belongs to the root unit and cannot be deleted.</td></tr>
 <tr><td><a id="organizations.unit_type_taken"></a><code>organizations.unit_type_taken</code></td><td><a href="#status-409">409</a></td><td>The unit type <code>{code}</code> already exists. Choose another code.</td></tr>
@@ -742,6 +750,7 @@
 <tr><td><a id="privacy.breach_notification_pending"></a><code>privacy.breach_notification_pending</code></td><td><a href="#status-409">409</a></td><td>Breach <code>{id}</code> cannot be closed before the authority (and the subjects, when required) are notified.</td></tr>
 <tr><td><a id="privacy.notice_of_other_controller"></a><code>privacy.notice_of_other_controller</code></td><td><a href="#status-409">409</a></td><td>The notice of <code>{key}</code> was published by another tenant that was merged into this one. Publish your own notice version before asking for consent.</td></tr>
 <tr><td><a id="privacy.notice_outdated"></a><code>privacy.notice_outdated</code></td><td><a href="#status-409">409</a></td><td>The notice of <code>{key}</code> is now version {version}. Show it to the person and send that version.</td></tr>
+<tr><td><a id="privacy.notice_required"></a><code>privacy.notice_required</code></td><td><a href="#status-409">409</a></td><td>The key of <code>{key}</code> changed after its notice was published. Publish a new notice version before asking for consent.</td></tr>
 <tr><td><a id="privacy.purpose_active"></a><code>privacy.purpose_active</code></td><td><a href="#status-409">409</a></td><td>Turn purpose <code>{key}</code> off before changing its key.</td></tr>
 <tr><td><a id="privacy.purpose_inactive"></a><code>privacy.purpose_inactive</code></td><td><a href="#status-409">409</a></td><td>The purpose <code>{key}</code> is turned off and takes no new consent.</td></tr>
 <tr><td><a id="privacy.purpose_key_taken"></a><code>privacy.purpose_key_taken</code></td><td><a href="#status-409">409</a></td><td>A purpose with key <code>{key}</code> already exists. Choose another key.</td></tr>

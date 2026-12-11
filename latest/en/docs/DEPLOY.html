@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Installing Autoxide - Autoxide documentation v0.0.2</title>
+        <title>Installing Autoxide - Autoxide documentation v0.0.3</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-4e7d6989.js";
+            window.path_to_searchindex_js = "../searchindex-6f3c0609.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-3c5f93d5.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.2</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.3</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -250,7 +250,7 @@ docker compose up -d --no-build
 docker compose up -d
 </code></pre>
 <p>Several proxies, a CDN, forged forwarding headers: <a href="OPERATIONS.html#reverse-proxy-and-client-addresses">OPERATIONS.md</a>.
-Other settings: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.2/.env.example"><code>.env.example</code></a>; settings <code>compose.yml</code> does not pass on go under <code>environment:</code>
+Other settings: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.3/.env.example"><code>.env.example</code></a>; settings <code>compose.yml</code> does not pass on go under <code>environment:</code>
 of its <code>x-autoxide</code> block.</p>
 <h3 id="5-update"><a class="header" href="#5-update">5. Update</a></h3>
 <pre><code class="language-bash">git pull
@@ -426,7 +426,7 @@ $RUN -v "$PWD/backups:/backups" $IMAGE restore /backups/2026-11-11
 <ul>
 <li><a href="https://rustup.rs">Rust</a> (<code>rustup</code> installs the toolchain pinned in <code>rust-toolchain.toml</code>) and a C compiler (SQLite
 and libwebp are bundled; Debian/Ubuntu: <code>sudo apt install build-essential</code>). Working on the code, tests and the gate:
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.2/.github/CONTRIBUTING.md"><code>CONTRIBUTING.md</code></a>.</li>
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.3/.github/CONTRIBUTING.md"><code>CONTRIBUTING.md</code></a>.</li>
 <li>The first build (<code>cargo build --release</code> or <code>docker build</code>) takes 20 minutes to over an hour and needs at least 4 GB
 of memory (8 GB comfortable; raise Docker Desktop’s limit if the build is killed).</li>
 <li>Behind a company proxy: <code>cargo</code> and <code>rustup</code> read <code>HTTPS_PROXY</code>, <code>HTTP_PROXY</code>, <code>NO_PROXY</code>; <code>docker build</code> does not
@@ -450,7 +450,7 @@ printf '%s' 'postgres://autoxide:&lt;password&gt;@db.example.com:5432/autoxide' 
 <li><input disabled="" type="checkbox"> SMTP configured (password reset, email verification)</li>
 <li><input disabled="" type="checkbox"> Backups scheduled and copied to another machine; a restore tried once</li>
 <li><input disabled="" type="checkbox"> <code>/health/ready</code> and the <a href="OPERATIONS.html#monitoring">alerts</a> watched</li>
-<li><input disabled="" type="checkbox"> <code>incident.alert_emails</code> set for the 72-hour breach reminders</li>
+<li><input disabled="" type="checkbox"> A breach process in place: the report is due 72 hours after detection (<a href="RUNBOOK.html#personal-data-breaches">RUNBOOK</a>)</li>
 <li><input disabled="" type="checkbox"> <code>autoxide doctor</code> passes</li>
 </ul>
 

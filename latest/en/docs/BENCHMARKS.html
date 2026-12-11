@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Benchmarks - Autoxide documentation v0.0.2</title>
+        <title>Benchmarks - Autoxide documentation v0.0.3</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-4e7d6989.js";
+            window.path_to_searchindex_js = "../searchindex-6f3c0609.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-3c5f93d5.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.2</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.3</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -308,7 +308,7 @@ PostgreSQL, <code>docs/STACK.md</code>). The list was measured before the sharea
 </table>
 </div>
 <p>During a write burst (1 225 events/s SQLite, 826 PostgreSQL) almost nothing is delivered; the backlog drains in
-20–32 s afterwards. The cost is in subscribers, not the dispatcher (see open finding 2).</p>
+20–32 s afterwards. The cost is in subscribers, not the dispatcher (see known limit 2).</p>
 <h3 id="list-full-text-search-searchtextsearch"><a class="header" href="#list-full-text-search-searchtextsearch">List full-text search (<code>search::TextSearch</code>)</a></h3>
 <p>50,000 rows in one tenant. Baseline = same “has the words” condition without tiers.</p>
 <div class="table-wrapper">
@@ -353,16 +353,14 @@ statistics, 8–15 ms) and AND-ing each word into the phrase tier (7 ms).</li>
 <p>Plans checked with <code>EXPLAIN</code> on both databases: deletion lookup uses <code>audit_entry_subject_action_idx</code>; latest delivery
 reads only <code>webhooks_delivery_endpoint_created_idx</code> (PostgreSQL index-only scan, 2.0 → 1.1 ms at 4 000 deliveries);
 the shareable-notes page never reads every visible note (asserted on SQLite by <code>modules/notes/src/share_plan_tests.rs</code>).</p>
-<h2 id="open-findings-by-impact"><a class="header" href="#open-findings-by-impact">Open findings (by impact)</a></h2>
+<h2 id="known-limits-by-impact"><a class="header" href="#known-limits-by-impact">Known limits (by impact)</a></h2>
 <ol>
 <li><strong><code>Idempotency-Key</code> costs ~¼ of write throughput on SQLite</strong> (without key: 1 290–1 430 req/s): two extra
-statements (claim, save) on the single writer. Fix: write the result in the command’s own transaction (needs a
-kernel write-handle hook).</li>
+statements (claim, save) on the single writer.</li>
 <li><strong>Event delivery lags writes on PostgreSQL</strong> (233–242 events/s vs 870–1 000 produced; SQLite 501–554 vs ~1 100).
 9.4 s of ~12 s database time during the drain is the dispatcher’s one-event-at-a-time claim
-<code>UPDATE &lt;module&gt;_events SET claimed_until …</code> (1.2 ms). Fix: claim a batch per subscriber in one statement.</li>
-<li><strong><code>GET /webhooks</code> reads index entries of every delivery of the page’s endpoints</strong> (30 days kept). Fix if needed:
-<code>MAX(created_at)</code> per endpoint, or <code>last_delivery_id</code> on the endpoint.</li>
+<code>UPDATE &lt;module&gt;_events SET claimed_until …</code> (1.2 ms).</li>
+<li><strong><code>GET /webhooks</code> reads index entries of every delivery of the page’s endpoints</strong> (30 days kept).</li>
 <li>Minor: GraphQL +0.9 ms CPU vs REST on PostgreSQL (inner call authenticates again, by design); login runs 15
 statements, 6 for throttle counters (negligible next to Argon2id).</li>
 </ol>

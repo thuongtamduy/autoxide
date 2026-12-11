@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Notifications - Autoxide documentation v0.0.2</title>
+        <title>Notifications - Autoxide documentation v0.0.3</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-4e7d6989.js";
+            window.path_to_searchindex_js = "../searchindex-6f3c0609.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-3c5f93d5.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.2</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.3</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -285,7 +285,7 @@ never twice; <code>category</code> <code>transactional</code> (admins may turn i
 <li>All but <code>job_finished</code> are <code>security</code>: never turned off, limited per hour or held, so a legal deadline or access
 request is not missed. The password mail carries no token or password.</li>
 <li>“Every admin” = active users holding the <code>admin</code> role; a person holding only the <code>privacy.*</code> or
-<code>auth.support_access.approve</code> permissions without being admin does not get them yet.</li>
+<code>auth.support_access.approve</code> permissions without being admin does not get them.</li>
 <li>These kinds, <code>notifications.digest</code> and <code>notifications.platform_security_notice</code> are server-only: <code>POST /messages</code>
 and the MCP tool refuse them (422, error <code>automatic</code> on <code>kind</code>), so nobody can fake a “password changed” email with
 their own link.</li>

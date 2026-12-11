@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>MCP tools - Autoxide documentation v0.0.2</title>
+        <title>MCP tools - Autoxide documentation v0.0.3</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-4e7d6989.js";
+            window.path_to_searchindex_js = "../searchindex-6f3c0609.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-3c5f93d5.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.2</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.3</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -222,7 +222,7 @@
 <li><strong><code>files.get_file</code></strong> (read-only): Get the details of a file (name, type, size, SHA-256). Your own files need <code>files.upload</code>; anyone’s need <code>files.manage</code>.</li>
 <li><strong><code>files.get_upload</code></strong> (read-only): See an upload: <code>status</code> (<code>pending</code>, <code>completing</code>, <code>completed</code> with the <code>file</code>, or <code>failed</code> with <code>error</code>) and <code>expires_at</code>. Your own uploads need <code>files.upload</code>; anyone’s need <code>files.manage</code>.</li>
 <li><strong><code>files.list_file_variants</code></strong> (read-only): List the thumbnails made for an image file (size, type, dimensions); get one with <code>files.get_download_url</code> and its <code>variant</code>. Same access as <code>get_file</code>.</li>
-<li><strong><code>files.list_files</code></strong> (read-only): List the files you uploaded, newest first; follow <code>pagination.next_cursor</code> for more.</li>
+<li><strong><code>files.list_files</code></strong> (read-only): List files, newest first; follow <code>pagination.next_cursor</code> for more. Your own files; with <code>files.manage</code>, every file of the tenant, and <code>owner_id</code> narrows them to one uploader (another user’s id needs <code>files.manage</code>).</li>
 <li><strong><code>files.list_quarantined_files</code></strong> (read-only): List the files of every user in which the virus scanner found a threat (nobody can download them); follow <code>pagination.next_cursor</code> for more.</li>
 <li><strong><code>files.list_share_links</code></strong> (read-only): List the share links of a file (dead ones too), newest first, with their status and download count; follow <code>pagination.next_cursor</code> for more. Same access as <code>get_file</code>.</li>
 <li><strong><code>files.list_trashed_files</code></strong> (read-only): List the files in the trash you may see, with when each is deleted for good; follow <code>pagination.next_cursor</code> for more.</li>
@@ -319,7 +319,7 @@
 <li><strong><code>organizations.update_unit</code></strong> (changes data): Rename an organization unit or change its internal code.</li>
 <li><strong><code>privacy.close_request</code></strong> (changes data): Close a data subject request as <code>completed</code> or <code>rejected</code>, with what was done or why not.</li>
 <li><strong><code>privacy.list_breaches</code></strong> (read-only): List the personal data breaches with their notification deadlines, newest first.</li>
-<li><strong><code>privacy.list_my_consents</code></strong> (read-only): List your answers to each purpose: whether you consent now.</li>
+<li><strong><code>privacy.list_my_consents</code></strong> (read-only): List your answers to each purpose: the latest answer, whether it counts now (<code>effective</code>), and whether you must be asked again (<code>reconsent_required</code>).</li>
 <li><strong><code>privacy.list_my_requests</code></strong> (read-only): List your requests about your personal data, newest first.</li>
 <li><strong><code>privacy.list_purposes</code></strong> (read-only): List the purposes personal data is processed for, each with the notice to read before consenting.</li>
 <li><strong><code>privacy.list_requests</code></strong> (read-only): List the data subject requests of the tenant, newest first, with their deadlines; filter by <code>status</code> or <code>user_id</code>.</li>

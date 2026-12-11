@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Features and modules - Autoxide documentation v0.0.2</title>
+        <title>Features and modules - Autoxide documentation v0.0.3</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-4e7d6989.js";
+            window.path_to_searchindex_js = "../searchindex-6f3c0609.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-3c5f93d5.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.2</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.3</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -179,7 +179,7 @@
                     <main>
                         <h1 id="features-and-modules"><a class="header" href="#features-and-modules">Features and modules</a></h1>
 <p>The one list of what Autoxide contains. Endpoints, fields and permissions: the OpenAPI document
-(<code>/api/v1/openapi.json</code>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.2/docs/openapi.json"><code>openapi.json</code></a>); settings: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.2/docs/config.json"><code>config.json</code></a> and
+(<code>/api/v1/openapi.json</code>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.3/docs/openapi.json"><code>openapi.json</code></a>); settings: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.3/docs/config.json"><code>config.json</code></a> and
 <a href="OPERATIONS.html#settings-worth-knowing"><code>OPERATIONS.md</code></a>.</p>
 <h2 id="core"><a class="header" href="#core">Core</a></h2>
 <p>The kernel, always present. No business concepts: catalog, orders, posts, payments, e-invoices… belong to modules of
@@ -194,7 +194,7 @@ contracts themselves. The core keeps the general ones (mail, SMS, push, file sto
 <tr><td>Data</td><td>SQLite and PostgreSQL from one code base; migrations per module; copy between the two (<code>autoxide copy</code>)</td><td><a href="DEPLOY.html"><code>DEPLOY.md</code></a></td></tr>
 <tr><td>Tenancy</td><td>Tenants, settings per tenant and per unit, placements (a tenant on its own database), split and merge, custom domains, plans and feature flags</td><td><a href="OPERATIONS.html#settings-and-state-of-each-tenant"><code>OPERATIONS.md</code></a>, <a href="guides/plans.html">plans</a>, <a href="guides/feature-flags.html">feature flags</a></td></tr>
 <tr><td>API</td><td>REST under <code>/api/v1</code> with OpenAPI, one envelope, keyset pagination, <code>ETag</code> / <code>If-Match</code>, <code>Idempotency-Key</code>, errors as RFC 9457 with stable <code>code</code> (English or Vietnamese by <code>Accept-Language</code>), rate limits</td><td><a href="guides/README.html">guides</a>, <a href="guides/errors.html">errors</a>, <a href="error-codes.html"><code>error-codes.md</code></a></td></tr>
-<tr><td>Agents</td><td>MCP endpoint at <code>/mcp</code> (tools, resources, prompts, OAuth sign-in), <code>/llms.txt</code>; GraphQL at <code>/api/v1/graphql</code> projected from the REST API; real-time events (SSE)</td><td><a href="guides/mcp.html">MCP</a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.2/docs/openapi.json">GraphQL</a>, <a href="guides/realtime-events.html">events</a></td></tr>
+<tr><td>Agents</td><td>MCP endpoint at <code>/mcp</code> (tools, resources, prompts, OAuth sign-in), <code>/llms.txt</code>; GraphQL at <code>/api/v1/graphql</code> projected from the REST API; real-time events (SSE)</td><td><a href="guides/mcp.html">MCP</a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.3/docs/openapi.json">GraphQL</a>, <a href="guides/realtime-events.html">events</a></td></tr>
 <tr><td>Background</td><td>Job queue and schedules in the database (no Redis), retries with backoff, failed jobs kept (<code>autoxide jobs</code>); events through an outbox; API and worker processes (<code>AUTOXIDE_PROCESS_ROLE</code>)</td><td><a href="RUNBOOK.html"><code>RUNBOOK.md</code></a></td></tr>
 <tr><td>Operations</td><td>Health checks, logs, metrics, OTLP traces, <code>autoxide doctor</code>, backup and restore (scheduled, encrypted, point-in-time), <code>autoxide upgrade</code></td><td><a href="DEPLOY.html"><code>DEPLOY.md</code></a>, <a href="OPERATIONS.html"><code>OPERATIONS.md</code></a>, <a href="RUNBOOK.html"><code>RUNBOOK.md</code></a></td></tr>
 <tr><td>Tools</td><td>Sandbox tenants, bulk import (CSV, Excel), trash (soft delete)</td><td><a href="guides/sandbox.html">sandbox</a>, <a href="guides/bulk-import.html">import</a>, <a href="guides/trash.html">trash</a></td></tr>
