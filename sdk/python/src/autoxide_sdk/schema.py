@@ -797,7 +797,7 @@ class BreachRule(TypedDict):
 class CallbackRequest(TypedDict):
     """What the provider sent back to `redirect_uri`."""
 
-    #: The `browser_secret` from the start call, when it asked to bind the browser.
+    #: The `browser_secret` from the start call (required unless it sent `bind_browser: false`).
     browser_secret: NotRequired[str | None]
 
     #: The `code` query parameter.
@@ -3282,7 +3282,8 @@ class LimitStatus(TypedDict):
 class LinkStartRequest(TypedDict):
     """Start linking a provider to your account; proves it is you first."""
 
-    #: `true`: the link can only be finished together with the `browser_secret` returned here.
+    #: `true` (the default): the link can only be finished together with the `browser_secret`
+    #: returned here. Send `false` only when the callback cannot carry the secret.
     bind_browser: NotRequired[bool]
 
     #: Your current password.
@@ -6842,9 +6843,10 @@ class StartPasskeyRegistrationRequest(TypedDict):
 class StartRequest(TypedDict):
     """Where the interface wants the provider to send the browser back."""
 
-    #: `true`: the sign-in can only be finished together with the `browser_secret` returned
-    #: here, so a leaked `code` and `state` cannot be used from another browser. Keep the secret
-    #: in the browser (for example in session storage) and send it to the callback. Recommended.
+    #: `true` (the default): the sign-in can only be finished together with the `browser_secret`
+    #: returned here, so a leaked `code` and `state` cannot be used from another browser. Keep the
+    #: secret in the browser (for example in session storage) and send it to the callback. Send
+    #: `false` only when the callback cannot carry the secret.
     bind_browser: NotRequired[bool]
 
     #: A page of the interface, exactly as listed in the provider's `redirect_uris`.
@@ -6858,7 +6860,7 @@ class StartResponse(TypedDict):
     #: and `state` in the query.
     authorization_url: str
 
-    #: Only when `bind_browser` was `true`: send it back as `browser_secret` to the callback.
+    #: Present unless `bind_browser` was `false`: send it back as `browser_secret` to the callback.
     browser_secret: NotRequired[str | None]
 
     #: Seconds left to finish; after that, start again.

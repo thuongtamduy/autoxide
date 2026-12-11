@@ -8,9 +8,9 @@ pub(crate) use service::{AccountFacts, UserStatus};
 pub(crate) use service::{NewUser, PreparedUser, display_name};
 pub(crate) use service::{
     PasswordWrite, USER_SEARCH, UserChanges, UserService, check_email_field, invalid_credentials,
-    search_text, user_disabled, user_not_found,
+    search_text, user_disabled, user_not_found, wrong_password,
 };
-pub(crate) use service::{lock_row_in, revoke_durable_grants_in};
+pub(crate) use service::{lock_row_in, revoke_durable_grants_in, revoke_pending_in};
 
 #[cfg(test)]
 pub(crate) mod entity_for_tests {

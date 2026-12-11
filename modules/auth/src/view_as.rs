@@ -12,7 +12,7 @@
 //! - Kết thúc: `DELETE /view-as/current` (người xem), người dùng cuối rút phép, hay hết hạn.
 
 use autoxide_kernel::access::{AccessPath, Principal, Realm};
-use autoxide_kernel::db::{Queries as _, Record, TenantKey};
+use autoxide_kernel::db::{Queries as _, Record, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::tenancy::{TenantContext, root_of};
@@ -507,6 +507,18 @@ impl ViewAsService {
         transaction.commit().await?;
         self.close(tenant, None, Some(user), "target", Actor::from(principal)).await
     }
+}
+
+/// Xoá mã đồng ý chưa dùng của `user_id` trong `transaction` (đổi / đặt lại mật khẩu, khoá tài khoản): mã phát trước
+/// lúc đó không còn mở được phiên "xem như".
+pub(crate) async fn drop_consents_in(transaction: &TenantTx, user_id: Uuid) -> Result<(), Error> {
+    transaction
+        .delete::<ViewAsConsentRow>()
+        .filter(ViewAsConsentRow::USER_ID.eq(user_id))
+        .filter(ViewAsConsentRow::USED_AT.is_null())
+        .exec()
+        .await?;
+    Ok(())
 }
 
 /// Người `user_id` giữ role toàn quyền ở nút gốc (kể cả đủ điều kiện): chủ khách.

@@ -573,3 +573,18 @@
     UNIQUE index (auto) (id)
     index auth_view_as_sessions_sweep_idx (expires_at)
     index auth_view_as_sessions_target_idx (tenant_id, target_id, id)
+
+## m0002_totp_failures
+~ table auth_totp
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column user_id uuid_text NOT NULL
+    column secret text NOT NULL
+    column confirmed_at timestamp_with_timezone_text NULL
+    column last_used_step integer NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column failed_attempts integer NOT NULL DEFAULT 0
+    column locked_until timestamp_with_timezone_text NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index auth_totp_user_unique (tenant_id, user_id)
+    FOREIGN KEY (user_id) REFERENCES auth_user(id) ON DELETE CASCADE

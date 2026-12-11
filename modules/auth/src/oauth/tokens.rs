@@ -365,7 +365,8 @@ impl OAuthService {
             .map_err(|_| invalid())?;
         autoxide_kernel::unstable::tenancy::ensure_serving(&tenant)?;
         let now = Timestamp::now();
-        let read = tenant.db().read();
+        // Bản vừa commit: grant vừa thu hồi (người dùng, đổi mật khẩu, khoá tài khoản) bị từ chối ngay.
+        let read = tenant.db().read_latest();
         let row = read
             .find::<TokenRow>()
             .filter(TokenRow::TOKEN_HASH.eq(token_digest(token)))
@@ -427,7 +428,8 @@ impl OAuthService {
         else {
             return Ok(());
         };
-        let read = tenant.db().read();
+        // Bản vừa commit: token vừa cấp chưa tới bản sao vẫn thu hồi được.
+        let read = tenant.db().read_latest();
         let row = read
             .find::<TokenRow>()
             .filter(TokenRow::TOKEN_HASH.eq(token_digest(token)))

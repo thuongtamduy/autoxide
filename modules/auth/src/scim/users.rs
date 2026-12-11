@@ -565,7 +565,7 @@ impl ScimService {
         if was_active && !input.active {
             // Nhân viên nghỉ: mọi đường vào đóng ngay, cùng transaction với việc khoá.
             crate::session::SessionService::revoke_user(transaction, id).await?;
-            crate::session::SessionService::drop_mfa_challenges(transaction, id).await?;
+            crate::user::revoke_pending_in(transaction, tenant, id).await?;
             crate::api_key::revoke_all_in(transaction, tenant, &self.outbox, actor, id).await?;
             // Token SCIM và vai người cấu hình nhà cung cấp đăng nhập của nhân viên nghỉ: thu hồi như
             // API key — bật lại tài khoản không làm chúng sống lại.

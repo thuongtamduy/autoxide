@@ -84,7 +84,6 @@ pub async fn services(test: &TestDatabase) -> Services {
     let mfa = Arc::new(crate::mfa::MfaService::new(
         autoxide_kernel::secret::SecretKey::new(database.clone(), None),
         "Autoxide".to_owned(),
-        crate::session::LoginThrottle::new(5, std::time::Duration::from_secs(15 * 60)).unwrap(),
         outbox.clone(),
     ));
     let sessions = Arc::new(

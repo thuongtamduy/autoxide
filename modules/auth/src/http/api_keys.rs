@@ -409,7 +409,7 @@ async fn list_api_keys(
         (status = 403, description = "The request used an API key; code `auth.api_key_cannot_create_keys`.", body = Problem),
         (status = 409, description = "You have too many keys (code `auth.api_key_limit`), or sent `totp_code` without two-step sign-in on (code `auth.mfa_not_enabled`).", body = Problem),
         (status = 422, description = "A value is invalid, e.g. a permission you do not have (`not_granted`), a wrong `totp_code`, or both a password and a second factor; see `errors`.", body = Problem),
-        (status = 429, description = "Too many wrong passwords or codes; code `auth.login_throttled`. Wait the number of seconds in the `Retry-After` header.", body = Problem),
+        (status = 429, description = "Too many wrong passwords (code `auth.login_throttled`), or too many wrong codes for this account in a row (code `auth.mfa_locked`). Wait the number of seconds in the `Retry-After` header.", body = Problem),
     )
 )]
 async fn create_api_key(

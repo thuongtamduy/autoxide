@@ -46,3 +46,36 @@ async fn nguoi_quan_ly_grant_khong_thu_hoi_duoc_grant_cua_nguoi_quyen_cao_hon() 
     .await
     .unwrap();
 }
+
+/// Thu hồi grant rồi dùng ngay access token của nó (bản đọc bị đóng băng như bản sao trễ): bị từ chối, refresh token
+/// của nó cũng không đổi được nữa.
+#[tokio::test]
+async fn thu_hoi_grant_roi_dung_ngay_bi_tu_choi_du_ban_doc_tre() {
+    TestDatabase::run(async |test| {
+        let (app, session, _) = oauth_setup(test).await;
+        let (client_id, code) = approved_code(&app, &session, &["notes.write"]).await;
+        let (_, tokens) = exchange(&app, &client_id, &code, pkce_verifier()).await;
+        let access = tokens["access_token"].as_str().unwrap().to_owned();
+        let refresh = tokens["refresh_token"].as_str().unwrap().to_owned();
+        assert_eq!(mcp_status(&app, &access).await, StatusCode::OK);
+        let (status, _, grants) = call(&app, "GET", "/oauth-grants", Some(&session), None).await;
+        assert_eq!(status, StatusCode::OK, "{grants}");
+        let grant = grants["data"][0]["id"].as_str().unwrap().to_owned();
+
+        test.freeze_reads(app.database()).await.unwrap();
+        let path = format!("/oauth-grants/{grant}");
+        let (status, _, revoked) = call(&app, "DELETE", &path, Some(&session), None).await;
+        assert_eq!(status, StatusCode::OK, "{revoked}");
+
+        assert_eq!(mcp_status(&app, &access).await, StatusCode::UNAUTHORIZED);
+        let pairs = [
+            ("grant_type", "refresh_token"),
+            ("refresh_token", &refresh),
+            ("client_id", &client_id),
+        ];
+        let (status, refused) = form(&app, "/oauth/token", &pairs).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+    })
+    .await
+    .unwrap();
+}

@@ -617,9 +617,13 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   before / after / details của người đó.
 - **Không mất quản trị viên cuối cùng** (`auth.last_admin`); đếm dưới khoá role toàn quyền để hai lệnh đồng thời không cùng
   lọt. Module `auth` có MỘT thứ tự khoá dòng (tránh deadlock Postgres), ghi ở `lock_admin_roles` (`role/service/admins.rs`).
-- **Ghi mật khẩu (mọi đường) kết thúc mọi cửa mở bằng mật khẩu cũ** trong cùng transaction: phiên khác, lượt chờ MFA,
-  token đang chờ, mọi grant OAuth / MCP; đặt lại qua mail gỡ thêm passkey, API key, liên kết OIDC.
+- **Ghi mật khẩu (mọi đường) kết thúc mọi cửa mở bằng mật khẩu cũ** trong cùng transaction: phiên khác, mọi grant OAuth /
+  MCP, mọi thứ đang chờ (`user::revoke_pending_in`: token đặt lại / link đăng nhập / xác nhận lại / xác minh email, lượt
+  chờ MFA, nghi thức passkey, mã đồng ý "xem như"); đặt lại qua mail gỡ thêm passkey, API key, liên kết OIDC. Khoá tài
+  khoản cũng gọi `revoke_pending_in`.
   Vì: grant cấp bằng mật khẩu cũ không được sống sau khi chủ đổi mật khẩu vì nghi lộ.
+- **Đổi và đặt lại mật khẩu không đè nhau:** tự đổi chỉ ghi khi hash đang lưu vẫn là hash vừa kiểm (`write_password_if`,
+  so trong câu `UPDATE`); đặt lại tiêu token trong CÙNG transaction ghi mật khẩu. Chạy song song thì đúng một bên thắng.
 - **Đường chỉ cần hộp thư không gỡ yếu tố thứ hai:** đặt lại mật khẩu, báo "không phải tôi" sau đổi email, link đăng nhập
   giữ TOTP, và giữ passkey khi nó là yếu tố thứ hai duy nhất của role đòi MFA (`role::passkey_required_on`).
   Vì: gỡ thì người giữ hộp thư (kẻ chiếm, hay người giữ hộp thư cũ) vào thẳng không cần mã — đường vượt MFA.
@@ -657,6 +661,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Giới hạn: khách mặc định ký bằng chính khoá cấu hình.
 - **Quyền không nằm trong token:** mỗi request nạp người dùng + role + permission + "phiên còn sống" bằng MỘT câu, nên đổi
   role / khoá / đăng xuất có hiệu lực ở request kế. `GET /me` tổng 3 câu (chủ dự án). Cache quyền chỉ khi đo thấy đáng.
+- **Đường xác thực đọc `read_latest()`**, không `read()`: phiên, API key, token OAuth / SCIM, uỷ quyền, lần cấp hỗ trợ,
+  mật khẩu hiện tại. Vì: thu hồi phải có hiệu lực ngay cả khi bản sao đọc trễ; cùng số câu, chỉ khác kết nối.
+  Giới hạn: đường nóng không giảm tải được sang bản sao đọc.
 - **Refresh token xoay vòng theo họ (họ = phiên):** gửi lại token đã dùng → thu hồi cả họ, không thời gian ân hạn.
 - **Token một lần dùng chung `OneTimeTokens`** (kernel; chỉ lưu SHA-256, tiêu bằng `UPDATE` có điều kiện); token trong link
   mail mang khách (`tenancy::link_token`).
@@ -664,6 +671,13 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 ### MFA, passkey, xác nhận lại
 
 - **TOTP bằng `totp-rs`**, mỗi mã dùng một lần, secret mã hoá bằng `Sealer`; core không vẽ QR.
+- **Trần lần sai lớp thứ hai theo tài khoản** (`mfa/guard.rs`, cột `failed_attempts` / `locked_until` của `auth_totp`):
+  mọi đường kiểm mã (đăng nhập, xác nhận lại, tắt TOTP, sinh lại recovery code) chung một bộ đếm, đếm trước khi kiểm dưới
+  khoá dòng; 5 lần sai liền thì ngừng kiểm 5 phút, mỗi lần sai sau gấp đôi tới 24 giờ (429 `auth.mfa_locked`, event
+  `auth.mfa_locked` lúc bắt đầu khoá); đúng thì về 0; quản trị viên xoá MFA thì hết khoá.
+  Vì: giới hạn theo cửa sổ / theo lượt đăng nhập bị lách bằng lượt mới hay xen kẽ đường.
+  Giới hạn: người biết mật khẩu khoá được MFA của chủ tới 24 giờ; đặt lại mật khẩu không gỡ khoá (không thì hộp thư mở
+  thêm lượt đoán). Chưa gửi mail báo chủ tài khoản: module khác nghe event.
 - **Việc đổi cửa vào cần chứng minh lại** (bật TOTP, thêm passkey, tạo API key, đổi email, xoá tài khoản): đúng MỘT trong
   `current_password` / `reauth_token`, chỉ trong phiên — API key không làm được.
 - **Khôi phục do quản trị viên** (xoá MFA, gỡ passkey) không đổi mật khẩu, không đăng xuất; không có tool MCP cho khôi phục
@@ -855,8 +869,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 ### OIDC và SCIM
 
 - **OIDC trong `auth`, không thêm thư viện** (thư viện JWT kéo `rsa`, RUSTSEC mở): `id_token` chỉ `RS256` / `ES256`,
-  không bao giờ `none` / `HS*`; gọi qua bộ lọc SSRF. Giao diện nên luôn `bind_browser: true`. `private_key_jwt` để sau
-  1.x.
+  không bao giờ `none` / `HS*`; gọi qua bộ lọc SSRF. `bind_browser` mặc định bật (callback phải gửi `browser_secret`);
+  client không mang được secret thì gửi `false` rõ ràng. `private_key_jwt` để sau 1.x.
 - **Liên kết theo email** chỉ khi email đã xác minh ở CẢ nhà cung cấp lẫn Autoxide, VÀ tài khoản là người mua / không
   permission / được người cấu hình nhà cung cấp bao trùm quyền; email chưa xác minh không tạo tài khoản. Vì: chặn chiếm
   tài khoản dựng sẵn và tự nâng quyền qua nhà cung cấp.

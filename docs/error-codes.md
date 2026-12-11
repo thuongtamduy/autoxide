@@ -323,6 +323,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="auth.login_link_passkey_required"></a>`auth.login_link_passkey_required` | [403](#status-403) | This account's email is not verified yet and a passkey is its only second step for a role requiring two-step sign-in: sign in with the passkey. |
 | <a id="auth.login_throttled"></a>`auth.login_throttled` | [429](#status-429) | Too many failed sign-in attempts for this email. Wait {seconds} seconds, then try again. |
 | <a id="auth.mfa_already_enabled"></a>`auth.mfa_already_enabled` | [409](#status-409) | Two-step sign-in is already on.<br>Two-step sign-in is already on. Turn it off first to set up a new device. |
+| <a id="auth.mfa_locked"></a>`auth.mfa_locked` | [429](#status-429) | Too many wrong codes for this account. Wait {seconds} seconds, then try again, or ask an administrator to reset two-step sign-in. |
 | <a id="auth.mfa_not_enabled"></a>`auth.mfa_not_enabled` | [409](#status-409) | Two-step sign-in is not on. |
 | <a id="auth.mfa_setup_not_started"></a>`auth.mfa_setup_not_started` | [409](#status-409) | There is no two-step sign-in setup to confirm. Start the setup again. |
 | <a id="auth.missing_token"></a>`auth.missing_token` | [401](#status-401) | You need to sign in. |

@@ -210,6 +210,7 @@ async fn confirm_totp(
         (status = 403, description = "The request used an API key; code `auth.session_required`. Sign in with `POST /api/v1/auth/login` and use that access token.", body = Problem),
         (status = 409, description = "Two-step sign-in is not on; code `auth.mfa_not_enabled`.", body = Problem),
         (status = 422, description = "The code is wrong or expired; `errors` names the field `code`.", body = Problem),
+        (status = 429, description = "Too many wrong codes for this account in a row; code `auth.mfa_locked`. Wait the number of seconds in the `Retry-After` header, or ask an administrator to reset two-step sign-in.", body = Problem),
     )
 )]
 async fn regenerate_recovery_codes(
@@ -240,6 +241,7 @@ async fn regenerate_recovery_codes(
         (status = 403, description = "The request used an API key; code `auth.session_required`. Sign in with `POST /api/v1/auth/login` and use that access token.", body = Problem),
         (status = 409, description = "Two-step sign-in is not on; code `auth.mfa_not_enabled`.", body = Problem),
         (status = 422, description = "The code is wrong or expired; `errors` names the field `code`.", body = Problem),
+        (status = 429, description = "Too many wrong codes for this account in a row; code `auth.mfa_locked`. Wait the number of seconds in the `Retry-After` header, or ask an administrator to reset two-step sign-in.", body = Problem),
     )
 )]
 async fn disable_totp(

@@ -207,6 +207,22 @@ pub(crate) struct MfaDisabled {
     pub after: ByAdministrator,
 }
 
+/// Second-factor checks of an account, paused after too many wrong codes in a row.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct MfaLock {
+    /// Wrong codes in a row so far.
+    pub failed_attempts: i32,
+    /// When codes are checked again; each further wrong code doubles the wait, up to a day.
+    pub locked_until: Timestamp,
+}
+
+/// Payload of `auth.mfa_locked`.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct MfaLocked {
+    /// The pause.
+    pub after: MfaLock,
+}
+
 /// A passkey, as events tell it (never the credential).
 #[derive(Debug, Serialize, Schema)]
 pub(crate) struct PasskeySnapshot {

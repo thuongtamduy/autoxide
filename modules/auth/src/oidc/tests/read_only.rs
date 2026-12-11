@@ -10,7 +10,7 @@ use autoxide_kernel::unstable::entitlement::Entitlements;
 async fn sign_in_at(app: &TestApp, fake: &Fake, claims: Value) -> (StatusCode, Value) {
     let query = start(app, "staff", Some(TENANT)).await;
     let code = approve(fake, &query, claims);
-    callback(app, "staff", &code, &query["state"]).await
+    callback(app, "staff", &code, &query).await
 }
 
 #[tokio::test]

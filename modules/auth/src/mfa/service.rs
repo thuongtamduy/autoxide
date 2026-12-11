@@ -14,7 +14,6 @@ use uuid::Uuid;
 use super::entity::TotpRow;
 use super::recovery;
 use crate::events;
-use crate::session::LoginThrottle;
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::tenancy::TenantContext;
@@ -51,22 +50,14 @@ pub(crate) struct MfaService {
     /// Khoá gốc: mã hoá secret TOTP khi lưu.
     secrets: SecretKey,
     issuer: String,
-    // Đếm mã sai khi tắt TOTP / tạo lại recovery code, theo người dùng: người
-    // cầm access token bị lộ không đoán mã vô hạn được.
-    throttle: LoginThrottle,
     outbox: Outbox,
     /// Tên trong app xác thực theo khách (`auth.totp_issuer`).
     policy: crate::policy::TenantPolicy,
 }
 
 impl MfaService {
-    pub(crate) fn new(
-        secrets: SecretKey,
-        issuer: String,
-        throttle: LoginThrottle,
-        outbox: Outbox,
-    ) -> Self {
-        MfaService { secrets, issuer, throttle, outbox, policy: Default::default() }
+    pub(crate) fn new(secrets: SecretKey, issuer: String, outbox: Outbox) -> Self {
+        MfaService { secrets, issuer, outbox, policy: Default::default() }
     }
 
     /// Đọc tên trong app xác thực theo khách.
@@ -75,8 +66,30 @@ impl MfaService {
         self
     }
 
-    /// Kiểm mã cho một thao tác của chính người dùng, có giới hạn số lần sai: xin lượt
-    /// trước, mã đúng thì quên các lần sai.
+    /// Kiểm mã lớp thứ hai của chính người dùng `user_id` — mọi đường (đăng nhập, xác nhận lại, tắt TOTP, sinh lại
+    /// recovery code) qua đây: đếm vào trần lần sai theo tài khoản (`guard`) TRƯỚC khi kiểm, đúng thì về 0; đang khoá
+    /// thì 429 `auth.mfa_locked`. `allow_recovery`: nhận cả recovery code. `false` khi sai hay chưa bật TOTP.
+    pub(crate) async fn check_second_factor(
+        &self,
+        tenant: &TenantContext,
+        user_id: Uuid,
+        code: &str,
+        allow_recovery: bool,
+    ) -> Result<bool, Error> {
+        let Some(claim) = super::guard::claim(tenant, user_id).await? else {
+            return Ok(false);
+        };
+        // Lỗi giữa chừng (database): lượt đã đếm như một lần sai, không hoàn lại.
+        let valid = if allow_recovery {
+            self.verify_second_factor(tenant, user_id, code).await?
+        } else {
+            self.verify_totp(tenant, user_id, code).await?
+        };
+        super::guard::settle(tenant, &self.outbox, user_id, &claim, valid).await?;
+        Ok(valid)
+    }
+
+    /// Như [`check_second_factor`](Self::check_second_factor), sai thì lỗi của ô `code`.
     async fn check_code_limited(
         &self,
         tenant: &TenantContext,
@@ -84,17 +97,11 @@ impl MfaService {
         code: &str,
         allow_recovery: bool,
     ) -> Result<(), Error> {
-        let key = format!("mfa:{user_id}");
-        self.throttle.reserve(tenant, &key).await?;
-        let valid = if allow_recovery {
-            self.verify_second_factor(tenant, user_id, code).await?
+        if self.check_second_factor(tenant, user_id, code, allow_recovery).await? {
+            Ok(())
         } else {
-            self.verify_totp(tenant, user_id, code).await?
-        };
-        if !valid {
-            return Err(invalid_code());
+            Err(invalid_code())
         }
-        self.throttle.clear(tenant, &key).await
     }
 
     /// Xác nhận lại người đang đăng nhập bằng mã TOTP, thay cho mật khẩu ở thao tác nhạy
@@ -194,6 +201,8 @@ impl MfaService {
                 confirmed_at: None,
                 last_used_step: None,
                 created_at: now(),
+                failed_attempts: 0,
+                locked_until: None,
             })
             .exec()
             .await;
@@ -272,8 +281,9 @@ impl MfaService {
     }
 
     /// Kiểm lớp thứ hai: mã TOTP hoặc một recovery code chưa dùng. `true` nếu đúng;
-    /// mã đúng thì không dùng lại được.
-    pub(crate) async fn verify_second_factor(
+    /// mã đúng thì không dùng lại được. KHÔNG đếm lần sai: bên ngoài dùng
+    /// [`check_second_factor`](Self::check_second_factor).
+    async fn verify_second_factor(
         &self,
         tenant: &TenantContext,
         user_id: Uuid,
@@ -320,8 +330,8 @@ impl MfaService {
     }
 
     /// Kiểm một mã TOTP của người dùng đã bật MFA. `true` nếu đúng và chưa dùng; mã
-    /// đúng thì không dùng lại được nữa.
-    pub(crate) async fn verify_totp(
+    /// đúng thì không dùng lại được nữa. KHÔNG đếm lần sai (như `verify_second_factor`).
+    async fn verify_totp(
         &self,
         tenant: &TenantContext,
         user_id: Uuid,
@@ -565,9 +575,9 @@ pub(crate) mod tests {
             }
             let right = code_at(&setup.secret, start + STEP_SECONDS);
             let locked = mfa.disable_totp(&tenant, user, &right).await.unwrap_err();
-            assert_eq!(locked.code(), "auth.login_throttled");
+            assert_eq!(locked.code(), "auth.mfa_locked");
             let locked = mfa.regenerate_recovery_codes(&tenant, user, &right).await.unwrap_err();
-            assert_eq!(locked.code(), "auth.login_throttled");
+            assert_eq!(locked.code(), "auth.mfa_locked");
             assert!(mfa.status(&tenant, user).await.unwrap().totp_enabled);
         })
         .await
@@ -682,106 +692,7 @@ pub(crate) mod tests {
 }
 
 #[cfg(test)]
-mod recovery_tests {
-    use std::sync::Arc;
-
-    use super::tests::code_at;
-    use super::*;
-    use autoxide_testkit::TestDatabase;
-
-    use crate::api::{Accounts, NewAccount};
-
-    /// Người dùng đã bật MFA; trả về service, ID, secret và bộ recovery code.
-    async fn enabled(
-        test: &TestDatabase,
-    ) -> (Arc<MfaService>, Uuid, String, Vec<String>, TenantContext) {
-        let services = crate::testing::services(test).await;
-        let tenant = services.tenant.clone();
-        let ada = NewAccount {
-            email: "ada@example.com".to_owned(),
-            name: "Ada".to_owned(),
-            password: None,
-            admin: false,
-        };
-        let ada = Accounts::create(services.users.as_ref(), &tenant, ada).await.unwrap();
-        let setup = services.mfa.start_totp(&tenant, ada.id, "ada@example.com").await.unwrap();
-        let codes = services
-            .mfa
-            .confirm_totp(&tenant, ada.id, &code_at(&setup.secret, unix_now()), None)
-            .await
-            .unwrap();
-        (services.mfa, ada.id, setup.secret, codes, tenant)
-    }
-
-    #[tokio::test]
-    async fn moi_recovery_code_dung_mot_lan() {
-        TestDatabase::run(async |test| {
-            let (mfa, user, _, codes, tenant) = enabled(test).await;
-            assert_eq!(codes.len(), recovery::COUNT);
-
-            // Gõ hoa, có khoảng trắng vẫn nhận.
-            let typed = format!(" {} ", codes[0].to_uppercase());
-            assert!(mfa.verify_second_factor(&tenant, user, &typed).await.unwrap());
-            assert!(!mfa.verify_second_factor(&tenant, user, &codes[0]).await.unwrap());
-            assert!(!mfa.verify_second_factor(&tenant, user, "aaaa-aaaa-aaaa-aaaa").await.unwrap());
-            assert_eq!(mfa.status(&tenant, user).await.unwrap().recovery_codes_remaining, 9);
-        })
-        .await
-        .unwrap();
-    }
-
-    #[tokio::test]
-    async fn sinh_lai_thi_ma_cu_het_dung_duoc() {
-        TestDatabase::run(async |test| {
-            let (mfa, user, secret, old, tenant) = enabled(test).await;
-            let next = code_at(&secret, unix_now() + STEP_SECONDS);
-
-            // Recovery code không dùng để sinh lại được.
-            let by_recovery =
-                mfa.regenerate_recovery_codes(&tenant, user, &old[0]).await.unwrap_err();
-            assert_eq!(by_recovery.code(), "validation_failed");
-            let new = mfa.regenerate_recovery_codes(&tenant, user, &next).await.unwrap();
-
-            assert_eq!(new.len(), recovery::COUNT);
-            assert!(!mfa.verify_second_factor(&tenant, user, &old[1]).await.unwrap());
-            assert!(mfa.verify_second_factor(&tenant, user, &new[1]).await.unwrap());
-            mfa.reset(&tenant, Actor::system(), user).await.unwrap();
-            assert_eq!(mfa.status(&tenant, user).await.unwrap().recovery_codes_remaining, 0);
-        })
-        .await
-        .unwrap();
-    }
-
-    /// Nhiều request dùng CÙNG một recovery code cùng lúc: đúng một bên được nhận —
-    /// trên cả hai database.
-    #[tokio::test]
-    async fn dung_cung_recovery_code_dong_thoi() {
-        TestDatabase::run(async |test| {
-            let (mfa, user, _, codes, tenant) = enabled(test).await;
-
-            let attempts: Vec<_> = (0..6)
-                .map(|_| {
-                    let mfa = mfa.clone();
-                    let code = codes[3].clone();
-                    let tenant = tenant.clone();
-                    tokio::spawn(
-                        async move { mfa.verify_second_factor(&tenant, user, &code).await },
-                    )
-                })
-                .collect();
-            let mut accepted = 0;
-            for attempt in attempts {
-                if attempt.await.unwrap().unwrap() {
-                    accepted += 1;
-                }
-            }
-
-            assert_eq!(accepted, 1);
-        })
-        .await
-        .unwrap();
-    }
-}
+mod recovery_tests;
 
 fn mfa_already_enabled() -> Error {
     Error::conflict(

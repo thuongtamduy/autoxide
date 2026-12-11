@@ -249,20 +249,17 @@ impl SessionService {
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
-        self.check_password(tenant, user_id, current).await?;
+        let (_, checked) = self.check_password(tenant, user_id, current).await?;
+        let mode = if revoke_other {
+            crate::user::PasswordWrite::ChangeRevokingAll
+        } else {
+            crate::user::PasswordWrite::Change
+        };
+        // Chỉ ghi khi mật khẩu vẫn là bản vừa kiểm: một lần đặt lại qua mail (hay đổi khác) commit giữa chừng thì mật
+        // khẩu cũ không đè lên được nó.
+        let actor = Actor::user(user_id);
         self.users
-            .write_password(
-                tenant,
-                Actor::user(user_id),
-                user_id,
-                "new_password",
-                new,
-                if revoke_other {
-                    crate::user::PasswordWrite::ChangeRevokingAll
-                } else {
-                    crate::user::PasswordWrite::Change
-                },
-            )
+            .write_password_if(tenant, actor, user_id, "new_password", new, mode, Some(&checked))
             .await?;
         self.start_session(tenant, user_id, "password_change", user_agent, Proof::Active).await
     }
@@ -411,10 +408,7 @@ impl SessionService {
                 self.throttle.clear(tenant, &key).await?;
                 Ok(verified)
             }
-            Err(error) if error.code() == INVALID_CREDENTIALS => Err(Error::bad_request(
-                "auth.wrong_password",
-                "The current password is incorrect. If you forgot it, you can reset it by email.",
-            )),
+            Err(error) if error.code() == INVALID_CREDENTIALS => Err(crate::user::wrong_password()),
             Err(error) => Err(error),
         }
     }
@@ -445,7 +439,7 @@ impl SessionService {
     }
 
     /// Bước hai của đăng nhập: `code` là mã TOTP hoặc một recovery code. Mỗi lần sai
-    /// được tính vào login throttling của email, như một lần sai mật khẩu. Khách lấy từ
+    /// được tính vào trần lần sai lớp thứ hai của tài khoản (`MfaService::check_second_factor`). Khách lấy từ
     /// `mfa_token` (`request`: khách của request, nếu xác định được — xem [`token::resolve`]);
     /// trả kèm khách đó.
     pub(crate) async fn complete_mfa(
@@ -472,9 +466,8 @@ impl SessionService {
         let (challenge_id, user_id) = challenge::claim_attempt(tenant, mfa_token, now()).await?;
         let user =
             self.users.get(tenant, user_id).await?.ok_or_else(challenge::invalid_mfa_token)?;
-        let key = account_key(user.id);
-        self.throttle.reserve(tenant, &key).await?;
-        if !self.mfa.verify_second_factor(tenant, user.id, code).await? {
+        // Trần lần sai theo tài khoản (chung với xác nhận lại, tắt TOTP…): lượt đăng nhập mới không mở thêm lượt đoán.
+        if !self.mfa.check_second_factor(tenant, user.id, code, true).await? {
             return Err(Error::unauthenticated(
                 "auth.invalid_mfa_code",
                 "The code is wrong, expired or already used. Enter the current code from your \
@@ -485,7 +478,6 @@ impl SessionService {
         if !user.is_active() {
             return Err(crate::user::user_disabled());
         }
-        self.throttle.clear(tenant, &key).await?;
         let proof = Proof::Challenge(challenge_id);
         self.start_session(tenant, user.id, "password_and_mfa", user_agent, proof).await
     }

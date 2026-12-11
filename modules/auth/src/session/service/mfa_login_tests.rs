@@ -112,7 +112,7 @@ async fn doan_ma_sai_bi_gioi_han() {
         let fresh = challenge(&sessions, &tenant).await;
         let locked =
             sessions.complete_mfa(Some(&tenant), &fresh, "000000", None).await.unwrap_err();
-        assert_eq!(locked.code(), "auth.login_throttled");
+        assert_eq!(locked.code(), "auth.mfa_locked");
     })
     .await
     .unwrap();

@@ -1779,7 +1779,7 @@
         "description": "What the provider sent back to `redirect_uri`.",
         "properties": {
           "browser_secret": {
-            "description": "The `browser_secret` from the start call, when it asked to bind the browser.",
+            "description": "The `browser_secret` from the start call (required unless it sent `bind_browser: false`).",
             "type": [
               "string",
               "null"
@@ -8626,7 +8626,7 @@
                 "x-autoxide-untrusted": true
               },
               "browser_secret": {
-                "description": "Only when `bind_browser` was `true`: send it back as `browser_secret` to the callback.",
+                "description": "Present unless `bind_browser` was `false`: send it back as `browser_secret` to the callback.",
                 "type": [
                   "string",
                   "null"
@@ -12796,7 +12796,8 @@
         "description": "Start linking a provider to your account; proves it is you first.",
         "properties": {
           "bind_browser": {
-            "description": "`true`: the link can only be finished together with the `browser_secret` returned here.",
+            "default": true,
+            "description": "`true` (the default): the link can only be finished together with the `browser_secret`\nreturned here. Send `false` only when the callback cannot carry the secret.",
             "type": "boolean"
           },
           "current_password": {
@@ -26858,7 +26859,8 @@
         "description": "Where the interface wants the provider to send the browser back.",
         "properties": {
           "bind_browser": {
-            "description": "`true`: the sign-in can only be finished together with the `browser_secret` returned\nhere, so a leaked `code` and `state` cannot be used from another browser. Keep the secret\nin the browser (for example in session storage) and send it to the callback. Recommended.",
+            "default": true,
+            "description": "`true` (the default): the sign-in can only be finished together with the `browser_secret`\nreturned here, so a leaked `code` and `state` cannot be used from another browser. Keep the\nsecret in the browser (for example in session storage) and send it to the callback. Send\n`false` only when the callback cannot carry the secret.",
             "type": "boolean"
           },
           "redirect_uri": {
@@ -26882,7 +26884,7 @@
             "x-autoxide-untrusted": true
           },
           "browser_secret": {
-            "description": "Only when `bind_browser` was `true`: send it back as `browser_secret` to the callback.",
+            "description": "Present unless `bind_browser` was `false`: send it back as `browser_secret` to the callback.",
             "type": [
               "string",
               "null"
@@ -32214,7 +32216,7 @@
                 }
               }
             },
-            "description": "Too many wrong passwords or codes; code `auth.login_throttled`. Wait the number of seconds in the `Retry-After` header.",
+            "description": "Too many wrong passwords (code `auth.login_throttled`), or too many wrong codes for this account in a row (code `auth.mfa_locked`). Wait the number of seconds in the `Retry-After` header.",
             "headers": {
               "RateLimit": {
                 "$ref": "#/components/headers/RateLimit"
@@ -32458,7 +32460,7 @@
                 }
               }
             },
-            "description": "Too many wrong passwords or codes; code `auth.login_throttled`.",
+            "description": "Too many wrong passwords (code `auth.login_throttled`), or too many wrong codes for this account in a row (code `auth.mfa_locked`).",
             "headers": {
               "RateLimit": {
                 "$ref": "#/components/headers/RateLimit"
@@ -35117,7 +35119,7 @@
                 }
               }
             },
-            "description": "Too many failed attempts for this email; code `auth.login_throttled`. Wait the number of seconds in the `Retry-After` header.",
+            "description": "Too many wrong codes for this account in a row; code `auth.mfa_locked`. Wait the number of seconds in the `Retry-After` header, or ask an administrator to reset two-step sign-in.",
             "headers": {
               "RateLimit": {
                 "$ref": "#/components/headers/RateLimit"
@@ -36817,7 +36819,25 @@
             "description": "The code is wrong or expired; `errors` names the field `code`."
           },
           "429": {
-            "$ref": "#/components/responses/TooManyRequests"
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too many wrong codes for this account in a row; code `auth.mfa_locked`. Wait the number of seconds in the `Retry-After` header, or ask an administrator to reset two-step sign-in.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
           },
           "default": {
             "$ref": "#/components/responses/Problem"
@@ -37150,7 +37170,25 @@
             "description": "The code is wrong or expired; `errors` names the field `code`."
           },
           "429": {
-            "$ref": "#/components/responses/TooManyRequests"
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too many wrong codes for this account in a row; code `auth.mfa_locked`. Wait the number of seconds in the `Retry-After` header, or ask an administrator to reset two-step sign-in.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
           },
           "default": {
             "$ref": "#/components/responses/Problem"
@@ -38091,7 +38129,7 @@
                 }
               }
             },
-            "description": "Too many wrong attempts for this email; code `auth.login_throttled`.",
+            "description": "Too many wrong passwords (code `auth.login_throttled`), or too many wrong codes for this account in a row (code `auth.mfa_locked`). Wait the number of seconds in the `Retry-After` header.",
             "headers": {
               "RateLimit": {
                 "$ref": "#/components/headers/RateLimit"

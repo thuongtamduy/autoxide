@@ -99,7 +99,7 @@ fn missing(field: &str) -> Error {
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Called with an API key; code `auth.session_required`.", body = Problem),
         (status = 422, description = "A field the method needs is missing, or the code or passkey answer is wrong; see `errors`.", body = Problem),
-        (status = 429, description = "Too many wrong attempts for this email; code `auth.login_throttled`.", body = Problem),
+        (status = 429, description = "Too many wrong passwords (code `auth.login_throttled`), or too many wrong codes for this account in a row (code `auth.mfa_locked`). Wait the number of seconds in the `Retry-After` header.", body = Problem),
     )
 )]
 async fn reauthenticate(

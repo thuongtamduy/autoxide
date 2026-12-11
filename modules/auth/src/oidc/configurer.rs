@@ -80,7 +80,7 @@ impl OidcService {
         tenant: &TenantContext,
         user_id: Uuid,
     ) -> Result<Option<(crate::api::User, autoxide_kernel::access::Principal)>, Error> {
-        let Some((user, _)) = self.roles.latest_user_principal(tenant, user_id, None).await? else {
+        let Some((user, _)) = self.roles.user_principal_for(tenant, user_id, None).await? else {
             return Ok(None);
         };
         let latest = tenant.db().read_latest();

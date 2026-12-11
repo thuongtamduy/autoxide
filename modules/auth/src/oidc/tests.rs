@@ -268,7 +268,8 @@ pub(super) fn claims(fake: &Fake, slug: &str, subject: &str, email: &str, verifi
     })
 }
 
-/// `POST /oidc/{slug}/start`: trả `state`, `nonce`, challenge trong `authorization_url`.
+/// `POST /oidc/{slug}/start` (gắn trình duyệt như mặc định): trả `state`, `nonce`, challenge trong
+/// `authorization_url`, kèm `browser_secret`.
 pub(super) async fn start(
     app: &TestApp,
     slug: &str,
@@ -280,9 +281,28 @@ pub(super) async fn start(
     }
     let response = request.json(json!({"redirect_uri": REDIRECT})).send().await.unwrap();
     assert_eq!(response.status_code(), StatusCode::OK, "{}", response.json());
-    let url = response.json()["data"]["authorization_url"].as_str().unwrap().to_owned();
-    let url = reqwest::Url::parse(&url).unwrap();
-    url.query_pairs().map(|(name, value)| (name.into_owned(), value.into_owned())).collect()
+    started(&response.json())
+}
+
+/// Thân trả về của `…/start`: tham số query của `authorization_url`, kèm `browser_secret` khi có.
+pub(super) fn started(body: &Value) -> HashMap<String, String> {
+    let url = body["data"]["authorization_url"].as_str().unwrap();
+    let url = reqwest::Url::parse(url).unwrap();
+    let mut query: HashMap<String, String> =
+        url.query_pairs().map(|(name, value)| (name.into_owned(), value.into_owned())).collect();
+    if let Some(secret) = body["data"]["browser_secret"].as_str() {
+        query.insert("browser_secret".to_owned(), secret.to_owned());
+    }
+    query
+}
+
+/// Thân của callback cho lượt `query` (từ [`started`]): `code`, `state` và `browser_secret` khi lượt có gắn.
+pub(super) fn finish_body(code: &str, query: &HashMap<String, String>) -> Value {
+    let mut body = json!({"code": code, "state": query["state"]});
+    if let Some(secret) = query.get("browser_secret") {
+        body["browser_secret"] = json!(secret);
+    }
+    body
 }
 
 /// Nhà cung cấp "chấp nhận" lượt `query` với `claims`; trả `code`.
@@ -301,11 +321,11 @@ pub(super) async fn callback(
     app: &TestApp,
     slug: &str,
     code: &str,
-    state: &str,
+    query: &HashMap<String, String>,
 ) -> (StatusCode, Value) {
     let response = app
         .post(&format!("/api/v1/auth/oidc/{slug}/callback"))
-        .json(json!({"code": code, "state": state}))
+        .json(finish_body(code, query))
         .send()
         .await
         .unwrap();
@@ -321,7 +341,7 @@ pub(super) async fn sign_in(
 ) -> (StatusCode, Value) {
     let query = start(app, slug, None).await;
     let code = approve(fake, &query, claims);
-    callback(app, slug, &code, &query["state"]).await
+    callback(app, slug, &code, &query).await
 }
 
 pub(super) async fn me(app: &TestApp, access: &str) -> Value {
@@ -521,10 +541,9 @@ async fn state_dung_mot_lan() {
         transaction.commit().await.unwrap();
         let query = start(&app, "idp", None).await;
         let code = approve(&fake, &query, claims(&fake, "idp", "s-1", "root@example.com", true));
-        let state = query["state"].clone();
         let (first, second) = tokio::join!(
-            callback(&app, "idp", &code, &state),
-            callback(&app, "idp", &code, &state)
+            callback(&app, "idp", &code, &query),
+            callback(&app, "idp", &code, &query)
         );
         let statuses = [first.0, second.0];
         assert_eq!(
@@ -535,7 +554,9 @@ async fn state_dung_mot_lan() {
         let failed = if first.0 == StatusCode::OK { second.1 } else { first.1 };
         assert_eq!(failed["code"], "auth.oidc_state_invalid");
         // `state` lạ.
-        let (status, body) = callback(&app, "idp", &code, "not-a-state").await;
+        let mut unknown = query.clone();
+        unknown.insert("state".to_owned(), "not-a-state".to_owned());
+        let (status, body) = callback(&app, "idp", &code, &unknown).await;
         assert_eq!(
             (status, body["code"].as_str()),
             (StatusCode::BAD_REQUEST, Some("auth.oidc_state_invalid"))
@@ -817,18 +838,13 @@ async fn go_cach_dang_nhap_cuoi_bi_chan_va_lien_ket_khi_da_dang_nhap() {
             let request = app.post("/api/v1/auth/me/identities/second/start").token(access);
             let response = request.json(body).send().await.unwrap();
             assert_eq!(response.status_code(), StatusCode::OK, "{}", response.json());
-            let url = response.json()["data"]["authorization_url"].as_str().unwrap().to_owned();
-            reqwest::Url::parse(&url)
-                .unwrap()
-                .query_pairs()
-                .map(|(name, value)| (name.into_owned(), value.into_owned()))
-                .collect::<HashMap<String, String>>()
+            started(&response.json())
         };
         // Lượt liên kết không dùng được để đăng nhập.
         let query = link_start(&access).await;
         let code =
             approve(&fake, &query, claims(&fake, "second", "z-1", "grace@example.com", true));
-        let (status, body) = callback(&app, "second", &code, &query["state"]).await;
+        let (status, body) = callback(&app, "second", &code, &query).await;
         assert_eq!(
             (status, body["code"].as_str()),
             (StatusCode::BAD_REQUEST, Some("auth.oidc_state_invalid"))
@@ -839,7 +855,7 @@ async fn go_cach_dang_nhap_cuoi_bi_chan_va_lien_ket_khi_da_dang_nhap() {
         let response = app
             .post("/api/v1/auth/me/identities/second/callback")
             .token(&access)
-            .json(json!({"code": code, "state": query["state"]}))
+            .json(finish_body(&code, &query))
             .send()
             .await
             .unwrap();
@@ -951,7 +967,7 @@ async fn provider_cua_khach_a_khong_dung_duoc_o_khach_b() {
         let response = app
             .post("/api/v1/auth/oidc/idp/callback")
             .header("autoxide-tenant", "b")
-            .json(json!({"code": code, "state": query["state"]}))
+            .json(finish_body(&code, &query))
             .send()
             .await
             .unwrap();
@@ -1018,66 +1034,6 @@ async fn khong_tu_gop_tai_khoan_quyen_cao_hon_nguoi_cau_hinh() {
     .unwrap();
 }
 
-/// Lượt gắn trình duyệt (`bind_browser`): `code` + `state` không kèm `browser_secret` đúng thì
-/// không kết thúc được; kèm đúng thì đăng nhập như thường.
-#[tokio::test]
-async fn luot_gan_trinh_duyet_doi_browser_secret() {
-    TestDatabase::run(async |test| {
-        let fake = fake_server().await;
-        let (app, services, admin) = app(test, true).await;
-        provider(&app, &admin, oidc_body(&fake, "idp", false)).await;
-        // Ada (không role) đã xác minh email: đăng nhập lần đầu tự liên kết.
-        let tenant = services.tenant.clone();
-        let ada = services.users.find_by_email(&tenant, "ada@example.com").await.unwrap().unwrap();
-        let transaction = tenant.db().begin_write().await.unwrap();
-        services
-            .users
-            .apply_verified_email(&transaction, ada.id, &ada.email, Timestamp::now())
-            .await
-            .unwrap();
-        transaction.commit().await.unwrap();
-        let bound = async || {
-            let body = json!({"redirect_uri": REDIRECT, "bind_browser": true});
-            let response = app.post("/api/v1/auth/oidc/idp/start").json(body).send().await.unwrap();
-            assert_eq!(response.status_code(), StatusCode::OK, "{}", response.json());
-            let data = response.json()["data"].clone();
-            let url = reqwest::Url::parse(data["authorization_url"].as_str().unwrap()).unwrap();
-            let query: HashMap<String, String> =
-                url.query_pairs().map(|(k, v)| (k.into_owned(), v.into_owned())).collect();
-            (query, data["browser_secret"].as_str().unwrap().to_owned())
-        };
-        let finish = async |code: &str, state: &str, secret: Option<&str>| {
-            let mut body = json!({"code": code, "state": state});
-            if let Some(secret) = secret {
-                body["browser_secret"] = json!(secret);
-            }
-            let response =
-                app.post("/api/v1/auth/oidc/idp/callback").json(body).send().await.unwrap();
-            (response.status_code(), response.json())
-        };
-        for wrong in [None, Some("not-the-secret")] {
-            let (query, _) = bound().await;
-            let code = approve(&fake, &query, claims(&fake, "idp", "s-1", "ada@example.com", true));
-            let (status, body) = finish(&code, &query["state"], wrong).await;
-            assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
-            assert_eq!(body["code"], "auth.oidc_state_invalid");
-        }
-        let (query, secret) = bound().await;
-        let code = approve(&fake, &query, claims(&fake, "idp", "s-1", "ada@example.com", true));
-        let (status, body) = finish(&code, &query["state"], Some(&secret)).await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        // Không xin gắn: như trước, không có `browser_secret`.
-        let response = app
-            .post("/api/v1/auth/oidc/idp/start")
-            .json(json!({"redirect_uri": REDIRECT}))
-            .send()
-            .await
-            .unwrap();
-        assert!(response.json()["data"].get("browser_secret").is_none());
-    })
-    .await
-    .unwrap();
-}
-
+mod bind_browser;
 mod link_session;
 mod read_only;

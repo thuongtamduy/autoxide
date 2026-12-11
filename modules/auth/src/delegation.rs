@@ -359,7 +359,8 @@ impl DelegationService {
         if roles.is_empty() {
             return Ok(Vec::new());
         }
-        let read = home.db().read();
+        // Bản vừa commit: uỷ quyền vừa thu hồi hết hiệu lực ngay ở request kế tiếp.
+        let read = home.db().read_latest();
         let mut select = read
             .find::<DelegationRow>()
             .filter(DelegationRow::ROLE_ID.is_in(roles))
@@ -454,9 +455,10 @@ async fn root_roles(
     facts: Option<&crate::role::conditions::RequestFacts>,
 ) -> Result<Vec<Uuid>, Error> {
     let root = root_of(tenant.id()).as_uuid();
+    // Bản vừa commit: role vừa gỡ ở khách nhà thôi mở uỷ quyền ngay.
     Ok(tenant
         .db()
-        .read()
+        .read_latest()
         .find::<crate::role::entity::UserRoleRow>()
         .filter(crate::role::entity::UserRoleRow::USER_ID.eq(user_id))
         .filter(crate::role::entity::UserRoleRow::ORG_ID.eq(Some(root)))

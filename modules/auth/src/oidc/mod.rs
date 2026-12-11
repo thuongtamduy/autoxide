@@ -140,9 +140,9 @@ impl OidcService {
         self.providers.page(tenant, true, page).await
     }
 
-    /// Mở lượt đăng nhập (hay liên kết, khi `link_user_id`) với nhà cung cấp `slug`. `bind_browser`:
-    /// sinh `browser_secret` mà callback phải gửi lại — `state` và `code` lộ ra ngoài (log, lịch
-    /// sử trình duyệt) không đủ để kết thúc lượt ở nơi khác.
+    /// Mở lượt đăng nhập (hay liên kết, khi `link_user_id`) với nhà cung cấp `slug`. `bind_browser` (mặc định bật ở
+    /// REST): sinh `browser_secret` mà callback phải gửi lại — `state` và `code` lộ ra ngoài (log, lịch sử trình duyệt)
+    /// không đủ để kết thúc lượt ở nơi khác.
     pub(crate) async fn start(
         &self,
         tenant: &TenantContext,

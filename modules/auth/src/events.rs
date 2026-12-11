@@ -55,6 +55,7 @@ events! {
     API_KEY_APPROVED, ApiKeyApproved, about_unit, "auth.api_key_approved", "An API key that waited for approval was approved and works from now on (`after`: owner, name, prefix).";
     MFA_ENABLED, MfaEnabled, about_tenant, "auth.mfa_enabled", "A user turned on two-step sign-in.";
     MFA_DISABLED, MfaDisabled, about_tenant, "auth.mfa_disabled", "Two-step sign-in was turned off, by the user or by an administrator.";
+    MFA_LOCKED, MfaLocked, about_tenant, "auth.mfa_locked", "Codes of a user's two-step sign-in are not checked for a while after too many wrong codes in a row (sign-in, confirmation, turning it off); `after.locked_until` says until when. Tell the user: someone may know their password. An administrator can reset two-step sign-in.";
     PASSWORD_RESET_REQUESTED, PasswordResetRequested, about_tenant, "auth.password_reset_requested", "A password-reset mail was sent to a user.";
     EMAIL_VERIFICATION_REQUESTED, EmailVerificationRequested, about_tenant + personal, "auth.email_verification_requested", "A mail to confirm an email address was sent; `after.email` is that address.";
     EMAIL_VERIFIED, EmailVerified, about_tenant + personal, "auth.email_verified", "A user confirmed an email address; when it was a new one, it replaced the old (`before.email`).";

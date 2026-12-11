@@ -22,9 +22,10 @@ use autoxide_kernel::tenancy::TenantContext;
 
 mod create;
 mod credentials;
+pub(crate) use credentials::wrong_password;
 mod lock_out;
 pub(crate) use create::PreparedUser;
-pub(crate) use lock_out::lock_row_in;
+pub(crate) use lock_out::{lock_row_in, revoke_pending_in};
 
 /// Độ dài tối đa của tên hiển thị, theo ký tự.
 const NAME_MAX_LENGTH: usize = 200;
@@ -297,8 +298,9 @@ impl UserService {
         }
         if changes.disabled == Some(true) {
             SessionService::revoke_user(&transaction, id).await?;
-            // Lượt chờ mã đang mở (mật khẩu đã kiểm trước lúc khoá) cũng hết: mở khoá lại không làm nó dùng lại được.
-            SessionService::drop_mfa_challenges(&transaction, id).await?;
+            // Mọi thứ đang chờ (lượt chờ mã đã qua mật khẩu, link đăng nhập, token đặt lại…) cũng hết: mở khoá lại
+            // không làm chúng dùng lại được.
+            revoke_pending_in(&transaction, tenant, id).await?;
             revoke_durable_grants_in(&transaction, tenant, &self.outbox, actor, id, "disabled")
                 .await?;
             if admins_before > 0 && crate::role::count_active_admins(&transaction).await? == 0 {
