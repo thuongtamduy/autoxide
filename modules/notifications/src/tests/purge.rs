@@ -27,6 +27,7 @@ fn message(tenant: Uuid, key: &str, created_at: Timestamp) -> Message {
         created_at,
         sent_at: Some(created_at),
         deliver_after: None,
+        mail_extras: None,
     }
 }
 

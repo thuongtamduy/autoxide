@@ -95,7 +95,10 @@ the previous version gets `superseded_by`, so the filed version stays as filed. 
 (`DELETE /dossiers/{id}`); a completed version never. An AI agent's call to complete, record the filing or discard
 waits for a person's approval (202), over REST and MCP alike. The law asks for an update every six
 months after a new purpose or a new party, and within 10 days after a reorganisation or a change of business lines
-(Decree 356/2025, Article 20).
+(Decree 356/2025, Article 20). Filing and updates go to the personal data protection authority of the Ministry of
+Public Security; since 15 November 2026 the processing assessment and every update go through the National Public
+Service Portal, in person or by post, and the authority answers within 11 working days (Decree 392/2026, Articles
+43–45; dossiers received earlier follow the old procedure, Article 49).
 
 `prefill: true` on creation drafts the items that have a `prefill` source: the declared purposes and their data kinds,
 the processors register (recipients, those outside Vietnam and their countries) and every module's retention
@@ -104,7 +107,8 @@ version out item by item, with the required items still missing.
 
 Small enterprises and start-ups may skip the processing impact assessment until 1 January 2031, household businesses
 and micro enterprises always, unless they sell processing services, process sensitive data or the data of 100,000
-people or more (Law 91/2025, Article 38); the transfer assessment has no such exemption.
+people or more, counted cumulatively (Law 91/2025, Article 38; Decree 356/2025, Article 41); the transfer assessment
+has no such exemption.
 
 ## Splitting and merging tenants
 
