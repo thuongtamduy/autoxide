@@ -43,7 +43,7 @@ pub(crate) struct RotateChainKeys {
 
 /// Việc đã làm ở một khách.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Rotated {
+pub(crate) enum Outcome {
     /// Đã xoay khoá; số bằng chứng đã ký lại.
     Rotated(u64),
     /// Đã làm tiếp lượt xoay dở; số bằng chứng đã ký lại.
@@ -79,15 +79,15 @@ impl TaskRun for RotateChainKeys {
                 continue;
             }
             match rotate(&tenant, &self.probe.keys.for_tenant(&tenant), resume).await? {
-                Rotated::Rotated(count) => {
+                Outcome::Rotated(count) => {
                     rotated += 1;
                     resigned += count;
                 }
-                Rotated::Resumed(count) => {
+                Outcome::Resumed(count) => {
                     resumed.push(tenant.slug().to_owned());
                     resigned += count;
                 }
-                Rotated::Nothing => {}
+                Outcome::Nothing => {}
             }
         }
         tracing::info!(rotated, resumed = resumed.len(), resigned, "audit chain keys rotated");
@@ -108,7 +108,7 @@ pub(crate) async fn rotate(
     tenant: &TenantContext,
     keys: &DataKeysOn,
     resume: bool,
-) -> Result<Rotated, Error> {
+) -> Result<Outcome, Error> {
     let id = TenantKey::new(tenant.id());
     let known = chain::keys_of(keys).await?;
     let head = tenant
@@ -128,10 +128,10 @@ pub(crate) async fn rotate(
             )));
         }
         let count = crate::forgotten::hand_over(tenant, keys, crate::forgotten::BATCH).await?;
-        return Ok(Rotated::Resumed(count));
+        return Ok(Outcome::Resumed(count));
     }
     if resume {
-        return Ok(Rotated::Nothing);
+        return Ok(Outcome::Nothing);
     }
     let state = chain::head_state(&head, id, &known);
     if !matches!(state, HeadState::Signed(_)) {
@@ -140,5 +140,5 @@ pub(crate) async fn rotate(
     // Mốc nghỉ = số thứ tự đầu chuỗi lúc xoay: khoá cũ không ký được gì sau đó (không máy chủ nào được ghi lúc này).
     keys.rotate(chain::KEY_PURPOSE, KeyKind::Chain, Some(head.sequence)).await?;
     let count = crate::forgotten::hand_over(tenant, keys, crate::forgotten::BATCH).await?;
-    Ok(Rotated::Rotated(count))
+    Ok(Outcome::Rotated(count))
 }

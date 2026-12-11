@@ -17,7 +17,7 @@ use serde_json::json;
 use super::*;
 use crate::chain::tests::{database, keys, probe_with, recorder, tenant_keys, verdict};
 use crate::chain::{KEY_PURPOSE, Verdict};
-use crate::rotation::{RotateChainKeys, Rotated};
+use crate::rotation::{Outcome, RotateChainKeys};
 
 fn tenant(database: &Database) -> TenantContext {
     DatabaseRegistry::single(database.clone()).default_tenant()
@@ -99,7 +99,7 @@ async fn forgotten_users(database: &Database, count: usize) -> Vec<String> {
 }
 
 /// Task xoay khoá trên khách mặc định.
-async fn rotate_task(database: &Database, resume: bool) -> Result<Rotated, Error> {
+async fn rotate_task(database: &Database, resume: bool) -> Result<Outcome, Error> {
     let tenant = tenant(database);
     crate::rotation::rotate(&tenant, &keys(database).for_tenant(&tenant), resume).await
 }
@@ -149,7 +149,7 @@ async fn bang_chung_ky_bang_khoa_da_nghi_khong_duoc_nhan() {
         let users = forgotten_users(&database, 3).await;
         let old = head(&database).await.key_id.unwrap();
         let retired_at = head(&database).await.sequence;
-        assert_eq!(rotate_task(&database, false).await.unwrap(), Rotated::Rotated(3));
+        assert_eq!(rotate_task(&database, false).await.unwrap(), Outcome::Rotated(3));
         let fresh = head(&database).await.key_id.unwrap();
         assert_ne!(fresh, old);
         let proofs = proofs(&database).await;
@@ -214,8 +214,8 @@ async fn xoay_do_dang_thi_tu_choi_ghi_va_doctor_bao() {
         );
         assert_eq!(head(&database).await.sequence, retired_at);
 
-        assert_eq!(rotate_task(&database, true).await.unwrap(), Rotated::Resumed(2));
-        assert_eq!(rotate_task(&database, true).await.unwrap(), Rotated::Nothing);
+        assert_eq!(rotate_task(&database, true).await.unwrap(), Outcome::Resumed(2));
+        assert_eq!(rotate_task(&database, true).await.unwrap(), Outcome::Nothing);
         assert!(proofs(&database).await.iter().all(|proof| proof.key_id == fresh));
         recorder(&database)
             .handle(&happened(&database, "auth.user_updated", &user()))
@@ -320,7 +320,7 @@ async fn xoay_lan_nua_khi_ban_giao_do_khong_bo_roi_bang_chung() {
         assert_eq!(held.iter().filter(|key| **key == second).count(), 2);
         assert_eq!(verdict(&database).await, Verdict::Intact(retired_at as u64));
 
-        assert_eq!(rotate_task(&database, true).await.unwrap(), Rotated::Resumed(4));
+        assert_eq!(rotate_task(&database, true).await.unwrap(), Outcome::Resumed(4));
         assert!(proofs(&database).await.iter().all(|proof| proof.key_id == third));
         assert_eq!(changed_rows(&entries(&database).await).len(), 1);
         assert_eq!(verdict(&database).await, Verdict::Intact(retired_at as u64 + 1));
@@ -378,7 +378,7 @@ async fn ban_giao_tu_choi_dau_chuoi_bi_sua() {
             .unwrap();
         tx.commit().await.unwrap();
         assert!(rotate_task(&database, false).await.is_err());
-        assert_eq!(rotate_task(&database, true).await.unwrap(), Rotated::Nothing);
+        assert_eq!(rotate_task(&database, true).await.unwrap(), Outcome::Nothing);
         let tenant = tenant(&database);
         assert!(hand_over(&tenant, &keys(&database).for_tenant(&tenant), 10).await.is_err());
         assert!(proofs(&database).await.iter().all(|proof| proof.key_id == old));
