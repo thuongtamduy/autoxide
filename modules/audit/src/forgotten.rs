@@ -196,8 +196,9 @@ where
 pub(crate) fn rotation_unfinished(tenant: TenantKey) -> Error {
     Error::internal(format!(
         "the audit chain key of tenant {} was rotated but its account-deletion proofs are not signed again yet; \
-         nothing is appended — finish the rotation with `autoxide task audit.rotate_chain_key confirm=true \
-         resume=true`",
+         nothing is appended. If you started that rotation, finish it with `autoxide task audit.rotate_chain_key \
+         confirm=true resume=true`; if nobody did, do NOT resume it — someone with write access to the database may \
+         have changed the chain head: restore it from a backup",
         tenant.as_uuid()
     ))
 }
@@ -246,7 +247,12 @@ where
     if let Some(after) = after {
         query = query.filter(ForgottenSubject::SUBJECT.gt(after.to_owned()));
     }
-    let proofs = query.order_asc(ForgottenSubject::SUBJECT).limit(limit).all().await?;
+    // Đọc thừa một dòng: lô ký lại bằng chứng cuối cũng là lô nối dòng bàn giao (không để một lô rỗng sau đó, lúc bộ
+    // ghi đã chen vào được).
+    let mut proofs =
+        query.order_asc(ForgottenSubject::SUBJECT).limit(limit.saturating_add(1)).all().await?;
+    let more = proofs.len() as u64 > limit;
+    proofs.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
     let mut resigned = 0;
     for proof in &proofs {
         // Bằng chứng ký sai: không ký lại (kiểm chuỗi không nhận nó, trước hay sau bàn giao).
@@ -268,7 +274,7 @@ where
             .await?;
     }
     if let Some(last) = proofs.last()
-        && proofs.len() as u64 >= limit
+        && more
     {
         return Ok((resigned, Step::More(last.subject.clone())));
     }

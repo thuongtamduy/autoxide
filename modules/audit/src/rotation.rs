@@ -20,10 +20,10 @@ use crate::entity::ChainHead;
 pub(crate) const TASK: &str = "rotate_chain_key";
 
 pub(crate) const DESCRIPTION: &str = "Rotate the audit chain key of every tenant, then sign again with the new key the \
-     proofs kept for deleted accounts and add an `audit.chain_key_changed` entry. Run it with no server writing. \
-     Changes data.";
+     proofs kept for deleted accounts and add an `audit.chain_key_changed` entry. Stop every server first: an entry \
+     written meanwhile with the old key breaks the chain. Run one at a time. Changes data.";
 
-pub(crate) fn arguments() -> [TaskArgument; 2] {
+pub(crate) fn arguments() -> [TaskArgument; 3] {
     [
         TaskArgument::required(
             "confirm",
@@ -31,7 +31,13 @@ pub(crate) fn arguments() -> [TaskArgument; 2] {
         ),
         TaskArgument::optional(
             "resume",
-            "`true`: only finish a rotation that stopped half way (nothing else is rotated). Default `false`.",
+            "`true`: only finish a rotation that stopped half way (nothing else is rotated) — only one you started \
+             yourself. Default `false`.",
+        ),
+        TaskArgument::optional(
+            "without_checkpoints",
+            "`true`: allow `resume=true` when no checkpoint store is configured, so the chain cannot be compared \
+             with checkpoints first. Default `false`.",
         ),
     ]
 }
@@ -61,6 +67,17 @@ impl TaskRun for RotateChainKeys {
             ));
         }
         let resume = args.flag("resume", false)?;
+        // Lượt dở cũng là thứ kẻ có khoá cũ bị lộ cộng quyền ghi database dựng được (cắt chuỗi về mốc nghỉ): chỉ checkpoint
+        // ngoài database bắt được điều đó, nên không có nơi lưu checkpoint thì người chạy phải nói rõ.
+        if resume
+            && self.probe.anchors.get()?.is_none()
+            && !args.flag("without_checkpoints", false)?
+        {
+            return Err(refused(
+                "no checkpoint store is configured, so a chain cut back to an old key cannot be detected before \
+                 resuming; resume only a rotation you started yourself, adding `without_checkpoints=true`",
+            ));
+        }
         for sweep in self.probe.databases().await? {
             if let Some(broken) = self.probe.check(&sweep, false).await?.broken {
                 return Err(refused(&format!(
@@ -70,7 +87,7 @@ impl TaskRun for RotateChainKeys {
                 )));
             }
         }
-        let (mut rotated, mut resumed, mut resigned) = (0, Vec::new(), 0);
+        let (mut rotated, mut resumed, mut resigned, mut failed) = (0, Vec::new(), 0, Vec::new());
         for tenant in self.probe.tenants.every_tenant(&ROTATE_CHAIN_KEYS).await? {
             if !matches!(
                 tenant.status(),
@@ -78,7 +95,17 @@ impl TaskRun for RotateChainKeys {
             ) {
                 continue;
             }
-            match rotate(&tenant, &self.probe.keys.for_tenant(&tenant), resume).await? {
+            // Một khách lỗi không chặn khách khác: báo ở cuối (chạy lại thì khách đã xong chỉ xoay thêm lần nữa).
+            let outcome = match rotate(&tenant, &self.probe.keys.for_tenant(&tenant), resume).await
+            {
+                Ok(outcome) => outcome,
+                Err(error) => {
+                    tracing::error!(tenant = tenant.slug(), %error, "audit chain key rotation failed");
+                    failed.push(format!("{}: {}", tenant.slug(), error.message()));
+                    continue;
+                }
+            };
+            match outcome {
                 Outcome::Rotated(count) => {
                     rotated += 1;
                     resigned += count;
@@ -96,10 +123,14 @@ impl TaskRun for RotateChainKeys {
         } else {
             format!("; finished an interrupted rotation for: {}", resumed.join(", "))
         };
-        Ok(format!(
+        let report = format!(
             "{rotated} tenant(s): audit chain key rotated; {resigned} proof(s) of deleted accounts signed again \
              with the new key{finished}."
-        ))
+        );
+        if !failed.is_empty() {
+            return Err(Error::internal(format!("{report} Failed for: {}", failed.join("; "))));
+        }
+        Ok(report)
     }
 }
 

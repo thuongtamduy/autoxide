@@ -442,7 +442,8 @@ async fn task_xoay_khoa_kiem_chuoi_truoc() {
             Arc::new(RotateChainKeys { probe: probe_with(&database, None) }),
         )
         .argument(crate::rotation::arguments()[0].clone())
-        .argument(crate::rotation::arguments()[1].clone());
+        .argument(crate::rotation::arguments()[1].clone())
+        .argument(crate::rotation::arguments()[2].clone());
         let run = async |raw: &[&str]| {
             let raw: Vec<String> = raw.iter().map(|item| (*item).to_owned()).collect();
             let args = task.parse(&raw).unwrap();
@@ -471,9 +472,34 @@ async fn task_xoay_khoa_kiem_chuoi_truoc() {
         let report = run(&["confirm=true"]).await.unwrap();
         assert!(report.starts_with("1 tenant(s)") && report.contains("2 proof(s)"), "{report}");
         assert_ne!(head(&database).await.key_id, before);
-        let report = run(&["confirm=true", "resume=true"]).await.unwrap();
+        // Không có nơi lưu checkpoint: làm tiếp đòi nói rõ.
+        let refused = run(&["confirm=true", "resume=true"]).await.unwrap_err();
+        assert!(refused.to_string().contains("without_checkpoints"), "{refused}");
+        let report =
+            run(&["confirm=true", "resume=true", "without_checkpoints=true"]).await.unwrap();
         assert!(report.starts_with("0 tenant(s)"), "{report}");
         assert!(matches!(verdict(&database).await, Verdict::Intact(_)));
+    })
+    .await
+    .unwrap();
+}
+
+/// Máy chủ còn giữ khoá cũ trong bộ nhớ đệm (`ACTIVE_TTL`) khi task xoay khoá chạy xong: lần ghi sau thấy đầu chuỗi ký
+/// bằng khoá nó chưa nạp, đọc lại mọi khoá và ký bằng khoá đang hoạt động — không ký bằng khoá đã nghỉ sau mốc nghỉ.
+#[tokio::test]
+async fn bo_ghi_giu_khoa_cu_trong_bo_nho_dem_ky_bang_khoa_moi() {
+    TestDatabase::run(async |test| {
+        let database = database(test).await;
+        forgotten_users(&database, 1).await;
+        let server = recorder(&database);
+        server.handle(&happened(&database, "auth.user_updated", &user())).await.unwrap();
+        let retired_at = head(&database).await.sequence;
+        rotate_task(&database, false).await.unwrap();
+        let fresh = head(&database).await.key_id;
+        server.handle(&happened(&database, "auth.user_updated", &user())).await.unwrap();
+        let last = entries(&database).await.into_iter().last().unwrap();
+        assert_eq!(last.chain_key_id, fresh);
+        assert_eq!(verdict(&database).await, Verdict::Intact(retired_at as u64 + 2));
     })
     .await
     .unwrap();

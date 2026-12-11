@@ -80,7 +80,9 @@ again with the new key the proofs kept for deleted accounts (the record, kept pa
 that their entries were erased on purpose) and adds an entry `audit.chain_key_changed`. From then on only
 proofs signed with the key in use count when the chain is checked. If the task stopped half way, new
 entries and the retention purge are refused and `autoxide doctor` reports it: run the task again with
-`resume=true` — only if you started that rotation yourself.
+`resume=true` — only if you started that rotation yourself (with no checkpoint store, also
+`without_checkpoints=true`). Audit events refused meanwhile are delivered again, and land among the failed
+events after 10 attempts.
 
 ## Sensitive data in entries
 
