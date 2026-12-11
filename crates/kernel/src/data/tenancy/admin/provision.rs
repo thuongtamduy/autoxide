@@ -71,10 +71,13 @@ struct ReleaseOnDrop {
 }
 
 impl ReleaseOnDrop {
+    // Chỉ bỏ `control` khi đã trả xong: bị huỷ ngay lúc đang trả thì `Drop` vẫn trả (trả hai lần vô hại — câu lệnh lọc
+    // theo người giữ).
     async fn release(mut self) {
-        if let Some(control) = self.control.take() {
+        if let Some(control) = self.control.clone() {
             give_back(&control, self.tenant, self.holder).await;
         }
+        self.control = None;
     }
 }
 
@@ -120,13 +123,18 @@ impl TenantAdmin {
         // Giữ lease suốt lượt dựng / gieo lại: một lúc chỉ một lượt gieo một khách (hai lượt không giẫm lên nhau), và
         // xoá hẳn chờ tới khi không ai giữ. Lease ghi kèm dòng khách, hạn tính bằng đồng hồ database điều khiển.
         let hold = Hold::new(Instant::now());
-        self.take_lease(id, &hold).await?;
-        // Lượt bị huỷ giữa chừng (request quá hạn, job hết giờ: future bị drop) thì `guard` trả lease khi bị drop.
+        // Lượt bị huỷ giữa chừng (request quá hạn, job hết giờ: future bị drop) thì `guard` trả lease khi bị drop;
+        // tạo trước khi lấy lease: bị huỷ ngay sau lần lấy thì vẫn trả (chưa lấy được thì lần trả không đổi gì).
         let guard = ReleaseOnDrop {
             control: Some(self.control().clone()),
             tenant: id,
             holder: hold.holder,
         };
+        if let Err(refused) = self.take_lease(id, &hold).await {
+            // Trả ngay tại đây (không để `Drop` sinh task): lần lấy có thể đã ghi trước khi lỗi.
+            guard.release().await;
+            return Err(refused);
+        }
         let provisioned = self.provision_holding(actor, id, &hold).await;
         // Trả lease dù xong hay lỗi (lần kích hoạt đã trả trong transaction của nó: lần này không đổi gì). Trả không
         // được (database bận) thì lease tự hết hạn sau `LEASE`.
