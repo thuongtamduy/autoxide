@@ -91,7 +91,7 @@ async fn request_log_khong_luu_than_va_token() {
             .await
             .unwrap();
         let put = app
-            .put("/api/v1/me/flags/hint.private?token=query-secret")
+            .put("/api/v1/me/flags/hint.private")
             .token("robot-token-xyz")
             .header("idempotency-key", "key-1")
             .json(json!({"value": "body-secret"}))
@@ -100,7 +100,8 @@ async fn request_log_khong_luu_than_va_token() {
             .unwrap();
         assert_eq!(put.status_code(), StatusCode::OK, "{}", put.json());
         let denied = app
-            .get("/api/v1/kernel/devtools/requests")
+            // Tham số query lạ: bị từ chối (403 trước khi xét tham số), và không vào nhật ký.
+            .get("/api/v1/kernel/devtools/requests?token=query-secret")
             .token("robot-token-xyz")
             .send()
             .await

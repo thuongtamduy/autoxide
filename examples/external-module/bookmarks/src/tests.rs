@@ -105,6 +105,8 @@ async fn rest_and_mcp_share_one_service() {
         let (status, problem) = create(&app, "ada", "https://www.rust-lang.org/", "Again").await;
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(problem["code"], "bookmarks.url_taken");
+        // `type` points at the module's own error page (`Manifest::error_docs`).
+        assert_eq!(problem["type"], format!("{}#bookmarks.url_taken", crate::ERROR_DOCS));
         assert_eq!(problem["detail"], "Bạn đã lưu liên kết `https://www.rust-lang.org/` rồi.");
         let again = json!({"url": "https://www.rust-lang.org/", "title": "Again"});
         let taken = ada.call_tool(tool("bookmarks.create_bookmark", again)).await.unwrap();

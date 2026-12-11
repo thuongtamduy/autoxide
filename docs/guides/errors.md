@@ -5,8 +5,8 @@ Vietnamese: [`errors.vi.md`](errors.vi.md). Examples use `curl` with `API` set t
 Every error is RFC 9457 Problem Details (`application/problem+json`):
 
 - `code` — stable, for programs: **branch on it**, never on the text. A module's codes start with its name (`auth.role_not_found`).
-- `type` — a stable URI built from `code`: the row of the code in the [error catalog](../error-codes.md) (`…/docs/error-codes.md#auth.role_not_found`), with the HTTP status, the message and what to do. Same code, same `type`, on every server; codes of a module from outside this repository have no row there.
-- `detail` — a sentence for people, in the language of `Accept-Language` (`en` by default, or `vi`).
+- `type` — a stable URI built from `code`: the row of the code in the [error catalog](../error-codes.md) (`…/docs/error-codes.md#auth.role_not_found`), with the HTTP status, the message and what to do. Same code, same `type`, on every server. A module from outside this repository that documents its own codes (`Manifest::error_docs`) points `type` at its page instead (`https://example.com/docs/errors#shop.cart_empty`); otherwise its codes have no row anywhere.
+- `title` — the standard phrase of the HTTP status (`Not Found`), and `detail` — a sentence for people; both in the language of `Accept-Language` (`en` by default, or `vi`).
 - `errors` — on `422`, one entry per invalid input field: `field` (e.g. `items[0].url`), `code`, `detail`. Every problem of the request is listed at once.
 - the `X-Request-Id` header — quote it when you report a problem.
 - `Retry-After` (header) — on `429` (too many requests) and `503` (the server is restarting), the seconds to wait.
@@ -43,6 +43,14 @@ A misspelt or unknown field in the body is refused with `422` (code `invalid_bod
 curl -sS "$API/api/v1/auth/login" \
   --json '{"email":"admin@example.com","pasword":"correct horse battery staple"}'
 # expect: 422
+```
+
+A misspelt or unknown query parameter is refused the same way, with `400` (code `unknown_query_parameter`; the `detail` names the unknown parameters and the ones the endpoint accepts, `errors[]` has one entry per unknown name), so a misspelt filter never returns the whole, unfiltered list. Public endpoints that follow another standard or receive calls from outside systems (OAuth, SCIM, inbound webhooks, provider callbacks) ignore extra parameters, as those standards require:
+
+<!-- example: unknown-query-parameter -->
+```bash
+curl -sS "$API/api/v1/auth/roles?limt=5" -H "Authorization: Bearer $TOKEN"
+# expect: 400
 ```
 
 A record that does not exist:
@@ -110,6 +118,7 @@ user (it is already in their language). Codes of a module start with its name (`
 | 413 | `payload_too_large` | The body or file is larger than the server accepts | Tell the user the limit; files go through [uploads](files.md), never in a request body |
 | 416 | `range_not_satisfiable`, `<module>.range_not_satisfiable` | The `Range` you asked for is outside the file; `Content-Range: bytes */<size>` gives its size | Ask again for a range inside the size, or without `Range` |
 | 422 | `validation_failed` | Invalid input; **every** invalid field is in `errors[]` | Show each `errors[].detail` next to its `errors[].field` |
+| 400 | `unknown_query_parameter` | A query parameter the endpoint does not take (misspelt filter) | A bug in the app: fix the name from `detail` |
 | 422 | `invalid_body` | Unknown or misspelt field, wrong JSON type | A bug in the app: fix the request |
 | 422 | `idempotency_key_reused` | The same key was sent with a different request | A bug in the app: one new key per user action |
 | 428 | `precondition_required` | The endpoint needs `If-Match` | Read the record, send its `ETag` in `If-Match` |

@@ -8237,11 +8237,12 @@ export type Problem = {
   reason?: string | null;
   /** The HTTP status code, repeated in the body. */
   status: number;
-  /** The standard phrase for the HTTP status, e.g. `Not Found`. */
+  /** The standard phrase for the HTTP status, e.g. `Not Found`, in the language of `Accept-Language`. */
   title: string;
   /**
    * Stable URI of the problem type, built from `code`: a link to the row of this code in the
-   * error catalog (HTTP status, message, what to do). Same code, same URI, on every server.
+   * error catalog (HTTP status, message, what to do), or to the error page of the module that owns the code
+   * when that module declares one. Same code, same URI, on every server.
    */
   type: string;
 };

@@ -184,13 +184,14 @@ impl<T: Serialize> IntoResponse for Created<T> {
 #[non_exhaustive]
 pub struct Problem {
     /// Stable URI of the problem type, built from `code`: a link to the row of this code in the
-    /// error catalog (HTTP status, message, what to do). Same code, same URI, on every server.
+    /// error catalog (HTTP status, message, what to do), or to the error page of the module that owns the code
+    /// when that module declares one. Same code, same URI, on every server.
     #[serde(rename = "type")]
     #[schema(
         example = "https://github.com/thuongtamduy/autoxide/blob/main/docs/error-codes.md#validation_failed"
     )]
     pub type_uri: String,
-    /// The standard phrase for the HTTP status, e.g. `Not Found`.
+    /// The standard phrase for the HTTP status, e.g. `Not Found`, in the language of `Accept-Language`.
     #[schema(example = "Unprocessable Entity")]
     pub title: String,
     /// The HTTP status code, repeated in the body.

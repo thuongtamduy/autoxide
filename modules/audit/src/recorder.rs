@@ -57,12 +57,18 @@ impl EventHandler for Recorder {
             chain_key_id: None,
         };
         // Khoá chuỗi lấy trước transaction: không gọi nhà cung cấp khoá khi đang giữ transaction ghi. Đầu chuỗi
-        // thường ký bằng chính khoá đang hoạt động; ký bằng khoá khác (vừa xoay khoá) thì đọc mọi khoá rồi chạy lại.
+        // thường ký bằng chính khoá đang hoạt động; ký bằng khoá khác (vừa xoay khoá) thì đọc mọi khoá rồi chạy lại —
+        // với khoá đang hoạt động lấy từ danh sách vừa đọc: bản nhớ đệm (`ACTIVE_TTL`) có thể là khoá vừa nghỉ, ký bằng
+        // nó sau mốc nghỉ là hỏng chuỗi.
         let keys = self.keys.for_tenant(&event.tenant);
         let key = chain::active_key(&keys).await?;
         let mut known: chain::ChainKeys = [(key.id(), key.clone())].into_iter().collect();
         if !self.append(event, row.clone(), &key, &known).await? {
             known = chain::keys_of(&keys).await?;
+            let key = chain::signing_key(&keys, &known).await?;
+            if !known.contains_key(&key.id()) {
+                known = chain::keys_of(&keys).await?;
+            }
             if !self.append(event, row.clone(), &key, &known).await? {
                 return Err(chain::head_refused(chain::HeadState::UnknownKey));
             }
@@ -126,6 +132,12 @@ impl Recorder {
                 chain::HeadState::UnknownKey => return Ok(false),
                 // Đầu chuỗi chưa ký hay ký sai: không nối, không ký lại (ký lại là "rửa" chuỗi đã bị sửa).
                 state => return Err(chain::head_refused(state)),
+            }
+            // Lượt xoay khoá chuỗi chưa xong: nối dòng mới thì bằng chứng chưa ký lại không còn được nhận — không nối
+            // (event được giao lại sau khi người vận hành chạy xong task xoay khoá).
+            if crate::forgotten::handover_pending(&transaction, tenant, &head, known).await? {
+                transaction.rollback().await?;
+                return Err(crate::forgotten::rotation_unfinished(tenant));
             }
             let linked = chain::link(key, tenant, &head, row);
             let (sequence, hash) = (

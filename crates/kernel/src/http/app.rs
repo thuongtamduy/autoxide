@@ -241,6 +241,16 @@ pub fn build(
                 crate::ops::approvals::gate(approvals.clone(), request, next)
             }));
         }
+        // Tham số query không khai trong OpenAPI: `400 unknown_query_parameter`. Chạy sau permission (người không
+        // có quyền không học được endpoint nhận tham số nào) nhưng TRƯỚC duyệt của agent: lệnh sai tham số không
+        // tạo yêu cầu duyệt, và không tiêu một lần duyệt đã có rồi mới bị từ chối.
+        let queries = query_gate::rules(name, routes.get_openapi());
+        if !queries.is_empty() {
+            let queries = Arc::new(queries);
+            routes = routes.layer(middleware::from_fn(move |request: Request, next: Next| {
+                query_gate::check(queries.clone(), request, next)
+            }));
+        }
         // Kiểm permission trước gói, duyệt của agent và mọi extractor của handler: người
         // không có quyền không học được endpoint cần gì, trường nào sai hay bản ghi nào tồn tại.
         let permissions =
@@ -252,7 +262,7 @@ pub fn build(
             }));
         }
         // Giới hạn request theo khách (tầng thứ ba), mọi module, đúng MỘT lớp và ở ngoài
-        // cùng (thêm sau cùng = chạy trước). Thứ tự: giới hạn → permission → duyệt của agent → gói → handler.
+        // cùng (thêm sau cùng = chạy trước). Thứ tự: giới hạn → permission → tham số query → duyệt của agent → gói → handler.
         // Request bị 429 không được lớp gói đếm vào hạn mức `kernel.api_requests`;
         // request bị lớp permission hay gói từ chối vẫn trừ ngân sách của khách — dò hàng loạt bằng request bị 403
         // cũng bị chặn.
