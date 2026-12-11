@@ -11,6 +11,8 @@ real code that CI builds and tests: copy the shape from there. The rules behind 
    [`modules/notes/src/migration/m0001_create_note.rs`](../../modules/notes/src/migration/m0001_create_note.rs).
 3. A field after a release is a NEW migration `m0002_…`, nullable or with a default:
    `plan.alter_table(Alter::table("<table>").add_column(schema::uuid_null("<column>")))`.
+   One operation per `Alter`; `Alter::modify_column` (type or nullability) is Postgres only: on SQLite the migration
+   fails with `kernel.migration_alter_unsupported` before any step runs, so rebuild the table there (`Plan::backend()`).
 4. Read and write through `tenant.db()` in the service, never in the handler.
 
 ## Add a list

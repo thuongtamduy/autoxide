@@ -18,6 +18,9 @@ pub(crate) struct PurposeSnapshot {
     pub name: String,
     /// Version of the notice in use.
     pub version: i32,
+    /// Lowest notice version a consent still counts for. When it rises, consents to older versions stopped counting:
+    /// stop processing for them until the person consents again.
+    pub consent_from_version: i32,
     pub active: bool,
 }
 
@@ -28,6 +31,7 @@ impl From<&Purpose> for PurposeSnapshot {
             key: purpose.key.clone(),
             name: purpose.name.clone(),
             version: purpose.version,
+            consent_from_version: purpose.consent_from_version,
             active: purpose.active,
         }
     }
@@ -158,7 +162,9 @@ pub(crate) fn all() -> Vec<EventInfo> {
     vec![
         EventInfo::of::<PurposeCreated>("A processing purpose was declared.").about_tenant(),
         EventInfo::of::<PurposeUpdated>(
-            "A processing purpose changed, or a new version of its notice was published.",
+            "A processing purpose changed, or a new version of its notice was published. Consents stop counting \
+             when `after.active` is `false` or `after.consent_from_version` rose above the version they were given to \
+             (a notice requiring consent again, or a key change).",
         )
         .about_tenant(),
         EventInfo::of::<ConsentRecorded>(

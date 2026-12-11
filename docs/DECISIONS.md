@@ -1146,6 +1146,16 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Nâng cao** (do AI rà 09/12/2026, theo Standard Webhooks, Svix, Stripe): xoay secret có thời gian chồng ≤ 72 giờ;
   tự tạm dừng khi hỏng liên tục `webhooks.pause_after_days` ngày (mặc định 5); gửi thử, gửi lại hàng loạt. Thân phản hồi
   không giữ khi bật `AUTOXIDE_WEBHOOKS_ALLOW_PRIVATE_NETWORKS`, để tránh SSRF có đọc.
+- **Cách ly tải theo endpoint** (`modules/webhooks/src/load.rs`). Mọi lần gửi chung hàng đợi `webhooks`; job queue đã
+  chia chỗ trống đều giữa các khách, nên chỉ cần chặn một endpoint giữ worker lâu: (1) giới hạn đồng thời mỗi endpoint
+  (`AUTOXIDE_WEBHOOKS_ENDPOINT_CONCURRENCY`, mặc định 2, nhỏ hơn `AUTOXIDE_JOBS_CONCURRENCY` mặc định 4) bằng bảng
+  chỗ gửi `webhooks_send_slot` (index unique `(endpoint, slot)`, chỗ hết hạn khi tiến trình chết) — đúng trên mọi tiến
+  trình, cả hai database; (2) backoff theo endpoint: từ 3 lần thử lỗi liên tiếp, endpoint chờ 5 giây gấp đôi tới 5
+  phút (`failures`, `retry_after`). Hết chỗ / đang chờ thì job trả `Deferred` (job queue hoãn, không tính lần thử,
+  không giữ worker); hoãn vì hết chỗ dài dần theo thời gian đã chờ (1 giây tới 2 phút) để hàng chờ dài không bị lấy ra
+  liên tục. Không dùng hàng đợi riêng mỗi endpoint hay `unique_key` (không giới hạn được số chạy cùng lúc). Giữ hợp
+  đồng: thứ tự không hứa, chữ ký và `webhook-id` không đổi, hoãn không kéo dài lần gửi mãi — sắp hoãn mà đã quá cửa
+  sổ thử (khoảng hai giờ + 15 phút, tính từ `retry_from`: tạo, gửi lại, mở lại) thì thành `failed` không gửi.
 - **Header tuỳ biến** lưu mã hoá như secret, API / event chỉ nêu tên. Đổi URL sang origin khác mà không khai lại thì
   header cũ bị bỏ, như trình duyệt bỏ `Authorization` khi chuyển origin.
 
@@ -1202,6 +1212,23 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   được, lưu sự đồng ý, bên kiểm soát chứng minh, không mặc định đồng ý, báo khi là dữ liệu nhạy cảm); Điều 28 (nội
   dung thông báo vi phạm, Mẫu số 08); Điều 29 (dữ liệu vị trí / sinh trắc học: báo chủ thể trong 72 giờ, công khai khi
   không gửi kịp, giữ hồ sơ tối thiểu 5 năm).
+- **Đồng ý chỉ tính khi còn hiệu lực.** `has_consent`, `effective` (REST / MCP) cùng một quy tắc (`consent::counts`):
+  câu trả lời gần nhất là đồng ý, mục đích bật, thông báo do chính khách đăng, phiên bản đã đồng ý ≥
+  `consent_from_version`. Thông báo mới mặc định đòi xin lại (`reconsent`); `false` chỉ cho sửa câu chữ, bị chặn khi
+  thêm loại dữ liệu, thêm dữ liệu nhạy cảm hay đổi bên kiểm soát. Đổi khoá mục đích cũng chấm dứt mọi đồng ý (module
+  khác hỏi theo khoá). Dữ liệu có trước (migration `m0002_notice_reconsent`): mọi bản sau bản 1 tính là đổi trọng yếu,
+  vì không biết bản nào chỉ sửa câu chữ — chặt hơn là an toàn. Tên, mô tả mục đích là nhãn; điều được đồng ý là chữ
+  thông báo (đổi mục đích thì đăng bản mới).
+  Căn cứ (do AI rà 11/12/2026; đã đọc bản Công báo số 971+972 ngày 24/7/2025 của Luật 91/2025/QH15, hiệu lực
+  01/01/2026; NĐ 356/2025 Điều 6 qua luatvietnam.vn, chưa có bản Công báo đọc được lúc rà): Luật 91/2025 Điều 9
+  khoản 2 (đồng ý chỉ có hiệu lực khi tự nguyện và biết rõ loại dữ liệu, mục đích; bên kiểm soát; quyền, nghĩa vụ của
+  chủ thể), khoản 4 điểm a, c (theo từng mục đích; hiệu lực tới khi chủ thể thay đổi hay theo luật), Điều 3 khoản 2
+  (xử lý đúng phạm vi, mục đích cụ thể); NĐ 356 Điều 6 khoản 1 (kiểm chứng được thời điểm và nội dung đồng ý), khoản 4.
+  Điều 39 khoản 1 (đồng ý theo NĐ 13/2023 trước 01/01/2026 không phải xin lại) chỉ cho đồng ý trước luật, không cho
+  thông báo đổi sau đó.
+  Giới hạn: không văn bản nào nêu riêng "xin lại đồng ý" — suy từ Điều 9 khoản 2. Nội dung chữ trọng yếu hay không do
+  khách tự đánh giá khi đặt `reconsent: false`; máy chỉ chặn phần thấy được. Khoá đã đổi ở bản 0.0.1 (trước migration)
+  không còn dấu vết: đồng ý cho bản thông báo đang dùng dưới khoá cũ vẫn tính.
 - **Thời hạn là dữ liệu có ngày hiệu lực** (`modules/privacy/rules/vn.json`). Chỗ văn bản vênh, luôn chọn hạn chặt hơn:
   "cung cấp" có bên thứ ba giữ 10 ngày (khoản 3 chỉ cho thêm hạn khi cần bên thứ ba CHỈNH SỬA; khoản 4 nêu 30 ngày cho
   "cung cấp, xóa, hạn chế" qua bên thứ ba); "hạn chế" có bên thứ ba 20 ngày theo khoản 2 (thay vì 30 của khoản 4); "xem"

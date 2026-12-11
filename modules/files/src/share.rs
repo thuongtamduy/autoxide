@@ -252,8 +252,11 @@ impl FileService {
         if head || prepared.wanted == crate::range::Wanted::Unsatisfiable {
             return Ok(SharedDownload { download: Some(prepared), ranges });
         }
-        self.count_download(tenant, &link, at).await?;
+        // Mở nội dung trước, tính lượt sau: mở lỗi (nội dung mất, nơi lưu hỏng) thì không mất lượt. Mở xong mà hết
+        // lượt (request khác vừa dùng lượt cuối) thì bỏ luồng vừa mở; lệnh cập nhật có điều kiện `downloads < max`
+        // vẫn là chỗ duy nhất quyết định lượt, nên giới hạn đúng dưới tải đồng thời.
         let download = self.open(tenant, prepared).await?;
+        self.count_download(tenant, &link, at).await?;
         Ok(SharedDownload { download: Some(download), ranges })
     }
 

@@ -1114,18 +1114,28 @@ class ConsentRequest(TypedDict):
 
 
 class ConsentStateResponse(TypedDict):
-    """Whether a person consents to a purpose now."""
+    """A person's latest answer to a purpose, and whether it counts now."""
 
     #: Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`.
     channel: str
 
-    #: `true`: consents; `false`: refused or withdrew.
+    #: The consent counts now, the same answer other modules get before processing data: the latest answer is a
+    #: consent, given to version `consent_from_version` of the purpose or later, the purpose is on, and its notice in
+    #: use was published by this tenant (not `inherited`).
+    effective: bool
+
+    #: The latest answer: `true` consented, `false` refused or withdrew.
     granted: bool
 
     #: The notice version of the latest answer.
     notice_version: int
 
     purpose_id: str
+
+    #: The latest answer is a consent that no longer counts while the purpose is on: ask again with the notice in
+    #: use (if the purpose is `inherited` or `consent_from_version` is above its notice version, publish a new notice
+    #: version first).
+    reconsent_required: bool
 
     updated_at: str
 
@@ -1654,7 +1664,7 @@ class Data_ConnectionTest(TypedDict):
 class Data_ConsentStateResponse(TypedDict):
     """Envelope of a single result."""
 
-    #: Whether a person consents to a purpose now.
+    #: A person's latest answer to a purpose, and whether it counts now.
     data: ConsentStateResponse
 
 
@@ -4153,6 +4163,13 @@ class NoticeRequest(TypedDict):
 
     data_kinds: NotRequired[list[str]]
 
+    #: `true` (default): the change matters to what the person agreed to (data, purpose, controller, rights), so
+    #: consents to earlier versions stop counting and must be asked again. `false`: a wording fix only; earlier
+    #: consents keep counting, unless the key changed after the previous version (then the stored `reconsent` is
+    #: `true`). Must be `true` when the version adds data kinds, adds sensitive data, or the notice in use came from a
+    #: merged tenant.
+    reconsent: NotRequired[bool | None]
+
     sensitive: NotRequired[bool]
 
     #: 1 to 20000 characters.
@@ -4170,6 +4187,10 @@ class NoticeResponse(TypedDict):
     id: str
 
     purpose_id: str
+
+    #: This version changed what the person must know (data, purpose, controller or rights): consents to earlier
+    #: versions stopped counting and must be asked again. `false` for version 1 and for wording fixes.
+    reconsent: bool
 
     #: Sensitive personal data is processed; the person must be told.
     sensitive: bool
@@ -5756,6 +5777,10 @@ class PurposeResponse(TypedDict):
 
     #: `false`: takes no new consent (withdrawing still works).
     active: bool
+
+    #: Lowest notice version a consent still counts for; consents to older versions must be asked again. Above
+    #: `notice.version` after a key change: publish a new notice version before asking for consent.
+    consent_from_version: int
 
     created_at: str
 
@@ -7772,16 +7797,19 @@ class UpdatePurposeRequest(TypedDict):
     `POST /api/v1/privacy/purposes/{id}/notices`.
     """
 
-    #: `false`: take no new consent.
+    #: `false`: take no new consent, and existing consents stop counting until it is `true` again.
     active: NotRequired[bool | None]
 
+    #: A label, like `name`.
     description: NotRequired[str | None]
 
     #: A new key, 1 to 100 lowercase letters, digits, `_` or `.`: to resolve two purposes with the same key before
     #: merging tenants (change it at the tenant being merged). Only for a purpose turned off (or turned off in the same
-    #: request). Modules that ask by the old key get `privacy.purpose_not_found` afterwards.
+    #: request). Modules that ask by the old key get `privacy.purpose_not_found` afterwards. Every consent stops
+    #: counting: publish a new notice version, then ask again.
     key: NotRequired[str | None]
 
+    #: A label. What a consent covers is the notice text: to change the purpose itself, publish a new notice version.
     name: NotRequired[str | None]
 
 

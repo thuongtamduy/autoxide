@@ -1,9 +1,11 @@
-//! Migrations of module `privacy`: one, `m0001_create_privacy`, which creates every table in its current shape.
+//! Migrations of module `privacy`: `m0001_create_privacy` creates the tables; `m0002_notice_reconsent` lets a notice
+//! version require consent again.
 
 mod m0001_create_privacy;
+mod m0002_notice_reconsent;
 
 use autoxide_kernel::migration::Migration;
 
 pub(crate) fn all() -> Vec<Box<dyn Migration>> {
-    vec![Box::new(m0001_create_privacy::Migration)]
+    vec![Box::new(m0001_create_privacy::Migration), Box::new(m0002_notice_reconsent::Migration)]
 }

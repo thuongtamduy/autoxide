@@ -302,6 +302,7 @@ async fn gui_thu_va_gui_lai_hang_loat() {
                 created_at: Timestamp::now(),
                 last_attempt_at: None,
                 delivered_at: None,
+                retry_from: None,
             };
             transaction.insert(row).exec().await.unwrap();
         }
@@ -476,6 +477,7 @@ async fn gui_lai_hang_loat_dong_thoi_khong_trung() {
                 created_at: Timestamp::now(),
                 last_attempt_at: None,
                 delivered_at: None,
+                retry_from: None,
             };
             transaction.insert(row).exec().await.unwrap();
         }

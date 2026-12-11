@@ -281,6 +281,9 @@ impl Module for FilesModule {
 }
 
 #[cfg(test)]
+mod list_tests;
+
+#[cfg(test)]
 mod tests;
 
 #[cfg(test)]

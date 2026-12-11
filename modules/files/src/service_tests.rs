@@ -41,8 +41,10 @@ async fn tai_len_xem_tai_xuong_va_xoa() {
         // SHA-256 của "hello".
         assert_eq!(file.sha256, "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824");
         assert_eq!(files.get(&tenant, &ada, file.id).await.unwrap(), file);
-        let page =
-            files.list(&tenant, &ada, &PageRequest::first(10, Default::default())).await.unwrap();
+        let page = files
+            .list(&tenant, &ada, None, &PageRequest::first(10, Default::default()))
+            .await
+            .unwrap();
         assert_eq!(page.data, vec![file.clone()]);
         let download = files
             .download(&tenant, &ada, file.id, None, &crate::range::RangeRequest::default(), |_| {
@@ -86,7 +88,7 @@ async fn tai_len_xem_tai_xuong_va_xoa() {
         );
         assert!(files.storage.get(&file.storage_key()).await.unwrap().is_some());
         let first = PageRequest::first(10, Default::default());
-        assert!(files.list(&tenant, &ada, &first).await.unwrap().data.is_empty());
+        assert!(files.list(&tenant, &ada, None, &first).await.unwrap().data.is_empty());
         let trash = files.list_trash(&tenant, &ada, &first).await.unwrap();
         assert_eq!(trash.data.iter().map(|file| file.id).collect::<Vec<_>>(), [file.id]);
         // Người khác không thấy, không khôi phục, không xoá vĩnh viễn được file trong thùng rác của ada.
@@ -192,7 +194,8 @@ async fn chi_chu_file_va_nguoi_quan_ly_thay_file() {
             files.delete(&tenant, &bob, file.id).await.unwrap_err().code(),
             "files.file_not_found"
         );
-        let empty = files.list(&tenant, &bob, &PageRequest::first(10, Default::default())).await;
+        let empty =
+            files.list(&tenant, &bob, None, &PageRequest::first(10, Default::default())).await;
         assert!(empty.unwrap().data.is_empty());
         // Mất permission: kể cả file của mình cũng không.
         let denied = files.get(&tenant, &nobody, file.id).await.unwrap_err();
@@ -249,7 +252,8 @@ async fn gioi_han_kich_thuoc_loai_va_ten() {
         assert_eq!((exact.size, exact.content_type.as_str()), (4, "image/x-custom"));
 
         // Chỉ file hợp lệ có dòng trong database.
-        let page = files.list(&tenant, &ada, &PageRequest::first(10, Default::default())).await;
+        let page =
+            files.list(&tenant, &ada, None, &PageRequest::first(10, Default::default())).await;
         assert_eq!(page.unwrap().data.len(), 1);
         assert_eq!(events(&database).await, ["files.file_uploaded"]);
     })
