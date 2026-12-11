@@ -7,12 +7,16 @@
 //! - **Yêu cầu của chủ thể dữ liệu:** xem, cung cấp, sửa, xoá, hạn chế, phản đối, rút đồng ý, biện pháp bảo vệ — hạn
 //!   theo luật (dữ liệu có ngày hiệu lực, `rules/vn.json`), một lần gia hạn, người xử lý, nhắc khi sắp quá hạn.
 //! - **Sổ sự cố lộ lọt:** mức độ, hạn báo cơ quan chuyên trách / chủ thể, đã báo lúc nào.
+//! - **Hồ sơ theo luật:** sổ hoạt động xử lý, hồ sơ đánh giá tác động xử lý, hồ sơ đánh giá tác động chuyển dữ liệu ra
+//!   nước ngoài — nội dung bắt buộc là dữ liệu có ngày hiệu lực (`rules/vn.json`), có phiên bản, trạng thái nháp / đã
+//!   lập / đã nộp, xuất JSON; điền sẵn từ dữ liệu core (mục đích, sổ bên xử lý, hạn lưu).
 //!
 //! Không phụ thuộc module nào: xoá tài khoản nghe qua event `auth.user_deleted` của kernel.
 
 pub mod api;
 mod breaches;
 mod consent;
+mod dossiers;
 mod entity;
 mod events;
 mod http;
@@ -48,7 +52,8 @@ impl Module for PrivacyModule {
         Manifest::new(
             "privacy",
             "Personal data compliance: processing purposes and consent records, data subject requests with legal \
-             deadlines, and a register of personal data breaches.",
+             deadlines, a register of personal data breaches, and the processing register and impact assessment \
+             dossiers the law asks for.",
         )
         .migrations(migration::all)
         .records([
@@ -58,6 +63,7 @@ impl Module for PrivacyModule {
             autoxide_kernel::db::RecordInfo::of::<entity::ConsentState>(),
             autoxide_kernel::db::RecordInfo::of::<entity::Request>(),
             autoxide_kernel::db::RecordInfo::of::<entity::Breach>(),
+            autoxide_kernel::db::RecordInfo::of::<entity::Dossier>(),
         ])
         .permissions(permissions::all())
         .events(events::all())
@@ -68,7 +74,8 @@ impl Module for PrivacyModule {
         // 356/2025 Điều 29 khoản 1 điểm c): giữ cả khi khách bị xoá hẳn.
         .retained_tables(["privacy_breach"])
         // Tách / gộp khách (bảng của module không theo nút tổ chức — dữ liệu này của cả khách, tức bên kiểm soát):
-        // - `privacy_purpose`, `privacy_notice`, `privacy_consent`, `privacy_request`, `privacy_breach`: tách thì Ở LẠI
+        // - `privacy_purpose`, `privacy_notice`, `privacy_consent`, `privacy_request`, `privacy_breach`, `privacy_dossier`:
+        //   tách thì Ở LẠI
         //   khách nguồn, gộp thì CHUYỂN sang khách nhận, không bao giờ bị bỏ. Mục đích và thông báo KHÔNG chép sang khách
         //   mới: nội dung thông báo nêu tên bên kiểm soát cũ, và đồng ý chỉ có hiệu lực với bên kiểm soát người đó biết
         //   rõ (Luật 91/2025 Điều 9 khoản 2 điểm b) — khách mới tự khai mục đích, tự xin đồng ý. Nhờ vậy hai bên không
@@ -85,6 +92,7 @@ impl Module for PrivacyModule {
                     "privacy_consent",
                     "privacy_request",
                     "privacy_breach",
+                    "privacy_dossier",
                 ])
                 .ephemeral(&["privacy_consent_state"]),
         )
@@ -109,7 +117,12 @@ impl Module for PrivacyModule {
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
         let rules = rules::Rules::vietnam()?;
-        let service = Arc::new(PrivacyService::new(context.kernel()?, rules, context.kernel()?));
+        let parts = service::KernelParts {
+            export: context.kernel()?,
+            processors: context.kernel()?,
+            retention: context.kernel()?,
+        };
+        let service = Arc::new(PrivacyService::new(context.kernel()?, rules, parts));
         context.job(autoxide_kernel::job::JobRegistration::new(
             reminders::REMIND,
             Arc::new(reminders::Reminders { service: service.clone(), tenants: context.kernel()? }),
