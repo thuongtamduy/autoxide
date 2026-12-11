@@ -54,11 +54,15 @@ impl OrgService {
             // Chỗ của lần bỏ lưu trữ này là của riêng nó: lệnh thua (vd hai lệnh bỏ lưu trữ cùng lúc) chỉ trả chỗ của
             // chính mình, không đụng chỗ của bên thắng.
             (_, Some(held)) => {
-                after_write(self.settle_revival(tenant, held, changed.as_ref().ok()).await);
+                after_write(
+                    tenant,
+                    id,
+                    self.settle_revival(tenant, held, changed.as_ref().ok()).await,
+                );
             }
             // Lưu trữ: trả đúng chỗ mà dòng nút (đọc trong transaction đã khoá) nói là đang tính.
             (Ok(row), None) if row.status == UnitStatus::Archived.as_str() => {
-                after_write(self.release_counted(tenant, row).await);
+                after_write(tenant, id, self.release_counted(tenant, row).await);
             }
             _ => {}
         }

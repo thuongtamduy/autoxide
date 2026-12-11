@@ -76,9 +76,11 @@ fn settled(result: Result<(), Error>, reference: &str) -> Result<(), Error> {
 /// Kết quả xác nhận / trả chỗ SAU lệnh ghi: chỉ ghi log. Lệnh đã commit thì báo lỗi sẽ nói "hỏng" cho thay đổi đã
 /// ghi; lệnh hỏng thì lỗi trả chỗ không được che lỗi nghiệp vụ của nó. Chỗ lệch (giữ thừa, chưa xác nhận) do job đối
 /// soát của gói sửa; chỗ chưa xác nhận tự hết hạn.
-pub(super) fn after_write(result: Result<(), Error>) {
+pub(super) fn after_write(tenant: &TenantContext, unit: Uuid, result: Result<(), Error>) {
     if let Err(error) = result {
         tracing::warn!(
+            tenant_id = %tenant.id(),
+            unit_id = %unit,
             code = error.code(),
             "organization unit limit hold not settled; reconcile fixes it"
         );

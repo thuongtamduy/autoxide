@@ -252,16 +252,13 @@ impl OrgService {
         let reference = quota::slot_reference(id.as_uuid(), None);
         let unit_type = input.unit_type.clone();
         self.hold(tenant, &unit_type, &reference).await?;
-        match self.insert_unit(tenant, principal, input, id).await {
-            Ok(row) => {
-                self.keep(tenant, &unit_type, &reference).await?;
-                Ok(row)
-            }
-            Err(error) => {
-                self.give_back(tenant, &unit_type, &reference).await?;
-                Err(error)
-            }
-        }
+        let created = self.insert_unit(tenant, principal, input, id).await;
+        let settled = match &created {
+            Ok(_) => self.keep(tenant, &unit_type, &reference).await,
+            Err(_) => self.give_back(tenant, &unit_type, &reference).await,
+        };
+        quota::after_write(tenant, id.as_uuid(), settled);
+        created
     }
 
     async fn insert_unit(
@@ -357,7 +354,7 @@ impl OrgService {
             self.write_update(tenant, principal, id, checked, expected, held.as_ref()).await;
         if let Some(held) = &held {
             let change = written.as_ref().ok().map(|(before, after)| (before, after));
-            quota::after_write(self.settle_retype(tenant, held, change).await);
+            quota::after_write(tenant, id, self.settle_retype(tenant, held, change).await);
         }
         written.map(|(_, after)| after)
     }
