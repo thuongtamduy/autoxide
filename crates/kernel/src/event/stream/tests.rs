@@ -1,5 +1,5 @@
-//! Đọc event theo lô (không giữ cả đợt trong bộ nhớ) và luật người nhận của event `to_recipient`, trên database thật
-//! (SQLite và Postgres).
+// Đọc event theo lô (không giữ cả đợt trong bộ nhớ) và luật người nhận của event `to_recipient`, trên database thật
+// (SQLite và Postgres).
 
 use super::read::Window;
 use super::*;
@@ -26,9 +26,10 @@ fn quen_id_cu_nhat_khi_vuot_tran() {
     assert_eq!(set.into_iter().collect::<Vec<_>>(), ids[2..]);
 }
 
-const READ: Permission = Permission::new("alpha.read", "Read.");
+// Mô tả dùng lại câu đã có bản dịch (`xtask check` đòi bản dịch cho mọi câu, kể cả ở file test riêng).
+const READ: Permission = Permission::new("alpha.read", "Read notes.");
 
-/// Bảng event của một module test.
+// Bảng event của một module test.
 struct EventsTable(&'static str);
 
 impl Migration for EventsTable {
@@ -43,7 +44,7 @@ impl Migration for EventsTable {
     fn down(&self, _plan: &mut Plan) {}
 }
 
-/// Database có bảng event của `alpha` và `beta`, cùng hub cho các event của chúng.
+// Database có bảng event của `alpha` và `beta`, cùng hub cho các event của chúng.
 async fn setup(test: &TestDatabase) -> (TenantContext, StreamHub) {
     let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
     let mut reader = ConfigReader::new(&source);
@@ -57,20 +58,20 @@ async fn setup(test: &TestDatabase) -> (TenantContext, StreamHub) {
         (
             "alpha",
             vec![
-                super::super::EventInfo::new("alpha.created", "Created.").streamable(READ),
-                super::super::EventInfo::new("alpha.for_you", "For one person.").to_recipient(),
+                super::super::EventInfo::new("alpha.created", "No action.").streamable(READ),
+                super::super::EventInfo::new("alpha.for_you", "No action.").to_recipient(),
             ],
         ),
-        ("beta", vec![super::super::EventInfo::new("beta.created", "Created.").streamable(READ)]),
+        ("beta", vec![super::super::EventInfo::new("beta.created", "No action.").streamable(READ)]),
     ])
     .unwrap();
     (TenantContext::default_on(database), StreamHub::new(StreamConfig::default(), &catalog))
 }
 
-/// Một dòng event để chèn thẳng: (module, id, tên, cột người nhận, payload).
+// Một dòng event để chèn thẳng: (module, id, tên, cột người nhận, payload).
 type Row = (&'static str, Uuid, &'static str, Option<Uuid>, serde_json::Value);
 
-/// Chèn các dòng (theo lô nhiều dòng một câu) vào bảng event của module mỗi dòng.
+// Chèn các dòng (theo lô nhiều dòng một câu) vào bảng event của module mỗi dòng.
 async fn insert(tenant: &TenantContext, rows: Vec<Row>) {
     let now = Timestamp::now();
     for module in ["alpha", "beta"] {
@@ -106,7 +107,7 @@ async fn insert(tenant: &TenantContext, rows: Vec<Row>) {
     }
 }
 
-/// `count` event, xen kẽ hai bảng (cứ ba event thì một của `beta`), ID tăng dần.
+// `count` event, xen kẽ hai bảng (cứ ba event thì một của `beta`), ID tăng dần.
 fn burst(count: usize) -> Vec<Row> {
     (0..count)
         .map(|index| {
@@ -155,7 +156,7 @@ async fn doc_theo_lo_du_va_dung_thu_tu() {
     .unwrap();
 }
 
-/// Số event phát ra (kể cả phần bộ nhận đã bị vượt: `Lagged(n)`), rồi xả bộ nhận.
+// Số event phát ra (kể cả phần bộ nhận đã bị vượt: `Lagged(n)`), rồi xả bộ nhận.
 fn drain(receiver: &mut broadcast::Receiver<Arc<StreamedEvent>>) -> (usize, Vec<Uuid>) {
     let mut count = 0;
     let mut ids = Vec::new();
