@@ -153,6 +153,11 @@ fn aad(tenant: TenantId, purpose: &str, row: &str) -> Vec<u8> {
     format!("{purpose}\0{tenant}\0{row}").into_bytes()
 }
 
+/// The start of every value sealed with `key` (`sealed:v1:<key_id>:`): finds what still needs that key.
+pub(crate) fn marker(key: &[u8; 32]) -> String {
+    format!("{PREFIX}{}:", key_id(key))
+}
+
 /// The first 8 hex characters of the key's SHA-256.
 fn key_id(key: &[u8]) -> String {
     Sha256::digest(key).iter().take(4).map(|byte| format!("{byte:02x}")).collect()

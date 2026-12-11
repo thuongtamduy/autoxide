@@ -2,10 +2,15 @@
 //! — sau khi xoay `AUTOXIDE_SECRET_KEY` (khoá cũ ở `AUTOXIDE_SECRET_KEY_PREVIOUS`), hay để mã hoá
 //! secret chữ thường còn sót của bản cũ. Chạy mọi task `<module>.reseal_secrets` module khai
 //! (`StartContext::task`), theo thứ tự đăng ký; chạy lại được.
+//!
+//! Khi đã đặt `AUTOXIDE_SECRET_KEY`, lệnh này và `autoxide keys rotate-kek` kết thúc bằng việc gỡ khoá gốc chương
+//! trình từng tự sinh trong database ([`retire_stored_key`]) — chỉ khi không còn giá trị nào cần nó; còn thì báo chỗ.
 
 use std::process::ExitCode;
 
+use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::unstable::module::Modules;
+use autoxide_kernel::unstable::security::DataKeys;
 
 use super::{EXIT_FAILURE, report_failure, report_invalid_configuration, run_with_observability};
 use crate::runtime::{self, Migrations};
@@ -25,7 +30,9 @@ enum Action {
     /// Encrypt every stored secret again with the current AUTOXIDE_SECRET_KEY.
     ///
     /// Run it after setting a new AUTOXIDE_SECRET_KEY (with the old one in
-    /// AUTOXIDE_SECRET_KEY_PREVIOUS); then remove the old key. Safe to run again.
+    /// AUTOXIDE_SECRET_KEY_PREVIOUS); then remove the old key. With AUTOXIDE_SECRET_KEY set, it
+    /// then removes the key generated earlier in the database once nothing needs it. Safe to run
+    /// again.
     Reseal,
 }
 
@@ -38,7 +45,13 @@ pub fn run(arguments: &Arguments) -> ExitCode {
     let config = settings.config.clone();
     let outcome = run_with_observability(&config, async move {
         let runtime = runtime::start(settings, Migrations::RequireApplied).await?;
-        let outcome = reseal(&runtime.modules).await;
+        let outcome = match reseal(&runtime.modules).await {
+            Ok(report) => retire_stored_key(&runtime.modules).await.map(|note| match note {
+                Some(note) => format!("{report}\n{note}"),
+                None => report,
+            }),
+            Err(error) => Err(error),
+        };
         runtime.close_after(Ok(outcome)).await
     });
     match outcome {
@@ -71,6 +84,29 @@ async fn reseal(modules: &Modules) -> Result<String, String> {
         return Ok("No module keeps encrypted secrets yet; nothing to do.".to_owned());
     }
     Ok(lines.join("\n"))
+}
+
+/// Gỡ khoá gốc tự sinh còn lưu trong database, khi đã đặt `AUTOXIDE_SECRET_KEY`: câu báo cho người vận hành
+/// (`None`: không có khoá nào để gỡ). Còn giá trị cần khoá đó thì báo chỗ, không lỗi — lệnh gọi (mã hoá lại) vẫn
+/// thành công; `autoxide doctor` tiếp tục cảnh báo tới khi gỡ được.
+pub(super) async fn retire_stored_key(modules: &Modules) -> Result<Option<String>, String> {
+    let Some(key) = modules.api::<SecretKey>() else { return Ok(None) };
+    if !key.is_configured() {
+        return Ok(None);
+    }
+    let registry = modules.tenancy().ok_or("the kernel did not start its tenant registry")?;
+    let keys = modules.api::<DataKeys>();
+    let store = keys.as_ref().and_then(|keys| keys.store());
+    match key.retire_stored_key(&registry, store).await {
+        Ok(true) => Ok(Some(
+            "Removed the key generated earlier from the database: AUTOXIDE_SECRET_KEY is now the only root \
+             key. Restart every server; database backups made before now still hold the old key."
+                .to_owned(),
+        )),
+        Ok(false) => Ok(None),
+        Err(error) if error.code() == "kernel.stored_root_key_in_use" => Ok(Some(error.message())),
+        Err(error) => Err(error.message()),
+    }
 }
 
 #[cfg(test)]

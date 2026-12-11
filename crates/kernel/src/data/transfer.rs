@@ -99,6 +99,13 @@ pub(crate) struct Column {
     kind: Kind,
 }
 
+impl Column {
+    /// Whether the column holds text (where sealed values and wrapped keys are stored).
+    pub(crate) fn is_text(&self) -> bool {
+        self.kind == Kind::Text
+    }
+}
+
 /// Copies every table of `modules` (except the migration history tables) from `source` to `target`.
 /// DELETES the data currently in those tables at the target (data seeded by migrations) before
 /// copying, in the same transaction: call it only with a new database.

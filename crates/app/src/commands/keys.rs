@@ -4,7 +4,8 @@
 //!   khách. Không bao giờ thay khoá đã ghi nhận; chạy lại được.
 //! - `status`: mỗi khách một dòng — trạng thái khoá và số khoá dữ liệu.
 //! - `rotate-kek`: sau khi đổi `AUTOXIDE_SECRET_KEY` (khoá cũ ở `AUTOXIDE_SECRET_KEY_PREVIOUS`), bọc lại mọi khoá
-//!   của khách và mọi khoá dữ liệu bọc bằng khoá của bản cài; không đổi khoá nào, không đổi dữ liệu.
+//!   của khách và mọi khoá dữ liệu bọc bằng khoá của bản cài; không đổi khoá nào, không đổi dữ liệu. Xong thì gỡ
+//!   khoá gốc tự sinh còn lưu trong database nếu không còn gì cần nó (như `autoxide secrets reseal`).
 
 use std::process::ExitCode;
 
@@ -34,7 +35,8 @@ enum Action {
     ///
     /// Run it after setting a new AUTOXIDE_SECRET_KEY (with the old one in
     /// AUTOXIDE_SECRET_KEY_PREVIOUS); then remove the old key. Back up the key store again
-    /// afterwards. Safe to run again.
+    /// afterwards. Then removes the key generated earlier in the database once nothing needs it.
+    /// Safe to run again.
     RotateKek,
 }
 
@@ -119,6 +121,9 @@ async fn act(modules: &Modules, action: Action) -> Result<String, String> {
             for (_, name, database) in databases {
                 let rows = keys.rewrap(&database).await.map_err(|error| error.message())?;
                 lines.push(format!("placement {name}: {rows} data key(s) wrapped again"));
+            }
+            if let Some(note) = super::secrets::retire_stored_key(modules).await? {
+                lines.push(note);
             }
         }
     }

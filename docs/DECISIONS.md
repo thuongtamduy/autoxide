@@ -793,8 +793,20 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   báo. Module chỉ dùng `derive(purpose)`; tên module `kernel`, `antispam` dành riêng.
   Vì: khoá nằm trong database thì đi theo mọi backup.
 - **Secret lưu database** mã hoá AES-256-GCM qua `ring` (`Sealer`); xoay bằng `AUTOXIDE_SECRET_KEY_PREVIOUS` + `autoxide
-  secrets reseal`.
-  Giới hạn: đổi khoá gốc làm token form, link tải bản xuất mất hiệu lực sớm; dấu IP, bộ đếm throttle bắt đầu lại.
+  secrets reseal`. Khoá gốc cũ (`_PREVIOUS`, khoá tự sinh còn trong database khi đã đặt biến môi trường) vẫn mở
+  (`Sealer`, KEK) và vẫn kiểm (`SecretKey::verification_keys[_for]`: token form, định danh webhook nhà cung cấp) tới
+  khi bị bỏ; ký luôn bằng khoá hiện tại. Danh sách khoá cũ đọc một lần mỗi tiến trình (đường nóng không thêm truy vấn).
+  Giới hạn: đổi khoá gốc làm link tải bản xuất mất hiệu lực sớm; dấu IP, bộ đếm throttle bắt đầu lại.
+- **Gỡ khoá gốc tự sinh khỏi database** sau khi đặt `AUTOXIDE_SECRET_KEY`: cuối `autoxide secrets reseal` và `autoxide
+  keys rotate-kek` (không lệnh riêng), qua `SecretKey::retire_stored_key`. Chỉ xoá khi kiểm được không còn gì cần nó:
+  quét mọi cột chữ của mọi database (điều khiển + mọi placement có URL riêng, cả giá trị lồng JSON) tìm
+  `sealed:v1:<id>:` / `kek:v1:<id>:` của khoá dẫn xuất từ khoá cũ, và mọi file trong kho khoá; còn thì
+  `kernel.stored_root_key_in_use` nêu bảng.cột / file và số lượng, lệnh vẫn thành công. Xoá thì ghi dấu
+  `signing_key_retired` trước, xoá đúng giá trị vừa kiểm sau; có dấu mà thiếu biến môi trường thì không sinh khoá mới
+  (`kernel.secret_key_required`). `doctor` cảnh báo khi khoá vẫn còn.
+  Vì: khoá nằm trong database thì đi theo mọi backup và bản sao; kiểm theo dấu `key_id` không cần module khai gì
+  (module ngoài repo cũng được tính). Quét toàn bộ chỉ chạy ở lệnh vận hành. Máy chủ chưa đặt biến môi trường mà vẫn
+  chạy cùng lúc có thể mã hoá bằng khoá cũ đang giữ trong bộ nhớ — vì vậy yêu cầu đặt trên mọi máy chủ trước.
 - **Cây khoá dữ liệu lưu trữ** (`unstable::security`): KEK từ khoá gốc → tenant key ngoài database (`KeyProvider`,
   mặc định file trong `AUTOXIDE_KEY_STORE`, không bao giờ đè) → khoá dữ liệu `kernel_data_keys`. Kho thiếu / khác khoá
   → `db.tenant_key_missing`, không sinh lại; không tạo lười (provision khách hay `autoxide keys init`). Kho có bit quyền

@@ -32,6 +32,11 @@ const KEK_FORMAT: &str = "kek:v1";
 /// Format of values wrapped with a tenant key.
 const TENANT_FORMAT: &str = "tk:v1";
 
+/// The start of every value wrapped with the KEK `kek` (`kek:v1:<key_id>:`): finds what still needs that key.
+pub(crate) fn kek_marker(kek: &[u8; 32]) -> String {
+    format!("{KEK_FORMAT}:{}:", super::aead::key_id(kek))
+}
+
 /// Unwrapped tenant key, shared between callers; zeroed when the last copy is dropped.
 type TenantKey = Arc<Zeroizing<[u8; 32]>>;
 

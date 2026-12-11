@@ -429,3 +429,33 @@ async fn de_altcha() {
     .await
     .unwrap();
 }
+
+/// Token form phát ngay trước khi xoay khoá gốc vẫn gửi được khi khoá cũ còn trong
+/// `AUTOXIDE_SECRET_KEY_PREVIOUS`; bỏ khoá cũ thì là token sai.
+#[tokio::test]
+async fn token_ky_bang_khoa_cu_van_nhan_khi_xoay() {
+    const OLD: &str = "Zr4Kx9Wq2Lm7Pt5Vb8Nc3Hd6Gf1Js0Ya4Ue7Io2";
+    const NEW: &str = "q8Vt0m3nYc2Lw9Rk5Jx1Hb7Df4Gs6Pa0Ze2Ui8Oy";
+    TestDatabase::run(async |test| {
+        let (database, _modules) = setup(test).await;
+        let tenant = TenantContext::default_on(database.clone());
+        let visitor = client("203.0.113.9");
+        let limits = Limits::default();
+        let guard = |key: SecretKey| SpamGuard::new(key, quick());
+        let before = guard(SecretKey::new(database.clone(), Some(OLD.into())));
+        let token = before.issue(&tenant, "demo:contact").await.unwrap().token;
+
+        let only_new = guard(SecretKey::new(database.clone(), Some(NEW.into())));
+        let refused = only_new.check(&tenant, &submission(&visitor, Some(&token)), &limits).await;
+        assert_eq!(refused.unwrap_err().code(), "antispam.token_invalid");
+
+        let rotated = guard(
+            SecretKey::new(database.clone(), Some(NEW.into())).with_previous(vec![OLD.into()]),
+        );
+        let checked =
+            rotated.check(&tenant, &submission(&visitor, Some(&token)), &limits).await.unwrap();
+        assert_eq!(checked.verdict, Verdict::Accept);
+    })
+    .await
+    .unwrap();
+}

@@ -15,6 +15,13 @@
 //!   with a [`Sealer`] ([`SecretKey::sealer`]). Key rotation: put the new key in
 //!   `AUTOXIDE_SECRET_KEY`, the old key in `AUTOXIDE_SECRET_KEY_PREVIOUS`, run `autoxide secrets reseal`,
 //!   then drop the old key.
+//! - Old master keys (`AUTOXIDE_SECRET_KEY_PREVIOUS`, and the key the kernel generated earlier in the database
+//!   once `AUTOXIDE_SECRET_KEY` is set) keep opening what they sealed and verifying what they signed
+//!   ([`SecretKey::verification_keys`]) until the data is encrypted again.
+//! - Once `AUTOXIDE_SECRET_KEY` is set, `autoxide secrets reseal` and `autoxide keys rotate-kek` end by removing
+//!   the generated key from the database when no stored value needs it any more
+//!   ([`SecretKey::retire_stored_key`]); a later start without `AUTOXIDE_SECRET_KEY` then fails instead of
+//!   generating a new key.
 //!
 //! A module gets the key at startup: `let key = context.require::<SecretKey>()?;`.
 
@@ -41,6 +48,12 @@ const MIN_LENGTH: usize = 32;
 /// Name of the row that holds the master key in `kernel_secrets`.
 const SIGNING_KEY: &str = "signing_key";
 
+/// Name of the row that records that the generated master key was removed (`retire_stored_key`): without
+/// `AUTOXIDE_SECRET_KEY` the kernel then refuses to generate a new key, which could open nothing stored.
+const SIGNING_KEY_RETIRED: &str = "signing_key_retired";
+
+mod retire;
+
 pub(crate) const SECRET_KEY: Setting = Setting::new(
     "AUTOXIDE_SECRET_KEY",
     "Root key of the server: signs short-lived tokens of every module (form tokens, anti-spam \
@@ -49,8 +62,9 @@ pub(crate) const SECRET_KEY: Setting = Setting::new(
      copy apart from the database backups. Required in production (AUTOXIDE_HTTP_PUBLIC_URL \
      starting with `https://`, or AUTOXIDE_TENANCY_MODE=multi): the server does not start \
      without it. On a development server it may stay unset: one is then generated once and kept \
-     in the database. Changing it invalidates tokens already handed out (they live minutes, not \
-     days).",
+     in the database; once this is set, `autoxide secrets reseal` removes that one when nothing \
+     needs it. Changing it invalidates tokens already handed out (they live minutes, not days) \
+     unless the old value stays in AUTOXIDE_SECRET_KEY_PREVIOUS.",
 )
 .stable()
 .secret()
@@ -114,6 +128,10 @@ pub struct SecretKey {
     // `OnceCell` của tokio: lần gọi đầu đọc (hoặc sinh) khoá gốc, các lần sau và các lời gọi
     // chạy cùng lúc dùng lại kết quả đó.
     master: Arc<OnceCell<Vec<u8>>>,
+    // Mọi khoá gốc cũ (`AUTOXIDE_SECRET_KEY_PREVIOUS` + khoá từng sinh trong database khi đã cấu hình), đọc database
+    // một lần cho cả tiến trình: `verification_keys` nằm trên đường nóng (kiểm token mỗi request), không được
+    // thêm một truy vấn mỗi lần gọi. Khoá lưu bị gỡ thì tiến trình đang chạy vẫn giữ tới khi khởi động lại.
+    old_masters: Arc<OnceCell<Vec<Vec<u8>>>>,
 }
 
 impl std::fmt::Debug for SecretKey {
@@ -135,6 +153,7 @@ impl SecretKey {
             previous: Arc::new(Vec::new()),
             sealer: Arc::new(OnceCell::new()),
             master: Arc::new(OnceCell::new()),
+            old_masters: Arc::new(OnceCell::new()),
         }
     }
 
@@ -165,15 +184,57 @@ impl SecretKey {
     pub(crate) async fn key_ring(&self, purpose: &str) -> Result<([u8; 32], Vec<[u8; 32]>), Error> {
         let current = self.derive(purpose).await?;
         let mut previous: Vec<[u8; 32]> = Vec::new();
-        for old in self.previous.iter() {
+        for old in self.old_masters().await? {
             previous.push(derive_from(old, purpose)?);
         }
-        if self.configured.is_some()
-            && let Some(stored) = read_key(self.database.read()).await?
-        {
-            previous.push(derive_from(&stored, purpose)?);
-        }
         Ok((current, previous))
+    }
+
+    /// Keys that verify a value signed or keyed for `purpose` (an HMAC tag, a short-lived token, a keyed hash):
+    /// the key of [`derive`](Self::derive) first, then the keys derived for it from every old master key
+    /// (`AUTOXIDE_SECRET_KEY_PREVIOUS` and, when `AUTOXIDE_SECRET_KEY` is set, the key the kernel generated
+    /// earlier in the database). Sign with the first; accept a value any of them verifies, so values made before
+    /// a key rotation stay valid until the old key is removed.
+    pub async fn verification_keys(&self, purpose: &str) -> Result<Vec<[u8; 32]>, Error> {
+        let (current, previous) = self.key_ring(purpose).await?;
+        Ok(std::iter::once(current).chain(previous).collect())
+    }
+
+    /// Like [`verification_keys`](Self::verification_keys), for purpose `purpose` **of tenant `tenant`**: the
+    /// first key is the one of [`derive_for`](Self::derive_for).
+    pub async fn verification_keys_for(
+        &self,
+        tenant: crate::tenancy::TenantId,
+        purpose: &str,
+    ) -> Result<Vec<[u8; 32]>, Error> {
+        let label = tenant_label(tenant, purpose);
+        self.verification_keys(&label).await
+    }
+
+    /// Old master keys, current one left out: `AUTOXIDE_SECRET_KEY_PREVIOUS`, then the key stored in the
+    /// database when `AUTOXIDE_SECRET_KEY` is set. Read once per process.
+    async fn old_masters(&self) -> Result<&[Vec<u8>], Error> {
+        let old = self
+            .old_masters
+            .get_or_try_init(|| async {
+                let mut old: Vec<Vec<u8>> = self.previous.iter().cloned().collect();
+                if let Some(configured) = &self.configured
+                    && let Some(stored) = read_key(self.database.read()).await?
+                    && stored.as_slice() != configured.as_slice()
+                {
+                    old.push(stored);
+                }
+                Ok::<_, Error>(old)
+            })
+            .await?;
+        Ok(old.as_slice())
+    }
+
+    /// Whether a master key the kernel generated is still stored in the database (table `kernel_secrets`).
+    /// With `AUTOXIDE_SECRET_KEY` set, it is an old key that a copy of the database still carries: remove it with
+    /// `autoxide secrets reseal` once nothing needs it.
+    pub async fn has_stored_key(&self) -> Result<bool, Error> {
+        Ok(read_key(self.database.read()).await?.is_some())
     }
 
     /// `true` when the master key comes from `AUTOXIDE_SECRET_KEY`; `false` when the kernel generated it
@@ -196,11 +257,7 @@ impl SecretKey {
         tenant: crate::tenancy::TenantId,
         purpose: &str,
     ) -> Result<[u8; 32], Error> {
-        if tenant == crate::tenancy::DEFAULT_TENANT {
-            return self.derive(purpose).await;
-        }
-        // Byte 0 ngăn cách: không ghép (mục đích, khách) khác nhau thành cùng một nhãn.
-        derive_from(self.master().await?, &format!("{purpose}\0tenant\0{tenant}"))
+        derive_from(self.master().await?, &tenant_label(tenant, purpose))
     }
 
     async fn master(&self) -> Result<&[u8], Error> {
@@ -261,6 +318,15 @@ impl KeyConfig {
     }
 }
 
+/// Derivation label of `purpose` for tenant `tenant`: `purpose` itself for the default tenant.
+fn tenant_label(tenant: crate::tenancy::TenantId, purpose: &str) -> std::borrow::Cow<'_, str> {
+    if tenant == crate::tenancy::DEFAULT_TENANT {
+        return std::borrow::Cow::Borrowed(purpose);
+    }
+    // Byte 0 ngăn cách: không ghép (mục đích, khách) khác nhau thành cùng một nhãn.
+    std::borrow::Cow::Owned(format!("{purpose}\0tenant\0{tenant}"))
+}
+
 /// HMAC-SHA256 of label `purpose` under the master key `master`.
 fn derive_from(master: &[u8], purpose: &str) -> Result<[u8; 32], Error> {
     let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(master)
@@ -275,6 +341,9 @@ fn derive_from(master: &[u8], purpose: &str) -> Result<[u8; 32], Error> {
 async fn stored_key(database: &Database) -> Result<Vec<u8>, Error> {
     if let Some(found) = read_key(database.write()).await? {
         return Ok(found);
+    }
+    if read_named(database.write(), SIGNING_KEY_RETIRED).await?.is_some() {
+        return Err(retired_key_required());
     }
     let fresh = random_token(48)?;
     let insert = Query::insert()
@@ -294,16 +363,33 @@ async fn stored_key(database: &Database) -> Result<Vec<u8>, Error> {
 }
 
 async fn read_key<C: ConnectionTrait>(connection: &C) -> Result<Option<Vec<u8>>, Error> {
+    read_named(connection, SIGNING_KEY).await
+}
+
+/// The value of row `name` of `kernel_secrets`.
+async fn read_named<C: ConnectionTrait>(
+    connection: &C,
+    name: &str,
+) -> Result<Option<Vec<u8>>, Error> {
     let select = Query::select()
         .column(Alias::new("value"))
         .from(Alias::new("kernel_secrets"))
-        .and_where(Expr::col(Alias::new("name")).eq(SIGNING_KEY))
+        .and_where(Expr::col(Alias::new("name")).eq(name))
         .to_owned();
     let row = connection.query_one(&select).await?;
     match row {
         Some(row) => Ok(Some(row.try_get::<String>("", "value")?.into_bytes())),
         None => Ok(None),
     }
+}
+
+/// `AUTOXIDE_SECRET_KEY` is unset on an installation whose generated key was removed after it was set.
+fn retired_key_required() -> Error {
+    Error::unavailable(
+        "kernel.secret_key_required",
+        "AUTOXIDE_SECRET_KEY is not set, and the key generated earlier was removed from the database after \
+         AUTOXIDE_SECRET_KEY replaced it: set AUTOXIDE_SECRET_KEY to the key this installation uses.",
+    )
 }
 
 /// `bytes` random bytes from the operating system's random number generator, encoded as base64url.
