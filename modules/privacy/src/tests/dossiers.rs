@@ -314,7 +314,14 @@ async fn tool_mcp_ho_so() {
         assert_eq!(submitted.structured_content.unwrap()["data"]["status"], "submitted");
         let revised =
             dpo.call_tool(tool("privacy.revise_dossier", json!({"id": id}))).await.unwrap();
-        assert_eq!(revised.structured_content.unwrap()["data"]["version"], 2);
+        let revised = revised.structured_content.unwrap();
+        assert_eq!(revised["data"]["version"], 2);
+        let draft = revised["data"]["id"].as_str().unwrap().to_owned();
+        let deleted =
+            dpo.call_tool(tool("privacy.delete_dossier", json!({"id": draft}))).await.unwrap();
+        assert_ne!(deleted.is_error, Some(true), "{deleted:?}");
+        let (status, _) = rest(&app, "GET", &format!("/dossiers/{draft}"), "dpo", None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
         let listed = dpo
             .call_tool(tool("privacy.list_dossiers", json!({"series_id": id, "order": "asc"})))
             .await
