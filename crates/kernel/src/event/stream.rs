@@ -483,6 +483,7 @@ impl StreamHub {
         let end_user = holder.realm == Realm::EndUser;
         let in_tenant = counts.tenants.get(&(tenant, holder.realm)).copied().unwrap_or(0);
         let of_holder = counts.holders.get(&(tenant, holder)).copied().unwrap_or(0);
+        // Không có trần theo IP: sau NAT / proxy nhiều người chung một IP, và IP thật còn tuỳ cấu hình proxy tin cậy.
         let tenant_limit =
             if end_user { config.max_end_users_per_tenant } else { config.max_per_tenant };
         let limit = if of_holder >= config.max_per_user {

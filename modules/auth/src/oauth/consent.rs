@@ -1,7 +1,8 @@
 //! `/authorize` và API cho trang consent của giao diện.
 //!
 //! `/authorize` không xác thực: kiểm client và `redirect_uri` trước (sai → 400, KHÔNG chuyển hướng tới địa chỉ chưa
-//! tin), rồi các tham số còn lại (sai → chuyển hướng về client kèm `error`, `state`, `iss`). Hợp lệ thì lưu yêu cầu
+//! tin), rồi các tham số còn lại (sai → cũng 400 tại chỗ; chỉ quyết định của người dùng mới chuyển hướng về client,
+//! kèm `state`, `iss`). Hợp lệ thì lưu yêu cầu
 //! (token một lần, 10 phút, ở khách nền tảng) và chuyển trình duyệt tới trang consent. Trang đó, với phiên đăng nhập
 //! của người dùng, đọc yêu cầu rồi duyệt (chọn từng permission) hay từ chối.
 

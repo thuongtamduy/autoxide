@@ -13,6 +13,8 @@ const READ_ONLY: &str = "read_only";
 impl Principal {
     /// Keeps only the permissions of risk `read` in `catalog` (platform staff entering a tenant under a read-only
     /// support grant): any other permission is refused with `permission_denied` and the reason `read_only`.
+    //
+    // Chỉ `risk = read`, bỏ cả `sensitive_data`: xem dữ liệu cá nhân cần khách đồng ý rõ hơn một lần cấp chỉ đọc.
     #[must_use]
     #[autoxide_macros::unstable_pub]
     pub fn read_only(self, catalog: &PermissionCatalog) -> Self {
@@ -33,6 +35,9 @@ impl Principal {
 
     /// 403 `read_only_access` for a change (any method but `GET`, `HEAD`, `OPTIONS`) by a caller with read-only
     /// access: also endpoints that need only a permission to view (a note on a record, a saved view) refuse it.
+    //
+    // Gọi ở extractor `Principal`, không ở `authenticate`: GraphQL gửi truy vấn bằng POST rồi chạy từng handler bên
+    // trong theo method của chính nó, nên chỉ method của handler mới nói đúng là đọc hay ghi.
     pub(crate) fn ensure_may_write(
         &self,
         method: &axum::http::Method,
@@ -46,6 +51,8 @@ impl Principal {
 }
 
 /// 403 `read_only_access`: the caller entered with read-only access.
+//
+// Mã chung của kernel, không riêng của `auth`: lần cấp hỗ trợ phạm vi `read` và phiên "xem như" cùng dùng.
 pub(crate) fn read_only_access() -> crate::error::Error {
     crate::error::Error::forbidden(
         "read_only_access",
