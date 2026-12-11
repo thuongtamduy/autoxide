@@ -1185,6 +1185,16 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   được, lưu sự đồng ý, bên kiểm soát chứng minh, không mặc định đồng ý, báo khi là dữ liệu nhạy cảm); Điều 28 (nội
   dung thông báo vi phạm, Mẫu số 08); Điều 29 (dữ liệu vị trí / sinh trắc học: báo chủ thể trong 72 giờ, công khai khi
   không gửi kịp, giữ hồ sơ tối thiểu 5 năm).
+- **Đồng ý chỉ tính khi còn hiệu lực.** `has_consent`, `effective` (REST / MCP) cùng một quy tắc (`consent::counts`):
+  câu trả lời gần nhất là đồng ý, mục đích bật, thông báo do chính khách đăng, phiên bản đã đồng ý ≥
+  `consent_from_version`. Thông báo mới mặc định đòi xin lại (`reconsent`); `false` chỉ cho sửa câu chữ, bị chặn khi
+  thêm loại dữ liệu, thêm dữ liệu nhạy cảm hay đổi bên kiểm soát.
+  Căn cứ (do AI rà 11/12/2026; đã đọc bản Công báo số 971+972 ngày 24/7/2025 của Luật 91/2025/QH15, hiệu lực
+  01/01/2026; NĐ 356/2025 Điều 6 qua luatvietnam.vn, chưa có bản Công báo đọc được lúc rà): Luật 91/2025 Điều 9
+  khoản 2 (đồng ý chỉ có hiệu lực khi biết rõ loại dữ liệu, mục đích, bên kiểm soát, quyền), khoản 4 điểm a, c (theo
+  từng mục đích; hiệu lực tới khi thay đổi), Điều 3 khoản 2 (xử lý đúng phạm vi, mục đích); NĐ 356 Điều 6 khoản 1, 4.
+  Giới hạn: không văn bản nào nêu riêng "xin lại đồng ý" — suy từ Điều 9 khoản 2. Nội dung chữ trọng yếu hay không do
+  khách tự đánh giá khi đặt `reconsent: false`; máy chỉ chặn phần thấy được.
 - **Thời hạn là dữ liệu có ngày hiệu lực** (`modules/privacy/rules/vn.json`). Chỗ văn bản vênh, luôn chọn hạn chặt hơn:
   "cung cấp" có bên thứ ba giữ 10 ngày (khoản 3 chỉ cho thêm hạn khi cần bên thứ ba CHỈNH SỬA; khoản 4 nêu 30 ngày cho
   "cung cấp, xóa, hạn chế" qua bên thứ ba); "hạn chế" có bên thứ ba 20 ngày theo khoản 2 (thay vì 30 của khoản 4); "xem"

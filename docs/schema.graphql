@@ -1558,7 +1558,7 @@ input ConsentRequestInput {
 }
 
 """
-Whether a person consents to a purpose now.
+A person's latest answer to a purpose, and whether it counts now.
 """
 type ConsentStateResponse {
 	"""
@@ -1566,7 +1566,12 @@ type ConsentStateResponse {
 	"""
 	channel: String
 	"""
-	`true`: consents; `false`: refused or withdrew.
+	The consent counts now, the same answer other modules get before processing data: the latest answer is a
+	consent, to a notice version not replaced by a change that requires consent again, and the purpose is on.
+	"""
+	effective: Boolean
+	"""
+	The latest answer: `true` consented, `false` refused or withdrew.
 	"""
 	granted: Boolean
 	"""
@@ -1574,6 +1579,11 @@ type ConsentStateResponse {
 	"""
 	notice_version: Int
 	purpose_id: ID
+	"""
+	The latest answer is a consent that no longer counts while the purpose is on: show the notice in use and
+	ask again.
+	"""
+	reconsent_required: Boolean
 	updated_at: String
 	user_id: ID
 }
@@ -7761,8 +7771,9 @@ type Mutation {
 	"""
 	Publish a new version of the notice of a purpose.
 	
-	Requires `privacy.purposes.manage` for the whole tenant. Earlier consents keep the version the person read; new
-	consents must be given to the new version.
+	Requires `privacy.purposes.manage` for the whole tenant. New consents must be given to the new version. Unless
+	`reconsent` is `false`, consents to earlier versions stop counting (`has_consent` is `false`, `effective: false`)
+	until the person consents again.
 	
 	REST: `POST /api/v1/privacy/purposes/{id}/notices`. Permission: `privacy.purposes.manage`.
 	"""
@@ -8340,6 +8351,13 @@ A new version of the notice of a purpose.
 """
 input NoticeRequestInput {
 	data_kinds: [String]
+	"""
+	`true` (default): the change matters to what the person agreed to (data, purpose, controller, rights), so
+	consents to earlier versions stop counting and must be asked again. `false`: a wording fix only; earlier
+	consents keep counting. Must be `true` when the version adds data kinds, adds sensitive data, or the notice in
+	use came from a merged tenant.
+	"""
+	reconsent: Boolean
 	sensitive: Boolean
 	"""
 	1 to 20000 characters.
@@ -8358,6 +8376,11 @@ type NoticeResponse {
 	data_kinds: [String]
 	id: ID
 	purpose_id: ID
+	"""
+	This version changed what the person must know (data, purpose, controller or rights): consents to earlier
+	versions stopped counting and must be asked again. `false` for version 1 and for wording fixes.
+	"""
+	reconsent: Boolean
 	"""
 	Sensitive personal data is processed; the person must be told.
 	"""
@@ -9979,6 +10002,10 @@ type PurposeResponse {
 	`false`: takes no new consent (withdrawing still works).
 	"""
 	active: Boolean
+	"""
+	Lowest notice version a consent still counts for; consents to older versions must be asked again.
+	"""
+	consent_from_version: Int
 	created_at: String
 	description: String
 	id: ID
@@ -13602,7 +13629,9 @@ type Query {
 	"""
 	List your answers to each purpose.
 	
-	One item per purpose you answered: whether you consent now. Any signed-in user, for themselves.
+	One item per purpose you answered: your latest answer and whether it counts now (`effective`); a consent to a
+	notice replaced by a change that requires consent again shows `reconsent_required`. Any signed-in user, for
+	themselves.
 	
 	REST: `GET /api/v1/privacy/me/consents`.
 	"""

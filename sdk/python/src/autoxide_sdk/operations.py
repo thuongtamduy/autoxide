@@ -6613,7 +6613,9 @@ class Operations:
     ) -> Page_ConsentStateResponse:
         """`GET /api/v1/privacy/me/consents`: List your answers to each purpose.
 
-        One item per purpose you answered: whether you consent now. Any signed-in user, for themselves.
+        One item per purpose you answered: your latest answer and whether it counts now (`effective`); a consent to a
+        notice replaced by a change that requires consent again shows `reconsent_required`. Any signed-in user, for
+        themselves.
         """
         return cast(
             'Page_ConsentStateResponse',
@@ -6758,8 +6760,9 @@ class Operations:
     ) -> PurposeResponse:
         """`POST /api/v1/privacy/purposes/{id}/notices`: Publish a new version of the notice of a purpose.
 
-        Requires `privacy.purposes.manage` for the whole tenant. Earlier consents keep the version the person read; new
-        consents must be given to the new version.
+        Requires `privacy.purposes.manage` for the whole tenant. New consents must be given to the new version. Unless
+        `reconsent` is `false`, consents to earlier versions stop counting (`has_consent` is `false`, `effective: false`)
+        until the person consents again.
         """
         return cast(
             'PurposeResponse',

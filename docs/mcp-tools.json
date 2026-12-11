@@ -23143,7 +23143,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "List your answers to each purpose: whether you consent now.",
+      "description": "List your answers to each purpose: the latest answer, whether it counts now (`effective`), and whether you must be asked again (`reconsent_required`).",
       "input_schema": {
         "additionalProperties": false,
         "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
@@ -23186,14 +23186,18 @@
       "output_schema": {
         "$defs": {
           "ConsentStateResponse": {
-            "description": "Whether a person consents to a purpose now.",
+            "description": "A person's latest answer to a purpose, and whether it counts now.",
             "properties": {
               "channel": {
                 "description": "Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`.",
                 "type": "string"
               },
+              "effective": {
+                "description": "The consent counts now, the same answer other modules get before processing data: the latest answer is a\nconsent, to a notice version not replaced by a change that requires consent again, and the purpose is on.",
+                "type": "boolean"
+              },
               "granted": {
-                "description": "`true`: consents; `false`: refused or withdrew.",
+                "description": "The latest answer: `true` consented, `false` refused or withdrew.",
                 "type": "boolean"
               },
               "notice_version": {
@@ -23204,6 +23208,10 @@
               "purpose_id": {
                 "format": "uuid",
                 "type": "string"
+              },
+              "reconsent_required": {
+                "description": "The latest answer is a consent that no longer counts while the purpose is on: show the notice in use and\nask again.",
+                "type": "boolean"
               },
               "updated_at": {
                 "format": "date-time",
@@ -23218,6 +23226,8 @@
               "user_id",
               "purpose_id",
               "granted",
+              "effective",
+              "reconsent_required",
               "notice_version",
               "channel",
               "updated_at"
@@ -23583,6 +23593,10 @@
                 "format": "uuid",
                 "type": "string"
               },
+              "reconsent": {
+                "description": "This version changed what the person must know (data, purpose, controller or rights): consents to earlier\nversions stopped counting and must be asked again. `false` for version 1 and for wording fixes.",
+                "type": "boolean"
+              },
               "sensitive": {
                 "description": "Sensitive personal data is processed; the person must be told.",
                 "type": "boolean"
@@ -23604,6 +23618,7 @@
               "text",
               "data_kinds",
               "sensitive",
+              "reconsent",
               "created_at"
             ],
             "type": "object"
@@ -23648,6 +23663,11 @@
                 "description": "`false`: takes no new consent (withdrawing still works).",
                 "type": "boolean"
               },
+              "consent_from_version": {
+                "description": "Lowest notice version a consent still counts for; consents to older versions must be asked again.",
+                "format": "int32",
+                "type": "integer"
+              },
               "created_at": {
                 "format": "date-time",
                 "type": "string"
@@ -23689,6 +23709,7 @@
               "active",
               "inherited",
               "notice",
+              "consent_from_version",
               "created_at",
               "updated_at"
             ],
@@ -24484,14 +24505,18 @@
       "output_schema": {
         "properties": {
           "data": {
-            "description": "Whether a person consents to a purpose now.",
+            "description": "A person's latest answer to a purpose, and whether it counts now.",
             "properties": {
               "channel": {
                 "description": "Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`.",
                 "type": "string"
               },
+              "effective": {
+                "description": "The consent counts now, the same answer other modules get before processing data: the latest answer is a\nconsent, to a notice version not replaced by a change that requires consent again, and the purpose is on.",
+                "type": "boolean"
+              },
               "granted": {
-                "description": "`true`: consents; `false`: refused or withdrew.",
+                "description": "The latest answer: `true` consented, `false` refused or withdrew.",
                 "type": "boolean"
               },
               "notice_version": {
@@ -24502,6 +24527,10 @@
               "purpose_id": {
                 "format": "uuid",
                 "type": "string"
+              },
+              "reconsent_required": {
+                "description": "The latest answer is a consent that no longer counts while the purpose is on: show the notice in use and\nask again.",
+                "type": "boolean"
               },
               "updated_at": {
                 "format": "date-time",
@@ -24516,6 +24545,8 @@
               "user_id",
               "purpose_id",
               "granted",
+              "effective",
+              "reconsent_required",
               "notice_version",
               "channel",
               "updated_at"

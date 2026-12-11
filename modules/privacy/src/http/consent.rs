@@ -66,6 +66,11 @@ pub(crate) struct NoticeRequest {
     pub data_kinds: Vec<String>,
     #[serde(default)]
     pub sensitive: bool,
+    /// `true` (default): the change matters to what the person agreed to (data, purpose, controller, rights), so
+    /// consents to earlier versions stop counting and must be asked again. `false`: a wording fix only; earlier
+    /// consents keep counting. Must be `true` when the version adds data kinds, adds sensitive data, or the notice in
+    /// use came from a merged tenant.
+    pub reconsent: Option<bool>,
 }
 
 /// A consent or a withdrawal.
@@ -174,6 +179,7 @@ pub(super) async fn create_purpose(
             text: input.notice,
             data_kinds: input.data_kinds,
             sensitive: input.sensitive,
+            reconsent: None,
         },
     };
     let created = service.create_purpose(&tenant, &principal, purpose).await?;
@@ -242,8 +248,9 @@ pub(super) async fn update_purpose(
 
 /// Publish a new version of the notice of a purpose.
 ///
-/// Requires `privacy.purposes.manage` for the whole tenant. Earlier consents keep the version the person read; new
-/// consents must be given to the new version.
+/// Requires `privacy.purposes.manage` for the whole tenant. New consents must be given to the new version. Unless
+/// `reconsent` is `false`, consents to earlier versions stop counting (`has_consent` is `false`, `effective: false`)
+/// until the person consents again.
 #[endpoint(
     post,
     path = "/purposes/{id}/notices",
@@ -254,7 +261,7 @@ pub(super) async fn update_purpose(
         (status = 201, description = "Published; the purpose with its new notice.", body = Data<PurposeResponse>),
         (status = 403, description = "Missing permission `privacy.purposes.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
         (status = 404, description = "No purpose with this id; code `privacy.purpose_not_found`.", body = Problem),
-        (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
+        (status = 422, description = "A value is invalid, or `reconsent: false` for a change that requires consent again; see `errors`.", body = Problem),
     )
 )]
 pub(super) async fn publish_purpose_notice(
@@ -265,8 +272,12 @@ pub(super) async fn publish_purpose_notice(
     ValidJson(input): ValidJson<NoticeRequest>,
 ) -> Result<Created<PurposeResponse>, Error> {
     principal.require(&PURPOSES_MANAGE)?;
-    let notice =
-        NewNotice { text: input.text, data_kinds: input.data_kinds, sensitive: input.sensitive };
+    let notice = NewNotice {
+        text: input.text,
+        data_kinds: input.data_kinds,
+        sensitive: input.sensitive,
+        reconsent: input.reconsent,
+    };
     let purpose = service.publish_notice(&tenant, &principal, id, notice).await?;
     Ok(Created::new(format!("/privacy/purposes/{id}/notices"), purpose.into()))
 }
@@ -299,7 +310,9 @@ pub(super) async fn list_purpose_notices(
 
 /// List your answers to each purpose.
 ///
-/// One item per purpose you answered: whether you consent now. Any signed-in user, for themselves.
+/// One item per purpose you answered: your latest answer and whether it counts now (`effective`); a consent to a
+/// notice replaced by a change that requires consent again shows `reconsent_required`. Any signed-in user, for
+/// themselves.
 #[endpoint(
     get,
     path = "/me/consents",

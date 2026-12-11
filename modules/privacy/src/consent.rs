@@ -43,6 +43,10 @@ pub(crate) struct NewNotice {
     pub text: String,
     pub data_kinds: Vec<String>,
     pub sensitive: bool,
+    /// Đồng ý cho các bản trước thôi tính, phải xin lại. `None`: có (mặc định an toàn). `Some(false)` chỉ cho sửa
+    /// câu chữ: không được khi bản mới thêm loại dữ liệu, thêm dữ liệu nhạy cảm hay đổi bên kiểm soát. Bỏ qua với
+    /// phiên bản 1.
+    pub reconsent: Option<bool>,
 }
 
 /// Thay đổi một mục đích; trường `None` giữ nguyên.
@@ -69,6 +73,38 @@ pub(crate) struct ConsentInput {
 /// Mục đích kèm thông báo hiện hành.
 pub(crate) type PurposeWithNotice = (Purpose, Notice);
 
+/// Trạng thái đồng ý hiện tại của một người với một mục đích, kèm câu trả lời "còn tính không" — cùng một quy tắc với
+/// `Consents::has_consent` ([`counts`]), để REST, MCP và module khác luôn trả lời như nhau.
+#[derive(Debug, Clone)]
+pub(crate) struct CurrentConsent {
+    pub state: ConsentState,
+    /// Đồng ý còn tính lúc này: đúng điều `has_consent` trả lời.
+    pub effective: bool,
+    /// Câu trả lời gần nhất là đồng ý nhưng không còn tính trong khi mục đích vẫn bật: phải hỏi lại người đó theo
+    /// thông báo đang dùng.
+    pub reconsent_required: bool,
+}
+
+impl CurrentConsent {
+    pub(crate) fn of(state: ConsentState, purpose: &Purpose) -> Self {
+        let effective = counts(purpose, &state);
+        let reconsent_required = state.granted && purpose.active && !effective;
+        CurrentConsent { state, effective, reconsent_required }
+    }
+}
+
+/// Một lần đồng ý còn tính khi: câu trả lời gần nhất là đồng ý; mục đích đang bật; thông báo đang dùng do chính khách
+/// này đăng (mục đích chuyển sang từ khách đã gộp thì chưa — Luật 91/2025 Điều 9 khoản 2 điểm b); và người đó đồng ý
+/// với một phiên bản chưa bị thông báo đổi trọng yếu thay (`consent_from_version` — Điều 9 khoản 2: đồng ý chỉ có
+/// hiệu lực khi biết rõ loại dữ liệu, mục đích, bên kiểm soát, quyền).
+pub(crate) fn counts(purpose: &Purpose, state: &ConsentState) -> bool {
+    state.purpose_id == purpose.id
+        && state.granted
+        && purpose.active
+        && purpose.controller_id == purpose.tenant_id.as_uuid()
+        && state.notice_version >= purpose.consent_from_version
+}
+
 impl PrivacyService {
     /// Khai một mục đích, kèm phiên bản thông báo 1. Cần `privacy.purposes.manage` ở nút gốc.
     pub(crate) async fn create_purpose(
@@ -92,6 +128,7 @@ impl PrivacyService {
             name,
             description,
             version: 1,
+            consent_from_version: 1,
             active: true,
             controller_id: tenant.id().as_uuid(),
             created_at: at,
@@ -105,6 +142,7 @@ impl PrivacyService {
             text: notice_text,
             data_kinds: kinds,
             sensitive: input.notice.sensitive,
+            reconsent: false,
             created_at: at,
             created_by: Some(principal.user_id()),
         };
@@ -228,8 +266,9 @@ impl PrivacyService {
         Ok((after, notice))
     }
 
-    /// Đăng phiên bản thông báo mới cho mục đích `id` (nội dung, loại dữ liệu, có dữ liệu nhạy cảm). Đồng ý cũ giữ
-    /// nguyên phiên bản đã đọc; đồng ý mới phải theo phiên bản mới. Cần `privacy.purposes.manage` ở nút gốc.
+    /// Đăng phiên bản thông báo mới cho mục đích `id` (nội dung, loại dữ liệu, có dữ liệu nhạy cảm). Đồng ý mới phải
+    /// theo phiên bản mới. Bản mới đòi xin lại đồng ý (mặc định) thì đồng ý cho các bản trước thôi tính; chỉ sửa câu
+    /// chữ thì giữ. Cần `privacy.purposes.manage` ở nút gốc.
     pub(crate) async fn publish_notice(
         &self,
         tenant: &TenantContext,
@@ -240,13 +279,30 @@ impl PrivacyService {
         staff(principal, &PURPOSES_MANAGE)?;
         let mut problems = Vec::new();
         let (notice_text, kinds) = check_notice(&mut problems, &input);
+        // Lỗi nội dung báo ngay, trước khi mở transaction; lỗi `reconsent` cần bản đang dùng nên kiểm sau.
         invalid(problems)?;
         let transaction = tenant.db().begin_write().await?;
         let before = purpose_for_update(&transaction, id).await?;
+        let previous = current_notice(&transaction, &before).await?;
+        let controller = tenant.id().as_uuid();
+        let material = material_change(&previous, &kinds, input.sensitive).or_else(|| {
+            (before.controller_id != controller)
+                .then_some("must be true: the new version names another controller")
+        });
+        let reconsent = match (input.reconsent, material) {
+            (Some(false), Some(why)) => {
+                return Err(Error::validation(vec![FieldError::new("reconsent", "required", why)]));
+            }
+            (Some(reconsent), _) => reconsent,
+            (None, _) => true,
+        };
         let mut after = before.clone();
         after.version = before.version + 1;
+        if reconsent {
+            after.consent_from_version = after.version;
+        }
         // Khách đăng thông báo thì là bên kiểm soát nêu trong đó (cả với mục đích chuyển sang từ khách đã gộp).
-        after.controller_id = tenant.id().as_uuid();
+        after.controller_id = controller;
         after.updated_at = now();
         let notice = Notice {
             id: Uuid::now_v7(),
@@ -256,6 +312,7 @@ impl PrivacyService {
             text: notice_text,
             data_kinds: kinds,
             sensitive: input.sensitive,
+            reconsent,
             created_at: after.updated_at,
             created_by: Some(principal.user_id()),
         };
@@ -263,6 +320,7 @@ impl PrivacyService {
         transaction
             .update::<Purpose>()
             .set(Purpose::VERSION, after.version)
+            .set(Purpose::CONSENT_FROM_VERSION, after.consent_from_version)
             .set(Purpose::CONTROLLER_ID, after.controller_id)
             .set(Purpose::UPDATED_AT, after.updated_at)
             .filter(Purpose::ID.eq(id))
@@ -307,7 +365,7 @@ impl PrivacyService {
         tenant: &TenantContext,
         principal: &Principal,
         input: ConsentInput,
-    ) -> Result<ConsentState, Error> {
+    ) -> Result<CurrentConsent, Error> {
         let mut problems = Vec::new();
         one_of(&mut problems, "channel", &input.channel, &SELF_CHANNELS);
         if input.evidence.is_some() {
@@ -334,7 +392,7 @@ impl PrivacyService {
         principal: &Principal,
         user_id: Uuid,
         input: ConsentInput,
-    ) -> Result<ConsentState, Error> {
+    ) -> Result<CurrentConsent, Error> {
         staff(principal, &CONSENTS_RECORD)?;
         let mut problems = Vec::new();
         one_of(&mut problems, "channel", &input.channel, &STAFF_CHANNELS);
@@ -356,7 +414,7 @@ impl PrivacyService {
         principal: &Principal,
         user_id: Uuid,
         input: ConsentInput,
-    ) -> Result<ConsentState, Error> {
+    ) -> Result<CurrentConsent, Error> {
         let purpose = transaction
             .find::<Purpose>()
             .filter(Purpose::ID.eq(input.purpose_id))
@@ -455,13 +513,15 @@ impl PrivacyService {
         let subject = events::purpose_subject(purpose.id);
         self.outbox.record(transaction, tenant, Actor::from(principal), subject, &event).await?;
         // Đọc lại trong transaction: trạng thái có thể đã có từ trước (giữ ID cũ).
-        transaction
+        let state = transaction
             .find::<ConsentState>()
             .filter(ConsentState::USER_ID.eq(user_id))
             .filter(ConsentState::PURPOSE_ID.eq(purpose.id))
             .one()
             .await?
-            .ok_or_else(|| Error::internal("privacy: consent state missing after upsert"))
+            .ok_or_else(|| Error::internal("privacy: consent state missing after upsert"))?;
+        // `purpose` khoá chia sẻ tới cuối transaction: không lệnh nào đổi nó giữa chừng, nên câu trả lời đúng lúc commit.
+        Ok(CurrentConsent::of(state, &purpose))
     }
 
     /// Trạng thái đồng ý hiện tại của `user_id`, một dòng mỗi mục đích đã từng trả lời. Chính chủ, hay nhân sự có
@@ -472,15 +532,35 @@ impl PrivacyService {
         principal: &Principal,
         user_id: Uuid,
         page: &PageRequest,
-    ) -> Result<Page<ConsentState>, Error> {
+    ) -> Result<Page<CurrentConsent>, Error> {
         own_or(principal, user_id)?;
-        tenant
-            .db()
-            .read()
+        // `read()`: chỉ để trả về, không dẫn tới lần ghi nào. Module khác quyết xử lý dữ liệu qua `has_consent`
+        // (`read_latest()`).
+        let read = tenant.db().read();
+        let states = read
             .find::<ConsentState>()
             .filter(ConsentState::USER_ID.eq(user_id))
             .page(ConsentState::ID, page)
-            .await
+            .await?;
+        let ids: std::collections::BTreeSet<Uuid> =
+            states.data.iter().map(|state| state.purpose_id).collect();
+        let purposes: HashMap<Uuid, Purpose> = read
+            .find::<Purpose>()
+            .filter(Purpose::ID.is_in(ids))
+            .all()
+            .await?
+            .into_iter()
+            .map(|purpose| (purpose.id, purpose))
+            .collect();
+        let pagination = states.pagination;
+        let mut data = Vec::with_capacity(states.data.len());
+        for state in states.data {
+            let purpose = purposes
+                .get(&state.purpose_id)
+                .ok_or_else(|| Error::internal("privacy: a consent state has no purpose"))?;
+            data.push(CurrentConsent::of(state, purpose));
+        }
+        Ok(Page { data, pagination })
     }
 
     /// Sổ đồng ý / rút đồng ý của `user_id`, mới trước theo mặc định. Chính chủ, hay nhân sự có
@@ -533,7 +613,7 @@ impl Consents for PrivacyService {
             .filter(ConsentState::PURPOSE_ID.eq(found.id))
             .one()
             .await?;
-        Ok(state.is_some_and(|state| state.granted))
+        Ok(state.is_some_and(|state| counts(&found, &state)))
     }
 }
 
@@ -600,6 +680,21 @@ fn check_notice(problems: &mut Vec<FieldError>, notice: &NewNotice) -> (String, 
     let notice_text = text(problems, "notice", &notice.text, 1, 20_000);
     let kinds = data_kinds(problems, &notice.data_kinds);
     (notice_text, kinds)
+}
+
+/// Thay đổi trọng yếu máy tự thấy được giữa bản đang dùng và bản mới (Luật 91/2025 Điều 9 khoản 2 điểm a: người đó
+/// phải biết rõ loại dữ liệu; Nghị định 356/2025 Điều 6 khoản 4: phải được báo khi có dữ liệu nhạy cảm): thêm loại dữ
+/// liệu, hay bắt đầu có dữ liệu nhạy cảm. Trả câu lỗi cho trường `reconsent`; `None`: không thấy (nội dung chữ thì
+/// người đăng tự đánh giá).
+fn material_change(previous: &Notice, kinds: &str, sensitive: bool) -> Option<&'static str> {
+    let known = split_kinds(&previous.data_kinds);
+    if split_kinds(kinds).iter().any(|kind| !known.contains(kind)) {
+        return Some("must be true: the new version adds kinds of personal data");
+    }
+    if sensitive && !previous.sensitive {
+        return Some("must be true: the new version adds sensitive personal data");
+    }
+    None
 }
 
 async fn purpose_for_update(transaction: &TenantTx, id: Uuid) -> Result<Purpose, Error> {

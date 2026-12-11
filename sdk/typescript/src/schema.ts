@@ -877,15 +877,25 @@ export type ConsentRequest = {
   notice_version: number;
 };
 
-/** Whether a person consents to a purpose now. */
+/** A person's latest answer to a purpose, and whether it counts now. */
 export type ConsentStateResponse = {
   /** Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`. */
   channel: string;
-  /** `true`: consents; `false`: refused or withdrew. */
+  /**
+   * The consent counts now, the same answer other modules get before processing data: the latest answer is a
+   * consent, to a notice version not replaced by a change that requires consent again, and the purpose is on.
+   */
+  effective: boolean;
+  /** The latest answer: `true` consented, `false` refused or withdrew. */
   granted: boolean;
   /** The notice version of the latest answer. */
   notice_version: number;
   purpose_id: string;
+  /**
+   * The latest answer is a consent that no longer counts while the purpose is on: show the notice in use and
+   * ask again.
+   */
+  reconsent_required: boolean;
   updated_at: string;
   user_id: string;
 };
@@ -1588,15 +1598,25 @@ export type Data_ConnectionTest = {
 
 /** Envelope of a single result. */
 export type Data_ConsentStateResponse = {
-  /** Whether a person consents to a purpose now. */
+  /** A person's latest answer to a purpose, and whether it counts now. */
   data: {
     /** Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`. */
     channel: string;
-    /** `true`: consents; `false`: refused or withdrew. */
+    /**
+     * The consent counts now, the same answer other modules get before processing data: the latest answer is a
+     * consent, to a notice version not replaced by a change that requires consent again, and the purpose is on.
+     */
+    effective: boolean;
+    /** The latest answer: `true` consented, `false` refused or withdrew. */
     granted: boolean;
     /** The notice version of the latest answer. */
     notice_version: number;
     purpose_id: string;
+    /**
+     * The latest answer is a consent that no longer counts while the purpose is on: show the notice in use and
+     * ask again.
+     */
+    reconsent_required: boolean;
     updated_at: string;
     user_id: string;
   };
@@ -2788,6 +2808,8 @@ export type Data_PurposeResponse = {
   data: {
     /** `false`: takes no new consent (withdrawing still works). */
     active: boolean;
+    /** Lowest notice version a consent still counts for; consents to older versions must be asked again. */
+    consent_from_version: number;
     created_at: string;
     description: string;
     id: string;
@@ -5245,6 +5267,13 @@ export type NewTenantDomain = {
 /** A new version of the notice of a purpose. */
 export type NoticeRequest = {
   data_kinds?: string[];
+  /**
+   * `true` (default): the change matters to what the person agreed to (data, purpose, controller, rights), so
+   * consents to earlier versions stop counting and must be asked again. `false`: a wording fix only; earlier
+   * consents keep counting. Must be `true` when the version adds data kinds, adds sensitive data, or the notice in
+   * use came from a merged tenant.
+   */
+  reconsent?: boolean | null;
   sensitive?: boolean;
   /** 1 to 20000 characters. */
   text: string;
@@ -5257,6 +5286,11 @@ export type NoticeResponse = {
   data_kinds: string[];
   id: string;
   purpose_id: string;
+  /**
+   * This version changed what the person must know (data, purpose, controller or rights): consents to earlier
+   * versions stopped counting and must be asked again. `false` for version 1 and for wording fixes.
+   */
+  reconsent: boolean;
   /** Sensitive personal data is processed; the person must be told. */
   sensitive: boolean;
   /** The text shown to the person: the data processed, the purpose, who controls the data, the person's rights. */
@@ -6258,11 +6292,21 @@ export type Page_ConsentStateResponse = {
   data: {
     /** Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`. */
     channel: string;
-    /** `true`: consents; `false`: refused or withdrew. */
+    /**
+     * The consent counts now, the same answer other modules get before processing data: the latest answer is a
+     * consent, to a notice version not replaced by a change that requires consent again, and the purpose is on.
+     */
+    effective: boolean;
+    /** The latest answer: `true` consented, `false` refused or withdrew. */
     granted: boolean;
     /** The notice version of the latest answer. */
     notice_version: number;
     purpose_id: string;
+    /**
+     * The latest answer is a consent that no longer counts while the purpose is on: show the notice in use and
+     * ask again.
+     */
+    reconsent_required: boolean;
     updated_at: string;
     user_id: string;
   }[];
@@ -6934,6 +6978,11 @@ export type Page_NoticeResponse = {
     data_kinds: string[];
     id: string;
     purpose_id: string;
+    /**
+     * This version changed what the person must know (data, purpose, controller or rights): consents to earlier
+     * versions stopped counting and must be asked again. `false` for version 1 and for wording fixes.
+     */
+    reconsent: boolean;
     /** Sensitive personal data is processed; the person must be told. */
     sensitive: boolean;
     /** The text shown to the person: the data processed, the purpose, who controls the data, the person's rights. */
@@ -7254,6 +7303,8 @@ export type Page_PurposeResponse = {
   data: {
     /** `false`: takes no new consent (withdrawing still works). */
     active: boolean;
+    /** Lowest notice version a consent still counts for; consents to older versions must be asked again. */
+    consent_from_version: number;
     created_at: string;
     description: string;
     id: string;
@@ -8384,6 +8435,8 @@ export type PurposeRequest = {
 export type PurposeResponse = {
   /** `false`: takes no new consent (withdrawing still works). */
   active: boolean;
+  /** Lowest notice version a consent still counts for; consents to older versions must be asked again. */
+  consent_from_version: number;
   created_at: string;
   description: string;
   id: string;
