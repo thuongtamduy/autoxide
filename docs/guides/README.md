@@ -46,5 +46,4 @@ an empty `Idempotency-Key` answers `idempotency_key_required`. TypeScript exampl
 | [module-recipes.md](module-recipes.md) | you add one part: a field, a list, a permission, a job, an MCP tool |
 | [provider-adapters.md](provider-adapters.md) | you connect an outside service (SMS, push, mail, a partner API) |
 | [upgrading-modules.md](upgrading-modules.md) | you move your module to a newer Autoxide |
-| [rust-errors.md](rust-errors.md) | the compiler stops you with a common error |
 | [Module ecosystem](../MODULE_ECOSYSTEM.md) | you publish a module for others |
