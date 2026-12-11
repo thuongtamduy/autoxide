@@ -469,6 +469,8 @@ fn check() -> ExitCode {
         }
         // Danh sách file mà PR chỉ đổi chúng thì CI bỏ phần Rust.
         violations.extend(rust_free::check(&workspace)?);
+        // File Rust đọc ngoài crate lúc chạy đều có trong bảng mà test-affected và danh sách trên dựa vào.
+        violations.extend(affected::readers::check(&workspace.root)?);
         // Hình dạng thống nhất của API trên docs/openapi.json.
         let shape = api_shape::check(&workspace.root)?;
         for warning in &shape.warnings {

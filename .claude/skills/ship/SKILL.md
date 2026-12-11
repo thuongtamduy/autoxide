@@ -12,7 +12,12 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
 - Công tắc `GATE_LOCAL` = `on` (mặc định) | `off`, chủ dự án chọn (cấu hình môi trường cloud, hay nói "tắt gate" / "bật
   gate" trong phiên — phiên điều phối chuyển lời cho phiên con). Agent không tự tắt.
   - `on`: gate nhanh chạy cả test của crate bị sửa và crate phụ thuộc, trên SQLite.
-  - `off`: gate chạy fmt, `xtask check`, SDK, clippy, api-diff, deny, gitleaks, không test. Agent chạy thêm
+  - `off`: gate chạy fmt, `xtask check`, SDK, clippy, api-diff, deny, gitleaks, không test.
+  - Cả hai: mọi file đổi so với `origin/develop` (hay `GATE_BASE`) nằm trong `scripts/rust-free-paths.txt` (tài liệu,
+    changelog, quyết định, skill, SDK…) thì gate bỏ fmt, clippy, api-diff, deny (và file sinh, chữ ký ổn định), chỉ
+    chạy `xtask check`, SDK, gitleaks (`on`: thêm test-affected, không crate đổi thì không build) và in bước đã bỏ.
+    Commit chỉ sửa tài liệu vì thế mất vài phút. File Rust đọc lúc chạy thì khai ở `xtask/src/affected/readers.rs`
+    (`xtask check` đỏ nếu thiếu), và không bao giờ được vào danh sách. Agent chạy thêm
     `cargo xtask regen --check` khi đổi API hay cấu hình, và chỉ các bài test vừa viết hay sửa (SQLite). Không chạy bộ
     test tổng (`cargo test -p autoxide`, toàn workspace) trên máy — CI chạy. **CI xanh thay "gate nhanh xanh"**.
 - Trên máy chỉ test crate đang sửa, trên SQLite; Postgres do CI kiểm. Muốn tự kiểm một bài trên Postgres:
