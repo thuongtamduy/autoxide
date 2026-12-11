@@ -38,7 +38,7 @@ It has three levels: passing, silver and gold. Steps:
    | HTTPS for the project site        | GitHub Pages and github.com                              |
    | Public version-controlled source  | GitHub                                                   |
    | Unique version numbers, release notes | SemVer tags, `CHANGELOG.md`                          |
-   | Bug-reporting process             | `.github/ISSUE_TEMPLATE/`, `.github/SUPPORT.md`                  |
+   | Bug-reporting process             | `.github/ISSUE_TEMPLATE/`                                       |
    | Vulnerability reporting process   | `.github/SECURITY.md` (private reporting, response times)        |
    | Working build system              | `cargo build`; reproducible build in `docs/COMPATIBILITY.md` |
    | Automated test suite              | `./gate.sh`, `.github/workflows/ci.yml`                  |

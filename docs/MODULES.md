@@ -1,38 +1,29 @@
-# Modules: what runs, and how to choose
+# Features and modules
 
-The Autoxide binary contains the core and its foundation modules: accounts and sign-in, the
-organization tree, files, mail, notifications, webhooks, audit, idempotent writes, personal data compliance and Vietnamese
-administrative units. It contains no business module: the modules of your product (orders, bookings,
-posts…) are yours to write, in your own repository ([writing a module](guides/writing-a-module.md)).
-An installation only runs the modules it needs. One setting chooses them: `AUTOXIDE_MODULES`.
+The one list of what Autoxide contains. Endpoints, fields and permissions: the OpenAPI document
+(`/api/v1/openapi.json`, [`openapi.json`](openapi.json)); settings: [`config.json`](config.json) and
+[`DEPLOY.md`](DEPLOY.md#settings-worth-knowing).
 
-## Three tiers
+## Core
 
-- **core** — the server does not run without them (sign-in, idempotent writes, and what those
-  need). Always on; they cannot be turned off.
-- **official** — on by default. Its API has no breaking change within one release line: a change
-  that would break clients is made as a new endpoint, and the old one is declared deprecated with
-  a removal date. A new release always reads the data of an older one (migrations run on their
-  own). Security fixes reach every release line that is under long-term support.
-- **experimental** — off by default; turn one on by naming it. It works and is tested on SQLite and
-  PostgreSQL like the rest, but its API **may change between releases, breaking changes
-  included**; each change is listed in the changelog. The system never deletes its data on its
-  own, but moving that data to a new release may need a manual step, described in the upgrade
-  notes. An experimental module can be removed if nobody uses it, or become official. No module
-  shipped with the core is experimental today; the tier is there for modules of your own.
+The kernel, always present. No business concepts: catalog, orders, posts, payments, e-invoices… belong to modules of
+your own ([writing a module](guides/writing-a-module.md), [`MODULE_GUIDE.md`](MODULE_GUIDE.md)), which declare such
+contracts themselves. The core keeps the general ones (mail, SMS, push, file storage) and calls no AI provider.
 
-A module is in one tier as a whole; tiers do not split a module. An official module never depends
-on an experimental one.
+| Area | What | Details |
+| --- | --- | --- |
+| Data | SQLite and PostgreSQL from one code base; migrations per module; copy between the two (`autoxide copy`) | [`DEPLOY.md`](DEPLOY.md) |
+| Tenancy | Tenants, settings per tenant and per unit, placements (a tenant on its own database), split and merge, custom domains, plans and feature flags | [`DEPLOY.md`](DEPLOY.md#settings-and-state-of-each-tenant), [plans](guides/plans.md), [feature flags](guides/feature-flags.md) |
+| API | REST under `/api/v1` with OpenAPI, one envelope, keyset pagination, `ETag` / `If-Match`, `Idempotency-Key`, errors as RFC 9457 with stable `code` (English or Vietnamese by `Accept-Language`), rate limits | [guides](guides/README.md), [errors](guides/errors.md), [`error-codes.md`](error-codes.md) |
+| Agents | MCP endpoint at `/mcp` (tools, resources, prompts, OAuth sign-in), `/llms.txt`; GraphQL at `/api/v1/graphql` projected from the REST API; real-time events (SSE) | [MCP](guides/mcp.md), [GraphQL](guides/graphql.md), [events](guides/realtime-events.md) |
+| Background | Job queue and schedules in the database (no Redis), retries with backoff, failed jobs kept (`autoxide jobs`); events through an outbox; API and worker processes (`AUTOXIDE_PROCESS_ROLE`) | [`RUNBOOK.md`](RUNBOOK.md) |
+| Operations | Health checks, logs, metrics, OTLP traces, `autoxide doctor`, backup and restore (scheduled, encrypted, point-in-time), `autoxide upgrade` | [`DEPLOY.md`](DEPLOY.md), [`RUNBOOK.md`](RUNBOOK.md) |
+| Tools | Sandbox tenants, bulk import (CSV, Excel), trash (soft delete) | [sandbox](guides/sandbox.md), [import](guides/bulk-import.md), [trash](guides/trash.md) |
 
-**Becoming official:** no open work items left; real users; an API that did not have
-to change over several releases in a row; and, for a connector to an outside provider, a test run
-with a real account.
+## Modules
 
-## The modules
-
-`Needs` lists the modules a module cannot start without; they are turned on with it. A module also
-*uses* other modules when they are on (for example `auth` reads the organization tree of
-`organizations`), and simply offers less when they are off.
+`Needs`: modules a module cannot start without; enabling it enables them. A module also *uses* others when they are on
+(`auth` reads the tree of `organizations`) and offers less when they are off.
 
 <!-- modules:begin -->
 | Module | Tier | Needs | What it does |
@@ -49,142 +40,124 @@ with a real account.
 | `privacy` | official | — | Personal data compliance: processing purposes and consent records, data subject requests with legal deadlines, and a register of personal data breaches. |
 <!-- modules:end -->
 
-`GET /api/v1/kernel/modules` lists the modules that run on a server, with `stability` for each.
-In the OpenAPI document every operation of an experimental module carries
-`"x-stability": "experimental"` (an operation without it belongs to an official module), and
-`docs/mcp-tools.json` has `stability` for every tool; both also say so in the description.
+The sample module `notes` (in `modules/notes`, for module authors) is experimental and not in the release files or the
+image.
+
+| Module | More |
+| --- | --- |
+| `auth` | Passwords (Argon2id), TOTP and recovery codes, passkeys, sessions, sign-in links, staff and end users, API keys, OpenID Connect, SCIM, account export and deletion: [`ACCESS.md`](ACCESS.md), [sign-in](guides/authentication.md), [API keys](guides/api-keys.md), [OIDC](guides/oidc.md), [SCIM](guides/scim.md) |
+| `organizations` | Unit tree, permissions scoped to a unit or branch, inherited settings: [`ACCESS.md`](ACCESS.md), [`DEPLOY.md`](DEPLOY.md#accounts-of-a-tenant-staff-end-users-delegation) |
+| `files` | Three-step uploads to disk, S3 or R2, real-type checks, virus scanning: [files](guides/files.md) |
+| `mail` | SMTP or `.eml` files in `data/mail`, bounces, suppression list: [mail](guides/mail.md) |
+| `webhooks` | Retries, delivery history, secret rotation, private networks refused by default: [webhooks](guides/webhooks.md) |
+| `audit` | [`AUDIT.md`](AUDIT.md) |
+| `notifications` | [`NOTIFICATIONS.md`](NOTIFICATIONS.md) |
+| `privacy` | [`PRIVACY.md`](PRIVACY.md) |
+| `address` | [`ADDRESS.md`](ADDRESS.md) |
+
+`GET /api/v1/kernel/modules` (permission `kernel.modules.read`) lists the modules a server runs, with `stability`.
+Experimental operations carry `"x-stability": "experimental"` in OpenAPI; `docs/mcp-tools.json` has `stability` per tool.
+
+## Tiers
+
+| Tier | Default | Promise |
+| --- | --- | --- |
+| core | always on; cannot be turned off | as official |
+| official | on | No breaking API change within a release line (a breaking change is a new endpoint; the old one is deprecated with a removal date). A new release reads an older one's data (migrations run on their own). Security fixes reach every release line under long-term support. |
+| experimental | off; on when named | Tested on SQLite and PostgreSQL like the rest, but the API **may break between releases** (each change in the changelog). Its data is never deleted by the system, but moving it to a new release may need a manual step (in the upgrade notes). May be removed if unused, or become official. |
+
+- A module is in one tier as a whole. An official module never depends on an experimental one.
+- No module shipped with the core is experimental today; the tier is for modules of your own.
+- **Becoming official:** no open work items; real users; an API unchanged over several releases in a row; for a
+  connector to an outside provider, a test run with a real account.
 
 ## Choosing: `AUTOXIDE_MODULES`
 
-A comma-separated list. Each entry adds to the set; core modules are always in it.
+Comma-separated; each entry adds to the set; core modules are always in it.
 
-| Entry      | Meaning                                                    |
-| ---------- | ---------------------------------------------------------- |
-| `core`     | Only the core modules.                                     |
-| `official` | Every core and official module. **The default.**           |
-| `all`      | Every module, experimental ones included.                  |
-| `name`     | That module, and the modules it needs.                     |
-| `-name`    | Leave that module out of the set chosen by the other entries. |
-
-Examples:
+| Entry | Meaning |
+| --- | --- |
+| `core` | Only the core modules. |
+| `official` | Every core and official module. **The default.** |
+| `all` | Every module, experimental ones included. |
+| `name` | That module, and the modules it needs. |
+| `-name` | Leave that module out of the set chosen by the other entries. |
 
 ```sh
-# The default, written out.
-AUTOXIDE_MODULES=official
-
-# The smallest server: sign-in, idempotent writes, mail, plus file storage.
-AUTOXIDE_MODULES=core,files
-
-# Everything official except webhooks and notifications.
+AUTOXIDE_MODULES=official                              # the default
+AUTOXIDE_MODULES=core,files                            # smallest server plus file storage
 AUTOXIDE_MODULES=official,-webhooks,-notifications
-
-# Official modules plus an experimental module of your own binary.
-AUTOXIDE_MODULES=official,bookmarks
+AUTOXIDE_MODULES=official,bookmarks                    # plus an experimental module of your own binary
 ```
 
-Mistakes are reported at startup, by every command, with what to write instead:
+- Every command reports mistakes at startup with the fix: an unknown name lists the valid ones; `-name` for a module an
+  enabled module needs names what else to leave out; `-auth` (or any core module) is refused.
+- `autoxide doctor` and the first line of `autoxide serve`'s log show what runs and what is off; `autoxide config` shows
+  the value; `autoxide modules [--json]` lists every module of the program with tier, state, dependencies and, when off,
+  whether the database still holds its data.
+- Settings of a module that is off are not read. A task in `AUTOXIDE_STARTUP_TASKS` whose module is off is skipped with a
+  warning; an unknown task of a module that is on is an error.
 
-- a name that is not a module lists the valid names;
-- `-name` for a module that an enabled module needs names the modules to leave out too (or to
-  remove `-name`);
-- `-auth` or another core module is refused.
+## A module that is turned off
 
-`autoxide doctor` prints the modules that run and those that are turned off (the first line of
-`autoxide serve`'s log says the same), and `autoxide config` shows the value in use.
-`autoxide modules` lists every module of the program — also modules a binary of your own added —
-with its tier, whether it is on, what it depends on and, for a module that is off, whether the
-database still holds its data; `autoxide modules --json` prints the same for programs and agents.
+- serves no routes (`404`), MCP tools, resources or prompts;
+- is absent from `/api/v1/openapi.json`, `/llms.txt` and `GET /api/v1/kernel/modules`;
+- runs no jobs or schedules and receives no events;
+- has no migrations applied on a database without its tables.
 
-Settings of a module that is turned off are not read: a leftover `AUTOXIDE_WEBHOOKS_…` line in
-`.env` is ignored. A task in `AUTOXIDE_STARTUP_TASKS` whose module is off is skipped with a warning
-in the log; a task name that does not exist in a module that is on is still an error.
+`docs/openapi.json`, `docs/mcp-tools.json`, the SDKs, `autoxide openapi` and `autoxide mcp-manifest` always describe
+**every** module, whatever `AUTOXIDE_MODULES` says.
 
-## What "turned off" means
+### Its data
 
-A module that is turned off:
+Turning a module off **never deletes anything**. Existing tables stay, `autoxide migrate up` keeps applying its new
+migrations to them, and turning it on again continues from there.
 
-- serves no routes: its paths answer `404`;
-- is absent from the OpenAPI document served at `/api/v1/openapi.json`, from `/llms.txt` and
-  from `GET /api/v1/kernel/modules`;
-- offers no MCP tools, resources or prompts;
-- runs no jobs and no schedules, and receives no events;
-- has no migrations applied: on a new database its tables are never created.
+Dormant mode — personal data protection law (Vietnam: Law 91/2025/QH15, Decree 356/2025/ND-CP) applies whether or not
+the module is used, so while off it still:
 
-The files `docs/openapi.json` and `docs/mcp-tools.json` in the repository, and the SDKs built from
-them, always describe **every** module. `autoxide openapi` and `autoxide mcp-manifest` print that
-full contract whatever `AUTOXIDE_MODULES` says. A client can ask a server which modules it runs
-through `GET /api/v1/kernel/modules`.
+- includes its part in a person's data export (`GET /api/v1/auth/me/export`, subject access requests) and deletes or
+  anonymizes that person's data when an account is deleted;
+- on tenant erasure deletes the tenant's rows (except tables kept by law); includes them in a tenant export; moves them
+  with a tenant on move, split or merge (its migrations are applied to its tables on both databases first, only where it
+  already has tables);
+- `files` reads its configuration and opens its storage, so deleting an account deletes stored content; if the storage
+  cannot be opened the deletion is retried (nothing is reported done while content remains);
+- before tenant erasure, deletes what it keeps outside the tenant's database and storage (`BeforeTenantErased`); if that
+  fails, erasure stops before deleting anything and the tenant stays suspended, so it can run again;
+- may keep its retention clean-up on its usual schedule, only on databases with its tables: `notifications` (recipient
+  addresses, inbox rows), `mail` (bounce records), `webhooks` (delivery history).
 
-### Data of a module that is turned off
+While off it does not: run other retention clean-up; give tenants created meanwhile its starting data; receive events
+published meanwhile later.
 
-Turning a module off **never deletes anything**. If the database already has its tables, they
-stay, `autoxide migrate up` keeps applying the module's new migrations to them, and turning the module
-on again continues from there.
+Safeguards:
 
-While it is off, the module still takes part in personal data and in the tenant lifecycle
-("dormant mode") — it serves no routes, MCP tools, events or jobs other than its retention clean-up, but:
-
-- a person's data export (`GET /api/v1/auth/me/export`, subject access requests) includes its part,
-  and deleting an account deletes or anonymizes that person's data in it, as when it is on;
-- deleting a tenant for good deletes its rows of the tenant (except tables kept by law), a tenant data
-  export includes them, and moving, splitting or merging a tenant takes them along (the module's own
-  migrations are applied to its tables on both databases first, and only where it already has tables);
-- `files` still reads its own configuration while off and opens its storage, so deleting an account
-  deletes the stored content too; when the storage cannot be opened, the deletion is retried (nothing is
-  reported done while content remains);
-- deleting a tenant for good first deletes what a module keeps outside the tenant's database and storage
-  (a module declares it with `BeforeTenantErased`); when that cannot be done, the deletion stops before
-  deleting anything and the tenant stays suspended, so it can be run again;
-- a module may keep its retention clean-up running while off, on its usual schedule and only on databases that
-  have its tables: `notifications` deletes recipient addresses and inbox rows past their retention, `mail` bounce
-  records, `webhooks` delivery history. What needs the module's business logic stays off.
-
-This is an obligation of personal data protection law (Vietnam: Law 91/2025/QH15, Decree
-356/2025/ND-CP), so it does not depend on whether you use the module any more. What it still does not
-do while off:
-
-- retention clean-up of its data does not run, except for modules that keep it running (above);
-- tenants created in the meantime do not get the module's starting data;
-- events other modules publish in the meantime are not delivered to it later.
-
-So that data is not lost by accident:
-
-- A module is never turned off silently while it holds data. When the database holds rows of a
-  module that is not selected, `autoxide serve` **refuses to start** and `autoxide doctor` reports
-  `modules_turned_off` as failed — with the exact `AUTOXIDE_MODULES=…` line that turns it back on,
-  and the line that turns it off on purpose. This happens, for example, after an upgrade that made
-  the module experimental. Writing `official` or `core` yourself does not count as turning it
-  off: name the module with a minus (`AUTOXIDE_MODULES=official,-webhooks`). Then the server starts,
-  the module stays off in dormant mode (above), and the startup log and `doctor` only mention it.
-  If `autoxide serve` cannot look (a database error, or the database of a placement cannot be
-  reached), it does not start either: name every module that is not selected with a minus to
-  start without looking.
-- `autoxide copy`, `autoxide backup` (and scheduled backups) and `autoxide restore` carry the tables of
-  turned-off modules along wherever the source database has them, so their data is never left out;
-  a restore applies those modules' migrations to the new database first.
-
-The check for such data looks at the main database and at the database of every placement.
-
-To remove the data of a module for good, run `autoxide migrate down <module> --steps 1000` — it works
-while the module is off (this drops its tables — back up first). `autoxide migrate up` keeps the tables
-of a turned-off module up to date where they exist, and never creates them elsewhere. `migrate down` has
-no `--all`: it acts on the main database only, so the module's tables in the database of a placement stay
-(and `migrate up --all` keeps updating them) until you run it against that database too.
-
-The choice of modules can be changed at any time; turning a module off never deletes anything.
+- When the database (main or any placement) holds rows of a module that is not selected, `autoxide serve` **refuses to
+  start** and `autoxide doctor` fails `modules_turned_off`, printing the `AUTOXIDE_MODULES=…` line that turns it back on
+  and the one that turns it off on purpose (e.g. after an upgrade made the module experimental). `official` or `core`
+  does not count as turning it off: name it with a minus (`official,-webhooks`); then the server starts and the module is
+  dormant. If `serve` cannot look (database error, unreachable placement), it does not start either: name every
+  unselected module with a minus to start without looking.
+- `autoxide copy`, `backup` (scheduled too) and `restore` carry turned-off modules' tables wherever the source has them; a
+  restore applies their migrations first.
+- To remove a module's data for good: `autoxide migrate down <module> --steps 1000` (drops its tables; back up first;
+  works while off). It acts on the main database only (no `--all`): placement databases keep the tables, and
+  `migrate up --all` keeps updating them, until you run it there too.
 
 ## For module authors
 
-A module declares its tier and what it needs in its `Module` implementation; all three have
-defaults, so a module that declares nothing is official, optional and independent:
+Tier and dependencies are declared on the module's `Manifest`; by default a module is official, optional and
+independent:
 
 ```rust
-fn stability(&self) -> Stability { Stability::Experimental }
-fn essential(&self) -> bool { false }
-fn depends_on(&self) -> Vec<&'static str> { vec!["mail", "files"] }
+Manifest::new("bookmarks", …)
+    .stability(Stability::Experimental)   // default: official
+    .essential()                          // the core cannot run without it (core tier)
+    .depends_on(["mail", "files"])
 ```
 
-List in `depends_on` every module whose contract you take with `context.require::<…>()?` in
-`start`. Contracts you take with `.ok()` are optional and stay out of it. A test in the binary
-starts each module with only the modules it declares, so a missing name fails the gate, not an
-installation. See [MODULE_GUIDE.md](MODULE_GUIDE.md) for the rest of the contract.
+List in `depends_on` every module whose trait you take with `context.require::<…>()?` in `start` (or whose events you
+subscribe to); `.require::<…>().ok()` is optional and stays out. A test in the binary starts each module with only what it
+declares, so a missing name fails the gate, not an installation. Rest of the contract:
+[`MODULE_GUIDE.md`](MODULE_GUIDE.md).
