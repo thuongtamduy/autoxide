@@ -160,7 +160,7 @@ backups`, then add `-v "$PWD/backups:/backups"` and run `backup /backups/<name>`
 shown in the [Quickstart](#quickstart) (`POST /api/v1/auth/login` on `http://127.0.0.1:8080`). For PostgreSQL,
 a reverse proxy with HTTPS, updates and restore, see [`docs/DEPLOY.md`](docs/DEPLOY.md).
 
-**No Docker?** Build the binary and run it by hand (building from the source: [`docs/BUILD-FROM-SOURCE.md`](docs/BUILD-FROM-SOURCE.md)): [`docs/DEPLOY.md`, section B](docs/DEPLOY.md#b-one-binary-with-sqlite)
+**No Docker?** Build the binary and run it by hand (building from the source: [`docs/DEPLOY.md`](docs/DEPLOY.md#building-from-source)): [`docs/DEPLOY.md`, section B](docs/DEPLOY.md#b-one-binary-with-sqlite)
 (SQLite) or [B+](docs/DEPLOY.md#b-one-binary-with-postgresql-from-scratch) (PostgreSQL). The two secrets go in `.env`,
 `autoxide migrate up` runs before `autoxide serve`, and `AUTOXIDE_HTTP_ADDRESS` changes the address.
 
@@ -195,7 +195,7 @@ never share foreign keys. These rules are checked automatically by the gate.
 ## Documentation
 
 - [`docs/GETTING-STARTED.md`](docs/GETTING-STARTED.md) — the demo, your first requests, CORS
-- [`docs/BUILD-FROM-SOURCE.md`](docs/BUILD-FROM-SOURCE.md) — building from the source, configuration, tests
+- [`docs/DEPLOY.md#building-from-source`](docs/DEPLOY.md#building-from-source) — building from the source
 - [`docs/FEATURES.md`](docs/FEATURES.md) — what the core contains: accounts, sessions, files, mail, webhooks, the feature list
 - [`docs/STACK.md`](docs/STACK.md) — which libraries are used and why
 - [`docs/DECISIONS.md`](docs/DECISIONS.md) — the decisions in force, by topic (no history; git keeps it)

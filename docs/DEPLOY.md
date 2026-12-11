@@ -39,8 +39,7 @@ chmod 600 .env
 
 ### 2. Start
 
-Build from source (20 minutes to over an hour, at least 4 GB of memory for Docker; behind a company proxy see
-[Requirements](BUILD-FROM-SOURCE.md#requirements)):
+Build from source ([time, memory, company proxy](#building-from-source)):
 
 ```bash
 docker compose up -d --build
@@ -166,8 +165,7 @@ autoxide --version
 `GLIBC_2.… not found`: your system is too old; use option 2 or C. macOS and Windows files are for trying and
 developing, not production ([unsigned](VERIFYING.md#the-macos-and-windows-binaries)).
 
-**Option 2: build it yourself.** Rust from [rustup.rs](https://rustup.rs) and a C compiler (Debian/Ubuntu:
-`sudo apt install build-essential`):
+**Option 2: build it yourself** ([requirements](#building-from-source)):
 
 ```bash
 cargo build --release --locked -p autoxide
@@ -311,6 +309,18 @@ First run: README, [Try it with Docker](../README.md#try-it-with-docker-no-build
   $RUN -v "$PWD/backups:/backups" $IMAGE backup "/backups/$(date +%F)"
   $RUN -v "$PWD/backups:/backups" $IMAGE restore /backups/2026-11-11
   ```
+
+## Building from source
+
+- [Rust](https://rustup.rs) (`rustup` installs the toolchain pinned in `rust-toolchain.toml`) and a C compiler (SQLite
+  and libwebp are bundled; Debian/Ubuntu: `sudo apt install build-essential`). Working on the code, tests and the gate:
+  [`CONTRIBUTING.md`](../.github/CONTRIBUTING.md).
+- The first build (`cargo build --release` or `docker build`) takes 20 minutes to over an hour and needs at least 4 GB
+  of memory (8 GB comfortable; raise Docker Desktop's limit if the build is killed).
+- Behind a company proxy: `cargo` and `rustup` read `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`; `docker build` does not
+  inherit them — pass `--build-arg HTTPS_PROXY=… --build-arg HTTP_PROXY=… --build-arg NO_PROXY=localhost,127.0.0.1`, or
+  set `proxies` in `~/.docker/config.json` (also covers `docker compose build`). A proxy that inspects HTTPS with its
+  own certificate breaks downloads inside the build: use a released image.
 
 ## Moving from SQLite to PostgreSQL
 

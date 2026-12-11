@@ -155,7 +155,7 @@ rồi thêm `-v "$PWD/backups:/backups"` và chạy `backup /backups/<tên>`). �
 [Chạy nhanh](#chạy-nhanh) (`POST /api/v1/auth/login` tới `http://127.0.0.1:8080`). Với PostgreSQL, reverse proxy có HTTPS,
 cập nhật và restore, xem [`docs/DEPLOY.md`](docs/DEPLOY.md).
 
-**Không có Docker?** Build binary và chạy bằng tay (build từ mã nguồn: [`docs/BUILD-FROM-SOURCE.md`](docs/BUILD-FROM-SOURCE.md)): [`docs/DEPLOY.md`, mục B](docs/DEPLOY.md#b-one-binary-with-sqlite)
+**Không có Docker?** Build binary và chạy bằng tay (build từ mã nguồn: [`docs/DEPLOY.md`](docs/DEPLOY.md#building-from-source)): [`docs/DEPLOY.md`, mục B](docs/DEPLOY.md#b-one-binary-with-sqlite)
 (SQLite) hay [B+](docs/DEPLOY.md#b-one-binary-with-postgresql-from-scratch) (PostgreSQL). Hai secret để trong `.env`,
 `autoxide migrate up` chạy trước `autoxide serve`, và `AUTOXIDE_HTTP_ADDRESS` đổi địa chỉ nghe.
 
@@ -190,7 +190,7 @@ dùng foreign key xuyên module. Gate tự động kiểm các luật này.
 ## Tài liệu
 
 - [`docs/GETTING-STARTED.md`](docs/GETTING-STARTED.md) — demo, các request đầu tiên, CORS
-- [`docs/BUILD-FROM-SOURCE.md`](docs/BUILD-FROM-SOURCE.md) — build từ mã nguồn, cấu hình, test
+- [`docs/DEPLOY.md#building-from-source`](docs/DEPLOY.md#building-from-source) — build từ mã nguồn
 - [`docs/FEATURES.md`](docs/FEATURES.md) — core gồm những gì: tài khoản, phiên, file, mail, webhook, danh sách tính năng
 - [`docs/STACK.md`](docs/STACK.md) — dùng thư viện nào và vì sao
 - [`docs/DECISIONS.md`](docs/DECISIONS.md) — các quyết định đang áp dụng, theo chủ đề (không ghi lịch sử; git giữ)
