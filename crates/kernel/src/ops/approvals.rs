@@ -183,6 +183,32 @@ pub(crate) fn rules(module: &str, openapi: &mut OpenApi) -> Rules {
                 )
                 .build();
             operation.responses.responses.insert("202".to_owned(), response.into());
+            let problem = |description: &str| {
+                utoipa::openapi::ResponseBuilder::new()
+                    .description(description)
+                    .content(
+                        "application/problem+json",
+                        utoipa::openapi::ContentBuilder::new()
+                            .schema(Some(utoipa::openapi::Ref::from_schema_name("Problem")))
+                            .build(),
+                    )
+                    .build()
+            };
+            operation.responses.responses.entry("409".to_owned()).or_insert_with(|| {
+                problem(
+                    "The `Autoxide-Approval` header names no approved request for exactly this \
+                     command by this credential (`kernel.approval_invalid`): it may be pending, \
+                     rejected, expired, already used, or for another command.",
+                )
+                .into()
+            });
+            operation.responses.responses.entry("503".to_owned()).or_insert_with(|| {
+                problem(
+                    "The approval request of this command is changing (`kernel.approval_busy`): \
+                     send the same request again.",
+                )
+                .into()
+            });
             commands.push((
                 method,
                 format!("{}/{module}{path}", crate::http::API_PREFIX),
@@ -238,11 +264,14 @@ async fn checked(
         .unwrap_or(&parts.uri)
         .path_and_query()
         .map_or_else(|| parts.uri.path(), |path| path.as_str());
-    let hash = crate::secret::sha256(&format!(
-        "{}\n{target}\n{}",
-        parts.method,
-        String::from_utf8_lossy(&bytes)
-    ));
+    // Băm byte thô của thân (không qua `from_utf8_lossy`: hai thân khác byte không được ra cùng băm).
+    let hash = {
+        use sha2::{Digest, Sha256};
+        let mut digest = Sha256::new();
+        digest.update(format!("{}\n{target}\n", parts.method).as_bytes());
+        digest.update(&bytes);
+        base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, digest.finalize())
+    };
     // Credential uỷ quyền (API key hay grant OAuth): lệnh đã duyệt chỉ dùng lại được bằng đúng credential đó.
     let api_key = principal.credential_id();
     if parts.headers.contains_key(&APPROVAL_HEADER) {
@@ -273,7 +302,8 @@ async fn checked(
             let id = Uuid::now_v7();
             let now = now();
             let path = target.split('?').next().unwrap_or(target);
-            let summary = format!("{} {}", parts.method, path);
+            // Cột `summary` dài 600 ký tự: đường dẫn dài hơn bị cắt (theo ký tự, không cắt giữa ký tự nhiều byte).
+            let summary: String = format!("{} {}", parts.method, path).chars().take(600).collect();
             let insert = SqlQuery::insert()
                 .into_table(Alias::new(TABLE))
                 .columns([

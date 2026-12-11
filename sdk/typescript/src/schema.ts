@@ -11143,8 +11143,10 @@ export interface paths {
         202: Record<string, unknown>;
         401: Problem;
         403: Problem;
+        409: Problem;
         422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -11300,8 +11302,10 @@ export interface paths {
         202: Record<string, unknown>;
         401: Problem;
         403: Problem;
+        409: Problem;
         422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -11314,7 +11318,9 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -11341,8 +11347,10 @@ export interface paths {
         202: Record<string, unknown>;
         401: Problem;
         403: Problem;
+        409: Problem;
         422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -12216,7 +12224,9 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -12424,6 +12434,7 @@ export interface paths {
         412: Problem;
         422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -12438,6 +12449,7 @@ export interface paths {
         404: Problem;
         409: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -12465,8 +12477,10 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -12479,7 +12493,9 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -12510,6 +12526,7 @@ export interface paths {
         409: Problem;
         422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -12526,6 +12543,7 @@ export interface paths {
         404: Problem;
         409: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -12558,6 +12576,7 @@ export interface paths {
         409: Problem;
         422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -12886,6 +12905,7 @@ export interface paths {
         409: Problem;
         422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -13057,6 +13077,7 @@ export interface paths {
         404: Problem;
         409: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -13088,6 +13109,7 @@ export interface paths {
         404: Problem;
         409: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -13100,7 +13122,9 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -13132,6 +13156,7 @@ export interface paths {
         409: Problem;
         422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -13146,7 +13171,9 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -13174,7 +13201,9 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -13189,7 +13218,9 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -13208,6 +13239,7 @@ export interface paths {
         409: Problem;
         422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -13239,6 +13271,7 @@ export interface paths {
         409: Problem;
         422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -13356,6 +13389,7 @@ export interface paths {
         404: Problem;
         409: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -13801,7 +13835,9 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -14279,6 +14315,7 @@ export interface paths {
         404: Problem;
         409: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -14371,6 +14408,7 @@ export interface paths {
         404: Problem;
         409: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -14425,8 +14463,10 @@ export interface paths {
         204: void;
         401: Problem;
         403: Problem;
+        409: Problem;
         422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -14470,8 +14510,10 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -14807,7 +14849,9 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -14884,6 +14928,7 @@ export interface paths {
         409: Problem;
         422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -14977,7 +15022,9 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -14992,7 +15039,9 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -15484,8 +15533,10 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -15531,8 +15582,10 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -15661,7 +15714,9 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -15705,7 +15760,9 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -15777,6 +15834,7 @@ export interface paths {
         404: Problem;
         409: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -15911,7 +15969,9 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -16072,6 +16132,7 @@ export interface paths {
         404: Problem;
         409: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -16103,6 +16164,7 @@ export interface paths {
         409: Problem;
         422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -16136,6 +16198,7 @@ export interface paths {
         409: Problem;
         422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -16384,6 +16447,7 @@ export interface paths {
         409: Problem;
         422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -16400,6 +16464,7 @@ export interface paths {
         404: Problem;
         409: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
