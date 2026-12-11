@@ -196,6 +196,10 @@ const FIXES: &[(&str, &str)] = &[
         "Remove the entry from scripts/rust-free-paths.txt: the file is read by Rust (a crate directory, `include_str!`, or a test that reads it at run time), so a change to it must run the Rust tests.",
     ),
     (
+        "rust-readers",
+        "Keep READERS in xtask/src/affected/readers.rs in step with the code: for a file that now reads outside its crate at run time, add `reads(\"<file>\", &[\"<path it reads>\", …])` (a folder ends with `/`; use `reruns_check` for a test that reruns a rule of `cargo xtask check` on the repository); name the paths of an entry that lists none; remove the entry of a file that no longer reads outside its crate. A path a test reads is never documentation only: if scripts/rust-free-paths.txt lists it, remove it there.",
+    ),
+    (
         "scoped-check",
         "Check a unit-level permission at the record's unit: `principal.require_at` / `require_write_at` / `check` for one record, `principal.scope` for a list, `principal.default_unit` for a new record's unit; `may_attempt` is only the early check. If holding it anywhere is enough on purpose, add `// scoped-check: <reason>` above the line.",
     ),

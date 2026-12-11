@@ -108,7 +108,7 @@ pub fn check(root: &Path) -> Result<Vec<Violation>, String> {
     for (file, line) in &found {
         if !READERS.iter().any(|reader| reader.source == file) {
             violations.push(Violation {
-                rule: "rust-free-paths",
+                rule: "rust-readers",
                 location: format!("{file}:{line}"),
                 message: "builds a path outside its crate at run time; add the file to READERS in \
                           xtask/src/affected/readers.rs with the paths it reads, so a change to them runs its \
@@ -120,7 +120,7 @@ pub fn check(root: &Path) -> Result<Vec<Violation>, String> {
     for reader in READERS {
         if reader.reads.is_empty() && !reader.reruns_check {
             violations.push(Violation {
-                rule: "rust-free-paths",
+                rule: "rust-readers",
                 location: reader.source.to_owned(),
                 message:
                     "lists no path it reads in READERS (xtask/src/affected/readers.rs); name them"
@@ -129,7 +129,7 @@ pub fn check(root: &Path) -> Result<Vec<Violation>, String> {
         }
         if !found.iter().any(|(file, _)| file == reader.source) {
             violations.push(Violation {
-                rule: "rust-free-paths",
+                rule: "rust-readers",
                 location: reader.source.to_owned(),
                 message: "is listed in READERS (xtask/src/affected/readers.rs) but no longer reads outside its \
                           crate at run time; remove the entry"

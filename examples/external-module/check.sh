@@ -30,6 +30,10 @@ else
 fi
 echo "== lints"
 cargo clippy --workspace --all-targets -- -D warnings
+echo "== build"
+# The server as `cargo run` builds it. Tests compile the core with the features of the test kit, a
+# server must not: this is a second build of the core, done here once so that `cargo run` starts at once.
+cargo build --workspace
 echo "== tests on SQLite"
 env -u TEST_DATABASE_URL cargo test --workspace
 if [ -n "${POSTGRES_URL:-}" ]; then
