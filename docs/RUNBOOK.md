@@ -140,9 +140,8 @@ Rotate at once; do not wait to be sure.
   Old keys (`AUTOXIDE_SECRET_KEY_PREVIOUS`, a key generated earlier in the database) still verify tokens and webhook
   URLs until removed. `secrets reseal` / `keys rotate-kek` also remove a generated key left in the database once nothing
   needs it (`autoxide doctor` warns while it stays). Older backups still open with the old key: delete them or guard them
-  like the key. If the database or a backup
-  leaked with it, treat the stored secrets as exposed: tenants rotate provider credentials and webhook secrets.
-  IP-based counters restart.
+  like the key. If the database or a backup leaked with it, treat the stored secrets as exposed: tenants rotate provider
+  credentials and webhook secrets. IP-based counters restart.
 - **Key store (`AUTOXIDE_KEY_STORE`)**: with the database and the master key it opens encrypted fields. Rotate the master
   key as above, `autoxide keys rotate-kek`, back up the key store, delete old key store backups.
 - **API key**: `DELETE /api/v1/auth/all-api-keys/{id}` (`auth.users.manage`) or `DELETE /api/v1/auth/api-keys/{id}` (own);
@@ -223,7 +222,7 @@ errors, database addresses included, are in the command's log.
 ## Personal data breaches
 
 In Vietnam the report to the authority is due **72 hours after detection**. The core keeps no breach register: record it
-in your own process at once (`incident.alert_emails` sends the reminders). Find what was reached with the audit log
+in your own process at once. Find what was reached with the audit log
 (`GET /api/v1/audit`), the request log (`GET /api/v1/kernel/devtools/requests`) and the server logs.
 
 ## After the incident

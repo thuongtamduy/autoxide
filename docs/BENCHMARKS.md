@@ -107,7 +107,7 @@ PostgreSQL, `docs/STACK.md`). The list was measured before the shareable-list fi
 | Idle server | 2 statements/s | 2 statements/s, ~0.15% of one core |
 
 During a write burst (1 225 events/s SQLite, 826 PostgreSQL) almost nothing is delivered; the backlog drains in
-20–32 s afterwards. The cost is in subscribers, not the dispatcher (see open finding 2).
+20–32 s afterwards. The cost is in subscribers, not the dispatcher (see known limit 2).
 
 ### List full-text search (`search::TextSearch`)
 
@@ -145,16 +145,14 @@ Plans checked with `EXPLAIN` on both databases: deletion lookup uses `audit_entr
 reads only `webhooks_delivery_endpoint_created_idx` (PostgreSQL index-only scan, 2.0 → 1.1 ms at 4 000 deliveries);
 the shareable-notes page never reads every visible note (asserted on SQLite by `modules/notes/src/share_plan_tests.rs`).
 
-## Open findings (by impact)
+## Known limits (by impact)
 
 1. **`Idempotency-Key` costs ~¼ of write throughput on SQLite** (without key: 1 290–1 430 req/s): two extra
-   statements (claim, save) on the single writer. Fix: write the result in the command's own transaction (needs a
-   kernel write-handle hook).
+   statements (claim, save) on the single writer.
 2. **Event delivery lags writes on PostgreSQL** (233–242 events/s vs 870–1 000 produced; SQLite 501–554 vs ~1 100).
    9.4 s of ~12 s database time during the drain is the dispatcher's one-event-at-a-time claim
-   `UPDATE <module>_events SET claimed_until …` (1.2 ms). Fix: claim a batch per subscriber in one statement.
-3. **`GET /webhooks` reads index entries of every delivery of the page's endpoints** (30 days kept). Fix if needed:
-   `MAX(created_at)` per endpoint, or `last_delivery_id` on the endpoint.
+   `UPDATE <module>_events SET claimed_until …` (1.2 ms).
+3. **`GET /webhooks` reads index entries of every delivery of the page's endpoints** (30 days kept).
 4. Minor: GraphQL +0.9 ms CPU vs REST on PostgreSQL (inner call authenticates again, by design); login runs 15
    statements, 6 for throttle counters (negligible next to Argon2id).
 

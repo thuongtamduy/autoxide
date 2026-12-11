@@ -1,6 +1,6 @@
 # Access control
 
-Who may do what. Gaps: [Not built yet](#6-not-built-yet-do-not-rely-on-these). Every error code:
+Who may do what. Limits of what exists: [Known limits](#6-known-limits). Every error code:
 [`error-codes.md`](error-codes.md).
 
 ## 1. The model in one page
@@ -198,8 +198,7 @@ Only through a **support grant**: `basis = support`, or `legal_request` for an a
   MCP tool → 403 `read_only_access` before the handler.
 - **`legal_request`**: `POST /api/v1/auth/support-grants` with required `legal_reference`, any mode; scope `read` when
   `withhold_notice = true` (grant, events and request log hidden from the tenant until
-  `POST /support-grants/{id}/disclose`); the tenant cannot revoke it (403 `auth.support_grant_legal_request`). AI
-  review of 03/12/2026; law texts to be checked against the originals by a person with legal expertise.
+  `POST /support-grants/{id}/disclose`); the tenant cannot revoke it (403 `auth.support_grant_legal_request`).
 - The tenant lists grants (`GET /api/v1/auth/support-access`) and revokes (`DELETE /support-access/{id}`,
   `auth.support_access.revoke`), effective next request. Each use logs the staff member's id, `actor_kind = support`.
 
@@ -224,7 +223,8 @@ ending the session. Events `auth.view_as_started`, `auth.view_as_ended`, `auth.v
 
 Walk-through: [`MODULE_GUIDE.md`](MODULE_GUIDE.md); example: `modules/notes` (`src/permissions.rs`, `src/service.rs`).
 
-1. **Declare**: `Permission::new("notes.read", "…").scoped()`, listed in `Manifest::permissions`; optional
+1. **Declare**: `Permission::new("notes.read", "…").scoped()` (or `ScopedPermission::new`, see
+   [Organization units](MODULE_GUIDE.md#organization-units)), listed in `Manifest::permissions`; optional
    `.conflicts([PermissionConflict::new(&A, &B, "why")])`.
 2. **Endpoint**: `#[endpoint(…, permission = "notes.read")]` (`["a.x", "b.y"]` = any one; `signed_in`; `public`;
    `approval = "agent"`); missing = compile error. Handler takes `principal: Principal`; its doc names the permission.
@@ -249,14 +249,14 @@ Walk-through: [`MODULE_GUIDE.md`](MODULE_GUIDE.md); example: `modules/notes` (`s
 
 All in [`error-codes.md`](error-codes.md) (English and Vietnamese); each is named above where its rule is.
 
-## 6. Not built yet (do not rely on these)
+## 6. Known limits
 
-- Role simulation, "who can access this record", unused-permission report, periodic access reviews, OpenID AuthZEN,
-  `on_behalf_of` for agents, a permission-decision cache, metric `access_denied_total` (none planned).
+- Not available: role simulation, a "who can access this record" query, an unused-permission report, periodic access
+  reviews, OpenID AuthZEN, `on_behalf_of` for agents, a permission-decision cache, the metric `access_denied_total`.
   `POST /api/v1/me/can` explains only `missing_permission`, module off, plan and quota.
-- `Autoxide-View-As` response header; dropping `secret` fields in view-as; notifying the viewed user.
-- Request-log columns tying a row to a support grant or view-as session; `GET /support-access/{id}/requests`.
-- A `read_financial` permission (no module declares one).
-
-Known limits: conditional-membership IP/hour checks do not apply to jobs; deleting a unit does not remove shares to
-it; risk `sensitive_data` alone does not ask step-up.
+- View-as: no `Autoxide-View-As` response header, `secret` fields are not dropped, the viewed user is not notified.
+- Request-log rows are not tied to a support grant or view-as session; there is no
+  `GET /support-access/{id}/requests`.
+- No `read_financial` permission (no module declares one).
+- Conditional-membership IP / hour checks do not apply to jobs.
+- Deleting a unit does not remove shares to it.

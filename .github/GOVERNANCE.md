@@ -6,7 +6,7 @@
 | ------------ | ------------------------------------------------------------------------------------------------------------- |
 | User         | Uses Autoxide, reports problems. No permission needed                                                         |
 | Contributor  | Sends pull requests, docs, reviews or module ideas ([`CONTRIBUTING.md`](CONTRIBUTING.md))                     |
-| Maintainer   | Reviews and merges, cuts releases, runs the security process, keeps the project on its roadmap. Listed by GitHub login in [`CODEOWNERS`](CODEOWNERS) (the login also exempts their pull requests from the DCO check) |
+| Maintainer   | Reviews and merges, cuts releases, runs the security process, keeps the project on course. Listed by GitHub login in [`CODEOWNERS`](CODEOWNERS) (the login also exempts their pull requests from the DCO check) |
 | Project owner | The first maintainer; final say on direction and on items marked "owner's decision"                          |
 
 - **Becoming a maintainer**: a sustained record of good changes and reviews, proposed by a maintainer, no maintainer
@@ -15,7 +15,7 @@
 
 ## How decisions are made
 
-1. **Everyday changes** (bug fixes, small features within the roadmap, docs): one maintainer's approval and green CI.
+1. **Everyday changes** (bug fixes, small features within the project's scope, docs): one maintainer's approval and green CI.
    Authors do not approve their own change.
 2. **Stable contract tier** (public API of kernel, testkit, a module's `api`; REST/MCP contract; settings; migrations)
    and security, money or tax code: an independent review by a second person, following
