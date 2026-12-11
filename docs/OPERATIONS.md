@@ -444,7 +444,7 @@ Tenant settings replace server settings for one tenant:
   `/api/v1/kernel/tenants/{id}/settings` (`kernel.tenants.read` / `kernel.tenants.manage`). Secret values are stored
   encrypted, never shown. Other servers pick up changes within `AUTOXIDE_TENANCY_CACHE_SECONDS` (10).
 - **Mail links.** `kernel.public_url` replaces scheme and host of every server page address; a link setting gives a
-  whole address (e.g. `https://shop.example/dat-lai-mat-khau?token={token}`) and wins. Hosts allowed: multi-tenant —
+  whole address (e.g. `https://shop.example/reset-password?token={token}`) and wins. Hosts allowed: multi-tenant —
   `https://`, default port, a domain the tenant has **verified now** or the platform host, else `422`
   (`kernel.public_url_not_allowed`, `kernel.link_host_not_allowed`): verify the domain first. Single tenant — the
   platform host or `kernel.public_url`'s; `https://` except `localhost` / `127.0.0.1`. Every placeholder of the

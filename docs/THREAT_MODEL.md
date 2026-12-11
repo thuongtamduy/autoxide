@@ -4,12 +4,7 @@ Maintainers' model of what an attacker could target in an Autoxide server, today
 with AI assistance from the code as input for outside penetration testing. **Not an audit**; no claim that Autoxide is
 free of vulnerabilities. Report problems via [`SECURITY.md`](../.github/SECURITY.md).
 
-- **Date:** 2026-12-04, `develop` before the first release 0.0.1 (first version 2026-11-26).
-- **Updated:** 2026-12-04 — six Medium rows got controls and are Low (branch-scoped outbound webhooks, revocation
-  re-checked by automations, event streams re-checked every 10 s, every write of a sync batch counted, keyed and
-  purged limiter tables, `AUTOXIDE_SECRET_KEY` required in production); 2026-12-09 — business modules and provider
-  connectors removed from the core with their rows (ledger chain, payment and carrier callbacks, AI features, public
-  content); the core calls no AI provider (B8).
+- **Date:** 2026-12-09. The core holds no business modules or provider connectors and calls no AI provider (B8).
 - **Builds on:** the November 2026 internal review (code review and black-box test) and security and performance test
   (29,566 cases on both databases); reports not kept in the repository.
 - **Method:** [STRIDE](https://learn.microsoft.com/en-us/azure/security/develop/threat-modeling-tool-threats) per trust
@@ -140,7 +135,7 @@ your modules' public forms; signed-link downloads (tenant exports); `GET /api/v1
 | T | Cross-site requests from a browser | CORS: `AUTOXIDE_HTTP_CORS_ORIGINS` list, or `https://<verified domain>` of the same tenant only (`kernel/http/cors.rs`); bearer headers, no cookies | `*` is a documented misconfiguration, logs a warning (L-5) | Low |
 | T | Replayed or doubled writes (retries, agents) | `Idempotency-Key` per caller and request: other body → 422, in flight → 409; a body too large to buffer is compared by length only, so a finished key is not replayed (409 `idempotency_key_used_streamed`) (`kernel/security/idempotency.rs`, `kernel/http/idempotency.rs`, `modules/idempotency`: 24 h, hourly cleanup); `If-Match` | None known | Low |
 | T | Injection via query parameters, cursors, sort keys, bodies | Bound values (`kernel/data/db/`); cursors carry values, the server picks the column; `ValidJson<T>` + service validation; NUL in URL refused (`kernel/http/mod.rs`) | 8,061 INPUT cases per database passed (2026-11); hand-written SQL: B6 | Low |
-| T | Stored XSS through uploaded files | Streamed under the per-route body limit (`kernel/http/upload.rs`); direct-to-S3 links sign size, type, SHA-256, object re-read on confirm (`kernel/data/upload.rs`); server-generated keys with prefix `tenants/<id>/`, `..` and absolute paths refused (`kernel/contracts/storage.rs`); served with `nosniff` + CSP `sandbox` | `files` keeps the client-declared type; inline HTML / SVG relies on `nosniff` + CSP `sandbox` only. The platform tenant has an **empty** prefix (`kernel/data/tenancy.rs` `storage_prefix`), sharing the root with `tenants/…` and scheduled backups under `kernel/backups/`; isolation relies on keys never being user-chosen (none found) | Low |
+| T | Stored XSS through uploaded files | Streamed under the per-route body limit (`kernel/http/upload.rs`); direct-to-S3 links sign size, type, SHA-256, object re-read on confirm (`modules/files/src/uploads/complete.rs`); server-generated keys with prefix `tenants/<id>/`, `..` and absolute paths refused (`kernel/contracts/storage.rs`); served with `nosniff` + CSP `sandbox` | `files` keeps the client-declared type; inline HTML / SVG relies on `nosniff` + CSP `sandbox` only. The platform tenant has an **empty** prefix (`kernel/data/tenancy.rs` `storage_prefix`), sharing the root with `tenants/…` and scheduled backups under `kernel/backups/`; isolation relies on keys never being user-chosen (none found) | Low |
 | R | A caller denies a request | Request id on every response; per-tenant request log (user, API key, actor kind, route template, status, `Idempotency-Key`; `kernel/ops/request_log.rs`); audit chain of every change (B6) | Log is best effort: rows dropped when its queue is full, successful reads not logged on SQLite tenants by default, 14-day retention, public requests not logged, a sync batch is one row (audit still has each change) | Low |
 | I | Errors, headers or logs leak internals or secrets | RFC 9457 `Problem`, stable `code`, no stack or SQL; logs hold the route template, never raw path, query or body (`kernel/http/log.rs`); security headers incl. CSP `default-src 'none'; sandbox` (`kernel/http/security_headers.rs`) | `/metrics` is unauthenticated; public exposure is a documented misconfiguration (start warning; `AUTOXIDE_HTTP_METRICS_ADDRESS` gives it a port the operator keeps private) | Low |
 | I | Probe which records or fields exist without permission | Shared gate reads `x-permissions`, 403 before body parsing, `If-Match` and lookups (`kernel/http/permission_gate.rs`, PT-13/14) | `x-permissions: []` endpoints (any signed-in caller) still validate first | Low |
@@ -283,10 +278,10 @@ used by external modules.
 | ------ | ------ | ------- | ------------- | ----- |
 | S | A module poses as another to publish events or provide a trait | Event names carry the module prefix, declared via `Manifest::events`; traits registered once at start (`kernel/module/registry/`) | In one process this is code review, not a runtime boundary | Low |
 | T | A module writes another module's tables | Per-module table prefix, testkit ownership test, `cargo xtask check` boundary rules | External modules: only if their author runs `cargo autoxide check` | Low |
-| T | Invariants broken by races (overselling, double coupon use, double settlement) | Atomic bounded updates and conditional claims ("Money and balances" in the module guide); concurrency tests on both databases | Your business modules must use and test the same patterns on both databases | Low |
+| T | Invariants broken by races (overselling, double coupon use, double settlement) | Atomic bounded updates and conditional claims ([Money](MODULE_GUIDE.md#money) in the module guide); concurrency tests on both databases | Your business modules must use and test the same patterns on both databases | Low |
 | T | Subscribers trust event payloads blindly | Subscribers re-read state from own tables or the publisher's trait; tolerate redelivery | None known | Low |
 | R | Changes through a module untraceable | `audit` subscribes to every event, appends to a keyed hash chain (`modules/audit/`) | None known | Low |
-| I | Personal data left after account deletion or partial export | Modules register personal data for export and deletion (`PersonalData`, M-7; `kernel/module/contribute.rs`); `privacy.user_deleted` never given up on | Each new module must register; no gate checks it **(to verify)** | Low |
+| I | Personal data left after account deletion or partial export | Modules register personal data for export and deletion (`PersonalData`, M-7; `kernel/module/contribute.rs`); `auth.user_deleted` never given up on | Each new module must register; no gate checks it **(to verify)** | Low |
 | D | A turned-off module still reachable | Serves no routes, tools, jobs or events (`kernel/module/`, [`docs/MODULES.md`](MODULES.md)) | None known | Low |
 | E | Experimental modules weaken the core | Off by default; official modules never depend on experimental ones; none shipped with the core is experimental | Your experimental modules get less review | Low |
 | E | An external module bypasses kernel checks | None at runtime (no in-process sandbox in Rust); the [module guide](MODULE_GUIDE.md) asks for `Principal`, `tenant.db()` and `api` contracts | Installers must review external modules like any dependency | Low (operator's choice) |
@@ -350,7 +345,7 @@ modules, money flows (the core never holds end users' money), shipment state, ta
 | I | Web push to internal addresses | Subscriptions accept public hosts only; the `WebPushSender` contract requires public-IP connections (PT-10, `kernel/contracts/push.rs`) | No real web push sender ships here | Low |
 | D | Outbound calls hang or return huge bodies | `http_client` with timeout, no redirects; bodies capped by `AUTOXIDE_PROVIDER_MAX_RESPONSE_BYTES` (I-2); webhooks read ≤ 2048 bytes of an answer, chunk by chunk; webhook bodies capped per route | None known | Low |
 | D | SMS cost abuse (paid by the tenant) | ≤ `AUTOXIDE_NOTIFICATIONS_PER_RECIPIENT_PER_HOUR` notifications per recipient and hour; the core sends no SMS sign-in code itself (`auth` needs a code service from your module) | Your module sending codes must limit them per number and per client | Low |
-| E | Provider calls inside a write transaction lock the database | Rule: no network call inside a write transaction (CLAUDE.md "Luật dữ liệu") | Review only, no gate | Low |
+| E | Provider calls inside a write transaction lock the database | Rule: no network call inside a write transaction (`CLAUDE.md`, data rules) | Review only, no gate | Low |
 | E | Outbound webhooks leak events the receiver's owner may not see | Creating one needs the event's stream permission at the endpoint's unit; a unit endpoint receives only that branch's events while its owner may see them; payloads signed (`modules/webhooks/src/signature.rs`) | See B4 | Low |
 
 ## B8. Core ↔ AI providers
@@ -397,7 +392,7 @@ The operator is trusted: this boundary is about **mistakes** and **what leaves t
 
 ## Operator responsibilities
 
-Not in the server; rows above count on them. Steps: [`docs/DEPLOY.md`](DEPLOY.md).
+Not in the server; rows above count on them. Steps: [`docs/DEPLOY.md`](DEPLOY.md), [`docs/OPERATIONS.md`](OPERATIONS.md).
 
 | Responsibility | Why | Rows |
 | -------------- | --- | ---- |
@@ -407,7 +402,7 @@ Not in the server; rows above count on them. Steps: [`docs/DEPLOY.md`](DEPLOY.md
 | Set `AUTOXIDE_KEY_STORE`, run `autoxide keys init` after creating tenants, back up the key store apart from the database | Tenant keys must not travel with database backups | B6 |
 | Set `AUTOXIDE_AUDIT_ANCHOR_DIR` to storage database writers cannot rewrite (another machine, write-once mount) | Without checkpoints a cut-back audit chain goes undetected | B6 |
 | Encrypt backups before they leave the machine; restrict the backup location (also the S3 bucket of scheduled backups) | The server does not encrypt backups | B6 |
-| Keep database, file store and internal network reachable only by the server; on PostgreSQL point `DATABASE_READ_URL` at a read-only role (no DEPLOY step yet; SQLite has no roles) | Read-only is enforced in the session, not by the database role | B6 |
+| Keep database, file store and internal network reachable only by the server; on PostgreSQL point `DATABASE_READ_URL` at a read-only role ([steps](OPERATIONS.md#reads-through-a-read-only-role); SQLite has no roles) | Read-only is enforced in the session, not by the database role | B6 |
 | Keep `/metrics` (`AUTOXIDE_HTTP_METRICS`) and `/api/docs` off the internet (`AUTOXIDE_HTTP_METRICS_ADDRESS` on a private interface), CORS a list, rate limits on | Documented misconfigurations | B1 |
 | Keep the `AUTOXIDE_*_ALLOW_PRIVATE_NETWORKS` switches (webhooks, mail, OIDC, OAuth) off in production | Each turns the SSRF filter off for its outbound calls | B7 |
 | On a shared server set a per-tenant limit (`AUTOXIDE_HTTP_RATE_LIMIT_TENANT_PER_MINUTE` or per plan); with several servers use `AUTOXIDE_HTTP_RATE_LIMIT_STORE=database` | Per-tenant limit off by default; in-memory limits multiply by server count (per-address always per process) | B1 D |
