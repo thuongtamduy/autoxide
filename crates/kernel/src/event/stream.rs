@@ -22,7 +22,7 @@ use jiff::SignedDuration;
 use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Order, Query};
 use serde::Serialize;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::{broadcast, mpsc, watch};
@@ -59,6 +59,16 @@ const BACKFILL_MAX: usize = 10_000;
 const LAG_BACKFILL_MAX: usize = 1_000;
 /// Each query fetches at most this many rows of a table (repeating until exhausted).
 const PAGE: u64 = 500;
+/// The shared poll stops reading one database in a round after the batch that reaches this many events (so at most
+/// this plus one batch); a larger burst is read over the next rounds (run at once, without waiting for the poll interval), so memory does not grow with the burst.
+const POLL_MAX: usize = 10_000;
+/// Most event IDs the shared poll remembers per database to skip events broadcast already (those it may read again
+/// within [`GRACE`]). Past it the oldest are forgotten: at worst a few events are broadcast twice (delivery is at least
+/// once), memory does not grow with a burst.
+const SEEN_MAX: usize = 50_000;
+/// Most event IDs one connection remembers to skip events sent already (backfill and live broadcast overlap); past it
+/// the oldest are forgotten, as with [`SEEN_MAX`].
+const DELIVERED_MAX: usize = 2 * BACKFILL_MAX;
 /// Number of events the hub's broadcaster holds for slow connections; a connection that falls further
 /// behind backfills from the database.
 const BROADCAST_CAPACITY: usize = 4096;
@@ -97,6 +107,9 @@ pub(crate) enum Frame {
     /// The event to backfill has been cleaned up (or there are too many): the client reloads state through
     /// REST.
     Reset,
+    /// The client read nothing for too long while frames waited: the stream ends; the client reconnects with
+    /// `Last-Event-ID`.
+    TooSlow,
 }
 
 /// The stream hub of one process. Cheap to clone (the same hub).
@@ -118,10 +131,18 @@ struct Hub {
 struct Source {
     database: Database,
     listeners: usize,
-    /// Start time of the previous poll (`None`: never polled).
+    position: Position,
+    /// IDs broadcast that a later poll may read again (within `GRACE` of where it starts), in ID order.
+    seen: BTreeSet<Uuid>,
+}
+
+/// Where the shared poll of one database is.
+#[derive(Debug, Clone, Copy, Default)]
+struct Position {
+    /// Start time of the previous round (`None`: never polled); a new read starts from it minus `GRACE`.
     since: Option<Timestamp>,
-    /// IDs broadcast within the most recent `GRACE` window -> their timestamps.
-    seen: HashMap<Uuid, Timestamp>,
+    /// The previous round stopped at [`POLL_MAX`]: the next one carries on after this ID.
+    cursor: Option<Uuid>,
 }
 
 #[derive(Default)]
@@ -423,10 +444,11 @@ impl StreamHub {
         let live = self.0.sender.subscribe();
         self.start_poller();
         let (sender, receiver) = mpsc::channel(FRAME_BUFFER);
+        let queue = Arc::new(Mutex::new(receiver));
+        let too_slow = Arc::new(std::sync::atomic::AtomicBool::new(false));
         // Client nối lại đã có event `Last-Event-ID`: coi như đã gửi, kẻo bản phát trực tiếp của
         // chính event đó đến trễ (poller chưa phát lúc client ngắt) lại gửi lần nữa.
-        let delivered: HashMap<Uuid, Timestamp> =
-            last_event_id.and_then(|id| time_of(id).map(|at| (id, at))).into_iter().collect();
+        let delivered: BTreeSet<Uuid> = last_event_id.into_iter().collect();
         let filter = Arc::new(filter);
         let current = Arc::new(Mutex::new(Some(filter.clone())));
         let connection = Connection {
@@ -445,11 +467,12 @@ impl StreamHub {
             recheck,
             recheck_due: tokio::time::Instant::now() + self.recheck(),
             recheck_failures: 0,
-            _ticket: ticket,
+            queue: queue.clone(),
+            too_slow: too_slow.clone(),
             _source: source,
         };
         tokio::spawn(connection.run());
-        Frames { receiver, current }
+        Frames { queue, current, too_slow, _ticket: ticket }
     }
 
     /// Reserves a slot within the connection limits (returned when the ticket is dropped). End users have their own
@@ -499,8 +522,8 @@ impl StreamHub {
         let source = sources.entry(placement).or_insert_with(|| Source {
             database: tenant.database().clone(),
             listeners: 0,
-            since: None,
-            seen: HashMap::new(),
+            position: Position::default(),
+            seen: BTreeSet::new(),
         });
         source.listeners += 1;
         Attachment { hub: self.clone(), placement }
@@ -515,14 +538,21 @@ impl StreamHub {
         let hub = self.clone();
         tokio::spawn(async move {
             let mut closed = hub.0.closed.subscribe();
+            let mut wait = hub.0.config.poll;
             loop {
                 tokio::select! {
                     _ = closed.wait_for(|closed| *closed) => return,
-                    () = tokio::time::sleep(hub.0.config.poll) => {}
+                    () = tokio::time::sleep(wait) => {}
                 }
-                if let Err(error) = hub.poll_once().await {
-                    tracing::warn!(error = %error, "cannot read events for the event streams; retrying");
-                }
+                wait = match hub.poll_once().await {
+                    // Đợt lớn chưa đọc hết: đọc tiếp ngay (vẫn nhường luồng cho việc khác), không chờ nhịp hỏi vòng.
+                    Ok(true) => Duration::ZERO,
+                    Ok(false) => hub.0.config.poll,
+                    Err(error) => {
+                        tracing::warn!(error = %error, "cannot read events for the event streams; retrying");
+                        hub.0.config.poll
+                    }
+                };
             }
         });
     }
@@ -575,6 +605,13 @@ fn decrement<K: std::hash::Hash + Eq>(map: &mut HashMap<K, usize>, key: K) {
 /// and sets of IDs, with no invariant broken halfway.
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Keeps at most `max` IDs of `ids`, forgetting the smallest (UUIDv7: the oldest).
+fn forget_oldest(ids: &mut BTreeSet<Uuid>, max: usize) {
+    while ids.len() > max {
+        ids.pop_first();
+    }
 }
 
 fn grace() -> SignedDuration {
@@ -652,17 +689,4 @@ pub(crate) fn parse_last_event_id(raw: &str) -> Result<Uuid, Error> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn id_nho_nhat_cua_mot_thoi_diem() {
-        let now = Timestamp::now();
-        let id = Uuid::now_v7();
-        let floor = lowest_id_at(now - SignedDuration::from_secs(1));
-        assert!(floor < id);
-        assert!(lowest_id_at(now + SignedDuration::from_secs(1)) > id);
-        let at = time_of(id).unwrap();
-        assert!((at - now).as_secs().abs() < 2);
-    }
-}
+mod tests;

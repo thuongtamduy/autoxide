@@ -71,7 +71,7 @@ pub fn check_modules(json: &Value, modules: &HashSet<String>) -> Result<Vec<Viol
     let violations = found_at
         .into_iter()
         .map(|(location, name, path)| Violation {
-            rule: "stable-signatures",
+            rule: "stable-signatures-module",
             location,
             message: format!(
                 "`{name}` exposes `{path}` of a module crate; the stable surface of the kernel, the test kit and \

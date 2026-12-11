@@ -35,8 +35,15 @@ pub(super) struct Connection {
     /// another database can be newer than events of this tenant still to come.
     pub(super) heard: Option<Uuid>,
     pub(super) sender: mpsc::Sender<Frame>,
-    /// IDs sent recently -> their timestamps (de-duplication between backfill and live broadcast).
-    pub(super) delivered: HashMap<Uuid, Timestamp>,
+    /// IDs sent recently, in ID order (de-duplication between backfill and live broadcast), at most
+    /// [`DELIVERED_MAX`].
+    pub(super) delivered: BTreeSet<Uuid>,
+    /// The frames waiting for the client (the receiving side of `sender`), shared with [`Frames`] so that cutting off a
+    /// slow client frees them at once, without waiting for the client to read.
+    pub(super) queue: Arc<Mutex<mpsc::Receiver<Frame>>>,
+    /// Set when the client took no frame for [`StreamConfig::slow_client`]: the receiving side ([`Frames`]) then ends
+    /// the stream with a `closed` frame.
+    pub(super) too_slow: Arc<std::sync::atomic::AtomicBool>,
     /// The event the client reported through `Last-Event-ID`: the stream resumes after it.
     pub(super) resume_after: Option<Uuid>,
     /// Re-evaluates the caller every `recheck` interval.
@@ -45,23 +52,34 @@ pub(super) struct Connection {
     pub(super) recheck_due: tokio::time::Instant,
     /// Rechecks that failed for a passing reason in a row (see [`transient`]).
     pub(super) recheck_failures: u32,
-    pub(super) _ticket: Ticket,
     pub(super) _source: Attachment,
 }
 
 /// The receiving end of a stream: its frames in order, each event checked once more against the caller's current
 /// filter when it leaves the buffer - a frame queued for a slow client before a recheck narrowed the filter (or
 /// closed the stream) is not sent.
+///
+/// It holds the connection's slot within the limits: the slot is free only once the response body is dropped, so a
+/// client that stops reading still counts until its connection really ends.
 pub(crate) struct Frames {
-    pub(super) receiver: mpsc::Receiver<Frame>,
+    pub(super) queue: Arc<Mutex<mpsc::Receiver<Frame>>>,
     pub(super) current: Arc<Mutex<Option<Arc<StreamFilter>>>>,
+    pub(super) too_slow: Arc<std::sync::atomic::AtomicBool>,
+    pub(super) _ticket: Ticket,
 }
 
 impl Frames {
     /// The next frame to send; `None`: the stream has ended.
     pub(crate) async fn recv(&mut self) -> Option<Frame> {
         loop {
-            let frame = self.receiver.recv().await?;
+            // Client quá chậm: các khung còn chờ đã bị bỏ (`Connection::send`); báo một lần rồi kết thúc - client nối
+            // lại bằng `Last-Event-ID` (event cuối nó thật sự nhận) nên không mất gì.
+            if self.too_slow.swap(false, std::sync::atomic::Ordering::AcqRel) {
+                return Some(Frame::TooSlow);
+            }
+            // Khoá (`std`) chỉ giữ trong một lần `poll_recv`, không qua `await`.
+            let frame =
+                std::future::poll_fn(|context| lock(&self.queue).poll_recv(context)).await?;
             // Khoá chỉ giữ trong câu này (bản sao `Arc`), không qua `await`.
             let filter = lock(&self.current).clone()?;
             match &frame {
@@ -171,7 +189,10 @@ impl Connection {
                 return self.send(Frame::Reset).await;
             }
         }
-        self.backfill(at - grace(), Some(last), BACKFILL_MAX).await
+        // Lùi thêm một nhịp hỏi vòng (như `catch_up`): event commit muộn có thể được phát một lượt sau event mới hơn
+        // mà client đã nhận trước khi ngắt.
+        let poll = SignedDuration::try_from(self.hub.0.config.poll).unwrap_or(SignedDuration::ZERO);
+        self.backfill(at - grace() - poll, Some(last), BACKFILL_MAX).await
     }
 
     /// After falling behind the live broadcast: reads the missed stretch - from the newest event heard (or when the
@@ -183,34 +204,51 @@ impl Connection {
         self.backfill(from - grace() - poll, None, LAG_BACKFILL_MAX).await
     }
 
-    /// Sends the events from time `from` on (except `after`); more than `limit` sends `reset` instead. `false`: the
-    /// client has disconnected.
+    /// Sends the events from time `from` on (except `after`), one batch at a time (never the whole stretch in memory);
+    /// past `limit` events the caller may see - or `SCAN_FACTOR` times as many rows read, most of them not theirs -
+    /// sends `reset` and stops (the client reloads over REST, then keeps listening). `false`: the client has
+    /// disconnected.
     async fn backfill(&mut self, from: Timestamp, after: Option<Uuid>, limit: usize) -> bool {
         let names = self.names();
-        let window = Window {
-            tenant: Some(self.filter.tenant),
-            names: &names,
-            from,
-            after,
-            recipient: self.filter.recipient(),
-            limit: Some(limit),
-        };
-        let events = match self.hub.read(&self.database, &window).await {
-            Ok(events) => events,
-            Err(error) => {
-                tracing::warn!(error = %error, "cannot read missed events for a stream");
-                return self.send(Frame::Reset).await;
-            }
-        };
-        if events.len() > limit {
-            return self.send(Frame::Reset).await;
-        }
-        for event in events {
-            if !self.deliver(Arc::new(event)).await {
+        let recipient = self.filter.recipient();
+        let tenant = self.filter.tenant;
+        let window =
+            Window { tenant: Some(tenant), names: &names, from, until: None, after, recipient };
+        let mut cursor = None;
+        let mut theirs = 0;
+        let mut scanned = 0;
+        loop {
+            // Client đã ngắt: thôi đọc database.
+            if self.sender.is_closed() {
                 return false;
             }
+            let batch = match self.hub.read_batch(&self.database, &window, cursor).await {
+                Ok(batch) => batch,
+                Err(error) => {
+                    tracing::warn!(error = %error, "cannot read missed events for a stream");
+                    return self.send(Frame::Reset).await;
+                }
+            };
+            for event in batch.events {
+                scanned += 1;
+                // Trần đếm event người gọi được thấy (khớp "lỡ hơn N event" trong tài liệu); trần số dòng quét riêng
+                // để người chỉ thấy phần nhỏ của một khách bận không làm máy chủ đọc không giới hạn.
+                let admitted = self.filter.admits(&event);
+                if (admitted && theirs == limit) || scanned > SCAN_FACTOR * limit {
+                    return self.send(Frame::Reset).await;
+                }
+                if admitted {
+                    theirs += 1;
+                }
+                if !self.deliver(Arc::new(event)).await {
+                    return false;
+                }
+            }
+            match batch.next {
+                Some(next) => cursor = Some(next),
+                None => return true,
+            }
         }
-        true
     }
 
     fn names(&self) -> Vec<&'static str> {
@@ -219,27 +257,38 @@ impl Connection {
 
     /// Sends `event` if the caller may see it and it has not been sent. `false`: the client has disconnected.
     async fn deliver(&mut self, event: Arc<StreamedEvent>) -> bool {
-        if !self.filter.admits(&event) || self.delivered.contains_key(&event.id) {
+        if !self.filter.admits(&event) || !self.delivered.insert(event.id) {
             return true;
         }
-        let at = event.occurred_at;
-        self.delivered.insert(event.id, at);
-        if self.delivered.len() > 2 * BACKFILL_MAX {
-            let keep_after = at - grace() - grace();
-            self.delivered.retain(|_, seen| *seen >= keep_after);
-        }
+        // Trần cứng: quên ID cũ nhất (cùng lắm gửi lại một event cũ - giao "ít nhất một lần"), không giữ mọi ID của một
+        // đợt dày.
+        forget_oldest(&mut self.delivered, DELIVERED_MAX);
         self.send(Frame::Event(event)).await
     }
 
     /// Queues `frame` for the client. While waiting for room (a slow client), the recheck still runs when due, and an
-    /// event the new filter no longer admits is dropped. `false`: the stream must end.
+    /// event the new filter no longer admits is dropped. A client that takes no frame for
+    /// [`StreamConfig::slow_client`] is cut off (see [`Frames`]): at most [`FRAME_BUFFER`] frames ever wait for one
+    /// client. `false`: the stream must end.
     async fn send(&mut self, frame: Frame) -> bool {
+        let give_up = tokio::time::Instant::now() + self.hub.0.config.slow_client;
         loop {
             tokio::select! {
                 biased;
                 // Client không đọc vẫn không giữ được kết nối quá đời của nó hay qua lúc máy chủ tắt.
                 _ = self.closed.wait_for(|closed| *closed) => return false,
                 () = tokio::time::sleep_until(self.deadline) => return false,
+                () = tokio::time::sleep_until(give_up) => {
+                    self.too_slow.store(true, std::sync::atomic::Ordering::Release);
+                    // Bỏ ngay các khung đang chờ (giải phóng bộ nhớ) dù client không đọc nữa.
+                    let mut queue = lock(&self.queue);
+                    queue.close();
+                    while queue.try_recv().is_ok() {}
+                    drop(queue);
+                    metrics::counter!("kernel_event_streams_too_slow_total").increment(1);
+                    tracing::info!("event stream closed: the client did not read for too long");
+                    return false;
+                }
                 () = tokio::time::sleep_until(self.recheck_due) => {}
                 permit = self.sender.reserve() => {
                     return match permit {
@@ -262,6 +311,10 @@ impl Connection {
         }
     }
 }
+
+/// A backfill reads at most this many times its limit of rows (events of the names asked for, most of which the
+/// caller may not see) before it gives up with `reset`.
+const SCAN_FACTOR: usize = 5;
 
 /// Rechecks that may fail in a row for a passing reason before the stream closes anyway.
 pub(super) const MAX_TRANSIENT_FAILURES: u32 = 2;

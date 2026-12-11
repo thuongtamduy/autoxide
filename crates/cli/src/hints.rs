@@ -73,6 +73,10 @@ const FIXES: &[(&str, &str)] = &[
         "Write `///` and `//!` lines of public items in English; put Vietnamese notes in plain `//` comments.",
     ),
     (
+        "doc-links",
+        "Point the link at a file tracked by git (relative to the Markdown file, or `/…` from the repository root) and the `#anchor` at an existing heading, written as GitHub makes it: lower case, punctuation removed, spaces turned into `-`, `-1`, `-2`… for repeated headings; web links are not checked.",
+    ),
+    (
         "docs-required",
         "Add the missing document the message names (module guides need an English and a Vietnamese file).",
     ),
@@ -193,7 +197,7 @@ const FIXES: &[(&str, &str)] = &[
     ),
     (
         "rust-free-paths",
-        "Remove the entry from scripts/rust-free-paths.txt: the file is read by Rust (a crate directory, `include_str!`, or a test that reads it at run time), so a change to it must run the Rust tests.",
+        "Fix scripts/rust-free-paths.txt, the files whose change skips the Rust build and tests: write a pattern with `*` as its only wildcard; for a file that Rust reads (a crate directory, `include_str!`, a test that reads it at run time) or that cargo fmt, `cargo xtask api-diff` or cargo deny reads, add a `!<path>` exception above the line that matches it, or remove that line.",
     ),
     (
         "rust-readers",
@@ -222,6 +226,10 @@ const FIXES: &[(&str, &str)] = &[
     (
         "stable-signatures",
         "Do not use a wrapped library's type (crates/cli/wrapped-libraries.txt) in a stable public item: use the kernel's own type (or a kernel wrapper); an old entry in xtask/stable-signatures-baseline.txt may only go down.",
+    ),
+    (
+        "stable-signatures-module",
+        "Do not name an item of a module crate in the stable surface of the kernel, the test kit or `autoxide` (a `pub use`, or a type in a signature): keep it inside the module and reach it through `autoxide_<module>::api` from code that depends on the module. The quick gate skips `cargo xtask stable-signatures` when only modules change, which is safe only while this holds.",
     ),
     (
         "stable-signatures-unstable",
@@ -289,6 +297,15 @@ mod tests {
 
     /// Mọi tên luật xuất hiện trong mã của xtask (`rule: "…"`, `const RULE: &str = "…"`, danh sách
     /// `RULES`) phải có cách sửa — thêm luật mà quên dòng gợi ý thì test này đỏ.
+    /// Luật dùng chung một danh sách hay một bước với luật khác vẫn có câu sửa riêng, khớp đúng vi phạm của nó.
+    #[test]
+    fn luat_cung_buoc_co_cach_sua_rieng() {
+        assert!(fix("rust-readers").unwrap().contains("READERS"));
+        assert!(fix("rust-free-paths").unwrap().contains("`!<path>` exception"));
+        assert!(fix("stable-signatures-module").unwrap().contains("module crate"));
+        assert!(fix("stable-signatures").unwrap().contains("wrapped library"));
+    }
+
     #[test]
     fn moi_luat_co_cach_sua() {
         let mut missing = Vec::new();

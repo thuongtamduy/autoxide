@@ -72,7 +72,12 @@ pub(crate) struct StreamQuery {
 /// 401 or 403) without sending what was still waiting; when your permissions narrowed, it stops
 /// sending what you may no longer see. When the server itself cannot check (database trouble), it
 /// keeps your last permissions through at most two failed checks in a row and closes the stream at
-/// the third. Disabled unless the server sets `AUTOXIDE_EVENTS_STREAM=true`.
+/// the third. When you missed more than 10000 events (1000 when you fell behind while
+/// connected), you receive what was read up to there,
+/// then `event: reset`. A client that reads nothing for
+/// `AUTOXIDE_EVENTS_STREAM_SLOW_CLIENT_SECONDS` (30 s by default) while events wait for it is cut
+/// off with `event: closed` (`data` holds `code` `kernel.stream_slow_client` and `message`);
+/// reconnect with your last id. Disabled unless the server sets `AUTOXIDE_EVENTS_STREAM=true`.
 #[utoipa::path(
     get,
     path = "/events/stream",
@@ -148,6 +153,15 @@ fn recheck(
     })
 }
 
+/// Why a stream was cut off: the client took no frame for `AUTOXIDE_EVENTS_STREAM_SLOW_CLIENT_SECONDS`.
+fn too_slow() -> Error {
+    Error::unavailable(
+        "kernel.stream_slow_client",
+        "The stream was closed because your client did not read events fast enough. Reconnect with \
+         `Last-Event-ID` set to the last event you received.",
+    )
+}
+
 fn sse_event(frame: &Frame) -> Event {
     match frame {
         Frame::Event(event) => {
@@ -155,5 +169,11 @@ fn sse_event(frame: &Frame) -> Event {
             Event::default().id(event.id.to_string()).event(event.name.clone()).data(data)
         }
         Frame::Reset => Event::default().event("reset").data("{}"),
+        // Khung cuối trước khi máy chủ đóng stream của client đọc quá chậm.
+        Frame::TooSlow => {
+            let error = too_slow();
+            let data = serde_json::json!({ "code": error.code(), "message": error.message() });
+            Event::default().event("closed").data(data.to_string())
+        }
     }
 }
