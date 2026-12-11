@@ -180,7 +180,12 @@ fn migrate_voi_cau_hinh_mac_dinh_tu_tao_file_sqlite() {
     // Mỗi module một migration: `up` liệt kê từng cái (nhiều hơn 20 thì tóm tắt theo module).
     let applied = stdout(&up);
     assert!(applied.starts_with("Applied ") && applied.contains(" migrations:\n"), "{applied}");
-    assert!(applied.lines().any(|line| line == "  auth/m0001_create_auth"), "{applied}");
+    assert!(
+        applied
+            .lines()
+            .any(|line| line == "  auth/m0001_create_auth" || line.starts_with("  auth: ")),
+        "{applied}"
+    );
     let again = autoxide(directory.path(), &["migrate", "up"], &[]);
     assert_eq!(stdout(&again), "Nothing to apply: the database is up to date.\n");
     // Không cấu hình gì: database là file SQLite trong thư mục `data/`, tự tạo.
