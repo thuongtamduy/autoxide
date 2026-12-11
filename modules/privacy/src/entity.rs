@@ -19,6 +19,9 @@ pub(crate) struct Purpose {
     pub description: String,
     /// Phiên bản thông báo hiện hành (từ 1).
     pub version: i32,
+    /// Phiên bản thông báo thấp nhất mà một lần đồng ý còn tính: đồng ý cho bản thấp hơn đã bị một thông báo đổi
+    /// trọng yếu thay (người đó chưa biết nội dung mới — Luật 91/2025 Điều 9 khoản 2), phải xin lại.
+    pub consent_from_version: i32,
     /// Tắt: không nhận đồng ý mới (rút đồng ý vẫn được).
     pub active: bool,
     /// Khách đã đăng phiên bản thông báo hiện hành (bên kiểm soát nêu trong thông báo). Khác `tenant_id` khi mục đích
@@ -44,6 +47,8 @@ pub(crate) struct Notice {
     pub data_kinds: String,
     /// Có dữ liệu cá nhân nhạy cảm: chủ thể phải được báo (Nghị định 356/2025 Điều 6 khoản 4).
     pub sensitive: bool,
+    /// Phiên bản này đổi nội dung trọng yếu: từ nó, đồng ý cho các bản trước thôi tính (`Purpose::consent_from_version`).
+    pub reconsent: bool,
     pub created_at: Timestamp,
     pub created_by: Option<Uuid>,
 }

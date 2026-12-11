@@ -176,31 +176,44 @@ impl From<FileRecord> for FileResponse {
     }
 }
 
-/// List your files.
+/// Filter of the file list.
+#[derive(Debug, Deserialize, Params)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct FileListQuery {
+    /// Only the files uploaded by this user. Anyone may pass their own id; another user's id needs `files.manage`.
+    owner_id: Option<Uuid>,
+}
+
+/// List files.
 ///
-/// Requires `files.upload`. Newest first unless `order=asc`.
+/// Requires `files.upload` or `files.manage`. Your own files; with `files.manage`, every file of the tenant, and
+/// `owner_id` narrows them to one uploader. Newest first unless `order=asc`.
 #[endpoint(
     get,
     path = "/",
-    permission = "files.upload",
+    permission = ["files.upload", "files.manage"],
     operation_id = "list_files",
-    params(PageQuery),
+    params(FileListQuery, PageQuery),
     responses(
-        (status = 200, description = "One page of your files.", body = Page<FileResponse>),
+        (status = 200, description = "One page of the files you may see.", body = Page<FileResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `files.upload`; code `permission_denied`.", body = Problem),
-        (status = 422, description = "A paging parameter is invalid; see `errors`.", body = Problem),
+        (status = 403, description = "Missing permission `files.upload` (or `files.manage` when `owner_id` is another user's); code `permission_denied`.", body = Problem),
+        (status = 422, description = "A paging or filter parameter is invalid; see `errors`.", body = Problem),
     )
 )]
 async fn list_files(
     State(service): State<Arc<FileService>>,
     tenant: TenantContext,
     principal: Principal,
+    Query(filter): Query<FileListQuery>,
     Query(query): Query<PageQuery>,
 ) -> Result<Page<FileResponse>, Error> {
     // Quyền trước tham số trang: thiếu quyền là 403, không phải 422 (luật `permission-first` của xtask).
-    principal.require(&crate::permissions::FILES_UPLOAD)?;
-    let page = service.list(&tenant, &principal, &PageRequest::try_from(query)?).await?;
+    if !principal.has(&crate::permissions::FILES_MANAGE) {
+        principal.require(&crate::permissions::FILES_UPLOAD)?;
+    }
+    let page =
+        service.list(&tenant, &principal, filter.owner_id, &PageRequest::try_from(query)?).await?;
     Ok(page.map(FileResponse::from))
 }
 

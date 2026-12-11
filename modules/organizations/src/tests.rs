@@ -708,6 +708,7 @@ async fn tim_toan_van_khong_lan_khach_va_xep_theo_muc_khop() {
 mod groups;
 mod moves;
 mod pages;
+mod quota;
 mod settings;
 mod statements;
 

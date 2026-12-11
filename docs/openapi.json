@@ -2436,15 +2436,19 @@
         "type": "object"
       },
       "ConsentStateResponse": {
-        "description": "Whether a person consents to a purpose now.",
+        "description": "A person's latest answer to a purpose, and whether it counts now.",
         "properties": {
           "channel": {
             "description": "Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`.",
             "type": "string",
             "x-autoxide-untrusted": true
           },
+          "effective": {
+            "description": "The consent counts now, the same answer other modules get before processing data: the latest answer is a\nconsent, given to version `consent_from_version` of the purpose or later, the purpose is on, and its notice in\nuse was published by this tenant (not `inherited`).",
+            "type": "boolean"
+          },
           "granted": {
-            "description": "`true`: consents; `false`: refused or withdrew.",
+            "description": "The latest answer: `true` consented, `false` refused or withdrew.",
             "type": "boolean"
           },
           "notice_version": {
@@ -2455,6 +2459,10 @@
           "purpose_id": {
             "format": "uuid",
             "type": "string"
+          },
+          "reconsent_required": {
+            "description": "The latest answer is a consent that no longer counts while the purpose is on: ask again with the notice in\nuse (if the purpose is `inherited` or `consent_from_version` is above its notice version, publish a new notice\nversion first).",
+            "type": "boolean"
           },
           "updated_at": {
             "format": "date-time",
@@ -2469,6 +2477,8 @@
           "user_id",
           "purpose_id",
           "granted",
+          "effective",
+          "reconsent_required",
           "notice_version",
           "channel",
           "updated_at"
@@ -4267,15 +4277,19 @@
         "description": "Envelope of a single result.",
         "properties": {
           "data": {
-            "description": "Whether a person consents to a purpose now.",
+            "description": "A person's latest answer to a purpose, and whether it counts now.",
             "properties": {
               "channel": {
                 "description": "Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`.",
                 "type": "string",
                 "x-autoxide-untrusted": true
               },
+              "effective": {
+                "description": "The consent counts now, the same answer other modules get before processing data: the latest answer is a\nconsent, given to version `consent_from_version` of the purpose or later, the purpose is on, and its notice in\nuse was published by this tenant (not `inherited`).",
+                "type": "boolean"
+              },
               "granted": {
-                "description": "`true`: consents; `false`: refused or withdrew.",
+                "description": "The latest answer: `true` consented, `false` refused or withdrew.",
                 "type": "boolean"
               },
               "notice_version": {
@@ -4286,6 +4300,10 @@
               "purpose_id": {
                 "format": "uuid",
                 "type": "string"
+              },
+              "reconsent_required": {
+                "description": "The latest answer is a consent that no longer counts while the purpose is on: ask again with the notice in\nuse (if the purpose is `inherited` or `consent_from_version` is above its notice version, publish a new notice\nversion first).",
+                "type": "boolean"
               },
               "updated_at": {
                 "format": "date-time",
@@ -4300,6 +4318,8 @@
               "user_id",
               "purpose_id",
               "granted",
+              "effective",
+              "reconsent_required",
               "notice_version",
               "channel",
               "updated_at"
@@ -7784,6 +7804,11 @@
                 "description": "`false`: takes no new consent (withdrawing still works).",
                 "type": "boolean"
               },
+              "consent_from_version": {
+                "description": "Lowest notice version a consent still counts for; consents to older versions must be asked again. Above\n`notice.version` after a key change: publish a new notice version before asking for consent.",
+                "format": "int32",
+                "type": "integer"
+              },
               "created_at": {
                 "format": "date-time",
                 "type": "string"
@@ -7828,6 +7853,7 @@
               "active",
               "inherited",
               "notice",
+              "consent_from_version",
               "created_at",
               "updated_at"
             ],
@@ -14672,6 +14698,13 @@
             },
             "type": "array"
           },
+          "reconsent": {
+            "description": "`true` (default): the change matters to what the person agreed to (data, purpose, controller, rights), so\nconsents to earlier versions stop counting and must be asked again. `false`: a wording fix only; earlier\nconsents keep counting, unless the key changed after the previous version (then the stored `reconsent` is\n`true`). Must be `true` when the version adds data kinds, adds sensitive data, or the notice in use came from a\nmerged tenant.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "sensitive": {
             "type": "boolean"
           },
@@ -14709,6 +14742,10 @@
             "format": "uuid",
             "type": "string"
           },
+          "reconsent": {
+            "description": "This version changed what the person must know (data, purpose, controller or rights): consents to earlier\nversions stopped counting and must be asked again. `false` for version 1 and for wording fixes.",
+            "type": "boolean"
+          },
           "sensitive": {
             "description": "Sensitive personal data is processed; the person must be told.",
             "type": "boolean"
@@ -14731,6 +14768,7 @@
           "text",
           "data_kinds",
           "sensitive",
+          "reconsent",
           "created_at"
         ],
         "type": "object"
@@ -17789,15 +17827,19 @@
           "data": {
             "description": "The items of this page, in the requested order.",
             "items": {
-              "description": "Whether a person consents to a purpose now.",
+              "description": "A person's latest answer to a purpose, and whether it counts now.",
               "properties": {
                 "channel": {
                   "description": "Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`.",
                   "type": "string",
                   "x-autoxide-untrusted": true
                 },
+                "effective": {
+                  "description": "The consent counts now, the same answer other modules get before processing data: the latest answer is a\nconsent, given to version `consent_from_version` of the purpose or later, the purpose is on, and its notice in\nuse was published by this tenant (not `inherited`).",
+                  "type": "boolean"
+                },
                 "granted": {
-                  "description": "`true`: consents; `false`: refused or withdrew.",
+                  "description": "The latest answer: `true` consented, `false` refused or withdrew.",
                   "type": "boolean"
                 },
                 "notice_version": {
@@ -17808,6 +17850,10 @@
                 "purpose_id": {
                   "format": "uuid",
                   "type": "string"
+                },
+                "reconsent_required": {
+                  "description": "The latest answer is a consent that no longer counts while the purpose is on: ask again with the notice in\nuse (if the purpose is `inherited` or `consent_from_version` is above its notice version, publish a new notice\nversion first).",
+                  "type": "boolean"
                 },
                 "updated_at": {
                   "format": "date-time",
@@ -17822,6 +17868,8 @@
                 "user_id",
                 "purpose_id",
                 "granted",
+                "effective",
+                "reconsent_required",
                 "notice_version",
                 "channel",
                 "updated_at"
@@ -20029,6 +20077,10 @@
                   "format": "uuid",
                   "type": "string"
                 },
+                "reconsent": {
+                  "description": "This version changed what the person must know (data, purpose, controller or rights): consents to earlier\nversions stopped counting and must be asked again. `false` for version 1 and for wording fixes.",
+                  "type": "boolean"
+                },
                 "sensitive": {
                   "description": "Sensitive personal data is processed; the person must be told.",
                   "type": "boolean"
@@ -20051,6 +20103,7 @@
                 "text",
                 "data_kinds",
                 "sensitive",
+                "reconsent",
                 "created_at"
               ],
               "type": "object"
@@ -21109,6 +21162,11 @@
                   "description": "`false`: takes no new consent (withdrawing still works).",
                   "type": "boolean"
                 },
+                "consent_from_version": {
+                  "description": "Lowest notice version a consent still counts for; consents to older versions must be asked again. Above\n`notice.version` after a key change: publish a new notice version before asking for consent.",
+                  "format": "int32",
+                  "type": "integer"
+                },
                 "created_at": {
                   "format": "date-time",
                   "type": "string"
@@ -21153,6 +21211,7 @@
                 "active",
                 "inherited",
                 "notice",
+                "consent_from_version",
                 "created_at",
                 "updated_at"
               ],
@@ -24489,6 +24548,11 @@
             "description": "`false`: takes no new consent (withdrawing still works).",
             "type": "boolean"
           },
+          "consent_from_version": {
+            "description": "Lowest notice version a consent still counts for; consents to older versions must be asked again. Above\n`notice.version` after a key change: publish a new notice version before asking for consent.",
+            "format": "int32",
+            "type": "integer"
+          },
           "created_at": {
             "format": "date-time",
             "type": "string"
@@ -24533,6 +24597,7 @@
           "active",
           "inherited",
           "notice",
+          "consent_from_version",
           "created_at",
           "updated_at"
         ],
@@ -29011,13 +29076,14 @@
         "description": "Changes to a purpose; omitted fields stay as they are. A new notice text is a new version:\n`POST /api/v1/privacy/purposes/{id}/notices`.",
         "properties": {
           "active": {
-            "description": "`false`: take no new consent.",
+            "description": "`false`: take no new consent, and existing consents stop counting until it is `true` again.",
             "type": [
               "boolean",
               "null"
             ]
           },
           "description": {
+            "description": "A label, like `name`.",
             "type": [
               "string",
               "null"
@@ -29025,7 +29091,7 @@
             "x-autoxide-untrusted": true
           },
           "key": {
-            "description": "A new key, 1 to 100 lowercase letters, digits, `_` or `.`: to resolve two purposes with the same key before\nmerging tenants (change it at the tenant being merged). Only for a purpose turned off (or turned off in the same\nrequest). Modules that ask by the old key get `privacy.purpose_not_found` afterwards.",
+            "description": "A new key, 1 to 100 lowercase letters, digits, `_` or `.`: to resolve two purposes with the same key before\nmerging tenants (change it at the tenant being merged). Only for a purpose turned off (or turned off in the same\nrequest). Modules that ask by the old key get `privacy.purpose_not_found` afterwards. Every consent stops\ncounting: publish a new notice version, then ask again.",
             "type": [
               "string",
               "null"
@@ -29033,6 +29099,7 @@
             "x-autoxide-untrusted": true
           },
           "name": {
+            "description": "A label. What a consent covers is the notice text: to change the purpose itself, publish a new notice version.",
             "type": [
               "string",
               "null"
@@ -49571,9 +49638,19 @@
     },
     "/api/v1/files": {
       "get": {
-        "description": "Requires `files.upload`. Newest first unless `order=asc`.",
+        "description": "Requires `files.upload` or `files.manage`. Your own files; with `files.manage`, every file of the tenant, and\n`owner_id` narrows them to one uploader. Newest first unless `order=asc`.",
         "operationId": "files_list_files",
         "parameters": [
+          {
+            "description": "Only the files uploaded by this user. Anyone may pass their own id; another user's id needs `files.manage`.",
+            "in": "query",
+            "name": "owner_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
           {
             "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
             "example": 50,
@@ -49642,7 +49719,7 @@
                 }
               }
             },
-            "description": "One page of your files."
+            "description": "One page of the files you may see."
           },
           "401": {
             "content": {
@@ -49662,7 +49739,7 @@
                 }
               }
             },
-            "description": "Missing permission `files.upload`; code `permission_denied`."
+            "description": "Missing permission `files.upload` (or `files.manage` when `owner_id` is another user's); code `permission_denied`."
           },
           "422": {
             "content": {
@@ -49672,7 +49749,7 @@
                 }
               }
             },
-            "description": "A paging parameter is invalid; see `errors`."
+            "description": "A paging or filter parameter is invalid; see `errors`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -49689,12 +49766,13 @@
             "apiKey": []
           }
         ],
-        "summary": "List your files.",
+        "summary": "List files.",
         "tags": [
           "files"
         ],
         "x-permissions": [
-          "files.upload"
+          "files.upload",
+          "files.manage"
         ]
       }
     },
@@ -70128,7 +70206,7 @@
                 }
               }
             },
-            "description": "Units still use this type (`organizations.unit_type_in_use`), or it is the type of the root (`organizations.unit_type_reserved`)."
+            "description": "Units still use this type, so it stays (`organizations.unit_type_in_use`), or it is the type of the root (`organizations.unit_type_reserved`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -72293,7 +72371,7 @@
     },
     "/api/v1/privacy/me/consents": {
       "get": {
-        "description": "One item per purpose you answered: whether you consent now. Any signed-in user, for themselves.",
+        "description": "One item per purpose you answered: your latest answer and whether it counts now (`effective`); a consent to a\nnotice replaced by a change that requires consent again shows `reconsent_required`. Any signed-in user, for\nthemselves.",
         "operationId": "privacy_list_my_consents",
         "parameters": [
           {
@@ -72645,7 +72723,7 @@
                 }
               }
             },
-            "description": "The notice changed since you read it (`privacy.notice_outdated`: read the new version), the purpose is turned off (`privacy.purpose_inactive`), or its notice comes from a merged tenant (`privacy.notice_of_other_controller`)."
+            "description": "The notice changed since you read it (`privacy.notice_outdated`: read the new version), the purpose is turned off (`privacy.purpose_inactive`), its notice comes from a merged tenant (`privacy.notice_of_other_controller`), or its key changed since the notice was published (`privacy.notice_required`)."
           },
           "422": {
             "content": {
@@ -73638,7 +73716,7 @@
         "x-permissions": []
       },
       "post": {
-        "description": "Requires `privacy.purposes.manage` for the whole tenant. Earlier consents keep the version the person read; new\nconsents must be given to the new version.",
+        "description": "Requires `privacy.purposes.manage` for the whole tenant. New consents must be given to the new version. Unless\n`reconsent` is `false`, consents to earlier versions stop counting (`has_consent` is `false`, `effective: false`)\nuntil the person consents again.",
         "operationId": "privacy_publish_purpose_notice",
         "parameters": [
           {
@@ -73744,7 +73822,7 @@
                 }
               }
             },
-            "description": "A value is invalid; see `errors`."
+            "description": "A value is invalid, or `reconsent: false` for a change that requires consent again; see `errors`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -75193,7 +75271,7 @@
                 }
               }
             },
-            "description": "The notice changed (`privacy.notice_outdated`), or the purpose is turned off (`privacy.purpose_inactive`)."
+            "description": "The notice changed (`privacy.notice_outdated`), the purpose is turned off (`privacy.purpose_inactive`), its notice comes from a merged tenant (`privacy.notice_of_other_controller`), or its key changed since the notice was published (`privacy.notice_required`)."
           },
           "422": {
             "content": {

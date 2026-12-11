@@ -148,7 +148,8 @@ pub(crate) fn all(service: &Arc<PrivacyService>) -> Vec<Tool> {
         .for_any_signed_in(),
         Tool::new(
             "list_my_consents",
-            "List your answers to each purpose: whether you consent now.",
+            "List your answers to each purpose: the latest answer, whether it counts now (`effective`), and \
+             whether you must be asked again (`reconsent_required`).",
             move |tenant: TenantContext, principal: Principal, input: PageInput| {
                 let service = consents.clone();
                 async move {
