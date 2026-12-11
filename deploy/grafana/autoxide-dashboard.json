@@ -12,7 +12,7 @@
     "to": "now"
   },
   "refresh": "30s",
-  "description": "Requests, errors, latency, job and event backlogs, dead-letter queue and database connections of Autoxide. See docs/DEPLOY.md, Monitoring.",
+  "description": "Requests, errors, latency, job and event backlogs, dead-letter queue and database connections of Autoxide. See docs/OPERATIONS.md, Monitoring.",
   "templating": {
     "list": [
       {

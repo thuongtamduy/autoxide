@@ -1,0 +1,638 @@
+# Operating Autoxide
+
+Configuration and operations after [installing](DEPLOY.md). Incidents: [`RUNBOOK.md`](RUNBOOK.md). Every setting, with
+its default: [`.env.example`](../.env.example); `autoxide config` shows the current values (secrets hidden) and every
+problem at once; `autoxide doctor` checks the whole installation.
+
+- [Settings worth knowing](#settings-worth-knowing)
+- [Secrets and key rotation](#secrets-and-key-rotation)
+- [Reverse proxy and client addresses](#reverse-proxy-and-client-addresses) · [CDN](#a-cdn-in-front-of-autoxide)
+- [Running several servers](#running-several-servers) · [Kubernetes](#kubernetes) ·
+  [Updating without dropping requests](#updating-without-dropping-requests)
+- [Upgrading and rolling back](#upgrading-and-rolling-back)
+- [Backups and recovery](#backups-and-recovery) · [RPO and RTO](#recovery-objectives-rpo-and-rto)
+- [Files](#files): [S3 uploads](#uploads-straight-to-s3), [virus scanning](#virus-scanning-of-uploads)
+- [Tenants](#tenants): [settings](#settings-and-state-of-each-tenant), [domains](#custom-domains-of-tenants),
+  [accounts](#accounts-of-a-tenant), [moving](#moving-a-tenant-to-another-database),
+  [splitting and merging](#splitting-a-branch-into-its-own-tenant-and-merging-tenants)
+- [Monitoring](#monitoring)
+
+## Settings worth knowing
+
+The stable settings (names, meaning and defaults covered by the [compatibility policy](COMPATIBILITY.md#configuration)).
+Every other setting is advanced and may change in a minor release; all are in [`docs/config.json`](config.json) with
+their tier.
+
+| Setting | What for |
+| --- | --- |
+| `DATABASE_URL` | `sqlite://data/autoxide.sqlite` (default) or `postgres://user:password@host:5432/db` |
+| `AUTOXIDE_MODULES` | `official` (default), `core`, `all`, names to add, `-name` to leave out; experimental modules must be named ([MODULES.md](MODULES.md)) |
+| `AUTOXIDE_AUTH_TOKEN_SECRET`, `AUTOXIDE_SECRET_KEY` (+ `…_PREVIOUS`) | [Secrets](DEPLOY.md#secrets); [rotation](#secrets-and-key-rotation) |
+| `AUTOXIDE_HTTP_PUBLIC_URL` | Address the internet reaches the API at; needed for links in mail |
+| `AUTOXIDE_HTTP_TRUSTED_PROXY_COUNT`, `AUTOXIDE_HTTP_TRUSTED_PROXIES` | [Client addresses](#reverse-proxy-and-client-addresses) |
+| `AUTOXIDE_HTTP_CORS_ORIGINS` | Other origins allowed to call the API (tenants' verified domains need not be listed: [domains](#custom-domains-of-tenants)) |
+| `AUTOXIDE_MAIL_SMTP_URL`, `AUTOXIDE_MAIL_FROM` | Send mail ([guides/mail.md](guides/mail.md): bounces, suppression) |
+| `AUTOXIDE_FILES_S3_BUCKET` and `AWS_…` | Files in S3 or compatible ([uploads](#uploads-straight-to-s3)) |
+| `AUTOXIDE_AUTH_PASSWORD_RESET_URL`, `AUTOXIDE_AUTH_EMAIL_VERIFICATION_URL` | Mail links to your own pages |
+| `AUTOXIDE_AUTH_PASSKEY_RP_ID`, `AUTOXIDE_AUTH_PASSKEY_ORIGINS` | Passkey sign-in for your domain |
+| `AUTOXIDE_PROCESS_ROLE` | `api` / `worker`: API and background work in separate processes |
+| `AUTOXIDE_HTTP_METRICS` | Prometheus `/metrics` ([monitoring](#monitoring)) |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Traces to an OpenTelemetry collector (OTLP/HTTP, `http://` only: run it next to the server) |
+
+## Secrets and key rotation
+
+| Key | Routine rotation | Leaked |
+| --- | --- | --- |
+| `AUTOXIDE_AUTH_TOKEN_SECRET` | New value in it, old in `AUTOXIDE_AUTH_TOKEN_SECRET_PREVIOUS` (comma-separated), restart every server; remove the old after `AUTOXIDE_AUTH_ACCESS_TOKEN_SECONDS` (15 min) | [RUNBOOK](RUNBOOK.md#a-key-leaked) |
+| `AUTOXIDE_SECRET_KEY` | New value in it, old in `AUTOXIDE_SECRET_KEY_PREVIOUS`, restart, `autoxide secrets reseal`, `autoxide keys rotate-kek` (if a key store is used), back up the key store, remove the old | [RUNBOOK](RUNBOOK.md#a-key-leaked) |
+
+Setting `AUTOXIDE_SECRET_KEY` for the first time on a server that ran without it needs no extra step (the key kept in
+the database still opens what it encrypted). Without it (development only), a database backup alone opens the stored
+secrets and the IP hashes; `autoxide doctor` warns.
+
+### Keys for encrypted data and the audit log
+
+- **Audit chain.** Each tenant's audit log is an HMAC chain keyed per tenant (table `kernel_data_keys`, wrapped with
+  the installation key from `AUTOXIDE_SECRET_KEY`). Edits, deletions and insertions show in `autoxide doctor`
+  (`audit.chain`). Nothing to configure. It does not catch an older chain head restored with later entries deleted:
+  for that, add checkpoints.
+- **Checkpoints.** `AUTOXIDE_AUDIT_ANCHOR_DIR` = a directory database writers cannot rewrite (another machine, a
+  write-once mount). Every 15 minutes each tenant with new entries gets a checkpoint signed with its Ed25519 key, one
+  file each, never overwritten. `doctor` compares with the newest and reports entries without a checkpoint after
+  45 minutes; `autoxide task audit.verify_anchors` compares with all. A connector module can replace the directory.
+- **Tenant keys** (field encryption of sensitive personal data, rolled out per module): `AUTOXIDE_KEY_STORE` = an
+  absolute path outside the database and its backups (`0700`, files `0600`), shared by every server. The database
+  keeps only a check value.
+
+```sh
+autoxide keys init     # creates missing tenant keys; never replaces one. Run again after creating tenants
+autoxide keys status   # per tenant: ready / missing / destroyed
+```
+
+- A key the database knows but the store lacks is an error (`db.tenant_key_missing`); a new key is never made in its
+  place.
+- Back up the key store apart from the database (other place, other credentials). A restore needs a key store backup
+  **as new as or newer than** the database backup, and the `AUTOXIDE_SECRET_KEY` that wrapped it. Keep key store
+  backups no longer than deleted tenants' data must be kept: erasing a tenant destroys its key.
+- Losing the key store (or its `AUTOXIDE_SECRET_KEY`) loses the data under those keys. Losing the audit key loses the
+  ability to verify the log, not the entries.
+
+## Reverse proxy and client addresses
+
+Basic setup: [DEPLOY.md A.4](DEPLOY.md#4-put-it-on-the-internet).
+
+- **Compression.** Autoxide compresses JSON and text (gzip or brotli). If the proxy or CDN does too,
+  `AUTOXIDE_HTTP_COMPRESSION=false`.
+- **Several proxies.** Each proxy appends the address that connected to it to `X-Forwarded-For`; earlier entries can
+  be forged. `AUTOXIDE_HTTP_TRUSTED_PROXY_COUNT` = number of your proxies a request passes (default `1`). Example:
+  browser → CDN → website server (e.g. Next.js, must forward `X-Forwarded-For`) → Caddy → Autoxide gives
+  `browser, CDN, website-server` and a count of `3`. None of the counted proxies may be reachable directly.
+- **Proxies reachable from the internet** (or several paths): set `AUTOXIDE_HTTP_TRUSTED_PROXIES=10.0.0.0/8,
+  198.51.100.0/24` instead of a count. The header is read only from those addresses; the last address not in the list
+  is the client. Keep the CDN's published ranges current.
+- **Drop the client's forwarding headers.** From a trusted proxy, `Forwarded: host=…` wins over `X-Forwarded-Host` to
+  choose the tenant. The outermost proxy must drop `Forwarded` and overwrite `X-Forwarded-For` / `X-Forwarded-Host`
+  (Caddy: `header_up -Forwarded` in `reverse_proxy`).
+
+### A CDN in front of Autoxide
+
+Public reads (`/api/v1/address/…` and module routes using the kernel's public cache) answer `Cache-Control: public,
+max-age=0, s-maxage=60, stale-while-revalidate=300`, an `ETag` and `Vary: Accept-Language, Accept-Encoding, Origin,
+autoxide-tenant`. `AUTOXIDE_HTTP_PUBLIC_CACHE_SECONDS` sets `s-maxage` (default `60`, `0` = always revalidate). A request
+with `Authorization` or a cookie gets `private` / `no-store`; writes are never cached. Set the CDN to:
+
+- respect origin cache headers (Cloudflare: "Use cache-control header if present"; CloudFront: minimum TTL `0`);
+- never cache a request with `Authorization` (check no rule overrides `private`);
+- include the host in the cache key; forward `Accept-Language`, `Origin` and `autoxide-tenant`.
+
+## Running several servers
+
+PostgreSQL only (SQLite allows one process). Servers share only the database and S3; each job runs once. Same
+`AUTOXIDE_AUTH_TOKEN_SECRET` and `AUTOXIDE_SECRET_KEY` everywhere. Scale separately with `AUTOXIDE_PROCESS_ROLE=api` and
+at least one `worker`. Capacity and what is tested: [`CAPACITY.md`](CAPACITY.md).
+
+Rate limits count per process: N servers give a client N times its limit. `AUTOXIDE_HTTP_RATE_LIMIT_STORE=database`
+shares the per-API-key limit (lots of a quarter of `AUTOXIDE_HTTP_RATE_LIMIT_API_KEY_BURST`, so at most one lot per
+server over the limit per minute). The per-address limit stays per process.
+
+### Reads through a read-only role
+
+`DATABASE_READ_URL` (PostgreSQL) sends reads to a replica or the primary. Read connections are already
+`default_transaction_read_only`; to make the database itself refuse writes, connect them as a role that cannot write
+(run on the primary as the database owner; a streaming replica copies it):
+
+```sql
+CREATE ROLE autoxide_read WITH LOGIN PASSWORD 'choose-another-long-password';
+ALTER ROLE autoxide_read SET default_transaction_read_only = on;
+GRANT CONNECT ON DATABASE autoxide TO autoxide_read;
+GRANT USAGE ON SCHEMA public TO autoxide_read;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO autoxide_read;
+-- Tables that later migrations create (they run as `autoxide`):
+ALTER DEFAULT PRIVILEGES FOR ROLE autoxide IN SCHEMA public GRANT SELECT ON TABLES TO autoxide_read;
+-- No temporary tables either: every role gets TEMPORARY through PUBLIC by default.
+REVOKE TEMPORARY ON DATABASE autoxide FROM PUBLIC;
+GRANT TEMPORARY ON DATABASE autoxide TO autoxide;
+```
+
+Keep `DATABASE_URL` on the owner role. `permission denied for table …` on a read: a table made by another role; rerun
+the `GRANT SELECT ON ALL TABLES` line.
+
+### Kubernetes
+
+[`deploy/kubernetes/autoxide.yaml`](../deploy/kubernetes/autoxide.yaml): an upgrade `Job`, a two-pod `Deployment`, a
+`Service` and an HTTPS `Ingress`; commands to create the secret, apply and update are at its top.
+
+- PostgreSQL outside the file; files on S3, mail on SMTP: pods keep nothing on disk.
+- Secrets in a Kubernetes `Secret` (`kubectl create secret`), never in the file.
+- The `Job` runs `autoxide upgrade --backup recent --backup-max-age-hours 30`: it relies on scheduled backups and
+  refuses without a good one from the last 30 hours. Pods refuse to start while a migration is pending, so old pods
+  serve until the `Job` ends.
+- Probes, a 15-second drain and `terminationGracePeriodSeconds: 60` give rolling updates without dropped requests.
+- `AUTOXIDE_HTTP_RATE_LIMIT_STORE=database`; `AUTOXIDE_HTTP_CLIENT_IP_HEADER` with one trusted proxy (the ingress).
+- Pods run as `10001` without extra privileges.
+- Separate workers: copy the `Deployment` with `AUTOXIDE_PROCESS_ROLE=worker` (no `Service`), set `api` on the first.
+
+### Updating without dropping requests
+
+On `SIGTERM`:
+
+1. **Drain** `AUTOXIDE_HTTP_DRAIN_SECONDS` (default `0`): requests still served, `/health/ready` answers `503`
+   `shutting_down`, `/health/live` stays `200`.
+2. **Stop**: no new connections; requests get `AUTOXIDE_HTTP_SHUTDOWN_SECONDS` (default `30`) to finish. Jobs get the
+   same deadline (at least 5 s after requests); still-running jobs are stopped and made due again within 5 s.
+
+Behind a load balancer:
+
+- Readiness check on `/health/ready`, liveness on `/health/live`.
+- Drain longer than the balancer needs to drop a server (interval × failures: 5 s × 2 → `15`).
+- Grace before kill ≥ drain + shutdown + 10 s (Compose `stop_grace_period`, Kubernetes
+  `terminationGracePeriodSeconds`, systemd `TimeoutStopSec`): `55s` for 15 + 30. `compose.yml` sets `45s` (no drain).
+- Start new servers, wait for `200` on `/health/ready`, then stop the old ones.
+
+One server without a balancer: keep drain `0`.
+
+## Upgrading and rolling back
+
+### Upgrading with one command
+
+`autoxide upgrade`, run with the new release's binary before its servers start:
+
+1. **Checks** the installed release (from applied migrations): refuses one older than it supports, or a database of a
+   newer release (`kernel.database_newer`); lists manual steps of releases in between — do each, rerun with
+   `--confirm <id>`.
+2. **Backs up** (like `autoxide backup --all`) the main database and every tenant database with pending migrations,
+   with files, into `--backup-dir` (default `backups/upgrade-<from>-to-<to>-<time>`; in a container, a volume). Backup
+   fails → nothing migrated. It refuses an unreadable or empty tenant database (wrong address, unmounted volume) and a
+   turned-off module that still holds data.
+   - `--no-backup`: only with another way back (point-in-time recovery, volume snapshot).
+   - `--backup recent`: no new backup; requires a good scheduled backup newer than `--backup-max-age-hours` (24) with
+     its files still in storage; listed as `recent_backups`, kept 30 days regardless of `AUTOXIDE_BACKUP_KEEP`.
+     Scheduled backups hold no uploads unless `AUTOXIDE_BACKUP_INCLUDE_FILES=true`: keep your own copy of the storage.
+   - `--leave-out-unowned`: back up without tables no module of this build owns.
+3. **Migrates** the main database, then tenant databases, `--parallel` at a time (1–16, default 2; 1 on SQLite). A
+   failing tenant database does not stop the others. Recorded as a migration run of kind `upgrade`
+   (`GET /api/v1/kernel/placements/migrations`).
+4. **Runs `doctor`** and prints a report with the way back.
+
+| Option / output | Meaning |
+| --- | --- |
+| `--dry-run` | Prints the plan, only reads; current servers keep serving |
+| `--json` `outcome` | `up_to_date`, `planned`, `done`, `partial`, `failed`, `refused`; also `from`, `to`, `backup`, `recent_backups`, `parallel`, `databases` (`pending`, `applied`, `error`), `doctor_failed`, `rollback`, `earlier_backup` |
+| exit 0 / 1 / 2 / 3 | done or nothing to do / refused or main database failed / invalid configuration / main done, some tenant databases failed |
+
+Rerunning continues where it stopped (new backup only of databases still behind). What to do per outcome:
+[RUNBOOK](RUNBOOK.md#an-upgrade-failed-or-went-wrong).
+
+### Two versions at once
+
+During a rolling update old and new servers share the database, so schema changes go **expand** (add nullable or
+defaulted columns and new tables; write both shapes) then, in a later release, **contract** (drop the old shape).
+Run `autoxide migrate up --all` (main, then every tenant database) before starting new servers, then replace old ones
+as in [Updating without dropping requests](#updating-without-dropping-requests).
+
+### Migration locks
+
+One process migrates at a time, with two locks: main database (`migrate up`, `AUTOXIDE_MIGRATE_ON_START`) and tenant
+databases (`migrate up --all` takes it after the main one; background runs and tenant moves take only it).
+
+- PostgreSQL: advisory locks on their own connection. A proxy or failover that cuts it drops the lock; the run stops
+  before the next tenant database (rerun). Use PgBouncer in session mode, or connect directly.
+- SQLite: files `.migrate-lock`, `.placements-lock` next to the database; in-memory SQLite has none.
+- `migrate up --all` holds the main lock while it waits (up to 15 min) for the tenant lock; servers with start-up work
+  wait too.
+
+### Rolling back to an earlier release
+
+`autoxide rollback --to X.Y.Z`, with the binary of the release you leave (only it can revert its migrations):
+
+1. `--dry-run`: per database, migrations to revert, tables / columns dropped with row counts, rows deleted. SQLite works
+   on a copy next to the database (needs that much free space); PostgreSQL runs the reverts in a rolled-back
+   transaction holding locks up to `--lock-timeout-seconds` (2) — run at low load.
+2. Stop every server and worker; back up if data would be dropped.
+3. `--yes` (plus `--accept-data-loss` when data is dropped). Tenant databases first, main last; a failure leaves main
+   unchanged — fix and rerun.
+4. Start the servers of `X.Y.Z`.
+
+Migrations of modules your own binary adds are left alone (`--revert-untracked` reverts them). A contract migration
+refuses; the changelog lists them in the upgrade notes, and the way back is the pre-upgrade backup. Before rolling back
+past the release that added `kernel_event_deliveries`, let `events_pending` reach 0 (per-module retries are lost).
+
+### Knowing a new release is out
+
+`autoxide doctor` reports `update` (a warning) after one HTTPS request to the project's GitHub `/releases/latest` (3 s
+max, no redirect, `User-Agent: autoxide`, nothing about your installation sent). `serve` never checks.
+`AUTOXIDE_UPDATE_CHECK=false` turns it off.
+
+## Backups and recovery
+
+`autoxide backup <dir>`: a consistent snapshot of the database (as a SQLite file) and of every stored file, taken while
+the server runs. Restore with `autoxide restore <dir>` into an empty database. PostgreSQL and SQLite restore into each
+other.
+
+- **Several tenants.** The backup holds the main database and the shared file storage. `--all` adds every placement
+  with its own storage under `placements/<name>/`; `backup.json` of the main database is written last, so a failed
+  placement means an incomplete directory (delete, rerun). To bring a placement back: restore main first if lost,
+  create an empty database at the placement's address, stop the service, then `autoxide restore <dir> --placement
+  <name>` (same name and id; its tenants get 503 meanwhile). No command restores one tenant into a live database:
+  [RUNBOOK](RUNBOOK.md#restoring-one-tenant-from-a-backup).
+- **Refusals.** `restore` checks the whole backup first (release, modules, files), so a refusal leaves the target
+  empty. A stop half-way (disk full) leaves part: drop and recreate the database, rerun. Do not add files to the
+  directory (even `.DS_Store` under `files/` makes it refuse).
+- **Versions.** A backup keeps its source schema: back up before upgrading; the same or a newer release restores it,
+  an older one refuses. A backup without a migration list in `backup.json` needs a build with every module the source
+  had.
+- **Modules.** A turned-off module that still has data stops the backup (it names the setting). Tables no module owns
+  stop it too: install their module, drop them, or `--leave-out-unowned` (listed under `left_out`). Tenant settings of
+  a removed module stay: `autoxide tenant settings prune --dry-run`, then without `--dry-run`.
+- Keep `AUTOXIDE_SECRET_KEY` apart from the backups; without it the encrypted secrets inside cannot be read.
+
+### Scheduled backups
+
+Every process running background work backs up each database it handles every `AUTOXIDE_BACKUP_INTERVAL_HOURS` (24;
+`0` = off) into the `files` storage under `kernel/backups/<database>/<id>/`, keeping the newest `AUTOXIDE_BACKUP_KEEP`
+good ones (7). Each is `backup.json`, `database.sqlite` and, with `AUTOXIDE_BACKUP_INCLUDE_FILES=true`, `files/`.
+
+- They share storage with the uploads: copy the bucket or directory elsewhere (bucket replication, nightly `rclone
+  sync`).
+- Runs are recorded in `kernel_backups` (status, size, error, `left_out`). Unowned tables are left out with a warning
+  instead of failing. `doctor` warns when no good backup is newer than two intervals. Metrics:
+  `backup_last_success_timestamp_seconds`, `backup_runs_total`, `backup_duration_seconds`, `backup_size_bytes`,
+  `backup_left_out_tables`.
+- Backups hold personal data; data erased on request stays in older backups until rotated out
+  (`AUTOXIDE_BACKUP_KEEP` × interval): say so in your privacy notice. Keep the storage private and in the country the
+  data must stay in. Records with legal retention belong in module tables, not rotated backups.
+- A SQLite backup grows the `-wal` file until it ends: plan disk space.
+
+### Restoring, step by step
+
+CI practises this (`dien_tap_backup_restore_roi_khoi_dong`); practise it yourself too.
+
+1. **Get the directory.** Scheduled: copy `kernel/backups/<database>/<id>/` out (S3: `aws s3 cp --recursive
+   s3://<bucket>/kernel/backups/main/<id>/ ./restore/`), choosing the newest `succeeded` row of `kernel_backups`. Manual:
+   the directory as is. Only backups you made.
+2. **Empty target**: a new database (`createdb`, or a SQLite path that does not exist), empty file storage, the same
+   `AUTOXIDE_SECRET_KEY` as at backup time.
+3. **Stop the servers** on the target; `autoxide restore <dir>` with the target's `DATABASE_URL` and storage settings.
+   It migrates, copies every table and file, and refuses a database that already has Autoxide tables.
+4. **Check**: `autoxide migrate up --all` (multi-tenant), `autoxide doctor`, `autoxide serve`; `/health/ready` is `200`
+   and an administrator can sign in.
+5. **Placements**: `autoxide restore --placement <name> <dir>` as above.
+
+### Encrypted off-site backups
+
+Encrypt before a backup leaves the machine, e.g. with [age](https://age-encryption.org) (private key kept offline):
+
+```bash
+age-keygen -o backup-key.txt            # once; keep backup-key.txt offline, apart from the backups
+age-keygen -y backup-key.txt            # prints the public key, age1…
+autoxide backup "backups/$(date +%F)"
+tar -C backups -c "$(date +%F)" | age -r age1… > "autoxide-$(date +%F).tar.age"
+# restore: decrypt, then "Restoring, step by step"
+age -d -i backup-key.txt autoxide-2026-11-21.tar.age | tar -x -C restore/
+```
+
+### Point-in-time recovery on PostgreSQL
+
+Standard PostgreSQL WAL archiving; Autoxide needs nothing special. Covers the database only: turn on bucket versioning
+for files. Each placement needs its own setup.
+
+- **Managed** (RDS, Cloud SQL, Azure…): turn on automated backups with point-in-time recovery and storage encryption;
+  restore to a new database, point `DATABASE_URL` at it.
+- **Own server**: [pgBackRest](https://pgbackrest.org), base backups and WAL in a bucket, encrypted client-side (check
+  the guide of your version):
+
+  ```ini
+  # /etc/pgbackrest/pgbackrest.conf
+  [global]
+  repo1-type=s3
+  repo1-s3-bucket=<bucket>
+  repo1-s3-endpoint=s3.<region>.amazonaws.com
+  repo1-s3-region=<region>
+  repo1-path=/pgbackrest
+  repo1-cipher-type=aes-256-cbc
+  repo1-cipher-pass=<openssl rand -base64 48>
+  repo1-retention-full=2
+
+  [autoxide]
+  pg1-path=/var/lib/postgresql/16/main
+  ```
+
+  ```ini
+  # postgresql.conf
+  wal_level = replica
+  archive_mode = on
+  archive_command = 'pgbackrest --stanza=autoxide archive-push %p'
+  ```
+
+  S3 keys in `PGBACKREST_REPO1_S3_KEY` / `PGBACKREST_REPO1_S3_KEY_SECRET`. As `postgres`:
+
+  ```bash
+  pgbackrest --stanza=autoxide stanza-create
+  pgbackrest --stanza=autoxide check
+  pgbackrest --stanza=autoxide --type=full backup   # weekly, from cron
+  pgbackrest --stanza=autoxide --type=diff backup   # daily, from cron
+  # point in time: stop Autoxide and PostgreSQL, then
+  pgbackrest --stanza=autoxide --delta --type=time --target-action=promote \
+    "--target=2026-11-21 09:59:00+00" restore
+  ```
+
+  Start PostgreSQL, `autoxide doctor`, start the servers.
+
+### Recovery objectives (RPO and RTO)
+
+RPO: data you can lose. RTO: time until the service answers again. Measure RTO by practising a restore.
+
+| Setup | Failure | RPO | RTO | Better with |
+| --- | --- | --- | --- | --- |
+| B / C: SQLite, scheduled backups | disk or machine | up to the backup interval (24 h) + files since the last copy | new machine + restore: minutes for a few GB | interval `1`, encrypted off-machine copies |
+| A: PostgreSQL, scheduled backups only | database volume | up to the interval | as above | point-in-time recovery |
+| PostgreSQL with point-in-time recovery | bad bulk change, database server | seconds to minutes (`archive_timeout`) | base backup + WAL replay: minutes to an hour | a standby |
+| Several servers, PostgreSQL standby | one app server | none | balancer health check: seconds | — |
+| | primary database | none (synchronous) or seconds | your failover (often 1–2 min); servers reconnect | — |
+| Tenants on their own placement | its database or storage | its backups / PITR | `restore --placement`; only its tenants wait | per-placement PITR |
+| Files on S3 | deleted or overwritten files | none with versioning | restore versions | versioning + cross-region replication |
+
+- The RPO assumes scheduled backups are copied off their storage.
+- Count fetching `AUTOXIDE_SECRET_KEY` in the RTO.
+- Jobs and events waiting at backup time run after restore; outside effects after the backup (mail, partner payments)
+  are not undone: check provider dashboards.
+- CI drills on SQLite and PostgreSQL: full restore then sign-in (`dien_tap_backup_restore_roi_khoi_dong`),
+  `backup --all` + `restore --placement` (`multi_backup_all_roi_restore_placement`), a tenant with its own database and
+  storage both lost (`dien_tap_khoi_phuc_khach_co_database_va_kho_file_rieng`).
+
+## Files
+
+### Uploads straight to S3
+
+With files on S3 (or R2), clients `PUT` bytes straight to the bucket (`POST /api/v1/files/uploads`,
+[guides/files.md](guides/files.md)): one signed `PUT` up to `AUTOXIDE_FILES_UPLOAD_PART_BYTES`, multipart above.
+Browsers need bucket CORS, e.g. on S3:
+
+```json
+[{"AllowedOrigins": ["https://admin.example.com"], "AllowedMethods": ["PUT"],
+  "AllowedHeaders": ["content-type", "x-amz-checksum-sha256"], "MaxAgeSeconds": 3600}]
+```
+
+- The server reads every completed upload back (size, SHA-256, real type); multipart files are checked in the
+  background.
+- An hourly job removes abandoned uploads; also add a bucket lifecycle rule aborting incomplete multipart uploads
+  after a day.
+- On disk, the same addresses point at the server (`PUT /api/v1/files/uploads/{id}/parts/{n}?token=…`); each part must
+  arrive within `AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS`. Set `AUTOXIDE_HTTP_PUBLIC_URL` so addresses are absolute.
+
+### Virus scanning of uploads
+
+`AUTOXIDE_FILES_SCAN_CLAMD_ADDRESS=host:port` of a [ClamAV](https://www.clamav.net/) daemon (`TCPSocket` on) scans every
+new file in the background before it can be downloaded (e.g. `docker run -d -p 127.0.0.1:3310:3310 clamav/clamav:stable`).
+
+| `scan_status` | Download |
+| --- | --- |
+| `pending_scan` | `409 files.scan_pending` |
+| `clean` | allowed |
+| `infected` | `409 files.infected`; quarantined, event `files.file_infected`, listed at `GET /api/v1/files/quarantine`; only `files.manage` deletes it (owner gets `409 files.quarantined`) |
+| `scan_failed` | `409 files.scan_failed`, after 10 retries (timeout `AUTOXIDE_FILES_SCAN_TIMEOUT_SECONDS`, 300) |
+| `unscanned` | allowed (scanning off, or uploaded before it was on) |
+
+`POST /api/v1/files/{id}/scan` (`files.manage`) scans again. Set clamd's `StreamMaxLength` ≥ `AUTOXIDE_FILES_MAX_BYTES`
+(larger files fail at once; clamd caps at 4 GB, and the file must reach it within the timeout). `doctor` checks clamd.
+
+## Tenants
+
+With `AUTOXIDE_TENANCY_MODE=multi`. Platform staff entering a tenant's data, delegation between tenants:
+[ACCESS.md](ACCESS.md#3-platform-staff-entering-a-tenants-data). Plans and limits: [guides/plans.md](guides/plans.md).
+
+### Settings and state of each tenant
+
+Tenant settings replace server settings for one tenant:
+
+| Tenant setting | Replaces |
+| --- | --- |
+| `kernel.public_url` | `AUTOXIDE_HTTP_PUBLIC_URL` in mail links |
+| `mail.connection.smtp.url`, `mail.connection.smtp.from` | `AUTOXIDE_MAIL_SMTP_URL`, `AUTOXIDE_MAIL_FROM` |
+| `auth.passkey_rp_id` | `AUTOXIDE_AUTH_PASSKEY_RP_ID`; only a verified domain of the tenant, checked at every use (lost domain → server value, passkeys on it stop working) |
+| `<module>.link.<page>` (group `link`) | `AUTOXIDE_…_URL` page addresses: `auth.link.password_reset`, `auth.link.email_verification`, `auth.link.invitation`, `auth.link.login`, `auth.link.email_change_report` |
+
+- `GET /api/v1/kernel/settings` (`?group=connection` for partner connections, `?group=link` for links) lists them;
+  `PUT …/settings/{name}` `{"value": "…"}` and `DELETE` with `kernel.settings.manage`. Platform staff:
+  `/api/v1/kernel/tenants/{id}/settings` (`kernel.tenants.read` / `kernel.tenants.manage`). Secret values are stored
+  encrypted, never shown. Other servers pick up changes within `AUTOXIDE_TENANCY_CACHE_SECONDS` (10).
+- **Mail links.** `kernel.public_url` replaces scheme and host of every server page address; a link setting gives a
+  whole address (e.g. `https://shop.example/dat-lai-mat-khau?token={token}`) and wins. Hosts allowed: multi-tenant —
+  `https://`, default port, a domain the tenant has **verified now** or the platform host, else `422`
+  (`kernel.public_url_not_allowed`, `kernel.link_host_not_allowed`): verify the domain first. Single tenant — the
+  platform host or `kernel.public_url`'s; `https://` except `localhost` / `127.0.0.1`. Every placeholder of the
+  description is required, none in the host (`kernel.link_placeholder_missing`, `kernel.link_template_invalid`). Hosts
+  are rechecked at each send; a lost domain falls back to the server address with a log warning. Stored values that no
+  longer qualify show `problem: kernel.public_url_unverified` / `kernel.link_unverified`.
+- **Suspended**: `autoxide tenant suspend|resume <tenant>` or `PATCH /api/v1/kernel/tenants/{id}` `{"status":
+  "suspended"}` — every request `403 tenant_suspended`, no new certificates.
+- **Read-only**: `autoxide tenant read-only|writable <tenant>` or `{"read_only": true}` — reads, sign-in, password
+  reset, data export and mail links work; other changes and non-read-only MCP tools get `403 tenant_read_only`.
+- Both keep jobs, events and retention deletions running. The platform tenant can be neither.
+- `GET /api/v1/kernel/tenants` filters: `status`, `read_only`, `placement_kind`, `schema_state`, `near_limit` (≥ 80% of a
+  plan limit), `subscription_status`; `expand=placement,subscription,usage`.
+
+### Custom domains of tenants
+
+A request to a tenant's verified domain reaches it without the `Autoxide-Tenant` header.
+
+1. `POST /api/v1/kernel/domains` `{"domain": "shop.example"}` (`kernel.domains.manage`) → `pending` with a TXT `record`
+   `_autoxide-challenge.shop.example` = `autoxide-verify=…`.
+2. Create the TXT record; point the domain at the server (`A` / `AAAA`, or `CNAME`).
+3. `POST /api/v1/kernel/domains/{id}/verify` → `verified`, or `pending` with `check_error`. Pending domains are checked
+   every 10 minutes and become `failed` after 7 days.
+4. Keep the TXT record: rechecked daily, 3 misses in a row → `failed` (event `kernel.domain_failed`); `failed_checks`
+   counts misses; DNS that does not answer is not a miss.
+
+- Refused: the platform host, IP addresses, `localhost`. One tenant per domain; another may claim it once removed or
+  failed. `DELETE /api/v1/kernel/domains/{id}` removes one.
+- `PATCH /api/v1/kernel/domains/{id}` `{"org_id": …}` attaches it to a unit of the tenant's tree (`null` detaches; only
+  `null` without an organizations module). Event `kernel.domain_updated`; a removed domain answers
+  `409 tenant_domain_revoked`.
+- **CORS.** `https://<domain>` (exact origin) may call the API from a browser without `AUTOXIDE_HTTP_CORS_ORIGINS`, for
+  its own tenant only: a token, header or `Host` of another tenant gets `403 tenant_origin_mismatch`. Defence in depth
+  inside browsers, not a boundary. Origins in `AUTOXIDE_HTTP_CORS_ORIGINS` may call for any tenant (a shared platform
+  sign-in form on a tenant domain needs its origin listed).
+- **TLS on demand** with Caddy, asking `GET /api/v1/kernel/domains/allowed?domain=…` (`200` only for a verified domain of
+  an active tenant):
+
+  ```text
+  {
+      on_demand_tls {
+          ask http://127.0.0.1:8080/api/v1/kernel/domains/allowed
+      }
+  }
+
+  api.example.com {
+      reverse_proxy 127.0.0.1:8080
+  }
+
+  https:// {
+      tls {
+          on_demand
+      }
+      reverse_proxy 127.0.0.1:8080
+  }
+  ```
+
+  A proxy in front that rewrites `Host` must send the domain in `X-Forwarded-Host` (or `Forwarded: host=…`) and be in
+  `AUTOXIDE_HTTP_TRUSTED_PROXIES`. Changes reach every server within `AUTOXIDE_TENANCY_CACHE_SECONDS`.
+
+### Accounts of a tenant
+
+Staff and end users: [guides/authentication.md](guides/authentication.md#staff-and-end-users). Sign-in policy per tenant
+(organization settings at the root unit, `PUT /api/v1/organizations/units/{id}/settings/{key}`; only stricter than the
+server):
+
+| Setting | Effect |
+| --- | --- |
+| `auth.staff_registration` | `true` / `false`: self sign-up of staff. Unset: `AUTOXIDE_AUTH_SELF_REGISTRATION` |
+| `auth.end_user_registration` | `false` closes end-user sign-up |
+| `auth.password_min_length` | 15–128; only raises the minimum of 15 |
+| `auth.session_days` | 1–365; only shortens `AUTOXIDE_AUTH_REFRESH_TOKEN_DAYS` |
+| `auth.totp_issuer` | Name in authenticator apps (no `:`), instead of `AUTOXIDE_AUTH_TOTP_ISSUER` |
+
+- **Passwords** (NIST SP 800-63B-4): 15–128 characters, not on the built-in list of ~56,000 common or breached
+  passwords (offline, case-insensitive); `422` field code `common_password`. No composition rules, no expiry; applies
+  when a password is set, including `AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD` (a bad one stops `serve`).
+- **Invitations**: `POST /api/v1/auth/invitations` (`auth.invitations.manage`; only roles whose permissions you hold) or
+  `autoxide user invite --email … --role editor`. Link to `AUTOXIDE_AUTH_INVITATION_URL` (`{token}`), valid
+  `AUTOXIDE_AUTH_INVITATION_DAYS` (7).
+- **Sign-in link**: `AUTOXIDE_AUTH_LOGIN_LINK=true` and `AUTOXIDE_AUTH_LOGIN_LINK_URL`.
+- **OIDC** (Google, Microsoft, GitHub, any OpenID Connect): `AUTOXIDE_AUTH_OIDC=true`, then per tenant
+  ([guides/oidc.md](guides/oidc.md)). Keep `AUTOXIDE_AUTH_OIDC_ALLOW_PRIVATE_NETWORKS=false` in production; allow
+  outbound 443.
+- Links and invitations need SMTP and a running worker. Tree depth: `AUTOXIDE_ORGANIZATIONS_MAX_DEPTH` (8).
+
+### Moving a tenant to another database
+
+Each tenant lives on a *placement*: `main` (`DATABASE_URL`) or a database added with `autoxide placement add`. The
+platform tenant always stays on `main`.
+
+```bash
+printf '%s' 'postgres://autoxide:<password>@db2.example.com:5432/acme' \
+  | autoxide placement add acme-db --kind dedicated --url -
+autoxide migrate up --all
+autoxide tenant move acme --to acme-db --dry-run     # rows per table, files, blockers
+autoxide tenant move acme --to acme-db               # in a maintenance window
+```
+
+- Placements can also be migrated from the API: `POST /api/v1/kernel/placements/migrations` (`{"dry_run": true}` to
+  preview; follow `GET …/migrations/{id}`).
+- During the move the tenant answers `503 tenant_maintenance` with `Retry-After`; others are unaffected. The command
+  waits for every server to see it (`AUTOXIDE_TENANCY_CACHE_SECONDS`), for requests
+  (`AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS`) and running jobs / events to end, copies every row (queued jobs and events
+  included) in one transaction, compares counts, switches, deletes the old copy. SQLite and PostgreSQL mix either way.
+- Files (`tenants/<id>/`) stay when storage is shared; with a placement's own storage they are copied first and deleted
+  from the old at the end.
+- `--keep-source` keeps the old copy (jobs and events removed); delete it later with `autoxide tenant purge-copy acme
+  --placement main`.
+- API: `POST /api/v1/kernel/tenants/{id}/move` `{"to": "acme-db"}` is a dry run; `"dry_run": false` starts a job
+  (`kernel.tenants.move`; follow the `Location`; MCP `kernel.move_tenant`). Jobs run about four minutes at most: move
+  large tenants with the command.
+- **Stopped half-way**: nothing is lost. Rerun the same command (resumes), or before the switch `autoxide tenant move
+  acme --abort`. `GET /api/v1/kernel/tenants/{id}/moves/{move_id}` shows `state` and `error`.
+
+**A placement's own file storage** (set while it has no tenants; stored encrypted, keys never shown):
+
+```bash
+printf '%s' "$SECRET_ACCESS_KEY" | autoxide placement storage acme-db \
+  --s3-bucket acme-files --s3-region eu-west-1 \
+  --s3-endpoint https://<account>.r2.cloudflarestorage.com \
+  --s3-access-key-id "$ACCESS_KEY_ID" --s3-secret-access-key -
+autoxide placement storage acme-db --dir /var/lib/autoxide/files-acme   # or a directory
+```
+
+The bucket must exist. Changing it later is refused unless `--force` (same files, e.g. a new key); `--clear` sends new
+uploads back to shared storage. Every server must run the `files` module.
+
+### Splitting a branch into its own tenant, and merging tenants
+
+Platform staff split a unit's branch into a new tenant on another database, or merge a tenant into another under a
+unit. Ids are kept, so split then merge restores the original.
+
+```bash
+autoxide tenant split acme --org <north> --slug acme-north --name "Acme North" \
+  --placement acme-north-db --reason "Contract 2026-11: the region becomes its own company" --dry-run
+autoxide tenant merge acme-north --into acme --under-org <unit> --reason "…" --dry-run
+```
+
+- **Dry run** lists rows per table (move, copy, stay, must run first), blockers and **conflicts** (rows pointing across
+  the boundary, unique values the receiver already has). Fix, then run without `--dry-run`.
+- Source and target must be different databases (move a tenant first if needed).
+- Tenants answer `503 tenant_maintenance`; queued events and due jobs drain first
+  (`AUTOXIDE_RELOCATION_DRAIN_SECONDS`, 300; those of turned-off modules are marked failed). Rows copy in one
+  transaction; the branch root becomes the new tenant (same id); the switch carries attached domains; a merged tenant
+  becomes `merged`. Files are copied; moved audit entries are rewritten into the target chain.
+- What moves is declared per module (`Manifest::relocation`): unit-less personal data stays on split, moves on merge;
+  staff with a role in the branch are copied; sessions, subscriptions and counters stay.
+- `--reason` is required (a transfer between controllers may need a legal basis); kept in the run and the audit log.
+- Resume: `autoxide tenant split --resume <id>` (or `merge`); `autoxide tenant relocation-status <id>`.
+- API: `POST /api/v1/kernel/relocations` (`kernel.tenants.relocate`; dry run unless `"dry_run": false`; follow
+  `GET …/relocations/{id}`). A tenant's administrators ask with `POST /api/v1/kernel/tenant/relocation-requests`
+  (`kernel.relocations.request`); staff run it with `"request_id"`.
+
+**Rows attached to a unit outside the tree** (written by older versions) answer 403 / 404 when opened. List and fix:
+
+```sh
+autoxide tenant stray-units acme
+autoxide tenant stray-units acme --attach-to <unit-id> --table notes_note
+```
+
+Tables where the unit grants access (memberships, API key fences, invitations, delegations) are not listed: fix them
+through their module's API, as for units that mean more than a label. The target unit must be open to changes and the
+tenant active or suspended. One transaction per table; a unique-key clash names the table to fix by hand.
+
+## Monitoring
+
+`AUTOXIDE_HTTP_METRICS=true` with `AUTOXIDE_HTTP_METRICS_ADDRESS` (`127.0.0.1:9090` on a machine, `0.0.0.0:9090` in a
+container, published to Prometheus only): `/metrics` has no authentication. Without an address it is on the API port —
+block it in the proxy (Caddy: `respond /metrics 404`). `AUTOXIDE_OTEL_METRICS=true` / `AUTOXIDE_OTEL_LOGS=true` also send
+metrics and logs to the OTLP collector.
+
+Shipped files:
+
+- [`deploy/prometheus/autoxide-alerts.yml`](../deploy/prometheus/autoxide-alerts.yml): alert rules, each with an `action`
+  annotation; what to do: [RUNBOOK.md](RUNBOOK.md#alerts). Add to `rule_files`, route with Alertmanager.
+- [`deploy/grafana/autoxide-dashboard.json`](../deploy/grafana/autoxide-dashboard.json): Grafana dashboard (Import).
+
+Besides `http_requests_total` and `http_request_duration_seconds`, worker processes update backlog gauges every
+`AUTOXIDE_METRICS_BACKLOG_SECONDS` (30), labelled `database` and `module` (past `AUTOXIDE_METRICS_MAX_DATABASE_LABELS`,
+50, summed as `other`). With several workers, take the maximum across instances, not the sum.
+
+| Gauge | Meaning |
+|---|---|
+| `jobs_pending` | Jobs not done, scheduled included |
+| `jobs_oldest_pending_seconds` | Wait of the oldest due job |
+| `jobs_dead` | Dead-letter queue (`autoxide jobs failed`) |
+| `events_pending`, `events_oldest_pending_seconds`, `events_dead` | Same for events, per subscribing module |
+| `database_connections{pool,state}`, `database_connections_max{pool}` | `read` / `write` pools, `in_use` / `idle` |
+
+**One tenant.** Metrics have no tenant label. Logs and spans carry `tenant_id` (JSON logs: `span.tenant_id`; spans
+`job`, `event_delivery`, `mcp_tool`; OTLP attribute `tenant_id`): `jq 'select(.span.tenant_id == "<id>")'`.
+`GET /api/v1/kernel/ops/backlog` (`kernel.ops.read`) counts waiting work per database and module.
+
+**Traces** follow OpenTelemetry semantic conventions: requests `<METHOD> <route>`, jobs and events `process <kind>`
+(`messaging.*`), outgoing calls are client spans (`server.address`, never the URL). Outgoing calls carry
+`traceparent` (random ids only); jobs and events keep the `traceparent` of the request that queued them, so they join
+its trace. Resource: `service.name`, `service.version`.

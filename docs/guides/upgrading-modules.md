@@ -1,7 +1,7 @@
 # Moving your module to a newer Autoxide
 
 For a module in its own repository ([Writing a module](../MODULE_GUIDE.md#a-module-in-its-own-repository)). Running
-the new server (backups, migrations, Compose, Kubernetes): [`DEPLOY.md`](../DEPLOY.md).
+the new server: [`OPERATIONS.md`](../OPERATIONS.md#upgrading-and-rolling-back).
 
 ## What can change
 

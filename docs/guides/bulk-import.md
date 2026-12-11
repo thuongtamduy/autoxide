@@ -9,7 +9,7 @@ background, checking every row, writing in batches, the progress, cancelling, an
 > modules. None of the official modules of the release binary and image declares one yet, so on a standard server
 > `GET /api/v1/kernel/imports/importers` answers `"data": []`. The examples below use the importer `notes.notes` of
 > the sample module `notes`, which is not registered by default. To try them, build from source
-> ([`BUILD-FROM-SOURCE.md`](../BUILD-FROM-SOURCE.md)) with `notes` registered: add
+> ([`DEPLOY.md`](../DEPLOY.md#building-from-source)) with `notes` registered: add
 > `Box::new(autoxide_notes::module())` at the end of `all()` in `crates/app/src/modules.rs`, and move
 > `autoxide-notes.workspace = true` in `crates/app/Cargo.toml` from `[dev-dependencies]` to `[dependencies]`. Your own
 > module offers an importer the same way: see [Offer an importer in a module](#offer-an-importer-in-a-module-for-developers).

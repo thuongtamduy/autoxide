@@ -198,7 +198,7 @@ of one unit carries `org_id`; permissions reach it with a scope: `own`, `unit`, 
 ### Splitting and merging tenants
 
 Staff can split a branch into its own tenant or merge tenants
-([DEPLOY.md](DEPLOY.md#splitting-a-branch-into-its-own-tenant-and-merging-tenants)). Declare how each tenant-level
+([OPERATIONS.md](OPERATIONS.md#splitting-a-branch-into-its-own-tenant-and-merging-tenants)). Declare how each tenant-level
 table moves in `Manifest::relocation`; an undeclared table is guessed from its columns and the end-to-end test of the
 binary fails until you declare it.
 

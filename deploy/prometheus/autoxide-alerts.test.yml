@@ -20,7 +20,7 @@ tests:
               severity: warn
             exp_annotations:
               summary: "More than 20% of outgoing webhook deliveries fail."
-              action: "Look at the failing endpoints of the tenants (`GET /api/v1/webhooks`), and the `webhook delivery failed` log lines; a receiver that is down is the receiver's to fix; see docs/RUNBOOK.md, Monitoring."
+              action: "Look at the failing endpoints of the tenants (`GET /api/v1/webhooks`), and the `webhook delivery failed` log lines; a receiver that is down is the receiver's to fix; see docs/RUNBOOK.md, Webhooks failing."
 
   # Giao đều không lỗi (`webhooks_failed_total` không tồn tại): không bắn.
   - interval: 1m
