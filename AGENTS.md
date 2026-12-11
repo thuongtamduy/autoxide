@@ -27,9 +27,9 @@ confirm.
 ## Rules that decide most reviews
 
 1. **Both databases.** Anything that touches the database (migrations, queries, tests, CLI commands…) works on SQLite
-   and PostgreSQL; never skip a test for one. Locally
-   run the tests you touch on SQLite; CI of the `develop` → `main` pull request runs PostgreSQL, and nothing reaches
-   `main` before it is green.
+   and PostgreSQL; never skip a test for one. Locally run
+   the tests you touch on SQLite; CI of the `develop` → `main` pull request runs PostgreSQL, and nothing reaches `main`
+   before it is green.
 2. **Layers.** A handler only reads input, calls a service and returns an envelope; logic lives in the service layer.
    REST, MCP tools and GraphQL (which runs the REST handlers) share the service.
 3. **Modules own their tables.** No reading, writing or joining another module's tables, no cross-module foreign key
@@ -46,13 +46,13 @@ confirm.
    ([`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md)).
 7. **No `unsafe`, no `unwrap()` / `expect()` / `panic!`** outside tests: return an error. One error type
    (`autoxide_kernel::error::Error`); its `code` is stable and is the i18n key.
-8. **Responses** have three shapes only: `Data<T>`, `Page<T>` (every list, keyset pagination), `Problem` (RFC 9457). Every route is in
-   OpenAPI (a `///` summary and a description per response).
+8. **Responses** have three shapes only: `Data<T>`, `Page<T>` (every list, keyset pagination), `Problem` (RFC 9457).
+   Every route is in OpenAPI (a `///` summary and a description per response).
 9. **Config** through `Setting` and `ConfigReader`, never `std::env::var`. Never commit secrets; never log secrets,
    tokens, passwords or request bodies.
 10. **Tests** for every change: unit tests in `#[cfg(test)] mod tests`, integration tests in `tests/integration/` with a
-    `mod` line in `main.rs` (no stray `tests/<name>.rs`);
-    databases from `TestDatabase::run`, apps from `TestApp::builder`.
+    `mod` line in `main.rs` (no stray `tests/<name>.rs`); databases from `TestDatabase::run`, apps from
+    `TestApp::builder`.
 11. **Scope: the core and the eleven foundation modules.** No business modules or provider connectors here; the module
     list is closed and only maintainers add one. Work is assigned by the maintainers; no roadmap or task list is kept in
     the repository. Your own module lives in your own repository (last section).
@@ -72,8 +72,8 @@ confirm.
 - `./gate.sh --quick` is green; after changing the API or settings, `cargo xtask regen` (rewrites `docs/openapi.json`,
   `.env.example`, the SDK) and `cargo xtask regen --check`.
 - A user-visible change gets `changelog.d/<name>.<section>.md`; do not edit `CHANGELOG.md`.
-- Docs for outsiders are English only, for AI agents to read: short, structured, no repetition, one source per fact (link elsewhere).
-  Only exception: `README.vi.md`, the Vietnamese twin of `README.md` — change both in the same commit.
+- Docs for outsiders are English only, for AI agents to read: short, structured, no repetition, one source per fact
+  (link elsewhere). Only exception: `README.vi.md`, the Vietnamese twin of `README.md` — change both in the same commit.
 - A long-lived choice (library, convention, exception to a rule) goes in `docs/DECISIONS.md` under its topic, edited in
   place (only what is in force; git keeps history).
 
