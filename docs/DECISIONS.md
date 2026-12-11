@@ -1243,7 +1243,7 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
 
 ### Giám sát
 - **Số liệu tồn đọng xuyên khách** (`/kernel/ops/backlog`) chỉ cho nhân sự khách nền tảng, vì gồm mọi khách trên database.
-- **Cảnh báo và dashboard** viết tay ở `deploy/`, mỗi cảnh báo có `action`; sổ tay sự cố ở `docs/DEPLOY.md`.
+- **Cảnh báo và dashboard** viết tay ở `deploy/`, mỗi cảnh báo có `action`; sổ tay sự cố ở `docs/RUNBOOK.md`.
 
 ### Chẩn đoán, tắt máy, nền tảng
 - **`autoxide doctor`** không đổi dữ liệu thật, không gọi dịch vụ tốn tiền; bản database ngoài danh sách, SQLite
@@ -1261,7 +1261,7 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
 ### Backup và khôi phục
 - **Job `kernel.backup`** backup mọi database vào nơi lưu file chung; mặc định không chép file (sao bucket ra nơi khác).
   Không có endpoint HTTP chạy backup.
-- **RPO / RTO** chỉ ghi ở `docs/DEPLOY.md`; diễn tập khôi phục là test e2e trong gate trên cả hai database.
+- **RPO / RTO** chỉ ghi ở `docs/OPERATIONS.md`; diễn tập khôi phục là test e2e trong gate trên cả hai database.
 
 ### HTTP
 - **Cache**: request có `Authorization` / `Cookie` không bao giờ `public`.
