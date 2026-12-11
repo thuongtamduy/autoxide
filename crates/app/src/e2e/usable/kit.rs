@@ -181,9 +181,16 @@ pub(crate) fn id(body: &Value) -> String {
     body["data"]["id"].as_str().unwrap_or_else(|| panic!("no data.id in {body}")).to_owned()
 }
 
+/// Số job mỗi module mà [`drain`] chạy cùng lúc trong một vòng.
+pub(crate) const DRAIN_CONCURRENCY: u64 = 4;
+
 /// Chạy event và job đang chờ tới khi hết (tối đa 20 vòng): như worker của `autoxide serve`.
+///
+/// Dừng khi không còn việc tới hạn NGAY: job tự hoãn (`Deferred`, vd lần gửi webhook hết chỗ gửi tới endpoint) sang
+/// tương lai thì vẫn nằm lại, chưa chạy. Test cần mọi việc xong phải dựng app sao cho không job nào tự hoãn.
 pub(crate) async fn drain(app: &TestApp) {
-    let worker = app.modules().worker(4).unwrap().blocked_delay(std::time::Duration::ZERO);
+    let worker =
+        app.modules().worker(DRAIN_CONCURRENCY).unwrap().blocked_delay(std::time::Duration::ZERO);
     let dispatcher = app.modules().dispatcher().unwrap();
     for _ in 0..20 {
         let events = dispatcher.run_once().await.unwrap();

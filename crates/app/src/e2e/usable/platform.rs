@@ -4,7 +4,7 @@
 use autoxide_testkit::{FakeProviderServer, TestDatabase};
 use serde_json::{Value, json};
 
-use super::kit::{ADMIN, app_with, call_tool, drain, expect, get, id};
+use super::kit::{ADMIN, DRAIN_CONCURRENCY, app_with, call_tool, drain, expect, get, id};
 
 #[tokio::test]
 async fn thong_bao_mau_nhap_nhat_ky_gui_va_push() {
@@ -45,10 +45,16 @@ async fn webhook_giao_roi_gui_lai() {
     TestDatabase::run(async |test| {
         let server = FakeProviderServer::start().await.unwrap();
         server.reply("POST", "/hook", 200, json!({}));
+        // Mỗi việc dưới đây sinh vài event cùng tới một endpoint (`*`). Giới hạn gửi đồng thời theo endpoint (mặc định
+        // 2) nhỏ hơn số job `drain` chạy một vòng thì lần gửi thứ ba tự hoãn ~1 giây và `drain` dừng khi nó còn
+        // `pending`: gửi lại nó bị 409. Giới hạn bằng số job một vòng thì mọi lần gửi chạy ngay; giới hạn có test
+        // riêng trong module webhooks.
+        let concurrency = DRAIN_CONCURRENCY.to_string();
         let app = app_with(test, |builder| {
             builder
                 .setting("AUTOXIDE_WEBHOOKS_ALLOW_HTTP", "true")
                 .setting("AUTOXIDE_WEBHOOKS_ALLOW_PRIVATE_NETWORKS", "true")
+                .setting("AUTOXIDE_WEBHOOKS_ENDPOINT_CONCURRENCY", &concurrency)
         })
         .await;
         let hook = json!({"url": format!("{}/hook", server.url()), "events": ["*"]});
@@ -58,6 +64,10 @@ async fn webhook_giao_roi_gui_lai() {
         expect(&app, "POST", "/api/v1/organizations/unit-types", ADMIN, Some(kind), 201).await;
         drain(&app).await;
         let deliveries = get(&app, "/api/v1/webhooks/deliveries").await;
+        // Giao thành công cả, rồi mới gửi lại.
+        let all = deliveries["data"].as_array().unwrap_or_else(|| panic!("{deliveries}"));
+        assert!(!all.is_empty(), "{deliveries}");
+        assert!(all.iter().all(|row| row["status"] == "succeeded"), "{deliveries}");
         let delivery: Value = deliveries["data"][0]["id"].clone();
         assert!(delivery.is_string(), "{deliveries}");
         let delivery = delivery.as_str().unwrap();
