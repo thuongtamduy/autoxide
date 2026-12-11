@@ -1,6 +1,7 @@
 {
   "releases": [
-    "0.0.1"
+    "0.0.1",
+    "0.0.2"
   ],
   "introduced": {
     "address/m0001_create_address": "0.0.1",
@@ -10,6 +11,7 @@
     "files/m0001_create_files": "0.0.1",
     "idempotency/m0001_create_idempotency": "0.0.1",
     "kernel/m0001_create_kernel": "0.0.1",
+    "kernel/m0002_tenant_lease": "0.0.2",
     "mail/m0001_create_mail": "0.0.1",
     "notifications/m0001_create_notifications": "0.0.1",
     "organizations/m0001_create_organizations": "0.0.1",

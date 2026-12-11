@@ -30,7 +30,7 @@
 x-image: &image
   # The release this file was written for (each release updates it). Another release:
   # AUTOXIDE_IMAGE=ghcr.io/thuongtamduy/autoxide:<version> in `.env`.
-  image: ${AUTOXIDE_IMAGE:-ghcr.io/thuongtamduy/autoxide:0.0.1}
+  image: ${AUTOXIDE_IMAGE:-ghcr.io/thuongtamduy/autoxide:0.0.2}
 
 services:
   # Brings the database to the image's release, then exits; the server waits for it.
