@@ -138,7 +138,7 @@ change is done when `./check.sh` is green on both databases and `cargo autoxide 
 violations.
 
 link: CLAUDE.md AGENTS.md
-file: Cargo.toml 2605
+file: Cargo.toml 3065
 # A module that lives OUTSIDE the Autoxide repository, and a server that runs it next to the
 # official modules. This folder is its own Cargo workspace: nothing here is part of the workspace
 # at the root of the repository. The guide that walks through it: docs/guides/writing-a-module.md.
@@ -155,12 +155,14 @@ license = "MIT OR Apache-2.0"
 publish = false
 
 [workspace.dependencies]
-# Here the core is a path inside the repository, so that CI tests this example against the
-# current code. In a repository of your own, depend on a release tag instead:
+# The Autoxide core: three crates, always from the same release. A repository of your own pins a
+# release tag on all three lines and changes them together to upgrade:
 #
 #   autoxide = { git = "https://github.com/thuongtamduy/autoxide", tag = "vX.Y.Z" }
-#   autoxide-kernel = { git = "https://github.com/thuongtamduy/autoxide", tag = "vX.Y.Z" }
-#   autoxide-testkit = { git = "https://github.com/thuongtamduy/autoxide", tag = "vX.Y.Z" }
+#
+# `cargo autoxide new` writes the tag of its own version (`--core-path <dir>`: a local checkout of
+# the core instead). The copy of this file inside the Autoxide repository uses paths, so that the
+# CI of the core tests this example against the current code.
 autoxide = { path = "../../crates/app" }
 autoxide-kernel = { path = "../../crates/kernel" }
 autoxide-testkit = { path = "../../crates/testkit" }
@@ -194,8 +196,12 @@ dbg_macro = "deny"
 [profile.dev]
 debug = "line-tables-only"
 
+# Every library, the Autoxide core included, is built unoptimized and without debug information. The
+# first build of a workspace compiles the whole core; optimizing it (`opt-level = 1`) made that build
+# almost twice as long (measured: 419 s against 222 s on 4 cores), while the tests of a module only
+# ran about one second faster. Your own crates rebuild just as fast either way.
 [profile.dev.package."*"]
-opt-level = 1
+opt-level = 0
 debug = false
 
 # Password hashing is slow on purpose; unoptimized it makes every sign-in in a test take seconds.
@@ -205,7 +211,7 @@ opt-level = 3
 [profile.dev.package.blake2]
 opt-level = 3
 
-file: README.md 2565
+file: README.md 2588
 # acme-bookmarks
 
 An [Autoxide](https://github.com/thuongtamduy/autoxide) module in a repository of its own, and the
@@ -215,7 +221,7 @@ server `acme` that runs it next to the official modules. [Tiếng Việt](README
 | --- | --- |
 | `bookmarks/` | the module: tables, service, REST routes with OpenAPI, MCP tools, jobs, settings, tests |
 | `server/` | the binary: the official modules plus this one |
-| `check.sh` | format, lints, and every test on SQLite and PostgreSQL |
+| `check.sh` | format, lints, a build of the server, and every test on SQLite and PostgreSQL |
 | `.github/workflows/ci.yml` | CI that runs `check.sh` on both databases |
 | `AGENTS.md` | rules for AI agents working here (`CLAUDE.md` links to it); short versions for Cursor (`.cursor/rules/`) and Copilot (`.github/copilot-instructions.md`) |
 
@@ -261,7 +267,7 @@ curl -sS $API/api/v1/bookmarks -H "Authorization: Bearer $TOKEN"
 Every part is explained in the guide
 [Writing a module in your own repository](https://github.com/thuongtamduy/autoxide/blob/main/docs/guides/writing-a-module.md).
 
-file: README.vi.md 2597
+file: README.vi.md 2611
 # acme-bookmarks
 
 Một module [Autoxide](https://github.com/thuongtamduy/autoxide) ở repo riêng, và máy chủ `acme` chạy nó cùng
@@ -271,7 +277,7 @@ các module chính thức. [English](README.md)
 | --- | --- |
 | `bookmarks/` | module: bảng, service, route REST có OpenAPI, tool MCP, job, cấu hình, test |
 | `server/` | binary: các module chính thức cộng module này |
-| `check.sh` | định dạng, lint, và mọi test trên SQLite và PostgreSQL |
+| `check.sh` | định dạng, lint, build server, và mọi test trên SQLite và PostgreSQL |
 | `.github/workflows/ci.yml` | CI chạy `check.sh` trên cả hai database |
 | `AGENTS.md` | luật cho AI agent làm việc ở đây (`CLAUDE.md` liên kết tới nó); bản ngắn cho Cursor (`.cursor/rules/`) và Copilot (`.github/copilot-instructions.md`) |
 
@@ -1562,7 +1568,7 @@ pub(crate) fn all(service: &Arc<BookmarkService>) -> Vec<Tool> {
     ]
 }
 
-file: check.sh 2443
+file: check.sh 2294
 #!/usr/bin/env bash
 # Checks this workspace the way the gate of Autoxide checks the core: format, lints, then every test
 # on SQLite and — when a PostgreSQL server is given — on PostgreSQL.
@@ -1585,13 +1591,6 @@ if [ -f ../../Cargo.lock ] && [ -f ../../crates/kernel/Cargo.toml ] && [ -f ../.
   cp ../../Cargo.lock Cargo.lock
 fi
 
-# On CI every program is built once and run once: building the libraries unoptimized is faster than
-# the time their tests save. On your machine the profile of Cargo.toml (opt-level 1) stays.
-PROFILE=()
-if [ -n "${GITHUB_ACTIONS:-}" ]; then
-  PROFILE=(--config 'profile.dev.package."*".opt-level=0')
-fi
-
 echo "== format"
 cargo fmt --check -p acme-bookmarks -p acme-hello -p acme-server
 echo "== rules of the core"
@@ -1601,14 +1600,18 @@ else
   echo "skipped: install the \`cargo autoxide\` command to run them (README.md, \"Next\")"
 fi
 echo "== lints"
-cargo clippy --workspace --all-targets ${PROFILE[@]+"${PROFILE[@]}"} -- -D warnings
+cargo clippy --workspace --all-targets -- -D warnings
+echo "== build"
+# The server as `cargo run` builds it. Tests compile the core with the features of the test kit, a
+# server must not: this is a second build of the core, done here once so that `cargo run` starts at once.
+cargo build --workspace
 echo "== tests on SQLite"
-env -u TEST_DATABASE_URL cargo test --workspace ${PROFILE[@]+"${PROFILE[@]}"}
+env -u TEST_DATABASE_URL cargo test --workspace
 if [ -n "${POSTGRES_URL:-}" ]; then
   echo "== tests on PostgreSQL"
   # Every test creates a database of its own: keep the number of tests running at once below the
   # connection limit of the server.
-  TEST_DATABASE_URL="$POSTGRES_URL" cargo test --workspace ${PROFILE[@]+"${PROFILE[@]}"} -- --test-threads=4
+  TEST_DATABASE_URL="$POSTGRES_URL" cargo test --workspace -- --test-threads=4
 else
   echo "== tests on PostgreSQL: skipped (set POSTGRES_URL to run them)"
 fi
