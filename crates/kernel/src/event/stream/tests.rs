@@ -305,7 +305,7 @@ fn id_at(at: Timestamp) -> Uuid {
 }
 
 // Đồng hồ giả, không ngủ: chèn một đợt `total` event (ID ngay sau `start`), rồi chạy các lượt hỏi vòng - lượt thứ i
-// muộn hơn lượt trước `steps[i].0` giây (âm: đồng hồ máy lùi) và báo còn việc đúng `steps[i].1` (đúng đường đọc định
+// muộn hơn lượt trước `steps[i].0` giây và báo còn việc đúng `steps[i].1` (đúng đường đọc định
 // thử). Mỗi event của đợt phát đúng một lần; event mới sau đó tới đúng một lần, kể cả qua một lượt chậm.
 async fn hoi_vong_theo_nhip(test: &TestDatabase, total: usize, steps: &[(i64, bool)]) {
     let (tenant, hub) = setup(test).await;
@@ -314,16 +314,15 @@ async fn hoi_vong_theo_nhip(test: &TestDatabase, total: usize, steps: &[(i64, bo
     let start = Timestamp::now();
     assert!(!hub.poll_at(start).await.unwrap());
     insert(&tenant, burst(total)).await;
-    let (mut at, mut latest) = (start, start);
+    let mut at = start;
     let mut sent = 0;
     for (round, (step, more)) in steps.iter().enumerate() {
         at = at + SignedDuration::from_secs(*step);
-        latest = Ord::max(latest, at);
         assert_eq!(hub.poll_at(at).await.unwrap(), *more, "round {round} of {steps:?}");
         sent += drain(&mut receiver).0;
     }
     assert_eq!(sent, total, "{steps:?}");
-    let id = id_at(latest);
+    let id = id_at(at);
     insert(&tenant, vec![("alpha", id, "alpha.created", None, serde_json::json!({}))]).await;
     for step in [1, 7, 1] {
         at = at + SignedDuration::from_secs(step);
@@ -352,18 +351,6 @@ async fn hoi_vong_cham_giua_dot_dai_khong_sot_khong_trung() {
         let steps =
             [(1, true), (7, true), (7, true), (7, false), (1, false), (2, false), (6, false)];
         hoi_vong_theo_nhip(test, 3 * POLL_MAX + 1_500, &steps).await;
-    })
-    .await
-    .unwrap();
-}
-
-// Đồng hồ máy lùi sau khi `seen` đã dọn: sàn đọc lại không tụt theo, không phát lại.
-#[tokio::test]
-async fn dong_ho_lui_khong_phat_lai() {
-    TestDatabase::run(async |test| {
-        let steps =
-            [(1, true), (1, true), (1, false), (7, false), (-6, false), (1, false), (1, false)];
-        hoi_vong_theo_nhip(test, 2 * POLL_MAX + 1_500, &steps).await;
     })
     .await
     .unwrap();

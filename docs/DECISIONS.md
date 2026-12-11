@@ -357,8 +357,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Vì: con trỏ dừng ở trần mà sàn tính theo đồng hồ thì máy chậm (lượt cách nhau > `GRACE`) đọc lại cả đợt đã quên.
   Giới hạn: hơn `SEEN_MAX` (50000) event có ID trong khoảng đọc lại (`GRACE` + nhịp hỏi vòng + một lượt, cỡ 7000
   event/s) thì ID cũ nhất bị quên và được gửi lại mỗi lượt tới khi ra khỏi khoảng (giao ít nhất một lần, client bỏ
-  trùng theo `id`); chọn trùng thay vì bỏ sót event commit muộn. Đồng hồ máy lùi thì giữ mốc lượt trước. Giả định
-  đồng hồ các máy chủ lệch ít hơn `GRACE` (ID "tương lai" làm event tới lúc đó không tính vào trần `POLL_MAX`).
+  trùng theo `id`); chọn trùng thay vì bỏ sót event commit muộn. Đồng hồ máy lùi cũng có thể gửi lại (giữ mốc cũ
+  thì sót). Giả định đồng hồ các máy chủ lệch ít hơn `GRACE` (ID "tương lai" làm event tới lúc đó không tính vào
+  trần `POLL_MAX`).
 
 ### Job queue
 - **Job trong database** (không Redis), bảng `<module>_jobs`, đưa vào bằng `JobQueue::enqueue` trong transaction của

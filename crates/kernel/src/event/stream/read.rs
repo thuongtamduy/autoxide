@@ -74,8 +74,9 @@ impl StreamHub {
         let mut sent = 0;
         let mut more = false;
         for (placement, database, position) in targets {
-            // Đồng hồ máy lùi (chỉnh giờ) thì giữ mốc cũ: sàn đọc lại tụt dưới mốc đã dọn `seen` sẽ phát lại ID đã quên.
-            let started = position.since.map_or(started, |since| Ord::max(since, started));
+            // Đồng hồ máy lùi (chỉnh giờ) thì sàn đọc lại tụt dưới mốc đã dọn `seen`: ID đã quên trong quãng đó được gửi
+            // lại một lần. Cố ý không giữ mốc cũ: đồng hồ từng nhảy tới trước thì mốc cũ ở tương lai, sàn cao hơn mọi event
+            // thật tới khi giờ đuổi kịp - event commit muộn lúc đó bị sót. Trùng thì client bỏ được, sót thì không.
             match self.poll_source(placement, &database, position, started).await {
                 Ok(round) => {
                     sent += round.sent;
