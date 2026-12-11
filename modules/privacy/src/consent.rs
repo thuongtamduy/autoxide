@@ -44,8 +44,8 @@ pub(crate) struct NewNotice {
     pub data_kinds: Vec<String>,
     pub sensitive: bool,
     /// Đồng ý cho các bản trước thôi tính, phải xin lại. `None`: có (mặc định an toàn). `Some(false)` chỉ cho sửa
-    /// câu chữ: không được khi bản mới thêm loại dữ liệu, thêm dữ liệu nhạy cảm hay đổi bên kiểm soát. Bỏ qua với
-    /// phiên bản 1.
+    /// câu chữ: không được khi bản mới thêm loại dữ liệu, thêm dữ liệu nhạy cảm hay đổi bên kiểm soát; sau một lần
+    /// đổi khoá thì đồng ý cũ đã thôi tính sẵn, nên bản lưu vẫn là `reconsent = true`. Bỏ qua với phiên bản 1.
     pub reconsent: Option<bool>,
 }
 
@@ -103,6 +103,10 @@ pub(crate) fn counts(purpose: &Purpose, state: &ConsentState) -> bool {
         && purpose.active
         && purpose.controller_id == purpose.tenant_id.as_uuid()
         && state.notice_version >= purpose.consent_from_version
+        // Luôn đúng khi hai bản đọc cùng lúc (đồng ý ghi theo bản đang dùng; bản chỉ tăng). Hai bản đọc lệch nhau thì
+        // chặn ghép mục đích đọc trước với một lần đồng ý theo bản đăng sau đó — có thể sau một lần đổi khoá, khi
+        // khoá đã hỏi không còn chỉ mục đích này.
+        && state.notice_version <= purpose.version
 }
 
 impl PrivacyService {
@@ -564,9 +568,25 @@ impl PrivacyService {
             .into_iter()
             .map(|purpose| (purpose.id, purpose))
             .collect();
+        // Đọc lại các trạng thái SAU mục đích, cùng thứ tự với `has_consent` (lý do ở đó): ghép trạng thái đọc trước với
+        // mục đích đọc sau có thể ra `effective` chưa từng đúng lúc nào. Trạng thái giữ ID khi cập nhật; dòng đã xoá
+        // (người dùng bị xoá) thì bỏ khỏi trang.
+        let page_ids: Vec<Uuid> = states.data.iter().map(|state| state.id).collect();
+        let mut fresh: HashMap<Uuid, ConsentState> = read
+            .find::<ConsentState>()
+            .filter(ConsentState::USER_ID.eq(user_id))
+            .filter(ConsentState::ID.is_in(page_ids))
+            .all()
+            .await?
+            .into_iter()
+            .map(|state| (state.id, state))
+            .collect();
         let pagination = states.pagination;
         let mut data = Vec::with_capacity(states.data.len());
-        for state in states.data {
+        for listed in states.data {
+            let Some(state) = fresh.remove(&listed.id) else {
+                continue;
+            };
             let purpose = purposes
                 .get(&state.purpose_id)
                 .ok_or_else(|| Error::internal("privacy: a consent state has no purpose"))?;
@@ -619,11 +639,12 @@ impl Consents for PrivacyService {
                 Error::not_found("privacy.purpose_not_found", "There is no purpose `{id}`.")
                     .with_param("id", purpose)
             })?;
-        // Mục đích đọc TRƯỚC trạng thái (hai câu, không cùng một thời điểm), và câu trả lời ghép hai bản đó — luôn đúng
-        // tại một thời điểm có thật: trạng thái có từ trước câu đọc mục đích thì đúng lúc đọc mục đích; trạng thái ghi
-        // sau đó đã qua `append_consent`, hàm kiểm mục đích bật, bên kiểm soát và phiên bản lúc ghi (dưới khoá), và
-        // `consent_from_version` chỉ tăng — nên đúng lúc ghi. Đọc lại mục đích sau trạng thái thì không: mục đích bật
-        // lại được, ghép với một lần đồng ý đã rút ngay sau câu đọc trạng thái.
+        // Mục đích đọc TRƯỚC trạng thái (hai câu, không cùng một thời điểm), và câu trả lời ghép hai bản đó — đúng tại
+        // một thời điểm có thật: trạng thái có từ trước câu đọc mục đích thì đúng lúc đọc mục đích; trạng thái ghi sau
+        // đó đã qua `append_consent`, hàm kiểm mục đích bật, bên kiểm soát và phiên bản lúc ghi (dưới khoá), và
+        // `consent_from_version` chỉ tăng — nên đúng lúc ghi, miễn khoá chưa đổi giữa chừng: đổi khoá buộc đăng bản
+        // mới trước khi nhận đồng ý, nên `counts` từ chối đồng ý theo bản mới hơn bản đã đọc. Đọc mục đích sau trạng
+        // thái thì sai: mục đích bật lại được, ghép với một lần đồng ý đã rút ngay sau câu đọc trạng thái.
         let state = read
             .find::<ConsentState>()
             .filter(ConsentState::USER_ID.eq(user_id))

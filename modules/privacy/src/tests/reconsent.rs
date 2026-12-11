@@ -266,6 +266,8 @@ async fn doi_khoa_cham_dut_dong_y() {
         let (status, published) = publish(&app, &id, fix).await;
         assert_eq!(status, StatusCode::CREATED, "{published}");
         assert_eq!(published["data"]["consent_from_version"], 2);
+        // Đồng ý cũ đã thôi tính từ lần đổi khoá: bản lưu nói đúng điều đó.
+        assert_eq!(published["data"]["notice"]["reconsent"], true);
         assert_eq!(answers(&app, "marketing.partners", &id).await, (false, false, true));
         grant(&app, &id, 2).await;
         assert_eq!(answers(&app, "marketing.partners", &id).await, (true, true, false));
@@ -424,6 +426,13 @@ async fn thong_bao_cua_ben_kiem_soat_khac() {
         let (_, got) = rest(&app, "GET", &format!("/purposes/{id}"), "ada", None).await;
         assert_eq!(got["data"]["inherited"], true);
         assert_eq!(answers(&app, "merged", &id).await, (false, false, true));
+        let body = json!({"granted": true, "notice_version": 1});
+        let (status, problem) =
+            rest(&app, "PUT", &format!("/me/consents/{id}"), "ada", Some(body)).await;
+        assert_eq!(
+            (status, problem["code"].as_str()),
+            (StatusCode::CONFLICT, Some("privacy.notice_of_other_controller"))
+        );
 
         let fix = json!({"text": "Our own notice.", "data_kinds": ["email"], "reconsent": false});
         let (status, problem) = publish(&app, &id, fix).await;
