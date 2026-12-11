@@ -174,9 +174,11 @@ of one unit carries `org_id`; permissions reach it with a scope: `own`, `unit`, 
 `modules/notes` is the full example (`branch_tests.rs`).
 
 - **Column**: `org_id` with an index `(tenant_id, org_id, id)`; existing rows: `UPDATE … SET org_id = tenant_id`.
-- **Permission**: `ScopedPermission::new("notes.read", "…")`, listed with `.permission()`. Only a scoped permission
-  can be given for less than the whole tenant. It has no `require`: a handler may refuse early with
-  `principal.may_attempt(&NOTES_WRITE)?`; the service checks the record's unit (rule `scoped-check`).
+- **Permission**: scoped — only a scoped permission can be given for less than the whole tenant. Declare it as
+  `ScopedPermission::new("shop.read", "…")` (listed with `.permission()`): it has no `require`, so "holds it
+  somewhere" does not compile; a handler may refuse early with `principal.may_attempt(&SHOP_WRITE)?`. The older form
+  `Permission::new("notes.read", "…").scoped()` (still used by `notes`) compiles with `require`; either way the
+  service checks the record's unit (rule `scoped-check`).
 - **List**: `principal.scope(&NOTES_READ, Note::ORG_ID, Some(Note::OWNER_ID))?` as a filter (`None` when there is no
   owner column; `own` then means `unit`).
 - **One record**: `principal.require_at(read, &NOTES_READ, OrgTarget::owned(org, owner))` (or `unowned(org)`); answer
