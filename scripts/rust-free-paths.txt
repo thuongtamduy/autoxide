@@ -56,5 +56,4 @@ docs/*.md
 
 # Cấu hình devcontainer / Codespaces: máy đọc, không phải Rust.
 .devcontainer/*
-.cursor/rules/*
 AGENTS.md

@@ -340,7 +340,7 @@ configuration (`DatabaseConfig::read`, `DatabaseUrl::expose`, `ConfigSource::loa
 **Still open** (removed from this list when done): `unstable::tenancy::DatabaseRegistry` and
 `DormantContext::tenancy()` hand out the whole tenant registry; `ControlPlane::all_tenants_in` and
 `JobContext::database` reach a raw database (`unstable::throttle::Throttle::purge` accepts one);
-`ControlPlane::all_tenants`, `JobContext::all_tenants` and `UpgradeContext::all_tenants` take a free-form reason, not a
+`ControlPlane::all_tenants` and `JobContext::all_tenants` take a free-form reason, not a
 declared `CrossTenant` (their `sweep_all_tenants` already do); `unstable::tenancy::resolve_link_token` takes the whole
 registry (`TenantDirectory::resolve_link_token` takes a declared reason). New code uses `TenantDirectory`; the rest is
 leaving the module-facing API.

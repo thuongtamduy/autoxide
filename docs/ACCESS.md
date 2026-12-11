@@ -155,7 +155,7 @@ Events `kernel.share_granted`, `kernel.share_revoked`.
   `active`, or `pending` until another person with `auth.roles.manage` approves in `/kernel/approvals` (lapses after 24
   hours). Ends at `expires_at`; job `auth.role_activation_sweep` (every 5 minutes) records it;
   `DELETE /me/role-activations/{id}` ends early.
-- **Emergency account**: `PUT /users/{id}/emergency` (`auth.users.manage`, step-up) marks a staff account holding
+- **Emergency account**: `PUT /users/{id}/emergency` (`auth.users.manage` and the caller must hold every permission; session and step-up) marks a staff account holding
   `admin` at the root; each sign-in writes `auth.emergency_sign_in`, sent by `notifications` to every tenant admin.
 
 ### Conflicting permissions and the approvals inbox

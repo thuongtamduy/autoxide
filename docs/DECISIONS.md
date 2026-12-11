@@ -297,8 +297,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   đã nêu `type`.
 - **Payload có kiểu**: `EventInfo::of::<Payload>(…)`, schema khai một lần cạnh kiểu; `Outbox::record` từ chối kiểu khác.
   `api-diff` coi thêm trường bắt buộc là phá vỡ, vì event bản cũ còn trong outbox được giao sau nâng cấp. Event của
-  kernel và module core / official bắt buộc có schema (`event-payload`); event thử nghiệm ở
-  `xtask/event-payload-baseline.txt`.
+  kernel và module core / official bắt buộc có schema (`event-payload`); event thử nghiệm chưa có kiểu ghi ở
+  `xtask/event-payload-baseline.txt` (file chưa tạo = baseline rỗng, hiện không event nào thiếu schema).
 
 ### Audit
 - **Module `audit` nhận mọi event**, khoá chính = ID event, chỉ thêm. Mỗi khách một chuỗi HMAC có khoá (`audit-v2`; khoá

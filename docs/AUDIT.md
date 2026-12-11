@@ -85,7 +85,7 @@ asks for longer.
 Daily job `audit.purge` removes old entries from the **start** of each tenant's chain, in batches, never the middle.
 Each batch is checked against the chain first (a tampered batch is not removed and the job fails); the chain head then
 records, under its signature, where the removed part ended, so verification, `doctor` and checkpoints still check the
-rest. An account-deletion entry stays until the erased entries after it are old enough too. Personal data in entries
+rest. An account-deletion entry is removed like any other; first its signed proof is saved in the `audit_forgotten` table (never purged), so erased entries after it still verify. Personal data in entries
 is limited as above, per the storage-limitation principle of the Personal Data Protection Law 91/2025/QH15.
 
 ## For module authors
