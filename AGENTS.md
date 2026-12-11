@@ -20,9 +20,9 @@ cargo run -p autoxide -- demo           # a running server with an admin passwor
 ```
 
 Read [`docs/GETTING-STARTED.md`](docs/GETTING-STARTED.md), [`docs/STACK.md`](docs/STACK.md),
-[`docs/MODULE_GUIDE.md`](docs/MODULE_GUIDE.md), [`.github/CONTRIBUTING.md`](.github/CONTRIBUTING.md); compiler errors:
-[`docs/guides/rust-errors.md`](docs/guides/rust-errors.md). The pinned libraries are newer than most models know: read
-the pinned version's docs, never guess an API, let `cargo check` confirm.
+[`docs/MODULE_GUIDE.md`](docs/MODULE_GUIDE.md), [`.github/CONTRIBUTING.md`](.github/CONTRIBUTING.md). The pinned
+libraries are newer than most models know: read the pinned version's docs, never guess an API, let `cargo check`
+confirm.
 
 ## Rules that decide most reviews
 
@@ -80,5 +80,5 @@ the pinned version's docs, never guess an API, let `cargo check` confirm.
 ## Writing your own module
 
 [`docs/MODULE_GUIDE.md`](docs/MODULE_GUIDE.md) and `cargo xtask new-module`. Outside this repository:
-[`docs/guides/writing-a-module.md`](docs/guides/writing-a-module.md) — `cargo autoxide new <module>` creates it,
+[`docs/MODULE_GUIDE.md`](docs/MODULE_GUIDE.md#a-module-in-its-own-repository) — `cargo autoxide new <module>` creates it,
 `cargo autoxide check` checks it with the same rules (`crates/cli`, `cargo install`).

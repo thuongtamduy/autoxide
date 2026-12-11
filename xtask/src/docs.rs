@@ -15,13 +15,12 @@ use std::path::Path;
 use crate::boundaries::Violation;
 
 /// File phải có, tính từ gốc repo.
-const REQUIRED: [&str; 16] = [
+const REQUIRED: [&str; 15] = [
     "README.md",
     "README.vi.md",
     ".github/SECURITY.md",
     ".github/CONTRIBUTING.md",
     ".github/CODE_OF_CONDUCT.md",
-    ".github/SUPPORT.md",
     ".github/GOVERNANCE.md",
     "docs/DCO",
     ".github/CODEOWNERS",

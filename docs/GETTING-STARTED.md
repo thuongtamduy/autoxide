@@ -1,47 +1,44 @@
 # Getting started
 
-Four ways to start with Autoxide, from least to most work. The first three give you the same server: the REST API,
-the OpenAPI document, the MCP endpoint for AI agents, and an administrator account. The fourth is for working on
-Autoxide itself.
+| Goal | Section |
+| --- | --- |
+| Look around (no settings) | [1. The demo](#1-the-demo-about-two-minutes) |
+| A real single-server install | [2. The quickstart](#2-the-quickstart-a-real-single-server-install) |
+| Write the modules of your product | [3. Your own module](#3-your-own-module-cargo-autoxide-new) |
+| Work on Autoxide itself | [4. Contributing](#4-working-on-autoxide-itself) |
 
 ## 1. The demo (about two minutes)
 
-`autoxide demo` is a throw-away server for looking around. It needs no settings. On first start it
-creates the folder `autoxide-demo` (change it with `--dir`) with a SQLite database, random secrets, an
-administrator `admin@example.com` and the reference data (the Vietnamese administrative units, at
-`GET /api/v1/address/provinces`). It prints the password on screen. Run it again and it continues with the same data. Stop it with Ctrl+C.
-
-With Docker:
+`autoxide demo` is a throw-away server. On first start it creates the folder `autoxide-demo` (`--dir` to change it)
+with a SQLite database, random secrets, an administrator `admin@example.com` (password printed on screen) and the
+reference data (Vietnamese administrative units, `GET /api/v1/address/provinces`). Running it again keeps the data.
 
 ```bash
 docker run --rm -it -p 127.0.0.1:8080:8080 ghcr.io/thuongtamduy/autoxide:latest demo
-```
-
-The data is gone when the container stops. To keep it, add a volume and put the demo folder in it:
-
-```bash
+# keep the data in a volume:
 docker run --rm -it -p 127.0.0.1:8080:8080 -v autoxide-demo:/var/lib/autoxide/data \
   ghcr.io/thuongtamduy/autoxide:latest demo --dir data
 ```
 
-With a downloaded binary (no Docker and no Rust needed): take the file for your system from the
-[release page](https://github.com/thuongtamduy/autoxide/releases/latest) — `x86_64-unknown-linux-gnu` or
-`aarch64-unknown-linux-gnu` for Linux, `aarch64-apple-darwin` (Apple silicon) or `x86_64-apple-darwin` (Intel) for a Mac,
-`x86_64-pc-windows-msvc` (`.zip`) for Windows — unpack it and run
-`./autoxide demo` (`autoxide.exe demo` on Windows). The release files have a checksum and a build
-attestation: [`VERIFYING.md`](VERIFYING.md). The macOS and Windows files are not signed with an Apple
-or Microsoft certificate, so the system may warn the first time:
+Without Docker: download the file for your system from the
+[release page](https://github.com/thuongtamduy/autoxide/releases/latest) (`x86_64-` / `aarch64-unknown-linux-gnu`,
+`aarch64-` / `x86_64-apple-darwin`, `x86_64-pc-windows-msvc` `.zip`), unpack, run `./autoxide demo`. Verify it with
+[`VERIFYING.md`](VERIFYING.md). The macOS and Windows files are not signed with a vendor certificate: on macOS run
+`xattr -d com.apple.quarantine ./autoxide`; on Windows choose "More info", "Run anyway".
 
-- macOS: `xattr -d com.apple.quarantine ./autoxide`, then run it again.
-- Windows: SmartScreen, "More info", "Run anyway".
+Then open `http://127.0.0.1:8080/api/docs` (API reference) and sign in with the printed account.
 
-Then open `http://127.0.0.1:8080/api/docs` for the API reference and sign in with the printed
-administrator account (`POST /api/v1/auth/login`).
+- **Port busy**: `AUTOXIDE_HTTP_ADDRESS=127.0.0.1:8081 ./autoxide demo` (there is no `AUTOXIDE_PORT`); with Docker
+  `-p 127.0.0.1:8081:8080`.
+- **Isolated**: the demo ignores `DATABASE_URL` (`--database-url` to override) and turns off SMTP, S3 and
+  OpenTelemetry from your environment (`--keep-external-services` to keep them): mail goes to files, uploads stay in
+  the folder.
+- **Not for production**: secrets sit in a plain file, and the reference page loads its viewer from a public CDN.
+- The server holds no business module; the sample module `notes` is not in the release files or the image.
 
 ### Your first requests
 
-Sign in, keep the token, create a role and list the roles (`jq` is only used to pick the token out; `--json`
-needs curl 7.82 or newer; `uuidgen` makes a random id, and on a minimal Linux without it `cat /proc/sys/kernel/random/uuid` does the same). Use the password the demo printed:
+`--json` needs curl 7.82+; without `uuidgen` use `cat /proc/sys/kernel/random/uuid`.
 
 ```bash
 API=http://127.0.0.1:8080
@@ -56,83 +53,52 @@ curl -sS $API/api/v1/auth/roles -H "Authorization: Bearer $TOKEN" -H "Idempotenc
 curl -sS "$API/api/v1/auth/roles" -H "Authorization: Bearer $TOKEN"
 ```
 
-The new role shows up in the list, next to the built-in `admin` role; give it to a user with
-`PUT /api/v1/auth/users/{id}/roles`. Every endpoint, with its fields and the permission it needs, is in the API
-reference at `/api/docs`. The server holds no business module: the modules of your product are yours to write
-(section 3). The sample module `notes` (a teaching example for module authors) is not part of the release files or
-the Docker image.
-
-### If the port is busy
-
-The demo checks the port before it prints anything. If `127.0.0.1:8080` is taken, it stops with an error that names the
-fix: `AUTOXIDE_HTTP_ADDRESS=127.0.0.1:8081 ./autoxide demo` (the variable name is exactly that; there is no
-`AUTOXIDE_PORT`). With Docker, publish another host port instead: `-p 127.0.0.1:8081:8080`.
-
-The demo always uses its own SQLite file in the demo folder: it ignores `DATABASE_URL` from your environment and `.env`, so it cannot touch a real database. `--database-url <url>` points it at another database on purpose.
-
-The demo also turns off outside services from your environment (SMTP mail, S3 file storage, OpenTelemetry): mail is written to files and uploads stay in the demo folder. `--keep-external-services` keeps them on purpose.
-
-Not for production: the secrets sit in a plain file in the demo folder, and the API reference page
-loads its viewer script from a public CDN.
+Give the role to a user with `PUT /api/v1/auth/users/{id}/roles`. Every endpoint, its fields and its permission are
+in `/api/docs`; task guides are in [`guides/`](guides/README.md).
 
 ### Calling the API from a browser (CORS)
 
-A web app on another origin — `http://localhost:5173` from Vite, `http://localhost:3000` from Next.js — is
-blocked by the browser ("blocked by CORS policy") until the server allows that origin. List the origins in
-`AUTOXIDE_HTTP_CORS_ORIGINS`, separated by commas (exact scheme, host and port, no trailing slash):
+List the web app's origins (exact scheme, host and port) in `AUTOXIDE_HTTP_CORS_ORIGINS`, comma-separated; `*` only
+for trying things out:
 
 ```bash
 AUTOXIDE_HTTP_CORS_ORIGINS=http://localhost:5173,http://localhost:3000 ./autoxide demo
 ```
 
-With Docker: `docker run --rm -it -p 127.0.0.1:8080:8080 -e AUTOXIDE_HTTP_CORS_ORIGINS=http://localhost:5173
-ghcr.io/thuongtamduy/autoxide:latest demo`. `*` allows any origin; keep it for trying things out.
-
-- The browser may send `Authorization`, `Content-Type`, `Accept-Language`, `If-Match`, `If-None-Match`,
-  `Idempotency-Key`, `Autoxide-Tenant` and `X-Request-Id`, with `GET`, `POST`, `PUT`, `PATCH` and `DELETE`.
-- JavaScript may read these headers of an answer: `ETag`, `Location`, `Retry-After`, `X-Request-Id`,
-  `Idempotent-Replayed`, `Content-Disposition`, `Content-Range`, `Accept-Ranges`, `Link`, `Deprecation`,
-  `Sunset` and `Mcp-Session-Id`.
-- Sign-in uses bearer tokens in the `Authorization` header, not cookies: do not set
-  `credentials: "include"`.
-
-Next: [Building a web app with Autoxide](guides/web-app.md) — the TypeScript client, signing in and
-staying signed in, `ETag`, errors, files and live updates, with a whole `api.ts` to copy.
+The browser may send `Authorization`, `Content-Type`, `Accept-Language`, `If-Match`, `If-None-Match`,
+`Idempotency-Key`, `Autoxide-Tenant` and `X-Request-Id` with `GET`, `POST`, `PUT`, `PATCH`, `DELETE`. Readable answer
+headers, tokens without cookies and a whole client: [Building a web app](guides/web-app.md).
 
 ## 2. The quickstart (a real single-server install)
 
-Docker Compose, a volume for the data, secrets of your own: see the Quickstart in the
-[README](../README.md#quickstart). For PostgreSQL, several servers and HTTPS: [`DEPLOY.md`](DEPLOY.md).
+Docker Compose, a data volume, your own secrets: [README Quickstart](../README.md#quickstart). PostgreSQL, several
+servers, HTTPS: [`DEPLOY.md`](DEPLOY.md).
 
 ## 3. Your own module (`cargo autoxide new`)
 
-The business features of your product (orders, bookings, posts…) live in modules of your own, in a repository of
-your own — no copy of Autoxide needed. Install the
-`cargo autoxide` command once (Rust from [rustup.rs](https://rustup.rs); `vX.Y.Z` is the release you build on, see the
-release page), then create and test the module. The command needs Rust 1.99 or newer (`rustup update stable`; an older
-`cargo` stops with "requires rustc 1.99 or newer").
+Your product's features live in modules in your own repository; no copy of Autoxide needed. Needs Rust 1.99+
+([rustup.rs](https://rustup.rs), `rustup update stable`). `vX.Y.Z` is the release you build on (release page);
+PostgreSQL tests also need a PostgreSQL 16+ user that may `CREATE DATABASE`.
 
 ```bash
 cargo install --git https://github.com/thuongtamduy/autoxide --tag vX.Y.Z autoxide-cli
-cargo autoxide new bookmarks     # module `bookmarks`, a server `acme` that runs it, tests, CI, README, AGENTS.md
-cd bookmarks && ./check.sh       # format, lints, every test on SQLite (the first run takes about 10–15 minutes on a 4-core machine: it compiles the whole core and builds the server; later runs take seconds)
+cargo autoxide new bookmarks     # module `bookmarks`, server `acme`, tests, CI, README, AGENTS.md
+cd bookmarks && ./check.sh       # format, lints, tests on SQLite; first run 10–15 min (compiles the core), then seconds
 cargo autoxide check             # the rules of the core, with how to fix each finding
+cargo run -p acme-server -- migrate up && cargo run -p acme-server -- serve
 ```
 
-`--entity <name>` names one record when it is not the module name without its final `s`, `--dir <folder>` picks the
-folder, `--db postgres` writes a PostgreSQL `DATABASE_URL` in `.env.example`. What each generated part does:
-[Writing a module in your own repository](guides/writing-a-module.md).
+`cargo autoxide new --help` lists the options. Next: [Writing a module](MODULE_GUIDE.md) explains every part, then
+[module recipes](guides/module-recipes.md) add one part at a time.
 
 ## 4. Working on Autoxide itself
 
-Open the repository in a Codespace (on GitHub: Code → Codespaces → Create) or in a VS Code dev container
-(`.devcontainer/` is ready: the pinned Rust toolchain, the tools of the gate and a PostgreSQL for the tests, port 8080
-forwarded), or on your own machine check what is missing:
+Open the repository in a Codespace or a VS Code dev container (`.devcontainer/`: pinned Rust, the gate's tools,
+PostgreSQL, port 8080), or on your own machine:
 
 ```bash
-cargo xtask doctor      # read-only: lists the tools you need, with one install command each
+cargo xtask doctor      # read-only: the tools you need, one install command each
 ./gate.sh --quick       # what "done" means before a commit
 ```
 
-When `cargo xtask check` reports a violation it prints a `how to fix:` line under it. Rules for
-contributors and AI agents: [`AGENTS.md`](../AGENTS.md) and [`CONTRIBUTING.md`](../.github/CONTRIBUTING.md).
+Rules: [`AGENTS.md`](../AGENTS.md) and [`CONTRIBUTING.md`](../.github/CONTRIBUTING.md).

@@ -1,7 +1,6 @@
 //! Mọi lệnh `curl` trong `docs/guides/` (cả khối không chạy thật như `<!-- example -->` của `guides.rs`, vd bước cần
 //! tài khoản nhà cung cấp thật) gọi đúng một endpoint có trong `docs/openapi.json`, đúng method, và thân JSON chỉ
-//! dùng trường có thật (mọi hướng dẫn làm theo được đúng như viết). `writing-a-module.md` gọi
-//! module của chính người đọc nên bỏ qua.
+//! dùng trường có thật (mọi hướng dẫn làm theo được đúng như viết).
 
 use std::path::{Path, PathBuf};
 
@@ -20,7 +19,7 @@ fn guides(dir: &Path, found: &mut Vec<PathBuf>) {
             continue;
         }
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        if name.ends_with(".md") && name != "writing-a-module.md" {
+        if name.ends_with(".md") {
             found.push(path);
         }
     }

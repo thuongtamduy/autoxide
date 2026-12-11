@@ -836,7 +836,7 @@ fn rollback_plan(report: &Report) -> Vec<String> {
         (Some(earlier), _) => steps.push(format!(
             "Or restore the backup the first run of this upgrade took before it migrated anything ({earlier}) \
              into new, empty databases with the binary of the earlier release (`autoxide restore`, \
-             docs/DEPLOY.md, \"Restoring, step by step\")."
+             docs/OPERATIONS.md, \"Restoring, step by step\")."
         )),
         (None, Some(backup)) => steps.push(format!(
             "Or restore the backup into new, empty databases with the binary of the earlier release: \
@@ -846,7 +846,7 @@ fn rollback_plan(report: &Report) -> Vec<String> {
             "Or restore the scheduled backups listed in `recent_backups` (taken before the upgrade, kept for 30 \
              days whatever AUTOXIDE_BACKUP_KEEP says) into new, empty databases with the binary of the earlier \
              release: copy each `storage_prefix` folder out of the file storage, then `autoxide restore <directory>` (and `--placement <name>` for each tenant \
-             database); see docs/DEPLOY.md, \"Restoring, step by step\"."
+             database); see docs/OPERATIONS.md, \"Restoring, step by step\"."
                 .to_owned(),
         ),
         (None, None) => steps.push(
