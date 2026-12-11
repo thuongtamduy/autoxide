@@ -186,13 +186,19 @@ impl Authenticator for RequestAuthenticator {
 
     // API key thu hồi thì dòng bị xoá: còn dòng key là chưa thu hồi; không thấy thì xem bảng grant OAuth; không thấy
     // cả hai: đã thu hồi. Hết hạn không tính là thu hồi (như luật tự động hoá vẫn chạy khi grant chỉ hết hạn).
+    // Gói của khách bỏ `auth.api_keys` thì mọi key ngừng như khi xác thực request (`ApiKeyService::authenticate`):
+    // thứ chạy thay key cũng dừng; gói có lại thì chạy lại.
     async fn credential_active(
         &self,
         tenant: &TenantContext,
         credential: uuid::Uuid,
     ) -> Result<bool, Error> {
         if api_key::exists(tenant, credential).await? {
-            return Ok(true);
+            return self
+                .roles
+                .entitlements()
+                .has_feature(tenant.id(), &api_key::API_KEYS_FEATURE)
+                .await;
         }
         Ok(crate::oauth::grant_active(tenant, credential).await?.unwrap_or(false))
     }

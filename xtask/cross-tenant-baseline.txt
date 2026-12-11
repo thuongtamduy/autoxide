@@ -5,6 +5,7 @@
 address.platform_import_event
 audit.anchor_checkpoints
 audit.purge_expired
+audit.rotate_chain_keys
 audit.sign_chain_heads
 audit.verify_chains
 auth.bench_seed

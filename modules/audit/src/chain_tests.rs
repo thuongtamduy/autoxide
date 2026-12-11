@@ -5,6 +5,7 @@ use crate::recorder::Recorder;
 use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::event::{Actor, Delivered, EventHandler};
+use autoxide_kernel::privacy::USER_DELETED;
 use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::unstable::config::{Config, ConfigSource};
 use autoxide_kernel::unstable::db::SqlQueries as _;

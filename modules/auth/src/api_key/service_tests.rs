@@ -521,3 +521,155 @@ async fn tao_key_bang_phien_vua_ket_thuc_bi_tu_choi() {
     .await
     .unwrap();
 }
+
+/// Chèn thẳng `count` dòng key của `owner` với tiền tố hiển thị `prefix` (dựng trần mà không tạo hàng trăm key qua
+/// service); trả id các dòng.
+async fn insert_rows(services: &Services, owner: Uuid, prefix: &str, count: i64) -> Vec<Uuid> {
+    let tenant = &services.tenant;
+    let transaction = tenant.db().begin_write().await.unwrap();
+    let mut ids = Vec::new();
+    for _ in 0..count {
+        let id = Uuid::now_v7();
+        transaction
+            .insert(KeyRow {
+                id,
+                tenant_id: TenantKey::new(tenant.id()),
+                user_id: owner,
+                name: "old".to_owned(),
+                prefix: prefix.to_owned(),
+                key_hash: token::sha256(&id.to_string()),
+                expires_at: None,
+                allowed_ips: None,
+                rotated_from: None,
+                org_id: None,
+                last_used_at: None,
+                created_at: now(),
+                kind: "human".to_owned(),
+                status: "active".to_owned(),
+                approved_by: None,
+                approved_at: None,
+                records_only: false,
+            })
+            .exec()
+            .await
+            .unwrap();
+        ids.push(id);
+    }
+    transaction.commit().await.unwrap();
+    ids
+}
+
+/// Dòng dạng cũ `axk_…` (chuỗi không còn xác thực được) không tính vào trần số key và không là credential còn hiệu lực;
+/// dòng dạng hiện hành vẫn tính đủ trần.
+#[tokio::test]
+async fn dong_key_dang_cu_khong_tinh_vao_tran() {
+    TestDatabase::run(async |test| {
+        let (services, ada) = setup(test).await;
+        let tenant = services.tenant.clone();
+        let legacy = insert_rows(&services, ada.user_id(), "axk_abcdefgh", MAX_KEYS_PER_USER).await;
+        assert!(!crate::api_key::exists(&tenant, legacy[0]).await.unwrap(), "dòng dạng cũ");
+        let made = services.api_keys.create(&tenant, &ada, new_key(&["auth.users.read"])).await;
+        assert!(made.is_ok(), "dòng dạng cũ không tính vào trần: {made:?}");
+
+        insert_rows(&services, ada.user_id(), "axk1_…abcd", MAX_KEYS_PER_USER - 1).await;
+        let error = services
+            .api_keys
+            .create(&tenant, &ada, new_key(&["auth.users.read"]))
+            .await
+            .unwrap_err();
+        assert_eq!(error.code(), "auth.api_key_limit");
+    })
+    .await
+    .unwrap();
+}
+
+fn rotation() -> crate::api_key::Rotation {
+    crate::api_key::Rotation {
+        overlap_hours: 1,
+        expires_at: None,
+        current_password: PASSWORD.to_owned(),
+        second_factor: None,
+    }
+}
+
+/// Đủ trần: xoay vòng một key được (trừ đúng key bị thay); key đã bị thay còn hạn vẫn tính, nên xoay tiếp key mới, xoay
+/// lại key cũ hay xoay một dòng dạng cũ đều bị chặn — tới khi key đã bị thay hết hạn.
+#[tokio::test]
+async fn xoay_vong_khong_vuot_tran() {
+    TestDatabase::run(async |test| {
+        let (services, ada) = setup(test).await;
+        let tenant = services.tenant.clone();
+        let keys = &services.api_keys;
+        let first = keys.create(&tenant, &ada, new_key(&["auth.users.read"])).await.unwrap();
+        insert_rows(&services, ada.user_id(), "axk1_…abcd", MAX_KEYS_PER_USER - 1).await;
+        let full = keys.create(&tenant, &ada, new_key(&["auth.users.read"])).await.unwrap_err();
+        assert_eq!(full.code(), "auth.api_key_limit");
+
+        let second = keys.rotate(&tenant, &ada, first.key.id, rotation()).await.unwrap();
+        let chained = keys.rotate(&tenant, &ada, second.key.id, rotation()).await.unwrap_err();
+        assert_eq!(chained.code(), "auth.api_key_limit", "xoay nối tiếp");
+        let again = keys.rotate(&tenant, &ada, first.key.id, rotation()).await.unwrap_err();
+        assert_eq!(again.code(), "auth.api_key_limit", "key đã bị thay");
+        let legacy = insert_rows(&services, ada.user_id(), "axk_abcdefgh", 1).await;
+        let transaction = tenant.db().begin_write().await.unwrap();
+        transaction
+            .insert(KeyPermissionRow {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                api_key_id: legacy[0],
+                permission: "auth.users.read".to_owned(),
+            })
+            .exec()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+        let old = keys.rotate(&tenant, &ada, legacy[0], rotation()).await.unwrap_err();
+        assert_eq!(old.code(), "auth.api_key_limit", "dòng dạng cũ: {old:?}");
+
+        // Key đã bị thay hết hạn: không còn tính, xoay tiếp được.
+        let transaction = tenant.db().begin_write().await.unwrap();
+        transaction
+            .update::<KeyRow>()
+            .set(KeyRow::EXPIRES_AT, Some(now()))
+            .filter(KeyRow::ID.eq(first.key.id))
+            .exec()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+        keys.rotate(&tenant, &ada, second.key.id, rotation()).await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+/// Còn đúng một chỗ dưới trần: nhiều lần tạo key cùng lúc (nhiều thread) thì chỉ một thành công — đếm trong transaction,
+/// sau khoá dòng người dùng. Vài vòng, mỗi vòng gỡ key vừa tạo để lại còn một chỗ. Cả hai database.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn tao_key_dong_thoi_khong_vuot_tran() {
+    TestDatabase::run(async |test| {
+        let (services, ada) = setup(test).await;
+        let tenant = services.tenant.clone();
+        insert_rows(&services, ada.user_id(), "axk1_…abcd", MAX_KEYS_PER_USER - 1).await;
+        for round in 0..4 {
+            let mut tasks = Vec::new();
+            // Ba lần mỗi vòng: nhiều hơn thì chốt chống dò mật khẩu (`check_password`) chặn trước khi tới trần.
+            for _ in 0..3 {
+                let (keys, tenant, ada) = (services.api_keys.clone(), tenant.clone(), ada.clone());
+                tasks.push(tokio::spawn(async move {
+                    keys.create(&tenant, &ada, new_key(&["auth.users.read"])).await
+                }));
+            }
+            let mut made = Vec::new();
+            for task in tasks {
+                match task.await.unwrap() {
+                    Ok(created) => made.push(created.key.id),
+                    Err(error) => assert_eq!(error.code(), "auth.api_key_limit", "vòng {round}"),
+                }
+            }
+            assert_eq!(made.len(), 1, "vòng {round}: một chỗ");
+            services.api_keys.revoke(&tenant, &ada, made[0]).await.unwrap();
+        }
+    })
+    .await
+    .unwrap();
+}
