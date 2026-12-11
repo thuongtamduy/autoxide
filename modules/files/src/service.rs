@@ -119,21 +119,35 @@ impl FileService {
         visible(principal, file, id)
     }
 
-    /// Một trang file của người gọi, mới tải trước (mặc định).
+    /// Một trang file, mới tải trước (mặc định): của người gọi; với `files.manage`: của mọi người trong khách, thu
+    /// hẹp được về một người bằng `owner_id`. Không có `files.manage` mà đòi `owner_id` của người khác thì 403.
     pub(crate) async fn list(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
+        owner_id: Option<Uuid>,
         page: &PageRequest,
     ) -> Result<Page<FileRecord>, Error> {
-        principal.require(&FILES_UPLOAD)?;
-        tenant
-            .db()
-            .read()
-            .find::<FileRow>()
-            .filter(FileRow::OWNER_ID.eq(principal.user_id()))
-            .page(FileRow::ID, page)
-            .await
+        let manager = principal.has(&FILES_MANAGE);
+        if !manager {
+            principal.require(&FILES_UPLOAD)?;
+        }
+        // `None` = mọi người trong khách (chỉ người quản lý); còn lại lọc theo một chủ.
+        let owner = match owner_id {
+            Some(owner) if owner != principal.user_id() => {
+                principal.require(&FILES_MANAGE)?;
+                Some(owner)
+            }
+            Some(owner) => Some(owner),
+            None if manager => None,
+            None => Some(principal.user_id()),
+        };
+        let read = tenant.db().read();
+        let find = read.find::<FileRow>();
+        match owner {
+            Some(owner) => find.filter(FileRow::OWNER_ID.eq(owner)).page(FileRow::ID, page).await,
+            None => find.page(FileRow::ID, page).await,
+        }
     }
 
     /// Đưa file `id` vào thùng rác: không còn tải xuống hay liệt kê được, khôi phục được tới khi xoá vĩnh viễn.

@@ -11513,13 +11513,18 @@ type Query {
 		count: Boolean
 	): VariantResponseConnection
 	"""
-	List your files.
+	List files.
 	
-	Requires `files.upload`. Newest first unless `order=asc`.
+	Requires `files.upload` or `files.manage`. Your own files; with `files.manage`, every file of the tenant, and
+	`owner_id` narrows them to one uploader. Newest first unless `order=asc`.
 	
-	REST: `GET /api/v1/files`. Permission: `files.upload`.
+	REST: `GET /api/v1/files`. Permission: `files.upload` or `files.manage`.
 	"""
 	files_list_files(
+		"""
+		Only the files uploaded by this user. Anyone may pass their own id; another user's id needs `files.manage`.
+		"""
+		owner_id: ID,
 		"""
 		How many items to return (the REST `limit`).
 		"""
