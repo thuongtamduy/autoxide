@@ -1,1 +1,2 @@
 - Module documentation is one path: `docs/GETTING-STARTED.md` (start), `docs/MODULE_GUIDE.md` (the whole guide, in this repository or your own), `docs/guides/module-recipes.md` (one change at a time); `docs/guides/writing-a-module.md` and `docs/guides/first-module.md` were merged into `docs/MODULE_GUIDE.md`, and `docs/guides/README.md` is an index of every guide.
+- `cargo autoxide new` no longer generates `.github/copilot-instructions.md`: GitHub Copilot reads `AGENTS.md`.
