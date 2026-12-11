@@ -7,6 +7,13 @@
       "date": "2026-12-04",
       "minutes": 19.4,
       "notes": "Máy cloud 4 nhân, Linux, Rust 1.100.0, CARGO_HOME / target / thư mục làm việc trống. Bước: cài `autoxide-cli` 18 giây (lần cài từ git trước đó: 57 giây), `cargo autoxide new bookmarks --core-path <checkout>` 7 giây, `./check.sh` (format, luật core, clippy, test SQLite; Postgres bỏ qua) 1140 giây, gần hết là biên dịch lạnh. Chỉ là phần máy: chưa tính đọc tài liệu, chưa sửa module mẫu thành module riêng, chưa chạy server và gọi GET /api/v1/kernel/modules. Chỗ vướng: (1) lệnh README `cargo install --git ... --tag vX.Y.Z autoxide-cli` không chạy với tag mới nhất v0.21.0 vì tag đó chưa có crate autoxide-cli (cần bản phát hành chứa CLI); (2) `check.sh` sinh ra gọi `-p acme-hello` dù crate không được chép, nên đỏ ngay lần đầu (đã sửa ở crates/cli/src/scaffold.rs); (3) CLI cần rustc 1.99 trở lên, máy có stable cũ 1.97 báo lỗi rõ. Chưa đo số của người thật."
+    },
+    {
+      "kind": "agent",
+      "version": "0.0.1 (main dec5758, trước khi có tag v0.0.1)",
+      "date": "2026-12-11",
+      "minutes": 24,
+      "notes": "Máy cloud 4 nhân, 15 GB RAM, Rust 1.97 nâng lên bản mới nhất; chỉ đọc README, docs/GETTING-STARTED.md, docs/guides/writing-a-module.md. Mốc: cài công cụ ~1 phút (`rustup update` 18 giây, cài autoxide-cli 27 giây); `cargo autoxide new bookmarks` vài giây; `./check.sh` 15 phút 6 giây (fmt, luật core, clippy, test SQLite; Postgres bỏ qua); chạy server lần đầu biên dịch lại core thêm ~7 phút; GET /api/v1/kernel/modules liệt kê bookmarks ở phút 24. `cargo build --timings` sạch 9 phút 30 giây, kernel 323 giây và auth 259 giây chiếm hơn nửa. Module mẫu do `new` sinh đã đủ bảng, route và test nên chưa tính thời gian tự viết code. Chỗ vướng: (1) tag v0.0.1 chưa có lúc đo nên phải đổi sang nhánh main; (2) chú thích trong Cargo.toml sinh ra nói core là đường dẫn trong repo, thực tế là git dependency; (3) chạy server sau check.sh biên dịch lại core vì cấu hình khác. Chưa đo số của người thật."
     }
   ]
 }

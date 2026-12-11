@@ -76,8 +76,15 @@ pub(super) fn parse_stored(column: Option<&str>) -> Vec<IpRange> {
     ranges
 }
 
-/// Còn key `id` không: thu hồi thì dòng bị xoá (`false` cả khi ID không phải của key). Đọc bản commit mới nhất: lần thu
-/// hồi vừa ghi phải thấy ngay.
+/// Dòng key dạng hiện hành (`axk1_…`). Dòng dạng cũ `axk_…` (cấp trước khi key mang khách) còn trong bảng nhưng chuỗi của
+/// nó không còn xác thực được: không tính vào trần số key, không coi là credential còn hiệu lực. Người dùng vẫn thấy và
+/// thu hồi được chúng ở danh sách key.
+pub(super) fn current() -> autoxide_kernel::db::Cond<super::entity::KeyRow> {
+    super::entity::KeyRow::PREFIX.starts_with_verbatim(super::service::API_KEY_PREFIX)
+}
+
+/// Còn key `id` không: thu hồi thì dòng bị xoá (`false` cả khi ID không phải của key, hay là dòng dạng cũ — xem
+/// [`current`]). Đọc bản commit mới nhất: lần thu hồi vừa ghi phải thấy ngay.
 pub(crate) async fn exists(
     tenant: &autoxide_kernel::tenancy::TenantContext,
     id: uuid::Uuid,
@@ -88,6 +95,7 @@ pub(crate) async fn exists(
         .read_latest()
         .find::<super::entity::KeyRow>()
         .filter(super::entity::KeyRow::ID.eq(id))
+        .filter(current())
         .one()
         .await?;
     Ok(row.is_some())

@@ -12,12 +12,21 @@ impl RoleService {
         tenant: &TenantContext,
         user_id: Uuid,
     ) -> Result<Principal, Error> {
+        self.principal_on(&tenant.db().read(), tenant, user_id).await
+    }
+
+    /// Như [`Self::principal`], đọc trên `handle`: `read_latest()` hay transaction ghi khi kết quả dẫn tới một lần ghi
+    /// (quyết định gộp tài khoản không dựa trên bản sao chưa thấy role vừa gán).
+    pub(crate) async fn principal_on<H: Handle<Access = InTenant>>(
+        &self,
+        handle: &H,
+        tenant: &TenantContext,
+        user_id: Uuid,
+    ) -> Result<Principal, Error> {
         // MỘT câu cho mọi request đã đăng nhập (đường nóng): mỗi dòng là một role của
         // người dùng kèm một permission của role đó (NULL nếu role không có permission
         // nào). Trước đây là hai câu — trên Postgres mỗi câu thêm một vòng mạng.
-        let rows = tenant
-            .db()
-            .read()
+        let rows = handle
             .find::<UserRoleRow>()
             .filter(UserRoleRow::USER_ID.eq(user_id))
             .join(UserRoleRow::ROLE_ID.eq_col(RoleRow::ID))
@@ -51,8 +60,7 @@ impl RoleService {
                 }
             })
             .collect();
-        let read = tenant.db().read();
-        principal_from_rows(&read, tenant, user_id, &rows, &self.catalog, None, Potential::Yes)
+        principal_from_rows(handle, tenant, user_id, &rows, &self.catalog, None, Potential::Yes)
             .await
     }
 

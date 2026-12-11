@@ -48,7 +48,11 @@
 #
 # Thay đổi không chạm Rust: `scripts/rust-changed.sh` in `false` khi mọi file đã đổi nằm
 # trong danh sách cho phép `scripts/rust-free-paths.txt` (tài liệu, SDK TypeScript, changelog, quyết định…). Khi đó
-# `--pr` và `--quick` bỏ clippy (bước 2) — kết quả của nó không thể khác ở base; các bước rẻ còn lại vẫn chạy. Trên CI,
+# `--pr` và `--quick` bỏ clippy (bước 2) — kết quả của nó không thể khác ở base. `--quick` bỏ thêm fmt, api-diff và
+# cargo deny (đầu vào của chúng không bao giờ nằm trong danh sách: luật `rust-free-paths` của `cargo xtask check`) và
+# in danh sách bước đã bỏ; vẫn chạy `cargo xtask check`, SDK, gitleaks (và test-affected khi GATE_LOCAL=on). Mốc của
+# `--quick`: origin/develop (xem BASE_REF), của `--pr`: origin/main. File nào Rust đọc lúc chạy thì không bao giờ nằm
+# trong danh sách: luật kiểm bằng bảng `READERS` (xtask/src/affected/readers.rs) và dò `include_str!`. Trên CI,
 # pull request như vậy còn bỏ phần nặng của job `build tests`, các shard test và `external module example` (gate.yml);
 # job vẫn báo xong cùng tên. Gate đầy đủ (push lên main, tag, chạy tay) không bao giờ bỏ.
 #
@@ -97,15 +101,16 @@
 #   GATE_GITLEAKS_IMAGE  image gitleaks khi máy không cài gitleaks (mặc định: dòng `FROM` của
 #                        .github/gitleaks/Dockerfile, ghim theo digest, cùng image với CI).
 #   GATE_BASE            với --pr: so với ref này để biết crate nào bị sửa (mặc định origin/main); với --pr và
-#                        --quick: thay đổi kể từ chỗ rẽ nhánh với ref này có chạm Rust không (bỏ clippy).
+#                        --quick: thay đổi kể từ chỗ rẽ nhánh với ref này có chạm Rust không (bỏ clippy; --quick
+#                        mặc định origin/develop, chưa có thì origin/main).
 #   GATE_ARCHIVE_DIR     với --only build: thư mục ghi archive test và file filter (mặc định
 #                        target/gate-archive).
 #   GATE_DEPS_OPT_LEVEL  với --only build: mức tối ưu (0|1|2|3) của THƯ VIỆN NGOÀI trong archive test. Mặc định
 #                        `0` trên GitHub Actions (build một lần, chạy một lần: build từ đầu nhanh hơn ~23%), còn lại để nguyên `opt-level = 1` của Cargo.toml
 #                        (máy dev chạy test nhiều lần). Rỗng: không đổi.
 #   GATE_LOCAL           `on` (mặc định) | `off` — công tắc của gate nhanh. `off` cùng `--quick`:
-#                        chạy fmt, xtask check, SDK, clippy (như gate nhanh: bỏ khi thay đổi không chạm Rust), api-diff,
-#                        cargo deny, gitleaks rồi báo xanh; KHÔNG kiểm file sinh, không test — CI trên pull request kiểm
+#                        chạy fmt, xtask check, SDK, clippy, api-diff, cargo deny, gitleaks rồi báo xanh (như gate
+#                        nhanh: thay đổi không chạm Rust thì chỉ xtask check, SDK, gitleaks); KHÔNG kiểm file sinh, không test — CI trên pull request kiểm
 #                        phần đó. Clippy giữ lại: vài phút, bắt lỗi biên dịch và lint. Không
 #                        ảnh hưởng gate đầy đủ, `--pr` hay `--only`. Giá trị khác `on`/`off` là lỗi.
 #   GATE_TARGET_MAX_GB   trần dung lượng của target/ (mặc định 40): vượt thì gate dọn trước khi build
@@ -175,6 +180,14 @@ case "${GATE_LOCAL:-on}" in
 esac
 # Phần `part` có được chạy không (không có `--only` thì mọi phần đều chạy).
 runs() { [ -z "$ONLY" ] || [ "$ONLY" = "$1" ]; }
+# Mốc để biết thay đổi có chạm Rust không (và SDK, ví dụ module ngoài có đổi không): GATE_BASE nếu đặt; `--pr`:
+# origin/main; gate nhanh: origin/develop (nhánh việc tách từ đó, CI đã kiểm mỗi lần push), chưa có thì origin/main.
+# Trước đây gate nhanh luôn so với origin/main: máy cloud thường chỉ fetch develop (ref không có → coi như chạm Rust),
+# và giữa hai lô develop thường đã khác main ở Rust — nên commit chỉ sửa tài liệu vẫn chạy clippy từ đầu (~20 phút).
+BASE_REF="${GATE_BASE:-origin/main}"
+if [ -z "${GATE_BASE:-}" ] && [ "$QUICK" = 1 ] && git rev-parse --verify --quiet origin/develop >/dev/null; then
+  BASE_REF=origin/develop
+fi
 
 # Ưu tiên CPU thấp cho cả script và mọi tiến trình con (cargo, rustc, test): việc khác trên máy
 # được chạy trước, gate dùng phần CPU còn thừa. Không có `renice` thì chạy bình thường.
@@ -264,10 +277,10 @@ fi
 # sinh cho đúng kết quả như ở base — bỏ, vì trên máy mới nó là cả một lần biên dịch workspace.
 tsc_needed() {
   [ "$QUICK" = 1 ] || return 0
-  git rev-parse --verify --quiet "${GATE_BASE:-origin/main}" >/dev/null || return 0
+  git rev-parse --verify --quiet "$BASE_REF" >/dev/null || return 0
   # Không tìm được điểm rẽ nhánh (clone nông): chạy tsc thay vì lặng lẽ bỏ.
   local base changed
-  base="$(git merge-base "${GATE_BASE:-origin/main}" HEAD 2>/dev/null)" || return 0
+  base="$(git merge-base "$BASE_REF" HEAD 2>/dev/null)" || return 0
   # Gom ra biến rồi mới kiểm: `… | grep -q .` dưới `pipefail` thành sai khi grep thoát sớm và git nhận SIGPIPE.
   changed="$(
     git diff --name-only "$base" -- \
@@ -279,9 +292,9 @@ tsc_needed() {
 # Như `tsc_needed`, cho SDK Python.
 python_sdk_needed() {
   [ "$QUICK" = 1 ] || return 0
-  git rev-parse --verify --quiet "${GATE_BASE:-origin/main}" >/dev/null || return 0
+  git rev-parse --verify --quiet "$BASE_REF" >/dev/null || return 0
   local base changed
-  base="$(git merge-base "${GATE_BASE:-origin/main}" HEAD 2>/dev/null)" || return 0
+  base="$(git merge-base "$BASE_REF" HEAD 2>/dev/null)" || return 0
   changed="$(
     git diff --name-only "$base" -- sdk/python docs/openapi.json xtask/src/sdk.rs 'xtask/src/sdk_python*' gate.sh
     git status --porcelain -- sdk/python docs/openapi.json 'xtask/src/sdk_python*'
@@ -294,13 +307,32 @@ TSC=""
 MYPY=""
 RUST_CHANGED=true
 if runs lint && { [ "$QUICK" = 1 ] || [ "$PR" = 1 ]; }; then
-  RUST_CHANGED="$(scripts/rust-changed.sh "${GATE_BASE:-origin/main}")"
+  RUST_CHANGED="$(scripts/rust-changed.sh "$BASE_REF")"
 fi
 CLIPPY="clippy"
 [ "$RUST_CHANGED" = true ] || CLIPPY="clippy skipped (no Rust-relevant change)"
+# Gate nhanh mà mọi file đã đổi nằm trong scripts/rust-free-paths.txt (tài liệu, changelog, SDK…): bỏ thêm các bước
+# không biên dịch nhưng chỉ đọc file Rust / manifest / hợp đồng — fmt, api-diff, cargo deny. Kết quả của chúng không
+# thể khác ở mốc: `cargo xtask check` (luật `rust-free-paths`) chặn danh sách chứa đầu vào của ba bước này
+# (`SKIPPED_STEP_INPUTS` trong xtask/src/rust_free.rs). Vẫn chạy: `cargo xtask check` (luật tài liệu, changelog, cặp
+# tiếng Anh / tiếng Việt, chính danh sách), SDK, gitleaks; gate nhanh `on` còn chạy test-affected (không crate nào
+# đổi thì không build gì). `--pr`, gate đầy đủ và CI không đổi.
+DOCS_ONLY=0
+SKIPPED=()
+if [ "$QUICK" = 1 ] && [ "$RUST_CHANGED" = false ]; then
+  DOCS_ONLY=1
+fi
+skip() {
+  step "$1: skipped, only files in scripts/rust-free-paths.txt changed since $BASE_REF"
+  SKIPPED+=("$1")
+}
 if runs lint; then
-  step "format (cargo fmt)"
-  cargo fmt --all --check
+  if [ "$DOCS_ONLY" = 1 ]; then
+    skip "format (cargo fmt)"
+  else
+    step "format (cargo fmt)"
+    cargo fmt --all --check
+  fi
 
   step "workspace boundaries (cargo xtask check)"
   cargo xtask check
@@ -360,8 +392,8 @@ fi
 example_needed() {
   [ "$LIGHT" = 0 ] || return 1
   [ "$QUICK" = 1 ] || return 0
-  git rev-parse --verify --quiet "${GATE_BASE:-origin/main}" >/dev/null || return 0
-  git diff --name-only "$(git merge-base "${GATE_BASE:-origin/main}" HEAD)" -- examples crates/cli xtask/src/scaffold.rs | grep -q .
+  git rev-parse --verify --quiet "$BASE_REF" >/dev/null || return 0
+  git diff --name-only "$(git merge-base "$BASE_REF" HEAD)" -- examples crates/cli xtask/src/scaffold.rs | grep -q .
 }
 if runs example && example_needed; then
   # Lệnh `cargo autoxide` (crates/cli) dựng một lần; kiểm cả `bookmarks` lẫn khuôn `hello` của `new-module --minimal`.
@@ -434,7 +466,7 @@ if [ "$RUST_CHANGED" = true ]; then
     cargo check --lib --locked "${MODULE_PACKAGES[@]}"
   fi
 else
-  step "lint (cargo clippy): skipped, no Rust-relevant change since ${GATE_BASE:-origin/main} (scripts/rust-free-paths.txt)"
+  skip "lint (cargo clippy, stable API signatures, generated files)"
 fi
 
 # Chữ ký và phạm vi của phần ổn định trong kernel, testkit và `autoxide`: dựng rustdoc JSON với feature mặc
@@ -455,14 +487,20 @@ if [ "$RUST_CHANGED" = true ] && [ "$LIGHT" = 0 ] && [ -z "${GITHUB_ACTIONS:-}" 
   cargo xtask regen --check
 fi
 
-# So với tag phát hành gần nhất (tổ tiên của HEAD); cần lịch sử và tag.
-step "api contract (cargo xtask api-diff)"
-cargo xtask api-diff
+if [ "$DOCS_ONLY" = 1 ]; then
+  skip "api contract (cargo xtask api-diff)"
+  # Lỗ hổng mới công bố không do thay đổi này gây ra: CI (push develop, mỗi đêm) vẫn chạy cargo deny.
+  skip "dependencies (cargo deny)"
+else
+  # So với tag phát hành gần nhất (tổ tiên của HEAD); cần lịch sử và tag.
+  step "api contract (cargo xtask api-diff)"
+  cargo xtask api-diff
 
-step "dependencies (cargo deny)"
-# -D ...-not-detected / -not-encountered: ngoại lệ trong deny.toml không còn cần
-# thì thành lỗi, để ngoại lệ tự hết hạn.
-cargo deny check -D advisory-not-detected -D license-not-encountered
+  step "dependencies (cargo deny)"
+  # -D ...-not-detected / -not-encountered: ngoại lệ trong deny.toml không còn cần
+  # thì thành lỗi, để ngoại lệ tự hết hạn.
+  cargo deny check -D advisory-not-detected -D license-not-encountered
+fi
 
 # --- 6: secret --------------------------------------------------------------------
 
@@ -562,6 +600,15 @@ run_archive() {
 
 # --- Gate nhanh: test của crate bị ảnh hưởng, chỉ SQLite ---------------------------
 
+if [ "$DOCS_ONLY" = 1 ]; then
+  printf '\nSkipped (only files in scripts/rust-free-paths.txt changed since %s; their results cannot differ there):\n' "$BASE_REF"
+  printf '  - %s\n' "${SKIPPED[@]}"
+fi
+if [ "$LIGHT" = 1 ] && [ "$DOCS_ONLY" = 1 ]; then
+  tree_unchanged
+  printf '\n\033[32mgate --quick (GATE_LOCAL=off, documentation only): green — boundaries, SDK%s%s, secrets\033[0m\n' "$TSC" "$MYPY"
+  exit 0
+fi
 if [ "$LIGHT" = 1 ]; then
   tree_unchanged
   printf '\n\033[32mgate --quick (GATE_LOCAL=off): green — fmt, %s, boundaries, SDK%s%s, api contract, dependencies, secrets\033[0m\n' "$CLIPPY" "$TSC" "$MYPY"
@@ -572,6 +619,10 @@ if [ "$QUICK" = 1 ]; then
   step "tests on SQLite, changed crates only (cargo xtask test-affected)"
   cargo xtask test-affected
   tree_unchanged
+  if [ "$DOCS_ONLY" = 1 ]; then
+    printf '\n\033[32mgate --quick (documentation only): green — boundaries, SDK%s%s, secrets, tests of crates changed since the last green run\033[0m\n' "$TSC" "$MYPY"
+    exit 0
+  fi
   printf '\n\033[32mgate --quick: green — fmt, %s, boundaries, api contract, dependencies, secrets, tests of changed crates on SQLite\033[0m\n' "$CLIPPY"
   printf 'Not checked: PostgreSQL, S3, crates you did not touch. Run ./gate.sh before merging into main.\n'
   exit 0
