@@ -289,7 +289,8 @@ impl Probe for ChainProbe {
             ))
             .with_hint(
                 "If you rotated the key, run `autoxide task audit.rotate_chain_key confirm=true resume=true` \
-                 with no server writing; if nobody did, someone with write access to the database may have \
+                 with no server writing (add `without_checkpoints=true` when no checkpoint store is configured); \
+                 if nobody did, someone with write access to the database may have \
                  changed the chain head — restore it from a backup instead.",
             );
         }

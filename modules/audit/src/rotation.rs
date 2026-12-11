@@ -101,7 +101,7 @@ impl TaskRun for RotateChainKeys {
                 Ok(outcome) => outcome,
                 Err(error) => {
                     tracing::error!(tenant = tenant.slug(), %error, "audit chain key rotation failed");
-                    failed.push(format!("{}: {}", tenant.slug(), error.message()));
+                    failed.push(format!("{}: {error}", tenant.slug()));
                     continue;
                 }
             };
