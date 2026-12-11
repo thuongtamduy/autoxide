@@ -71,4 +71,4 @@ Technical disagreements follow the decision rules above.
 
 A pull request approved by the project owner. Files deciding who is exempt from checks or how releases are made
 (`.github/`, `scripts/`) are listed in `.github/CODEOWNERS`; this binds only when the repository settings require a
-**code owner review** on `main` (a project owner setting, see `docs/OPENSSF.md`).
+**code owner review** on `main` (a project owner setting).

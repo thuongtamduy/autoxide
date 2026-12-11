@@ -78,7 +78,7 @@ $RUN $IMAGE doctor                           # còn thiếu gì trước khi ch�
 Backup, cập nhật và luật sau lần chạy đầu: [`docs/DEPLOY.md`, mục C](docs/DEPLOY.md#c-one-container-with-sqlite).
 Không có Docker: [mục B](docs/DEPLOY.md#b-one-binary-with-sqlite) (SQLite) hoặc
 [B+](docs/DEPLOY.md#b-one-binary-with-postgresql-from-scratch) (PostgreSQL); build:
-[`docs/BUILD-FROM-SOURCE.md`](docs/BUILD-FROM-SOURCE.md).
+[`docs/DEPLOY.md`](docs/DEPLOY.md#building-from-source).
 
 ## Module của riêng bạn
 
@@ -108,7 +108,7 @@ Tài liệu (trừ file này và tài liệu nội bộ) chỉ có tiếng Anh.
 | Chủ đề | Ở đâu |
 | --- | --- |
 | Bắt đầu, request đầu tiên, CORS | [`docs/GETTING-STARTED.md`](docs/GETTING-STARTED.md) |
-| Cài đặt, triển khai, cấu hình, backup | [`docs/DEPLOY.md`](docs/DEPLOY.md), [`docs/RUNBOOK.md`](docs/RUNBOOK.md) |
+| Cài đặt, triển khai, cấu hình, backup | [`docs/DEPLOY.md`](docs/DEPLOY.md), [`docs/OPERATIONS.md`](docs/OPERATIONS.md), [`docs/RUNBOOK.md`](docs/RUNBOOK.md) |
 | Tính năng và module, `AUTOXIDE_MODULES` | [`docs/MODULES.md`](docs/MODULES.md) |
 | Dùng API (curl, TypeScript, MCP, GraphQL) | [`docs/guides/`](docs/guides/README.md) |
 | Hợp đồng | [`docs/openapi.json`](docs/openapi.json), [`docs/mcp-tools.json`](docs/mcp-tools.json), [`docs/schema.graphql`](docs/schema.graphql) |

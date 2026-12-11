@@ -2,7 +2,7 @@
 
 The one list of what Autoxide contains. Endpoints, fields and permissions: the OpenAPI document
 (`/api/v1/openapi.json`, [`openapi.json`](openapi.json)); settings: [`config.json`](config.json) and
-[`DEPLOY.md`](DEPLOY.md#settings-worth-knowing).
+[`OPERATIONS.md`](OPERATIONS.md#settings-worth-knowing).
 
 ## Core
 
@@ -13,11 +13,11 @@ contracts themselves. The core keeps the general ones (mail, SMS, push, file sto
 | Area | What | Details |
 | --- | --- | --- |
 | Data | SQLite and PostgreSQL from one code base; migrations per module; copy between the two (`autoxide copy`) | [`DEPLOY.md`](DEPLOY.md) |
-| Tenancy | Tenants, settings per tenant and per unit, placements (a tenant on its own database), split and merge, custom domains, plans and feature flags | [`DEPLOY.md`](DEPLOY.md#settings-and-state-of-each-tenant), [plans](guides/plans.md), [feature flags](guides/feature-flags.md) |
+| Tenancy | Tenants, settings per tenant and per unit, placements (a tenant on its own database), split and merge, custom domains, plans and feature flags | [`OPERATIONS.md`](OPERATIONS.md#settings-and-state-of-each-tenant), [plans](guides/plans.md), [feature flags](guides/feature-flags.md) |
 | API | REST under `/api/v1` with OpenAPI, one envelope, keyset pagination, `ETag` / `If-Match`, `Idempotency-Key`, errors as RFC 9457 with stable `code` (English or Vietnamese by `Accept-Language`), rate limits | [guides](guides/README.md), [errors](guides/errors.md), [`error-codes.md`](error-codes.md) |
 | Agents | MCP endpoint at `/mcp` (tools, resources, prompts, OAuth sign-in), `/llms.txt`; GraphQL at `/api/v1/graphql` projected from the REST API; real-time events (SSE) | [MCP](guides/mcp.md), [GraphQL](guides/graphql.md), [events](guides/realtime-events.md) |
 | Background | Job queue and schedules in the database (no Redis), retries with backoff, failed jobs kept (`autoxide jobs`); events through an outbox; API and worker processes (`AUTOXIDE_PROCESS_ROLE`) | [`RUNBOOK.md`](RUNBOOK.md) |
-| Operations | Health checks, logs, metrics, OTLP traces, `autoxide doctor`, backup and restore (scheduled, encrypted, point-in-time), `autoxide upgrade` | [`DEPLOY.md`](DEPLOY.md), [`RUNBOOK.md`](RUNBOOK.md) |
+| Operations | Health checks, logs, metrics, OTLP traces, `autoxide doctor`, backup and restore (scheduled, encrypted, point-in-time), `autoxide upgrade` | [`DEPLOY.md`](DEPLOY.md), [`OPERATIONS.md`](OPERATIONS.md), [`RUNBOOK.md`](RUNBOOK.md) |
 | Tools | Sandbox tenants, bulk import (CSV, Excel), trash (soft delete) | [sandbox](guides/sandbox.md), [import](guides/bulk-import.md), [trash](guides/trash.md) |
 
 ## Modules
@@ -46,7 +46,7 @@ image.
 | Module | More |
 | --- | --- |
 | `auth` | Passwords (Argon2id), TOTP and recovery codes, passkeys, sessions, sign-in links, staff and end users, API keys, OpenID Connect, SCIM, account export and deletion: [`ACCESS.md`](ACCESS.md), [sign-in](guides/authentication.md), [API keys](guides/api-keys.md), [OIDC](guides/oidc.md), [SCIM](guides/scim.md) |
-| `organizations` | Unit tree, permissions scoped to a unit or branch, inherited settings: [`ACCESS.md`](ACCESS.md), [`DEPLOY.md`](DEPLOY.md#accounts-of-a-tenant-staff-end-users-delegation) |
+| `organizations` | Unit tree, permissions scoped to a unit or branch, inherited settings: [`ACCESS.md`](ACCESS.md), [`OPERATIONS.md`](OPERATIONS.md#accounts-of-a-tenant) |
 | `files` | Three-step uploads to disk, S3 or R2, real-type checks, virus scanning: [files](guides/files.md) |
 | `mail` | SMTP or `.eml` files in `data/mail`, bounces, suppression list: [mail](guides/mail.md) |
 | `webhooks` | Retries, delivery history, secret rotation, private networks refused by default: [webhooks](guides/webhooks.md) |

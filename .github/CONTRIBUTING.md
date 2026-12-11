@@ -19,7 +19,7 @@ Rules for everyone, short form: [`AGENTS.md`](../AGENTS.md) (point your AI agent
 
 | Where                         | How                                                                                                 |
 | ----------------------------- | --------------------------------------------------------------------------------------------------- |
-| Your own machine              | Requirements in [`docs/BUILD-FROM-SOURCE.md`](../docs/BUILD-FROM-SOURCE.md#requirements); `gitleaks` optional (the gate runs it in Docker otherwise) |
+| Your own machine              | Requirements in [`docs/DEPLOY.md`](../docs/DEPLOY.md#building-from-source); `gitleaks` optional (the gate runs it in Docker otherwise) |
 | Fresh Linux x86_64 (cloud)    | `scripts/cloud-setup.sh`: pinned toolchain, `cargo-deny`, `gitleaks`, `cargo-nextest` from prebuilt releases with pinned SHA-256; safe to rerun |
 | Codespace / VS Code dev container | Open the repository ("Reopen in Container"); see below                                          |
 

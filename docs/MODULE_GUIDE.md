@@ -356,7 +356,7 @@ has the id of the tenant. `modules/notes` is the full example.
 ### Splitting and merging tenants
 
 Platform staff can split a branch of a tenant into a tenant of its own, or merge tenants
-(`autoxide tenant split|merge`, [DEPLOY.md](DEPLOY.md#splitting-a-branch-into-its-own-tenant-and-merging-tenants)).
+(`autoxide tenant split|merge`, [OPERATIONS.md](OPERATIONS.md#splitting-a-branch-into-its-own-tenant-and-merging-tenants)).
 Declare how each of your tenant-level tables moves in `Manifest::relocation` (experimental tier: the crate turns on the kernel feature `unstable`); a table you forget is
 treated by its columns (with `org_id`: by unit; otherwise it stays) and the end-to-end test of the
 binary fails until you declare it.

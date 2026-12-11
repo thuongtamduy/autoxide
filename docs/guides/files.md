@@ -187,7 +187,7 @@ The tools `files.start_upload`, `files.list_upload_parts`, `files.complete_uploa
 
 ## Set up the bucket (S3, R2)
 
-- **CORS**, for browsers: allow `PUT` from your website's origin with the headers `content-type` and `x-amz-checksum-sha256` — see "Uploads straight to S3" in [`docs/DEPLOY.md`](../DEPLOY.md).
+- **CORS**, for browsers: allow `PUT` from your website's origin with the headers `content-type` and `x-amz-checksum-sha256` — see [uploads straight to S3](../OPERATIONS.md#uploads-straight-to-s3).
 - **Lifecycle**: add a rule that aborts incomplete multipart uploads after a day. The server aborts the ones it knows about, but a server that dies between starting a multipart upload and recording it leaves one behind.
 - Cloudflare R2 works like S3 (`AWS_ENDPOINT_URL=https://<account>.r2.cloudflarestorage.com`). Parts carry no checksum header, because R2 does not take one per part; the server checks every part's size and reads the whole file back anyway.
 

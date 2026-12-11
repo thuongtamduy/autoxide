@@ -78,7 +78,7 @@ $RUN $IMAGE doctor                           # what is missing before going live
 Backups, updates and the rules after the first run: [`docs/DEPLOY.md`, section C](docs/DEPLOY.md#c-one-container-with-sqlite).
 Without Docker: [section B](docs/DEPLOY.md#b-one-binary-with-sqlite) (SQLite) or
 [B+](docs/DEPLOY.md#b-one-binary-with-postgresql-from-scratch) (PostgreSQL); building:
-[`docs/BUILD-FROM-SOURCE.md`](docs/BUILD-FROM-SOURCE.md).
+[`docs/DEPLOY.md`](docs/DEPLOY.md#building-from-source).
 
 ## Your own module
 
@@ -106,7 +106,7 @@ cargo autoxide new bookmarks && cd bookmarks && ./check.sh
 | Topic | Where |
 | --- | --- |
 | Start, first requests, CORS | [`docs/GETTING-STARTED.md`](docs/GETTING-STARTED.md) |
-| Install, deploy, settings, backups | [`docs/DEPLOY.md`](docs/DEPLOY.md), [`docs/RUNBOOK.md`](docs/RUNBOOK.md) |
+| Install, deploy, settings, backups | [`docs/DEPLOY.md`](docs/DEPLOY.md), [`docs/OPERATIONS.md`](docs/OPERATIONS.md), [`docs/RUNBOOK.md`](docs/RUNBOOK.md) |
 | Features and modules, `AUTOXIDE_MODULES` | [`docs/MODULES.md`](docs/MODULES.md) |
 | Using the API (curl, TypeScript, MCP, GraphQL) | [`docs/guides/`](docs/guides/README.md) |
 | Contracts | [`docs/openapi.json`](docs/openapi.json), [`docs/mcp-tools.json`](docs/mcp-tools.json), [`docs/schema.graphql`](docs/schema.graphql) |
