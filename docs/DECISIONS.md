@@ -902,6 +902,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Ngoại lệ `cargo deny`** (`deny.toml`): RUSTSEC-2023-0071 (`rsa`), RUSTSEC-2026-0387 (`crypto-bigint`),
   RUSTSEC-2026-0620 (`curve25519-dalek`) — chỉ từ `webauthn_rp`, chỉ kiểm chữ ký khoá công khai, build stable. Không
   dùng `rsa` / `p256` / `p384` cho khoá riêng ở chỗ khác. Ngoại lệ hết khớp thì gỡ (`-D advisory-not-detected`).
+  `osv-scanner.toml` ở gốc lặp đúng tập id đó vì OpenSSF Scorecard (check Vulnerabilities, qua osv-scanner) đọc file này
+  chứ không đọc `deny.toml`; `cargo xtask check` (luật `osv-ignores`) chặn hai danh sách lệch nhau.
 
 ## Đa khách, tổ chức, gói
 
