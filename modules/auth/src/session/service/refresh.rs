@@ -98,7 +98,8 @@ impl SessionService {
         }
         transaction.insert(new_row).exec().await?;
         transaction.commit().await?;
-        let session = Stamp { id: row.family_id, authenticated_at, multi_factor, ends_at: expires_at };
+        let session =
+            Stamp { id: row.family_id, authenticated_at, multi_factor, ends_at: expires_at };
         self.tokens(tenant, user.id, session, &new_token, expires_at, now)
     }
 
@@ -145,7 +146,8 @@ impl SessionService {
         if updated == 0 {
             return Err(crate::token::invalid_token());
         }
-        let stamp = Stamp { id: session, authenticated_at: now, multi_factor, ends_at: live.expires_at };
+        let stamp =
+            Stamp { id: session, authenticated_at: now, multi_factor, ends_at: live.expires_at };
         self.access_tokens.issue(tenant.id(), user_id, now, stamp)
     }
 

@@ -408,8 +408,7 @@ impl AuthConfig {
         let access =
             reader.get_with(&ACCESS_TOKEN_SECONDS, |raw| parse_in_range(raw, 60u64, 86_400));
         let refresh = reader.get_with(&REFRESH_TOKEN_DAYS, |raw| parse_in_range(raw, 1u64, 365));
-        let session_max =
-            reader.get_with(&SESSION_MAX_DAYS, |raw| parse_in_range(raw, 1u64, 365));
+        let session_max = reader.get_with(&SESSION_MAX_DAYS, |raw| parse_in_range(raw, 1u64, 365));
         let max_failures =
             reader.get_with(&LOGIN_MAX_FAILURES, |raw| parse_in_range(raw, 1u32, 100));
         let lock = reader.get_with(&LOGIN_LOCK_MINUTES, |raw| parse_in_range(raw, 1u64, 1440));

@@ -84,7 +84,10 @@ async fn refresh_truoc_tran_duoc_sau_tran_bi_tu_choi_va_ket_thuc_phien() {
         let renewed = renewed["data"].clone();
         let deadline = started + Duration::from_days(30);
         assert!(refresh_expiry(&renewed) <= deadline, "{renewed}");
-        assert!(refresh_expiry(&renewed) > Timestamp::now() + Duration::from_hours(23), "{renewed}");
+        assert!(
+            refresh_expiry(&renewed) > Timestamp::now() + Duration::from_hours(23),
+            "{renewed}"
+        );
         assert_eq!(me(&app, &renewed).await.0, StatusCode::OK);
 
         // Quá mốc: từ chối bằng mã riêng và kết thúc phiên.
@@ -96,7 +99,10 @@ async fn refresh_truoc_tran_duoc_sau_tran_bi_tu_choi_va_ket_thuc_phien() {
             "{refused}"
         );
         let (status, ended) = me(&app, &renewed).await;
-        assert_eq!((status, ended["code"].as_str()), (StatusCode::UNAUTHORIZED, Some("auth.session_ended")));
+        assert_eq!(
+            (status, ended["code"].as_str()),
+            (StatusCode::UNAUTHORIZED, Some("auth.session_ended"))
+        );
         let (status, again) = refresh(&app, &renewed).await;
         assert_eq!(
             (status, again["code"].as_str()),
@@ -171,7 +177,8 @@ async fn dong_cu_khong_co_luc_bat_dau_tinh_tu_luc_cap() {
         let session = tokens["session_id"].as_str().unwrap().to_owned();
         let family: uuid::Uuid = session.parse().unwrap();
         start_session_at(&tenant, &session, None).await;
-        let issued = tenant.db().read_latest().find::<RefreshTokenRow>().one().await.unwrap().unwrap();
+        let issued =
+            tenant.db().read_latest().find::<RefreshTokenRow>().one().await.unwrap().unwrap();
         let (status, renewed) = refresh(&app, &tokens).await;
         assert_eq!(status, StatusCode::OK, "{renewed}");
         let live = tenant

@@ -71,7 +71,14 @@ pub(crate) const TOTP_ISSUER: OrgSetting = OrgSetting::new(
 .checked(totp_issuer);
 
 pub(crate) fn all() -> Vec<OrgSetting> {
-    vec![END_USER_REGISTRATION, STAFF_REGISTRATION, PASSWORD_MIN_LENGTH, SESSION_DAYS, SESSION_MAX_DAYS, TOTP_ISSUER]
+    vec![
+        END_USER_REGISTRATION,
+        STAFF_REGISTRATION,
+        PASSWORD_MIN_LENGTH,
+        SESSION_DAYS,
+        SESSION_MAX_DAYS,
+        TOTP_ISSUER,
+    ]
 }
 
 fn password_length(value: &Value) -> Result<Value, String> {

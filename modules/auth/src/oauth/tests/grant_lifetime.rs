@@ -50,7 +50,10 @@ async fn refresh_oauth_khong_vuot_han_grant_va_grant_het_han_thi_tu_choi() {
             ("client_id", client_id.as_str()),
         ];
         let (status, refused) = form(&app, "/oauth/token", &refreshing).await;
-        assert_eq!((status, refused["error"].as_str()), (StatusCode::BAD_REQUEST, Some("invalid_grant")));
+        assert_eq!(
+            (status, refused["error"].as_str()),
+            (StatusCode::BAD_REQUEST, Some("invalid_grant"))
+        );
     })
     .await
     .unwrap();

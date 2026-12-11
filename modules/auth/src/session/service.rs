@@ -556,7 +556,8 @@ impl SessionService {
         .await?;
         transaction.commit().await?;
         tracing::info!(user_id = %user_id, "signed in");
-        let session = Stamp { id: family_id, authenticated_at: now, multi_factor, ends_at: expires_at };
+        let session =
+            Stamp { id: family_id, authenticated_at: now, multi_factor, ends_at: expires_at };
         self.tokens(tenant, user_id, session, &refresh_token, expires_at, now)
     }
 
