@@ -30,6 +30,7 @@ use crate::api::{
 };
 use crate::config::NotificationsConfig;
 use crate::entity::{DeviceToken, Message, Preference, PushSubscription};
+use crate::mail_extras::MailExtras;
 use crate::registry::Kinds;
 
 /// Mã nước mặc định khi chuẩn hoá số điện thoại không có `+`.
@@ -93,6 +94,8 @@ pub(crate) struct NotificationsService {
     pub sms: Option<Arc<dyn SmsSender>>,
     pub web_push: Option<Arc<dyn WebPushSender>>,
     pub mobile_push: Option<Arc<dyn MobilePushSender>>,
+    /// File của module `files` (đính kèm email gửi tay); không có thì email gửi tay không đính kèm được.
+    pub files: Option<Arc<dyn autoxide_files::api::Files>>,
     /// Bộ dựng mẫu của kernel (mẫu khách tự soạn).
     pub templates: autoxide_kernel::unstable::template::TemplateEngine,
     /// Giới hạn gửi thử mẫu mỗi người mỗi giờ.
@@ -240,7 +243,7 @@ impl NotificationsService {
             });
         }
         if notification.recipient != Recipient::TenantAdmins {
-            return self.notify_one(tenant, &kind, notification).await;
+            return self.notify_one(tenant, &kind, notification, None).await;
         }
         // Mỗi quản trị viên một thông báo, khoá chống trùng riêng: chạy lại không gửi trùng ai.
         let mut outcome = Outcome::default();
@@ -251,7 +254,7 @@ impl NotificationsService {
             let mut one = notification.clone();
             one.recipient = Recipient::User(admin.id);
             one.dedupe_key = format!("{}:{}", notification.dedupe_key, admin.id);
-            let got = self.notify_one(tenant, &kind, one).await?;
+            let got = self.notify_one(tenant, &kind, one, None).await?;
             outcome.message_ids.extend(got.message_ids);
             outcome.skipped.extend(got.skipped);
         }
@@ -383,11 +386,28 @@ impl NotificationsService {
         }
     }
 
+    /// Chỉ kênh `email`, kèm cc / bcc / đính kèm `extras` (`crate::mail_extras`): người nhận là một người dùng hay
+    /// một địa chỉ, loại tin phải có kênh `email`. Gọi sau khi đã kiểm permission và file đính kèm.
+    pub(crate) async fn notify_email(
+        &self,
+        tenant: &TenantContext,
+        notification: Notification,
+        extras: &MailExtras,
+    ) -> Result<Outcome, Error> {
+        let kind =
+            self.kinds.get(&notification.kind).ok_or_else(|| kind_unknown(&notification.kind))?;
+        check_notification(&notification)?;
+        self.notify_one(tenant, &kind, notification, Some(extras)).await
+    }
+
+    /// Một người nhận. `extras`: email gửi tay có bản sao / đính kèm — chỉ kênh `email`, không gom vào mail tổng hợp
+    /// (mail tổng hợp không mang bản sao hay file của từng tin).
     async fn notify_one(
         &self,
         tenant: &TenantContext,
         kind: &NotificationKind,
         notification: Notification,
+        extras: Option<&MailExtras>,
     ) -> Result<Outcome, Error> {
         // Đọc trên kết nối ghi (transaction ngắn): thấy cả tin vừa ghi bởi lần gọi trước.
         let existing = {
@@ -414,7 +434,8 @@ impl NotificationsService {
             _ => HashMap::new(),
         };
         let mut plans = Vec::new();
-        for channel in kind.channels.iter().copied() {
+        let stored_extras = extras.map(MailExtras::stored).transpose()?.flatten();
+        for channel in kind.channels.iter().copied().filter(|c| extras.is_none() || *c == Channel::Email) {
             let address = match channel {
                 Channel::Email => who.email.clone(),
                 Channel::Sms => who.phone.clone(),
@@ -457,6 +478,7 @@ impl NotificationsService {
             let digest = found.next_digest(at);
             for plan in plans.iter_mut().filter(|plan| plan.skip.is_none()) {
                 match plan.channel {
+                    Channel::Email if extras.is_some() => {}
                     Channel::Email => plan.digest_at = digest,
                     Channel::Sms | Channel::WebPush | Channel::MobilePush => plan.after = quiet,
                     Channel::InApp => {}
@@ -510,6 +532,8 @@ impl NotificationsService {
                     created_at: at,
                     sent_at: None,
                     deliver_after: plan.after,
+                    // Tin bị bỏ qua không bao giờ gửi: không giữ bcc / bản chụp quyền của nó.
+                    mail_extras: if plan.skip.is_some() { None } else { stored_extras.clone() },
                 })
                 .on_conflict_do_nothing([
                     Message::TENANT_ID.key(),

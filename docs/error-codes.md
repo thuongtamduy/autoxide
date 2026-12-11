@@ -419,7 +419,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | --- | --- | --- |
 | <a id="files.download_link_expired"></a>`files.download_link_expired` | [403](#status-403) | This download address has expired. Get a fresh one with `GET /api/v1/files/{id}/download-url`. |
 | <a id="files.download_link_invalid"></a>`files.download_link_invalid` | [403](#status-403) | This download address is not valid. Get a fresh one with `GET /api/v1/files/{id}/download-url`. |
-| <a id="files.file_not_found"></a>`files.file_not_found` | [404](#status-404) | File `{id}` does not exist. |
+| <a id="files.file_not_found"></a>`files.file_not_found` | [404](#status-404) | File `{id}` does not exist.<br>There is no such file. |
 | <a id="files.infected"></a>`files.infected` | [409](#status-409) | File `{id}` contains a virus and is quarantined: it cannot be downloaded. |
 | <a id="files.part_mismatch"></a>`files.part_mismatch` | [422](#status-422) | Part {number} does not match: {detail}. Send it again to the same address. |
 | <a id="files.part_too_large"></a>`files.part_too_large` | [413](#status-413) | The part is larger than {max} bytes, the largest part this server accepts. |
@@ -476,6 +476,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 
 | Code | HTTP | Message |
 | --- | --- | --- |
+| <a id="notifications.attachments_unavailable"></a>`notifications.attachments_unavailable` | [503](#status-503) | Attachments need the `files` module, which is not running on this server. |
 | <a id="notifications.device_token_not_found"></a>`notifications.device_token_not_found` | [404](#status-404) | There is no such device of yours. |
 | <a id="notifications.inbox_not_found"></a>`notifications.inbox_not_found` | [404](#status-404) | There is no such notification in your inbox. |
 | <a id="notifications.kind_unknown"></a>`notifications.kind_unknown` | [422](#status-422) | There is no notification kind `{kind}`; see `GET /api/v1/notifications/kinds`. |

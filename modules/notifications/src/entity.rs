@@ -37,6 +37,9 @@ pub(crate) struct Message {
     pub sent_at: Option<Timestamp>,
     /// Giờ yên lặng của người nhận: tin chỉ gửi từ lúc này (job gửi hẹn tới lúc đó).
     pub deliver_after: Option<Timestamp>,
+    /// Email gửi tay: cc, bcc, đính kèm, bản chụp quyền người gọi (JSON, `crate::mail_extras`). Có bcc: KHÔNG BAO GIỜ
+    /// trả ra ngoài nguyên cột (xoá sau hạn lưu).
+    pub mail_extras: Option<String>,
 }
 
 /// Giờ yên lặng và gom tin của một người; không có dòng là không yên lặng, không gom.

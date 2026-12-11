@@ -19945,12 +19945,27 @@
                   "null"
                 ]
               },
+              "attachments": {
+                "description": "Ids of the files attached to an email sent with `POST /messages/email`.",
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "type": "array"
+              },
               "attempts": {
                 "format": "int32",
                 "type": "integer"
               },
               "category": {
                 "type": "string"
+              },
+              "cc": {
+                "description": "Copy recipients of an email sent with `POST /messages/email`; emptied after the retention time. Blind copies\nare never shown.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
               },
               "channel": {
                 "type": "string"
@@ -20032,7 +20047,9 @@
               "skip_reason",
               "attempts",
               "dedupe_key",
-              "created_at"
+              "created_at",
+              "cc",
+              "attachments"
             ],
             "type": "object"
           },
@@ -20644,12 +20661,27 @@
                   "null"
                 ]
               },
+              "attachments": {
+                "description": "Ids of the files attached to an email sent with `POST /messages/email`.",
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "type": "array"
+              },
               "attempts": {
                 "format": "int32",
                 "type": "integer"
               },
               "category": {
                 "type": "string"
+              },
+              "cc": {
+                "description": "Copy recipients of an email sent with `POST /messages/email`; emptied after the retention time. Blind copies\nare never shown.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
               },
               "channel": {
                 "type": "string"
@@ -20731,7 +20763,9 @@
               "skip_reason",
               "attempts",
               "dedupe_key",
-              "created_at"
+              "created_at",
+              "cc",
+              "attachments"
             ],
             "type": "object"
           }
@@ -20900,6 +20934,171 @@
       ],
       "stability": "official",
       "title": "Send notification"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": false,
+        "open_world": true,
+        "read_only": false,
+        "requires_approval_for_agent": true,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Send a notification of a declared kind by email only, to one user or address, with `cc`, `bcc` and attached files (ids of the `files` module that you can view). Always pass a `dedupe_key`. An AI agent is refused here: ask for a person's approval with `POST /api/v1/notifications/messages/email`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A notification sent by email only, with copies and attachments (flat fields: give `user_id` or `email`).",
+        "properties": {
+          "attachments": {
+            "description": "Ids of files (module `files`) to attach; you must be able to view each of them.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "bcc": {
+            "description": "Blind copy recipients (email addresses), never shown to anyone.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "cc": {
+            "description": "Copy recipients (email addresses), shown to every recipient.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "dedupe_key": {
+            "description": "Required: retrying with the same key sends nothing new.",
+            "type": "string"
+          },
+          "email": {
+            "description": "An email address.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "description": "Key of a declared kind that has the `email` channel (see `list_kinds`).",
+            "type": "string"
+          },
+          "link": {
+            "description": "Page opened from the notification.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "locale": {
+            "description": "`en` or `vi`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "params": {
+            "description": "Values for the `{name}` places of the text.",
+            "type": "object"
+          },
+          "user_id": {
+            "description": "A user of the tenant.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "dedupe_key"
+        ],
+        "type": "object"
+      },
+      "name": "notifications.send_notification_email",
+      "output_schema": {
+        "$defs": {
+          "NotificationChannel": {
+            "description": "Where a notification goes.",
+            "enum": [
+              "email",
+              "sms",
+              "web_push",
+              "in_app",
+              "mobile_push"
+            ],
+            "type": "string"
+          },
+          "NotificationSkipReason": {
+            "description": "Why a channel was not used.",
+            "enum": [
+              "preference_off",
+              "no_address",
+              "channel_disabled",
+              "throttled"
+            ],
+            "type": "string"
+          },
+          "NotificationSkipped": {
+            "description": "A channel that was not used, and why.",
+            "properties": {
+              "channel": {
+                "$ref": "#/$defs/NotificationChannel"
+              },
+              "reason": {
+                "$ref": "#/$defs/NotificationSkipReason"
+              }
+            },
+            "required": [
+              "channel",
+              "reason"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "What `notify` did.",
+            "properties": {
+              "message_ids": {
+                "description": "Messages queued for delivery (or already queued with the same `dedupe_key`).",
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "skipped": {
+                "description": "Channels not used.",
+                "items": {
+                  "$ref": "#/$defs/NotificationSkipped"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "message_ids",
+              "skipped"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "notifications.send"
+      ],
+      "stability": "official",
+      "title": "Send notification email"
     },
     {
       "annotations": {

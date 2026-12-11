@@ -7430,6 +7430,29 @@ type Mutation {
 		idempotency_key: String!,		input: NotificationRequestInput!
 	): NotificationOutcome
 	"""
+	Send a notification by email with copies and attachments.
+	
+	Requires `notifications.send`. Sends only the `email` channel of the kind, to one user or address,
+	with `cc`, `bcc` and attached files read with your rights (when queued and again when sent: a file
+	you can no longer view fails the message). Copies go only with the recipient's email: when it is
+	skipped (preference off, no address), nobody gets it. Limits on recipients and attachments are the
+	`mail` module's (`AUTOXIDE_MAIL_MAX_*`): a message over them fails with `validation_failed`.
+	`dedupe_key` is shared with `POST /messages`: a key already used there sends nothing new.
+	An AI agent's call waits for a person's approval (202, see `x-approval`).
+	
+	REST: `POST /api/v1/notifications/messages/email`. Permission: `notifications.send`.
+	"""
+	notifications_send_notification_email(
+		"""
+		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
+		"""
+		idempotency_key: String!,
+		"""
+		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
+		"""
+		approval: ID,		input: NotificationEmailRequestInput!
+	): NotificationOutcome
+	"""
 	Send a notice to the admins of every tenant.
 	
 	Requires `notifications.platform_notices.send` and an account of the platform tenant. Goes in
@@ -8879,6 +8902,48 @@ input NotificationDeviceTokenRequestInput {
 }
 
 """
+A notification sent only by email, with copies and attachments.
+"""
+input NotificationEmailRequestInput {
+	"""
+	Ids of files (module `files`) to attach; you must be able to view each of them.
+	"""
+	attachments: [ID]
+	"""
+	Blind copy recipients (email addresses). Never shown to other recipients, nor in any response or log.
+	"""
+	bcc: [String]
+	"""
+	Copy recipients (email addresses), shown to every recipient.
+	"""
+	cc: [String]
+	"""
+	Required: sending again with the same key sends nothing new.
+	"""
+	dedupe_key: String!
+	"""
+	Key of a declared kind that has the `email` channel (`GET /kinds`).
+	"""
+	kind: String!
+	"""
+	Page opened from the notification: an http(s) URL or a path.
+	"""
+	link: String
+	"""
+	`en` or `vi`; default the language of the user, else English.
+	"""
+	locale: String
+	"""
+	Values for the `{name}` places of the text (display text only).
+	"""
+	params: JSON
+	"""
+	Exactly one of `user_id` or `email`.
+	"""
+	recipient: NotificationRecipientInput!
+}
+
+"""
 A notification in your in-app inbox.
 """
 type NotificationInboxItem {
@@ -9051,8 +9116,17 @@ type NotificationMessage {
 	Email or phone number; `null` for push and in-app, and after the retention time.
 	"""
 	address: String
+	"""
+	Ids of the files attached to an email sent with `POST /messages/email`.
+	"""
+	attachments: [ID]
 	attempts: Int
 	category: String
+	"""
+	Copy recipients of an email sent with `POST /messages/email`; emptied after the retention time. Blind copies
+	are never shown.
+	"""
+	cc: [String]
 	channel: String
 	created_at: String
 	dedupe_key: String

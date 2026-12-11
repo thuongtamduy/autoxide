@@ -112,6 +112,7 @@ impl NotificationsService {
             .update::<Message>()
             .set(Message::ADDRESS, None)
             .set(Message::PARAMS, "{}".to_owned())
+            .set(Message::MAIL_EXTRAS, None)
             .set(Message::STATUS, "canceled".to_owned())
             .filter(Message::USER_ID.eq(Some(user)))
             .filter(Message::STATUS.is_in([
@@ -125,6 +126,7 @@ impl NotificationsService {
             .update::<Message>()
             .set(Message::ADDRESS, None)
             .set(Message::PARAMS, "{}".to_owned())
+            .set(Message::MAIL_EXTRAS, None)
             .filter(Message::USER_ID.eq(Some(user)))
             .exec()
             .await?;

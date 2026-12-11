@@ -575,6 +575,7 @@ name = "autoxide-notifications"
 version = "0.0.3"
 dependencies = [
  "autoxide-auth",
+ "autoxide-files",
  "autoxide-kernel",
  "autoxide-testkit",
  "futures-util",
