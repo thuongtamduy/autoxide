@@ -514,27 +514,43 @@ impl DatabaseRegistry {
         if self.0.config.worker_placements.includes("main") {
             all.push((MAIN_PLACEMENT, "main".to_owned(), self.0.control.clone()));
         }
+        for placement in self.ready_placements().await? {
+            let database =
+                self.open_placement(placement.id, placement.url, placement.read_url).await?;
+            all.push((placement.id, placement.name, database));
+        }
+        Ok(all)
+    }
+
+    /// Placements other than `main` that this server works on and whose migrations are all applied, by name, with
+    /// their sealed URLs. Shared by [`databases`](Self::databases) and `work_databases`.
+    pub(super) async fn ready_placements(&self) -> Result<Vec<ReadyPlacement>, Error> {
         if self.0.mode == TenancyMode::Single {
-            return Ok(all);
+            return Ok(Vec::new());
         }
         // Placement chưa đủ migration: job và event của nó đợi tới khi `migrate up --all` xong
         // (khách trên đó cũng đang nhận `tenant_maintenance`).
         let select = Query::select()
-            .columns(["id", "name"].map(Alias::new))
+            .columns(["id", "name", "url_sealed", "read_url_sealed"].map(Alias::new))
             .from(Alias::new("kernel_placements"))
             .and_where(Expr::col(Alias::new("id")).ne(MAIN_PLACEMENT.as_uuid()))
             .and_where(Expr::col(Alias::new("schema_state")).eq("ready"))
             .order_by(Alias::new("name"), sea_orm::sea_query::Order::Asc)
             .to_owned();
+        let mut ready = Vec::new();
         for row in self.0.control.read().query_all(&select).await? {
             let name: String = row.try_get("", "name")?;
             if !self.0.config.worker_placements.includes(&name) {
                 continue;
             }
-            let id = PlacementId::from_uuid(row.try_get::<Uuid>("", "id")?);
-            all.push((id, name, self.placement_database(id).await?));
+            ready.push(ReadyPlacement {
+                id: PlacementId::from_uuid(row.try_get::<Uuid>("", "id")?),
+                name,
+                url: row.try_get("", "url_sealed")?,
+                read_url: row.try_get("", "read_url_sealed")?,
+            });
         }
-        Ok(all)
+        Ok(ready)
     }
 
     /// The database of placement `id`; opens the pool if not yet open.
@@ -760,6 +776,13 @@ fn target_key(url: &str) -> String {
         }
         Err(_) => url.to_owned(),
     }
+}
+/// A placement row ready for work: see [`DatabaseRegistry::ready_placements`].
+pub(super) struct ReadyPlacement {
+    pub(super) id: PlacementId,
+    pub(super) name: String,
+    pub(super) url: Option<String>,
+    pub(super) read_url: Option<String>,
 }
 
 #[cfg(test)]

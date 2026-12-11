@@ -199,3 +199,29 @@ async fn bo_luu_tru_dong_thoi_khong_mat_cho() {
     .await
     .unwrap();
 }
+
+/// Hết hạn mức mà nút đang lưu trữ bị đổi sang đích không hợp lệ: báo `invalid_transition`, không phải
+/// `limit_exceeded`, và không để lại chỗ giữ.
+#[tokio::test]
+async fn dich_khong_hop_le_tu_nut_luu_tru_khong_cham_han_muc() {
+    TestDatabase::run(async |test| {
+        let slots = Slots::new(2);
+        let (app, root) = app_with(test, &slots).await;
+        let first = id(&new_unit(&app, &root, "One", StatusCode::CREATED).await);
+        assert_eq!(set_status(&app, &first, "archived").await.0, StatusCode::OK);
+        new_unit(&app, &root, "Two", StatusCode::CREATED).await;
+        new_unit(&app, &root, "Three", StatusCode::CREATED).await;
+        // Hết chỗ: bỏ lưu trữ thật sự bị từ chối vì hạn mức, còn đích sai thì vì chuyển trạng thái.
+        let (status, body) = set_status(&app, &first, "suspended").await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        assert_eq!(body["code"], "organizations.invalid_transition", "{body}");
+        let (status, body) = set_status(&app, &first, "bogus").await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        let (status, body) = set_status(&app, &first, "active").await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+        assert_eq!(body["code"], "limit_exceeded", "{body}");
+        assert_eq!(slots.confirmed().len(), 2);
+    })
+    .await
+    .unwrap();
+}

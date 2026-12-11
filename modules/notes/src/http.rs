@@ -246,7 +246,10 @@ async fn get_note_stats(
     Path(id): Path<Uuid>,
 ) -> Result<Data<NoteStatsResponse>, Error> {
     principal.require(&NOTES_READ)?;
-    let stats = service.stats(&tenant, &principal, id).await?;
+    // `Box::pin`: future của `stats` lồng sâu (flag + truy vấn + phạm vi + quyền); không đóng hộp thì rustc 1.99 (MSRV)
+    // vượt giới hạn đệ quy khi tính layout của handler này. Đóng hộp cắt chuỗi layout, khỏi nâng `recursion_limit`
+    // (module người dùng tự viết gặp tương tự thì làm cùng cách).
+    let stats = Box::pin(service.stats(&tenant, &principal, id)).await?;
     Ok(Data { data: NoteStatsResponse { words: stats.words, characters: stats.characters } })
 }
 

@@ -336,14 +336,12 @@ async fn moi_endpoint_khong_cong_khai_tra_401_va_403() {
 
         // Tool MCP: mỗi tool đòi permission hay khai `for_any_signed_in`; tool chỉ đọc gọi được bằng
         // ít nhất một permission mức xem (`read` / `sensitive_data`). Ngoại lệ có lý do:
-        // `files.list_files` — `files.upload` gồm cả xem file của chính mình, `files` không có
-        // permission chỉ đọc; `kernel.list_domains` — tên miền riêng chỉ có một permission
+        // `kernel.list_domains` — tên miền riêng chỉ có một permission
         // `kernel.domains.manage`, xem là một phần của quản lý; `auth.list_invitations` —
         // lời mời chỉ có một permission `auth.invitations.manage`;
         // `webhooks.list_deliveries` — lần giao chứa dữ liệu event gửi ra ngoài, chỉ người quản lý
         // webhook xem (`webhooks.manage`, như REST).
-        const READ_ONLY_EXCEPTIONS: [&str; 4] = [
-            "files.list_files",
+        const READ_ONLY_EXCEPTIONS: [&str; 3] = [
             "kernel.list_domains",
             "auth.list_invitations",
             "webhooks.list_deliveries",

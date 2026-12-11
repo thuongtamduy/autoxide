@@ -8,14 +8,10 @@ use std::future::Future;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use sea_orm::ConnectionTrait as _;
-use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
-use uuid::Uuid;
-
 use super::{DatabaseRegistry, lock};
 use crate::database::Database;
 use crate::error::Error;
-use crate::tenancy::{MAIN_PLACEMENT, PlacementId, TenancyMode};
+use crate::tenancy::{MAIN_PLACEMENT, PlacementId};
 
 /// The wait after the first failure; doubles with each failure in a row.
 const FIRST_WAIT: Duration = Duration::from_secs(5);
@@ -84,31 +80,13 @@ impl DatabaseRegistry {
         if self.0.config.worker_placements.includes("main") {
             all.push((MAIN_PLACEMENT, "main".to_owned(), self.0.control.clone()));
         }
-        if self.0.mode == TenancyMode::Single {
-            return Ok(all);
-        }
-        // Như `databases`: placement chưa đủ migration đợi `migrate up --all`.
-        let select = Query::select()
-            .columns(["id", "name", "url_sealed", "read_url_sealed"].map(Alias::new))
-            .from(Alias::new("kernel_placements"))
-            .and_where(Expr::col(Alias::new("id")).ne(MAIN_PLACEMENT.as_uuid()))
-            .and_where(Expr::col(Alias::new("schema_state")).eq("ready"))
-            .order_by(Alias::new("name"), sea_orm::sea_query::Order::Asc)
-            .to_owned();
-        for row in self.0.control.read().query_all(&select).await? {
-            let name: String = row.try_get("", "name")?;
-            if !self.0.config.worker_placements.includes(&name) {
+        for placement in self.ready_placements().await? {
+            if self.0.outages.waiting(placement.id) {
                 continue;
             }
-            let id = PlacementId::from_uuid(row.try_get::<Uuid>("", "id")?);
-            if self.0.outages.waiting(id) {
-                continue;
-            }
-            let url: Option<String> = row.try_get("", "url_sealed")?;
-            let read_url: Option<String> = row.try_get("", "read_url_sealed")?;
-            match self.open_placement(id, url, read_url).await {
-                Ok(database) => all.push((id, name, database)),
-                Err(error) => self.0.outages.failed(id, &name, &error),
+            match self.open_placement(placement.id, placement.url, placement.read_url).await {
+                Ok(database) => all.push((placement.id, placement.name, database)),
+                Err(error) => self.0.outages.failed(placement.id, &placement.name, &error),
             }
         }
         Ok(all)
@@ -146,6 +124,7 @@ impl DatabaseRegistry {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use uuid::Uuid;
 
     #[test]
     fn thoi_gian_cho_gap_doi_toi_tran() {
