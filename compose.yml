@@ -9,7 +9,7 @@
 x-autoxide: &autoxide
   build: .
   # To use a released image instead of building: set AUTOXIDE_IMAGE (for example
-  # ghcr.io/thuongtamduy/autoxide:0.0.2), then run `docker compose up -d --no-build`.
+  # ghcr.io/thuongtamduy/autoxide:0.0.3), then run `docker compose up -d --no-build`.
   image: ${AUTOXIDE_IMAGE:-autoxide:local}
   environment:
     DATABASE_URL: postgres://autoxide:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/autoxide

@@ -1,3 +1,0 @@
-- Module `files`: `GET /api/v1/files` (and the `list_files` tool) lists every file of the tenant for callers with `files.manage`, optionally narrowed with `owner_id`; other callers still see their own files. A share link with a download limit no longer loses a download when the file cannot be opened.
-- Module `organizations`: unarchiving a unit reads the latest committed state before holding quota, and concurrent unarchive requests no longer give back the slot the winner holds; the unit-type "in use" message now states the real rule.
-- Module `idempotency`: the cleanup job removes expired keys in bounded batches, one short transaction each.
