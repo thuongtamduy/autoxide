@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Compatibility policy - Autoxide documentation v0.0.1</title>
+        <title>Compatibility policy - Autoxide documentation v0.0.2</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-47965880.js";
+            window.path_to_searchindex_js = "../searchindex-4e7d6989.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-443f97ea.js"></script>
+        <script src="../toc-3c5f93d5.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.1</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.2</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -178,19 +178,15 @@
                 <div id="mdbook-content" class="content">
                     <main>
                         <h1 id="compatibility-policy"><a class="header" href="#compatibility-policy">Compatibility policy</a></h1>
-<p><strong>English</strong> · <a href="COMPATIBILITY.vi.html">Tiếng Việt</a></p>
-<p>This page says what you can rely on when you upgrade Autoxide, and what may change.</p>
 <h2 id="versions-0x"><a class="header" href="#versions-0x">Versions 0.x</a></h2>
-<p>While the version is <code>0.x</code>, Autoxide is not yet stable: any release may change the HTTP API, the Rust contract,
-migrations that have not been released and settings, without notice in advance. Every change users can see is
-listed in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.1/CHANGELOG.md"><code>CHANGELOG.md</code></a>, breaks under <strong>Changed</strong> or <strong>Removed</strong> with what to do instead.</p>
-<p>The rules on the rest of this page are the promise from the first stable major version (<code>1.x</code>) on. The checks that
-enforce them (<code>cargo xtask api-diff</code>, <code>cargo xtask semver</code>, <code>migration-safety</code>) already run on every change: while
-the major version is <code>0</code> they only report a break (log, CI job summary); from a major version of <code>1</code> or more a break
-fails the gate.</p>
+<p>While the version is <code>0.x</code>, any release may change the HTTP API, the Rust contract, unreleased migrations and
+settings without notice. Every user-visible change is in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.2/CHANGELOG.md"><code>CHANGELOG.md</code></a>; breaks go under
+<strong>Changed</strong> or <strong>Removed</strong> with what to do instead.</p>
+<p>The rest of this page is the promise from the first stable major version (<code>1.x</code>) on. Its checks
+(<code>cargo xtask api-diff</code>, <code>cargo xtask semver</code>, <code>migration-safety</code>) already run on every change: with major version
+<code>0</code> they only report a break (log, CI job summary); from <code>1</code> on a break fails the gate.</p>
 <h2 id="semantic-versioning"><a class="header" href="#semantic-versioning">Semantic Versioning</a></h2>
-<p>Autoxide uses <a href="https://semver.org">Semantic Versioning</a>: one version number for the server, the
-Rust crates and the TypeScript SDK.</p>
+<p><a href="https://semver.org">Semantic Versioning</a>, one version number for the server, the Rust crates and the SDKs.</p>
 <div class="table-wrapper">
 <table>
 <thead>
@@ -198,66 +194,56 @@ Rust crates and the TypeScript SDK.</p>
 </thead>
 <tbody>
 <tr><td>Patch</td><td><code>1.4.0 → 1.4.1</code></td><td>Bug and security fixes. No new features, no new settings to set.</td></tr>
-<tr><td>Minor</td><td><code>1.4.1 → 1.5.0</code></td><td>New features, new endpoints, new settings, deprecations. No breaks.</td></tr>
-<tr><td>Major</td><td><code>1.9.3 → 2.0.0</code></td><td>Breaking changes, each one listed with what to do instead.</td></tr>
+<tr><td>Minor</td><td><code>1.4.1 → 1.5.0</code></td><td>New features, endpoints, settings, deprecations. No breaks.</td></tr>
+<tr><td>Major</td><td><code>1.9.3 → 2.0.0</code></td><td>Breaking changes, each listed with what to do instead.</td></tr>
 </tbody>
 </table>
 </div>
-<p>A “break” is any change after which a client, an installation or a module that followed the
-documentation stops working without being changed.</p>
+<p>A <strong>break</strong> is any change after which a client, installation or module that followed the documentation stops working
+unchanged.</p>
 <h2 id="at-a-glance"><a class="header" href="#at-a-glance">At a glance</a></h2>
-<p>The promise is deliberately narrow: what programs and installations talk to from the outside, plus a
-small Rust API for writing modules. Everything else may change in a minor release.</p>
 <div class="table-wrapper">
 <table>
 <thead>
 <tr><th>Tier</th><th>What</th><th>Promise</th></tr>
 </thead>
 <tbody>
-<tr><td><strong>Stable</strong></td><td>Of the core and the official modules: the REST API <code>/api/v1</code> and <code>docs/openapi.json</code> (with its extensions and the SDKs generated from it), error codes, MCP tools, events and webhooks, the command line (<code>docs/cli.json</code>), backup and export files, migrations that never break a running installation, the <a href="#configuration">stable settings</a>, and the <a href="#rust-api-for-modules">stable Rust API for modules</a></td><td>Semantic Versioning from <code>1.x</code>: breaks only in a major release</td></tr>
-<tr><td><strong>Experimental</strong></td><td>Experimental modules (none ships with the core today; see <a href="MODULES.html"><code>docs/MODULES.md</code></a>), operations, tools and events marked experimental, GraphQL</td><td>May change in a minor release; every change is in the changelog</td></tr>
-<tr><td><strong>Unstable</strong></td><td>The rest of the kernel and test kit (<code>autoxide_kernel::unstable::…</code>), the Rust <code>api</code> of every module, advanced settings</td><td>May change in a minor release; changes that users can see are in the changelog</td></tr>
-<tr><td><strong>Internal</strong></td><td>The <code>autoxide-host</code> crate, database tables, log lines, text for people</td><td>No promise</td></tr>
+<tr><td><strong>Stable</strong></td><td>Of the core and official modules (<a href="MODULES.html"><code>docs/MODULES.md</code></a>): REST <code>/api/v1</code> and <code>docs/openapi.json</code> (extensions, generated SDKs), error codes, MCP tools, events and webhooks, the CLI (<code>docs/cli.json</code>), backup and export files, migrations that never break a running installation, <a href="#configuration">stable settings</a>, the <a href="#rust-api-for-modules">stable Rust API for modules</a></td><td>Breaks only in a major release</td></tr>
+<tr><td><strong>Experimental</strong></td><td>Experimental modules (none ships with the core today), operations, tools and events marked experimental, GraphQL</td><td>May change in a minor release; every change in the changelog</td></tr>
+<tr><td><strong>Unstable</strong></td><td>The rest of the kernel and test kit (<code>autoxide_kernel::unstable::…</code>), the Rust <code>api</code> of every module, advanced settings</td><td>May change in a minor release; user-visible changes in the changelog</td></tr>
+<tr><td><strong>Internal</strong></td><td><code>autoxide-host</code>, database tables, log lines, text for people</td><td>None</td></tr>
 </tbody>
 </table>
 </div>
 <h2 id="what-is-a-stable-contract"><a class="header" href="#what-is-a-stable-contract">What is a stable contract</a></h2>
-<p>Everything in this section belongs to the <strong>core</strong> and <strong>official</strong> modules
-(<a href="MODULES.html"><code>docs/MODULES.md</code></a>). Experimental modules are excluded (see
-<a href="#what-is-not-covered">What is not covered</a>).</p>
+<p>Applies to the <strong>core</strong> and <strong>official</strong> modules only.</p>
 <h3 id="rest-api-and-openapi"><a class="header" href="#rest-api-and-openapi">REST API and OpenAPI</a></h3>
-<p>The contract is <code>docs/openapi.json</code>, served at <code>/api/v1/openapi.json</code>.</p>
+<p>Contract: <code>docs/openapi.json</code>, served at <code>/api/v1/openapi.json</code>.</p>
 <ul>
-<li>Within <code>/api/v1</code> nothing breaks, in any release: no endpoint is removed or renamed, no required
-input is added, no response field is removed or changes type, no status code changes meaning.</li>
-<li>A change that would break clients is made as a <strong>new endpoint</strong>. The old one keeps working
-exactly as before and is declared deprecated (<code>Manifest::deprecations</code>): the OpenAPI document marks
-it <code>deprecated</code>, and its responses carry the <code>Deprecation</code>, <code>Sunset</code> and <code>Link</code> headers
-(RFC 9745, RFC 8594) pointing to the replacement.</li>
-<li>A deprecated endpoint is removed only after its <strong>sunset date</strong>, which is at least <strong>six months</strong>
-after the release that deprecated it and never in a patch release.</li>
-<li>Minor releases may <strong>add</strong>: endpoints, optional request fields, query parameters, response fields,
-headers, and new values in enums of responses. Clients must ignore response fields they do not
-know and treat an unknown enum value as “other”.</li>
-<li>A new <code>/api/v2</code> would only appear in a major release, and <code>/api/v1</code> would keep running alongside it
-for at least one more major release.</li>
-<li><code>cargo xtask api-diff</code> checks every change against the last release in the gate, and fails on a
-break (in <code>0.x</code> it only reports, see <a href="#versions-0x">Versions 0.x</a>).</li>
+<li>Within <code>/api/v1</code> nothing breaks in any release: no endpoint removed or renamed, no required input added, no response
+field removed or retyped, no status code changes meaning.</li>
+<li>A breaking change is a <strong>new endpoint</strong>. The old one keeps working unchanged and is deprecated
+(<code>Manifest::deprecations</code>): marked <code>deprecated</code> in OpenAPI, responses carry <code>Deprecation</code>, <code>Sunset</code> and <code>Link</code>
+headers (RFC 9745, RFC 8594) pointing to the replacement.</li>
+<li>A deprecated endpoint is removed only after its <strong>sunset date</strong>: at least <strong>six months</strong> after the deprecating
+release, never in a patch release.</li>
+<li>Minor releases may <strong>add</strong> endpoints, optional request fields, query parameters, response fields, headers and new
+response enum values. Clients must ignore unknown response fields and treat an unknown enum value as “other”.</li>
+<li><code>/api/v2</code> would appear only in a major release; <code>/api/v1</code> keeps running alongside it for at least one more major
+release.</li>
+<li><code>cargo xtask api-diff</code> checks every change against the last release.</li>
 </ul>
 <h3 id="error-codes"><a class="header" href="#error-codes">Error codes</a></h3>
-<p>The <code>code</code> field of an error (<code>notes.title_taken</code>, <code>validation_failed</code>…) is a contract for programs.</p>
+<p>The <code>code</code> of an error (<code>notes.title_taken</code>, <code>validation_failed</code>…) is a contract.</p>
 <ul>
-<li>A code is never renamed, and never reused with another meaning.</li>
-<li>A request that failed with a given code fails with the same code after a minor release.</li>
-<li>New codes may be added in a minor release, for new failures. Clients must handle codes they do
-not know as the HTTP status says.</li>
-<li>The <code>message</code> text, its translations and <code>errors[].detail</code> are for people and may change in any
-release.</li>
+<li>Never renamed, never reused with another meaning.</li>
+<li>A request that failed with a code fails with the same code after a minor release.</li>
+<li>New codes may come in a minor release, for new failures; clients handle unknown codes by HTTP status.</li>
+<li><code>message</code>, its translations and <code>errors[].detail</code> are for people and may change in any release.</li>
 </ul>
 <h3 id="configuration"><a class="header" href="#configuration">Configuration</a></h3>
-<p>The <strong>stable settings</strong> below: their names, meaning and default values. They are what an installation
-needs (database, secrets, HTTP behind a proxy, mail, files, backups, logs and traces, tenancy, sign-in),
-and they are the ones the <a href="DEPLOY.html">deployment guide</a> describes.</p>
+<p>Stable: the names, meaning and defaults of the settings below (what an installation needs; the ones
+<a href="DEPLOY.html"><code>docs/DEPLOY.md</code></a> describes).</p>
 <div class="table-wrapper">
 <table>
 <thead>
@@ -278,74 +264,63 @@ and they are the ones the <a href="DEPLOY.html">deployment guide</a> describes.<
 </tbody>
 </table>
 </div>
-<p>Every other variable in <code>.env.example</code> is an <strong>advanced</strong> setting: tuning limits and timeouts, optional
-features, the settings of each module. Advanced settings may be renamed, removed or get another default
-in a minor release; every such change is in the changelog, and a rename keeps the old name working with
-a warning when that is cheap. Moving a setting to the stable list is a recorded decision and is in the
-changelog.</p>
-<p>For the stable settings:</p>
+<p>Stable settings:</p>
 <ul>
-<li>A setting is never removed or renamed in a minor release. When a name has to change, the new name
-is added and the <strong>old name keeps working</strong>, with a warning in the startup log that names the new
-one, for at least one minor release and at least six months; it goes away only in a major release.
-<code>autoxide config</code> and <code>autoxide doctor</code> show the same warning, and <code>.env.example</code> lists the old
-name next to the new one. When both names are set, the new name wins (and a different value under
-the old name is reported). Warnings never print the value.</li>
-<li>A default value that changes behaviour (for example a stricter limit) changes only in a major
-release, unless it fixes a security problem; then the changelog says so under <strong>Security</strong>.</li>
+<li>Never removed or renamed in a minor release. A rename adds the new name and the <strong>old name keeps working</strong>, with a
+startup-log warning naming the new one, for at least one minor release and six months; it goes only in a major
+release. <code>autoxide config</code> and <code>autoxide doctor</code> show the same warning; <code>.env.example</code> lists both names. When both
+are set the new name wins (a different old value is reported). Warnings never print the value.</li>
+<li>A default that changes behaviour (for example a stricter limit) changes only in a major release, unless it fixes a
+security problem (then under <strong>Security</strong> in the changelog).</li>
 <li>New settings always have a default, so an existing <code>.env</code> keeps working.</li>
-<li>The same rules apply to <code>AUTOXIDE_MODULES</code>: a module never moves from official to experimental
-(which would turn it off by default) within a major version.</li>
+<li><code>AUTOXIDE_MODULES</code> follows the same rules: a module never moves from official to experimental (off by default)
+within a major version.</li>
 </ul>
+<p>Every other variable in <code>.env.example</code> is <strong>advanced</strong> (tuning, optional features, per-module settings): it may be
+renamed, removed or get another default in a minor release, always in the changelog; a rename keeps the old name
+with a warning when that is cheap. Promoting a setting to stable is a recorded decision, in the changelog.</p>
 <h3 id="database-and-migrations"><a class="header" href="#database-and-migrations">Database and migrations</a></h3>
 <ul>
-<li>A newer release always reads the data of an older one: start the new binary (or run
-<code>autoxide migrate up</code>) and migrations bring the database forward. Upgrading from <strong>any 1.x</strong> to
-any later 1.x works directly, without stopping at each minor release. The CI tests this upgrade
-from the previous release on both SQLite and PostgreSQL.</li>
-<li>A migration that was released is never edited; changes come as new migrations.</li>
-<li>Every migration has a <code>down</code> step, so you can go back to the previous release: with the <strong>new</strong>
-binary, run <code>autoxide migrate down &lt;module&gt; --steps &lt;n&gt;</code> for each migration it added (the changelog
-and <code>autoxide migrate status</code> show which), then start the old binary. Take a backup first; going down may drop data that only the new release stores.</li>
-<li>SQLite and PostgreSQL are both supported in every release. Support for a PostgreSQL major version
-that its upstream project no longer maintains may end in a minor release, announced in the
-changelog one minor release ahead.</li>
-<li>The tables themselves are <strong>not</strong> a contract: they belong to their module and may change shape in
-any release. Read and write data through the API, not with SQL.</li>
+<li>A newer release always reads an older one’s data: start the new binary (or <code>autoxide migrate up</code>). Any 1.x upgrades
+directly to any later 1.x, no stop at each minor. CI tests the upgrade from the previous release on SQLite and
+PostgreSQL.</li>
+<li>A released migration is never edited; changes come as new migrations.</li>
+<li>Every migration has a <code>down</code> step. To go back: back up first (going down may drop data only the new release
+stores), run <code>autoxide migrate down &lt;module&gt; --steps &lt;n&gt;</code> with the <strong>new</strong> binary for each migration it added
+(changelog and <code>autoxide migrate status</code> show which), then start the old binary.</li>
+<li>SQLite and PostgreSQL are supported in every release. Support for a PostgreSQL major its upstream no longer
+maintains may end in a minor release, announced in the changelog one minor release ahead.</li>
+<li>Tables are <strong>not</strong> a contract: they belong to their module and may change in any release. Use the API, not SQL.</li>
 </ul>
 <h3 id="mcp-tools"><a class="header" href="#mcp-tools">MCP tools</a></h3>
-<p>The tool list (<code>docs/mcp-tools.json</code>, served by the MCP endpoint) follows the REST rules: a tool keeps
-its name, accepts every input it accepted and returns every field it returned. A tool that has to
-change is replaced by a new tool and deprecated with a sunset date (<code>Deprecation::tool</code>), at least six
-months ahead. A tool never needs a broader permission than before.</p>
+<p><code>docs/mcp-tools.json</code> (served by the MCP endpoint) follows the REST rules: a tool keeps its name, accepts every input
+it accepted and returns every field it returned. A tool that must change is replaced by a new one and the old one
+deprecated with a sunset date at least six months ahead (<code>Deprecation::tool</code>). A tool never needs a broader permission
+than before.</p>
 <h3 id="events-and-webhooks"><a class="header" href="#events-and-webhooks">Events and webhooks</a></h3>
-<p>The contract is <code>docs/events.json</code>, printed by <code>autoxide events-manifest</code> and generated from what the modules
-declare (<code>Manifest::events</code>): every event’s name, the module that publishes it, its scope (<code>unit</code>: the payload
-states <code>org_id</code>; <code>tenant</code>: it does not), the permission needed to receive it, whether its module is experimental,
-its deprecation, and the JSON Schema of its payload (<code>payload</code>, the <code>data.payload</code> of a webhook). Modules listen to events by name, and webhooks send the name in the <code>type</code> field.</p>
+<p>Contract: <code>docs/events.json</code> (<code>autoxide events-manifest</code>, generated from <code>Manifest::events</code>): per event its name,
+publishing module, scope (<code>unit</code>: payload states <code>org_id</code>; <code>tenant</code>: it does not), the permission to receive it,
+whether its module is experimental, its deprecation, and its payload JSON Schema (<code>payload</code> = a webhook’s
+<code>data.payload</code>). Modules listen by name; webhooks send the name in <code>type</code>.</p>
 <ul>
-<li>An event keeps its name and its scope. Its payload may gain <strong>optional</strong> fields in a minor release, but never
-loses or retypes one, never makes one optional, and never gains a required one (events recorded before an
-upgrade are still delivered after it, without the new field). Receivers must ignore fields they do not know.</li>
-<li>An event that has to change (another name, a field removed or retyped, another scope) is published under a
-<strong>new name</strong> with a version suffix (<code>notes.note_created_v2</code>), next to the old one. The old event is declared
-deprecated in the module (<code>EventInfo::deprecated(since, successor)</code>) and keeps being published, with the same
-payload, until the next major release. <code>docs/events.json</code> and <code>GET /api/v1/webhooks/events</code> show the deprecation
-and the successor; subscribe to the successor.</li>
-<li>The webhook request itself (the <code>webhooks</code> section of <code>docs/openapi.json</code>: the signed body with <code>type</code>,
-<code>timestamp</code>, <code>sandbox</code>, <code>data</code>, and the <code>webhook-*</code> headers) follows the rules of a response: fields and headers
-may be added, never removed, made optional or retyped.</li>
-<li><code>cargo xtask api-diff</code> compares <code>docs/events.json</code> and the <code>webhooks</code> section with the last release: a removed
-event (deprecated or not), a changed scope, a payload change against the rule above, a removed payload schema, a
-removed or retyped field of the webhook body, or a removed header is a break (in <code>0.x</code> it only
-reports).</li>
-<li>Every event of the kernel and of core and official modules has a payload schema. An event of an experimental
-module may still have <code>payload: null</code> (no contract for its fields), and changes to an experimental event’s payload
-are only warnings.</li>
+<li>An event keeps its name and scope. Its payload may gain <strong>optional</strong> fields in a minor release; never loses,
+retypes or makes optional a field, never gains a required one (events recorded before an upgrade are delivered
+after it without the new field). Receivers ignore unknown fields.</li>
+<li>A breaking change (name, removed or retyped field, scope) is a <strong>new name</strong> with a version suffix
+(<code>notes.note_created_v2</code>) next to the old one. The old one is deprecated (<code>EventInfo::deprecated(since, successor)</code>)
+and keeps being published with the same payload until the next major release; <code>docs/events.json</code> and
+<code>GET /api/v1/webhooks/events</code> show deprecation and successor.</li>
+<li>The webhook request (<code>webhooks</code> section of <code>docs/openapi.json</code>: signed body with <code>type</code>, <code>timestamp</code>, <code>sandbox</code>,
+<code>data</code>, and the <code>webhook-*</code> headers) follows response rules: fields and headers may be added, never removed, made
+optional or retyped.</li>
+<li><code>cargo xtask api-diff</code> compares <code>docs/events.json</code> and the <code>webhooks</code> section with the last release: a removed event
+(deprecated or not), changed scope, payload change against the rules above, removed payload schema, removed or
+retyped webhook body field, or removed header is a break.</li>
+<li>Every event of the kernel and of core and official modules has a payload schema. An experimental module’s event may
+have <code>payload: null</code>; changes to an experimental event’s payload are only warnings.</li>
 </ul>
 <h3 id="openapi-extensions"><a class="header" href="#openapi-extensions">OpenAPI extensions</a></h3>
-<p>Besides the schemas, programs rely on these extensions of an operation in <code>docs/openapi.json</code>, and <code>api-diff</code> checks
-them like the rest of the operation:</p>
+<p>Operation extensions in <code>docs/openapi.json</code> that programs rely on; <code>api-diff</code> checks them with the operation:</p>
 <div class="table-wrapper">
 <table>
 <thead>
@@ -355,63 +330,52 @@ them like the rest of the operation:</p>
 <tr><td><code>x-public: true</code></td><td>Callable without signing in</td><td>Removing it</td></tr>
 <tr><td><code>x-end-users: true</code></td><td>Callable by a signed-in end user</td><td>Removing it</td></tr>
 <tr><td><code>x-approval</code></td><td>An AI agent’s call waits for a person’s approval</td><td>Adding it</td></tr>
-<tr><td><code>x-idempotency: "required"</code></td><td>The <code>Idempotency-Key</code> header is required</td><td>Adding it</td></tr>
+<tr><td><code>x-idempotency: "required"</code></td><td><code>Idempotency-Key</code> header required</td><td>Adding it</td></tr>
 <tr><td><code>x-stability: "experimental"</code></td><td>Not covered by this policy</td><td>Adding it to a stable operation</td></tr>
-<tr><td><code>x-permissions</code></td><td>The permissions that allow the call</td><td>Any change is reported for review</td></tr>
-<tr><td><code>x-sunset</code></td><td>The sunset date of a deprecated operation</td><td>—</td></tr>
+<tr><td><code>x-permissions</code></td><td>Permissions that allow the call</td><td>Any change is reported for review</td></tr>
+<tr><td><code>x-sunset</code></td><td>Sunset date of a deprecated operation</td><td>—</td></tr>
 </tbody>
 </table>
 </div>
-<p><code>x-data-class</code> and
-<code>x-autoxide-untrusted</code> label data for people and agents and are not a contract. Changes to an experimental
-operation, tool or event are reported as warnings only.</p>
+<p><code>x-data-class</code> and <code>x-autoxide-untrusted</code> label data and are not a contract. Changes to an experimental operation,
+tool or event are warnings only.</p>
 <h3 id="command-line"><a class="header" href="#command-line">Command line</a></h3>
-<p>The contract is <code>docs/cli.json</code>, printed by <code>autoxide cli-manifest</code> and generated from the command
-definitions themselves: every command and subcommand, every option and positional argument (its name,
-short form, aliases, position, whether it is required or takes a value, the values it accepts, its
-default and the environment variable it reads) and the exit codes with their meaning. The output of
-<code>--json</code> options is part of the contract too.</p>
+<p>Contract: <code>docs/cli.json</code> (<code>autoxide cli-manifest</code>, generated from the command definitions): commands, subcommands,
+options and positional arguments (name, short form, aliases, position, required, takes a value, accepted values,
+default, environment variable), exit codes, and the output of <code>--json</code> options.</p>
 <ul>
-<li>Commands, options and exit codes follow the same rules as configuration: added in minor releases,
-removed or changed only in a major release. A renamed option keeps its old name as an alias.</li>
-<li>A minor release never adds a required argument to an existing command, never changes a default, the
-position of an argument, or whether an option takes a value, and never stops accepting a value.</li>
-<li>The exit codes are <code>0</code> (success), <code>1</code> (failed while running), <code>2</code> (invalid configuration or wrong
-command line), plus <code>3</code> for <code>upgrade</code> (done except for some tenant databases) and <code>64</code> for <code>task</code>
-(wrong task or argument). An exit code keeps its meaning.</li>
-<li>Hidden commands and options, the <code>--help</code> text and any text printed for people may change.</li>
-<li><code>cargo xtask api-diff</code> compares <code>docs/cli.json</code> with the last release, as it does for the HTTP API
-(in <code>0.x</code> it only reports breaks).</li>
+<li>Same rules as configuration: added in minor releases, removed or changed only in a major. A renamed option keeps its
+old name as an alias.</li>
+<li>A minor release never adds a required argument, changes a default, an argument’s position or whether an option takes
+a value, or stops accepting a value.</li>
+<li>Exit codes keep their meaning: <code>0</code> success, <code>1</code> failed while running, <code>2</code> invalid configuration or command line,
+<code>3</code> for <code>upgrade</code> (done except some tenant databases), <code>64</code> for <code>task</code> (wrong task or argument).</li>
+<li>Hidden commands and options, <code>--help</code> and other text for people may change.</li>
+<li><code>cargo xtask api-diff</code> compares <code>docs/cli.json</code> with the last release.</li>
 </ul>
 <h3 id="backup-and-export-files"><a class="header" href="#backup-and-export-files">Backup and export files</a></h3>
-<p>Files that Autoxide writes for you to keep: the backup directory of <code>autoxide backup</code> (and the
-scheduled backup job) and the data export of a tenant (<code>exports/&lt;id&gt;.jsonl</code>, downloaded through
-<code>/api/v1/tenant/exports</code>).</p>
+<p>The backup directory of <code>autoxide backup</code> (and the scheduled backup job), and a tenant’s data export
+(<code>exports/&lt;id&gt;.jsonl</code>, via <code>/api/v1/tenant/exports</code>).</p>
 <ul>
-<li><strong>Every file says its format version.</strong> A backup has <code>"format": N</code> in <code>backup.json</code>; an export
-starts with the header line <code>{"format": "autoxide-tenant-export", "version": N, "tenant_id": …, "created_at": …}</code>.</li>
-<li><strong>A newer release reads every older file.</strong> Any 1.x restores a backup made by any earlier 1.y
-(the restore brings its data forward with the migrations, as an upgrade does). A release that meets a
-backup with a format number newer than it knows stops before touching the target database and names
-the release that wrote it.</li>
-<li>The format number goes up only when an existing reader could not read the file any more. Adding a
-field to <code>backup.json</code> or to the export header does not change it; readers ignore fields they do not
-know.</li>
-<li>The <strong>layout</strong> is the contract: <code>backup.json</code>, <code>database.sqlite</code> and <code>files/</code> in a backup; the header
-and one <code>{"table": …, "row": {…}}</code> line per row in an export (ids as UUID text, moments as RFC 3339,
-days as <code>YYYY-MM-DD</code>, bytes as base64). The <strong>tables and columns</strong> inside are not: they follow the
-rules of <a href="#database-and-migrations">Database and migrations</a>.</li>
-<li>The tests keep this promise: a small sample backup and a sample export of every format are kept in
-the repository (<code>crates/app/fixtures/</code>, <code>crates/kernel/fixtures/</code>), never edited once released, and
-every release must read them.</li>
-<li>A backup can be restored only with the release it was made from or a newer one; going back to an
-older release goes through <code>autoxide rollback</code>, not through an old backup.</li>
+<li><strong>Every file states its format version:</strong> <code>"format": N</code> in <code>backup.json</code>; an export starts with
+<code>{"format": "autoxide-tenant-export", "version": N, "tenant_id": …, "created_at": …}</code>.</li>
+<li><strong>A newer release reads every older file.</strong> Any 1.x restores a backup of any earlier 1.y (migrations bring the data
+forward). A release that meets a newer format number stops before touching the target database and names the
+release that wrote it.</li>
+<li>The format number goes up only when an existing reader could no longer read the file. New fields in <code>backup.json</code>
+or the export header do not change it; readers ignore unknown fields.</li>
+<li>The <strong>layout</strong> is the contract: <code>backup.json</code>, <code>database.sqlite</code> and <code>files/</code> in a backup; the header and one
+<code>{"table": …, "row": {…}}</code> line per row in an export (ids as UUID text, moments RFC 3339, days <code>YYYY-MM-DD</code>, bytes
+base64). Tables and columns inside follow <a href="#database-and-migrations">Database and migrations</a>.</li>
+<li>Sample backups and exports of every format (<code>crates/app/fixtures/</code>, <code>crates/kernel/fixtures/</code>) are never edited once
+released, and every release must read them.</li>
+<li>A backup restores only on its own release or newer; going back to an older release uses <code>autoxide rollback</code>, not an
+old backup.</li>
 </ul>
 <h3 id="rust-api-for-modules"><a class="header" href="#rust-api-for-modules">Rust API for modules</a></h3>
-<p>For people who write modules in their own repository (<a href="guides/writing-a-module.html">guide</a>), the
-contract is a <strong>small</strong> part of the public Rust API: what a module needs to declare itself, serve
-endpoints, store data and react to events. It is the API that <code>examples/external-module</code> uses, and no
-more:</p>
+<p>For modules in their own repository (<a href="MODULE_GUIDE.html#a-module-in-its-own-repository">guide</a>) the contract is a <strong>small</strong> part of the
+public Rust API — what a module needs to declare itself, serve endpoints, store data and react to events; exactly
+what <code>examples/external-module</code> uses:</p>
 <div class="table-wrapper">
 <table>
 <thead>
@@ -438,77 +402,73 @@ more:</p>
 </tbody>
 </table>
 </div>
-<p>Everything else public in <code>autoxide-kernel</code> and <code>autoxide-testkit</code> is <strong>unstable</strong>, and the Rust <code>api</code>
-of every module crate (core and official included) is not a contract: use a module through its REST API,
-MCP tools and events. Unstable items are moving under <code>autoxide_kernel::unstable::…</code> (see
-<a href="#contract-tiers-of-the-rust-api">Contract tiers</a>); the table above is the promise, whatever path an item has
-today. The list is kept in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.1/xtask/stable-surface.txt"><code>xtask/stable-surface.txt</code></a> and enforced by
-<code>cargo xtask stable-signatures</code>: a new <code>pub</code> item outside it fails the gate, and signatures are checked only for listed
-items; <code>cargo-semver-checks</code> compares <code>autoxide-kernel</code>, <code>autoxide-testkit</code> and <code>autoxide</code>.</p>
-<p>Rules, as in <a href="https://doc.rust-lang.org/cargo/reference/semver.html">Cargo’s SemVer guide</a>:</p>
+<p>The table is the promise, whatever path an item has today. Everything else public in <code>autoxide-kernel</code> and
+<code>autoxide-testkit</code> is <strong>unstable</strong> (see <a href="#contract-tiers-of-the-rust-api">Contract tiers</a>); the Rust <code>api</code> of every
+module crate (core and official included) is not a contract — use a module through its REST API, MCP tools and events.
+The list is <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.2/xtask/stable-surface.txt"><code>xtask/stable-surface.txt</code></a>, enforced by <code>cargo xtask stable-signatures</code>: a
+new <code>pub</code> item outside it fails the gate; signatures are checked for listed items.</p>
+<p>Rules (<a href="https://doc.rust-lang.org/cargo/reference/semver.html">Cargo’s SemVer guide</a>):</p>
 <ul>
-<li>A breaking change (removing or renaming a public item, changing a function signature, adding a
-required trait method without a default, …) happens only in a <strong>major</strong> release.</li>
-<li>Before it is removed, an item is marked <code>#[deprecated]</code> with a note naming the replacement, for at
-least one minor release.</li>
-<li>New features for modules arrive as new builder functions of <code>Manifest</code> or new registration functions
-of <code>StartContext</code> (see <a href="MODULE_GUIDE.html#declaring-a-module">Declaring a module</a>), so existing modules
-compile unchanged.</li>
-<li><code>cargo-semver-checks</code> compares <code>autoxide-kernel</code>, <code>autoxide-testkit</code> and <code>autoxide</code> with the previous release
-on every pull request that touches them and on every release pull request; a break in the listed paths
-fails the check (in <code>0.x</code> it only reports; an item outside the list is outside the promise).</li>
-<li>A new major version of a third-party library does <strong>not</strong> force a major release of Autoxide, and
-does not force modules to change their code. Modules reach the database, HTTP, OpenAPI, input
-checks, migrations and time through the kernel’s own layers (<code>autoxide_kernel::db</code>, <code>http</code>,
-<code>migration</code>, <code>time</code>…), and the stable public API of the kernel and the test kit carries no type of
-the libraries under those layers (<code>sea-orm</code>, <code>sea-query</code>, <code>sqlx</code>, <code>axum</code>, <code>http</code>, <code>tower</code>, <code>utoipa</code>,
-<code>validator</code>, <code>jiff</code>, <code>async-trait</code>). When one of them moves to a new major version, only the kernel
-changes. Only the small set of <em>vocabulary</em> libraries (<code>serde</code>, <code>serde_json</code>, <code>uuid</code>, <code>tokio</code>,
-<code>tracing</code>, <code>futures-core</code>, <code>bytes</code>) may appear in the contract; a new major version of one of those
-(rare: <code>serde</code> 2) is the only library change that is a breaking change. The table is in
+<li>Breaking changes (removing or renaming a public item, changing a signature, adding a required trait method without a
+default, …) only in a <strong>major</strong> release.</li>
+<li>Before removal an item is <code>#[deprecated]</code>, naming the replacement, for at least one minor release.</li>
+<li>New module features arrive as new <code>Manifest</code> builder functions or <code>StartContext</code> registration functions
+(<a href="MODULE_GUIDE.html#declaring-a-module">Declaring a module</a>), so existing modules compile unchanged.</li>
+<li><code>cargo-semver-checks</code> compares <code>autoxide-kernel</code>, <code>autoxide-testkit</code> and <code>autoxide</code> with the previous release on every
+pull request touching them and every release pull request; a break in the listed paths fails it (an item outside the
+list is outside the promise). It runs with default features, so the unstable tier is outside its report.</li>
+<li>A new major version of a third-party library does <strong>not</strong> force a major Autoxide release or module changes. Modules
+reach the database, HTTP, OpenAPI, input checks, migrations and time through kernel layers (<code>autoxide_kernel::db</code>,
+<code>http</code>, <code>migration</code>, <code>time</code>…); the stable API carries no type of the wrapped libraries (<code>sea-orm</code>, <code>sea-query</code>,
+<code>sqlx</code>, <code>axum</code>, <code>http</code>, <code>tower</code>, <code>utoipa</code>, <code>validator</code>, <code>jiff</code>, <code>async-trait</code>), so only the kernel changes. Only the
+<em>vocabulary</em> libraries (<code>serde</code>, <code>serde_json</code>, <code>uuid</code>, <code>tokio</code>, <code>tracing</code>, <code>futures-core</code>, <code>bytes</code>) may appear; a new
+major of one of those (rare: <code>serde</code> 2) is the only library change that breaks. Table:
 <a href="MODULE_GUIDE.html#stability-of-the-module-contract"><code>docs/MODULE_GUIDE.md</code></a>.</li>
-<li><code>cargo xtask check</code> (and <code>cargo autoxide check</code> for a module in its own repository) stops a module from
-depending directly on a library the kernel wraps, except the modules still listed as waiting to move
-(<code>xtask/library-baseline.txt</code>, which only shrinks).</li>
-<li>The minimum supported Rust version follows recent stable Rust (<code>rust-toolchain.toml</code>). Raising it
-happens only in a minor release, never in a patch release, and is listed in the changelog.</li>
+<li><code>cargo xtask check</code> (and <code>cargo autoxide check</code> for an external module) stops a module from depending directly on a
+wrapped library, except modules listed in <code>xtask/library-baseline.txt</code> (only shrinks).</li>
+<li>MSRV raises: see <a href="#minimum-supported-rust-version-msrv">MSRV</a>.</li>
 </ul>
 <h4 id="contract-tiers-of-the-rust-api"><a class="header" href="#contract-tiers-of-the-rust-api">Contract tiers of the Rust API</a></h4>
-<p>The public Rust API has three tiers. Only the first is covered by the rules above.</p>
+<p>Only the first tier is covered by the rules above.</p>
 <div class="table-wrapper">
 <table>
 <thead>
 <tr><th>Tier</th><th>Where</th><th>Promise</th></tr>
 </thead>
 <tbody>
-<tr><td><strong>Stable</strong></td><td>The items listed in <a href="#rust-api-for-modules">Rust API for modules</a></td><td>Semantic Versioning from <code>1.x</code>: breaks only in a major release, <code>#[deprecated]</code> for at least one minor release first</td></tr>
-<tr><td><strong>Unstable</strong></td><td><code>autoxide_kernel::unstable::&lt;module&gt;</code>, behind the kernel Cargo feature <code>unstable</code> (off by default): every other public item of the kernel and the test kit</td><td>May change in any minor release; every change is in the changelog. A module that uses it turns the feature on, so it is plain what it relies on</td></tr>
-<tr><td><strong>Internal</strong></td><td>The <code>autoxide-host</code> crate: what only the <code>autoxide</code> binary uses (logging setup, the Prometheus exporter and <code>/metrics</code>, trace export, and <code>autoxide_host::{backup, config, module, transfer, migration, tenancy, http}</code>: backup and restore, the binary’s log / trace configuration and generated <code>.env.example</code>, choosing the modules of a process, copying data between databases, the migration lock and rollback, managing placements and their migrations and upgrades, serving the HTTP app). The last seven are code the kernel itself also runs, kept in the kernel behind the Cargo feature <code>host</code> (<code>autoxide_kernel::host::…</code>) that only <code>autoxide-host</code> turns on (and the test kit, through the feature <code>testing</code>, for its own use)</td><td>None: modules may not depend on it or name <code>autoxide_kernel::host</code> (<code>cargo autoxide check</code>, rule <code>host-tier</code>)</td></tr>
+<tr><td><strong>Stable</strong></td><td>The items in <a href="#rust-api-for-modules">Rust API for modules</a></td><td>Breaks only in a major release, <code>#[deprecated]</code> for at least one minor release first</td></tr>
+<tr><td><strong>Unstable</strong></td><td><code>autoxide_kernel::unstable::&lt;module&gt;</code>, behind the kernel Cargo feature <code>unstable</code> (off by default): every other public item of the kernel and test kit</td><td>May change in any minor release; every change in the changelog. A module using it turns the feature on, so its reliance is visible</td></tr>
+<tr><td><strong>Internal</strong></td><td><code>autoxide-host</code>: what only the binary uses (logging setup, Prometheus exporter and <code>/metrics</code>, trace export, and <code>autoxide_host::{backup, config, module, transfer, migration, tenancy, http}</code>: backup and restore, the binary’s log / trace configuration and generated <code>.env.example</code>, choosing a process’s modules, copying data between databases, the migration lock and rollback, placements and their migrations and upgrades, serving the HTTP app). The last seven are kernel code behind the Cargo feature <code>host</code> (<code>autoxide_kernel::host::…</code>), turned on only by <code>autoxide-host</code> (and the test kit via <code>testing</code>, for its own use)</td><td>None: modules may not depend on it or name <code>autoxide_kernel::host</code> (<code>cargo autoxide check</code>, rule <code>host-tier</code>)</td></tr>
 </tbody>
 </table>
 </div>
-<p>The unstable tier holds the contracts of provider connectors (<code>sms</code>, <code>push</code>), features whose shape is still
-settling (<code>sync</code>, the operations helpers <code>find</code>, <code>work</code>, <code>connections</code>, <code>approvals</code>)
-everything of multi-tenancy outside the stable list (<code>unstable::tenancy</code>: tenant administration and statuses, <code>DEFAULT_TENANT</code>, placements, <code>DatabaseRegistry</code>, splitting and merging (<code>Relocation</code>), organization-tree settings, <code>SiteLinks</code>, sandboxes, moves, domains, sites, link tokens), of the module contract (<code>unstable::module</code>: the registry <code>Modules</code>, client-configuration sections, <code>navigation</code>), of configuration (<code>unstable::config</code>: the kernel’s own <code>Config</code>, <code>ConfigSource</code>, the configuration errors and value types such as <code>IpRange</code>),
-and <code>TenantDirectory</code> (the door to other tenants, see <a href="#tenant-isolation-in-the-rust-api">Tenant isolation</a>), and the shared services whose shape is not settled: <code>accounts</code>, <code>mail</code>, <code>storage</code>, <code>provider</code>,
-<code>resource</code>, <code>entitlement</code>, <code>search</code>, <code>antispam</code>, <code>throttle</code>, <code>tokens</code>, <code>net</code>, <code>ip_hash</code>, <code>idempotency</code>, <code>upload</code>,
-<code>task</code>, <code>doctor</code> and the value helpers <code>template</code>, <code>email</code>,
-<code>phone</code>, <code>public_url</code> (each whole path moved, for example <code>autoxide_kernel::unstable::search</code>). Of <code>http</code>, <code>access</code> and <code>mcp</code> only the
-parts above are stable: <code>unstable::http</code> holds assembling the app (<code>build</code>, <code>Extras</code>, <code>AppRouter</code>, <code>lint</code>), cache and
-download headers, uploads, raw bodies and webhooks; <code>unstable::access</code> the permission catalog, the
-<code>Authenticator</code> a sign-in module publishes, OAuth access, step-up and sharing; <code>unstable::mcp</code>
-background tools and tool deprecations. Serving the app (<code>serve</code>, the health routes) is internal
-(<code>autoxide_host::http</code>). The data paths keep their stable part in
-place and moved the rest: hand-written SQL (<code>unstable::db::SqlQueries</code> gives every handle <code>sql(…)</code>; <code>Sql</code>,
-<code>FromRow</code>, <code>QUERY_TIMEOUT</code>), running migrations (<code>unstable::migration::Migrator</code> and its errors), the event catalog,
-dispatcher and stream hub (<code>unstable::event</code>), and the job worker, <code>JobRecord</code>, <code>runs</code> and <code>backlog</code>
-(<code>unstable::job</code>); the test-only handles are <code>autoxide_testkit::{all_tenants, control_plane}</code>. The
-stable list itself is <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.1/xtask/stable-surface.txt"><code>xtask/stable-surface.txt</code></a>; every other public item outside it
-is moving to the unstable tier too (what is left is in <code>xtask/stable-surface-baseline.txt</code>, which only shrinks). Moving an item to
-the stable tier is a recorded decision. In a <a href="MODULE_GUIDE.html#declaring-a-module"><code>Manifest</code></a>
-the experimental concepts are declared through <code>Manifest::unstable</code>.</p>
-<p>Using the unstable tier: turn the feature on for the kernel (and, for the fakes of experimental contracts such as
-<code>FakeSmsSender</code> or <code>FakeWebPushSender</code>, for the testkit too), then write the <code>unstable::</code> path:</p>
+<p>The unstable tier holds:</p>
+<ul>
+<li>provider connector contracts (<code>sms</code>, <code>push</code>); features still settling (<code>sync</code>, operations helpers <code>find</code>, <code>work</code>,
+<code>connections</code>, <code>approvals</code>);</li>
+<li><code>unstable::tenancy</code>: multi-tenancy outside the stable list (tenant administration and statuses, <code>DEFAULT_TENANT</code>,
+placements, <code>DatabaseRegistry</code>, splitting and merging (<code>Relocation</code>), organization-tree settings, <code>SiteLinks</code>,
+sandboxes, moves, domains, sites, link tokens) and <code>TenantDirectory</code>
+(<a href="#tenant-isolation-in-the-rust-api">Tenant isolation</a>);</li>
+<li><code>unstable::module</code> (registry <code>Modules</code>, client-configuration sections, <code>navigation</code>); <code>unstable::config</code> (the
+kernel’s <code>Config</code>, <code>ConfigSource</code>, configuration errors and value types such as <code>IpRange</code>);</li>
+<li>shared services not yet settled, each whole path moved (e.g. <code>autoxide_kernel::unstable::search</code>): <code>accounts</code>,
+<code>mail</code>, <code>storage</code>, <code>provider</code>, <code>resource</code>, <code>entitlement</code>, <code>search</code>, <code>antispam</code>, <code>throttle</code>, <code>tokens</code>, <code>net</code>,
+<code>ip_hash</code>, <code>idempotency</code>, <code>upload</code>, <code>task</code>, <code>doctor</code>, and value helpers <code>template</code>, <code>email</code>, <code>phone</code>, <code>public_url</code>;</li>
+<li>the non-stable parts of <code>http</code>, <code>access</code>, <code>mcp</code>: <code>unstable::http</code> (assembling the app: <code>build</code>, <code>Extras</code>,
+<code>AppRouter</code>, <code>lint</code>; cache and download headers, uploads, raw bodies, webhooks), <code>unstable::access</code> (permission
+catalog, the <code>Authenticator</code> a sign-in module publishes, OAuth access, step-up, sharing), <code>unstable::mcp</code>
+(background tools, tool deprecations). Serving the app (<code>serve</code>, health routes) is internal (<code>autoxide_host::http</code>);</li>
+<li>the non-stable parts of the data paths: hand-written SQL (<code>unstable::db::SqlQueries</code> gives every handle <code>sql(…)</code>;
+<code>Sql</code>, <code>FromRow</code>, <code>QUERY_TIMEOUT</code>), running migrations (<code>unstable::migration::Migrator</code> and its errors), event
+catalog, dispatcher and stream hub (<code>unstable::event</code>), job worker, <code>JobRecord</code>, <code>runs</code>, <code>backlog</code> (<code>unstable::job</code>).
+Test-only handles: <code>autoxide_testkit::{all_tenants, control_plane}</code>.</li>
+</ul>
+<p>Other public items outside <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.2/xtask/stable-surface.txt"><code>xtask/stable-surface.txt</code></a> are moving to the unstable tier
+(remaining: <code>xtask/stable-surface-baseline.txt</code>, only shrinks). Promoting an item to stable is a recorded decision. A
+<a href="MODULE_GUIDE.html#declaring-a-module"><code>Manifest</code></a> declares experimental concepts through <code>Manifest::unstable</code>.</p>
+<p>Using it: turn the feature on for the kernel (and for the testkit, for fakes of experimental contracts such as
+<code>FakeSmsSender</code>, <code>FakeWebPushSender</code>), then write the <code>unstable::</code> path:</p>
 <pre><code class="language-toml">[dependencies]
 autoxide-kernel = { version = "…", features = ["unstable"] }
 
@@ -520,94 +480,77 @@ autoxide-testkit = { version = "…", features = ["unstable"] }
 </span>use autoxide_kernel::unstable::sms::SmsSender;
 use autoxide_kernel::unstable::tenancy::TenantDomains;
 <span class="boring">}</span></code></pre>
-<p>Without the feature these paths do not exist, and the stable items that take or return experimental types
-(<code>Manifest::unstable</code>, the <code>StartContext</code> getters of experimental registries…) are not compiled either. Since
-0.22, <code>cargo semver-checks</code> runs with the default features, so the unstable tier is outside its report; <code>cargo xtask stable-signatures</code> checks that no stable item exposes an experimental type or a type of a library the kernel
-wraps (<code>crates/cli/wrapped-libraries.txt</code>) in the listed paths. The helpers of the benchmark data commands moved from
-<code>autoxide_kernel::bench_seed</code> to <code>autoxide_testkit::bench_seed</code>. The old paths are listed in the changelog under
-<strong>Breaking (Rust)</strong>.</p>
-<p>The tier of a <strong>module</strong> (<code>official</code> / <code>experimental</code>, <a href="MODULES.html"><code>docs/MODULES.md</code></a>) is separate from the tier of
-the kernel API; the Rust <code>api</code> of a module crate is not part of the promise at all.</p>
-<p>Public enums and structs of the stable tier that are expected to grow are <code>#[non_exhaustive]</code> (build structs with
-their constructor, add a <code>_ =&gt;</code> arm when matching enums); adding a variant or a field to them is not a break. Today
-this is done for the module contract (<code>Stability</code>, <code>SelectionError</code>, <code>InactiveModule</code>, <code>DormantModule</code>; <code>Manifest</code>
-has no public fields) and for some operations types; the rest of the stable tier is still to get it, with a check
-in <code>cargo xtask check</code>.</p>
+<p>Without the feature these paths, and stable items that take or return experimental types (<code>Manifest::unstable</code>, the
+<code>StartContext</code> getters of experimental registries…), are not compiled. <code>cargo xtask stable-signatures</code> checks that no
+listed stable item exposes an experimental type or a wrapped-library type (<code>crates/cli/wrapped-libraries.txt</code>).</p>
+<p>A <strong>module’s</strong> tier (<code>official</code> / <code>experimental</code>, <a href="MODULES.html"><code>docs/MODULES.md</code></a>) is separate from the kernel API
+tiers.</p>
+<p>Stable public enums and structs expected to grow are <code>#[non_exhaustive]</code> (build structs with their constructor, add a
+<code>_ =&gt;</code> arm); adding a variant or field to them is not a break. Done today for the module contract (<code>Stability</code>,
+<code>SelectionError</code>, <code>InactiveModule</code>, <code>DormantModule</code>; <code>Manifest</code> has no public fields) and some operations types; the
+rest of the stable tier is still to get it, with a check in <code>cargo xtask check</code>.</p>
 <h4 id="tenant-isolation-in-the-rust-api"><a class="header" href="#tenant-isolation-in-the-rust-api">Tenant isolation in the Rust API</a></h4>
-<p>A module reaches the data of the tenant it is handed through <code>tenant.db()</code>, and the control-plane tables it owns
-through <code>ControlPlane</code>. Anything wider goes through a door with its own name:</p>
+<p>A module reaches its handed tenant’s data through <code>tenant.db()</code> and its own control-plane tables through
+<code>ControlPlane</code>. Anything wider is a named door:</p>
 <ul>
-<li>sweeping every tenant of the control database: <code>ControlPlane::sweep_all_tenants</code>; of the database a job of the
-whole database runs on: <code>JobContext::sweep_all_tenants</code> (refused for a job of one tenant). Both take a <code>CrossTenant</code>
-reason the module declares (see below; for a job, the module of the job kind), each counted in
-<code>kernel_all_tenant_queries{module}</code>;</li>
-<li>a data upgrade rewrites the rows of every tenant by design, like a migration: <code>UpgradeContext::sweep_all_tenants</code>,
-with a <code>CrossTenant</code> reason the upgrade’s module declares (a test loads it with <code>UpgradeContext::declared_by</code>);</li>
+<li>sweeping every tenant of the control database: <code>ControlPlane::sweep_all_tenants</code>; of the database a whole-database
+job runs on: <code>JobContext::sweep_all_tenants</code> (refused for a one-tenant job). Both take a <code>CrossTenant</code> reason the
+module declares (for a job, the job kind’s module), counted in <code>kernel_all_tenant_queries{module}</code>;</li>
+<li>a data upgrade rewrites every tenant’s rows by design, like a migration: <code>UpgradeContext::sweep_all_tenants</code>, with a
+<code>CrossTenant</code> reason of the upgrade’s module (tests load it with <code>UpgradeContext::declared_by</code>);</li>
 <li>opening another tenant, the platform tenant, every tenant, every database or every file store:
 <code>unstable::tenancy::TenantDirectory</code> (<code>open_other_tenant</code>, <code>platform_tenant</code>, <code>every_tenant</code>, <code>every_database</code>,
-<code>shared_file_store</code>, <code>every_file_store</code>), from <code>context.kernel::&lt;TenantDirectory&gt;()</code> or <code>DormantContext::tenants()</code>.
-Each call takes a <code>CrossTenant</code> reason (<code>autoxide_kernel::tenancy::CrossTenant</code>, a key <code>&lt;module&gt;.&lt;reason&gt;</code> and a
-sentence) that the module declares in <code>Manifest::cross_tenant</code>; a reason the module did not declare is refused when
-the call runs, and every use is counted in <code>kernel_cross_tenant_access_total{module, kind}</code>.</li>
+<code>shared_file_store</code>, <code>every_file_store</code>), from <code>context.kernel::&lt;TenantDirectory&gt;()</code> or <code>DormantContext::tenants()</code>.</li>
 </ul>
-<p>Building or changing a <code>TenantContext</code>, building a <code>JobContext</code> (<code>for_tenant</code>, <code>for_database</code>; they accept no
-reason until <code>declared_by(&amp;manifest)</code> loads the job’s own module manifest), and building a <code>TenantDirectory</code> by hand
-(<code>autoxide_testkit::tenant_directory</code>, <code>TestApp::tenant_directory</code>: it accepts only the reasons of the manifest given) is
-open only to the test kit (feature <code>testing</code>). Opening a database (<code>Database::connect</code>), its raw
-connections (<code>read</code>, <code>write</code>, <code>begin_write</code>, <code>begin_snapshot</code>, <code>database::statement</code>) and the database configuration
-(<code>DatabaseConfig::read</code>, <code>DatabaseUrl::expose</code>, <code>ConfigSource::load</code> / <code>get</code>, <code>unstable::config::Config::read</code>) are open
-only to the binary and the test kit (feature <code>host</code>), even when a module turns <code>unstable</code> on. A module that declares a
-<code>Setting</code> under a kernel name (<code>DATABASE_URL</code>) still reads it: that is deliberate, and outside what this promises. <code>cargo autoxide check</code> builds
-each module on its own (<code>cargo check --lib</code>), so a module that uses such an item fails even when a workspace turns the
-feature on for its tests.</p>
-<p>Still open (the work is under way, and these lines go away when it is done): <code>unstable::tenancy::DatabaseRegistry</code>
-and <code>DormantContext::tenancy()</code> still hand out the whole tenant registry, <code>ControlPlane::all_tenants_in</code> and
-<code>JobContext::database</code> still reach a raw database (and <code>unstable::throttle::Throttle::purge</code> still accepts one),
-<code>ControlPlane::all_tenants</code>, <code>JobContext::all_tenants</code> and <code>UpgradeContext::all_tenants</code> still take a free-form reason
-rather than a declared <code>CrossTenant</code> (the <code>sweep_all_tenants</code> of each already do), and
-<code>unstable::tenancy::resolve_link_token</code> still takes the whole registry (<code>TenantDirectory::resolve_link_token</code> takes a
-declared reason). New code
-uses <code>TenantDirectory</code>; the rest is leaving the module-facing API.</p>
-<p><strong>What this does not promise.</strong> These rules keep a module from reaching another tenant’s data by mistake, and make a
-deliberate cross-tenant access visible (a named call, a declared reason, a metric, a list reviewed with every change).
-They are not a sandbox: a module runs inside the server process with the server’s permissions, so a module written to
-do harm can get around them (read the process environment, open its own connection). Run only modules you trust.
-Running untrusted code in isolation is not supported.</p>
+<p>A <code>CrossTenant</code> reason (<code>autoxide_kernel::tenancy::CrossTenant</code>: key <code>&lt;module&gt;.&lt;reason&gt;</code> and a sentence) must be
+declared in <code>Manifest::cross_tenant</code>; an undeclared reason is refused at call time, and every use is counted in
+<code>kernel_cross_tenant_access_total{module, kind}</code>.</p>
+<p>Only the test kit (feature <code>testing</code>) may build or change a <code>TenantContext</code>, build a <code>JobContext</code> (<code>for_tenant</code>,
+<code>for_database</code>; no reason accepted until <code>declared_by(&amp;manifest)</code> loads the job’s module manifest), or build a
+<code>TenantDirectory</code> by hand (<code>autoxide_testkit::tenant_directory</code>, <code>TestApp::tenant_directory</code>: only the given
+manifest’s reasons). Only the binary and the test kit (feature <code>host</code>) may open a database (<code>Database::connect</code>), its
+raw connections (<code>read</code>, <code>write</code>, <code>begin_write</code>, <code>begin_snapshot</code>, <code>database::statement</code>) or the database
+configuration (<code>DatabaseConfig::read</code>, <code>DatabaseUrl::expose</code>, <code>ConfigSource::load</code> / <code>get</code>,
+<code>unstable::config::Config::read</code>), even with <code>unstable</code> on. A module declaring a <code>Setting</code> under a kernel name
+(<code>DATABASE_URL</code>) still reads it: deliberate, and outside this promise. <code>cargo autoxide check</code> builds each module alone
+(<code>cargo check --lib</code>), so using such an item fails even if a workspace turns the feature on for tests.</p>
+<p><strong>Still open</strong> (removed from this list when done): <code>unstable::tenancy::DatabaseRegistry</code> and
+<code>DormantContext::tenancy()</code> hand out the whole tenant registry; <code>ControlPlane::all_tenants_in</code> and
+<code>JobContext::database</code> reach a raw database (<code>unstable::throttle::Throttle::purge</code> accepts one);
+<code>ControlPlane::all_tenants</code> and <code>JobContext::all_tenants</code> take a free-form reason, not a
+declared <code>CrossTenant</code> (their <code>sweep_all_tenants</code> already do); <code>unstable::tenancy::resolve_link_token</code> takes the whole
+registry (<code>TenantDirectory::resolve_link_token</code> takes a declared reason). New code uses <code>TenantDirectory</code>; the rest is
+leaving the module-facing API.</p>
+<p><strong>Not a sandbox.</strong> These rules stop accidental cross-tenant access and make deliberate access visible (named call,
+declared reason, metric, list reviewed with every change). A module runs in the server process with its permissions,
+so a malicious module can bypass them (read the environment, open its own connection). Run only modules you trust;
+running untrusted code in isolation is not supported.</p>
 <h3 id="typescript-and-python-sdks"><a class="header" href="#typescript-and-python-sdks">TypeScript and Python SDKs</a></h3>
-<p>The SDKs (<code>sdk/typescript</code>, <code>sdk/python</code>) are generated from <code>docs/openapi.json</code> and carry the same
-version. They follow the REST rules: a minor release adds methods and optional fields; a method or type
-disappears only in a major release. Deprecated endpoints stay in the SDKs until their sunset date. In the
-Python SDK, the names of the types made for nested objects (e.g. <code>ClientConfigResponseAuth</code>) are not stable: use the
-types named in <code>docs/openapi.json</code>, or none.</p>
+<p><code>sdk/typescript</code> and <code>sdk/python</code> are generated from <code>docs/openapi.json</code>, carry the same version and follow the REST
+rules: minor releases add methods and optional fields; a method or type disappears only in a major release.
+Deprecated endpoints stay until their sunset date. Python names of types generated for nested objects (e.g.
+<code>ClientConfigResponseAuth</code>) are not stable: use types named in <code>docs/openapi.json</code>, or none.</p>
 <h2 id="what-is-not-covered"><a class="header" href="#what-is-not-covered">What is not covered</a></h2>
-<p>These may change in any release, including patch releases where it fixes a bug:</p>
+<p>May change in any release, including a patch release that fixes a bug:</p>
 <ul>
-<li><strong>Experimental modules</strong> (tier <code>experimental</code> in <a href="MODULES.html"><code>docs/MODULES.md</code></a>, off by default):
-their endpoints, tools, events, settings and Rust API may change between minor releases, breaking
-changes included. Every change is in the changelog, and moving their data to a new release is
-described in the upgrade notes when it needs a manual step.</li>
-<li>Anything marked <strong>experimental</strong> elsewhere: OpenAPI operations with <code>"x-stability": "experimental"</code>, MCP tools with <code>"stability": "experimental"</code>, and features whose documentation
-says “experimental”.</li>
-<li>The unstable and internal tiers of the Rust API (see <a href="#contract-tiers-of-the-rust-api">Contract tiers of the Rust
-API</a>).</li>
-<li><strong>Advanced settings</strong>: every variable of <code>.env.example</code> that is not in the <a href="#configuration">stable list</a>.</li>
-<li><strong>GraphQL</strong> (<code>/api/v1/graphql</code>): it projects the REST operations, but its field names and limits may
-change in a minor release. Programs that need the promise use REST.</li>
-<li>The Rust <code>api</code> of every module crate, core and official modules included.</li>
-<li>Rust items that are not public: <code>pub(crate)</code> and private items, <code>#[doc(hidden)]</code> items, and
-everything in a module crate outside <code>api</code> and <code>module(…)</code>. The sample module <code>notes</code> and the
-<code>xtask</code> crate are not part of the contract at all.</li>
-<li>Log lines: their format, messages and fields. Metric names and labels follow the changelog but
-are not frozen.</li>
-<li>Human-readable text: error <code>message</code>s, translations, descriptions in OpenAPI and MCP, CLI output
-without <code>--json</code>, the <code>--help</code> text.</li>
-<li>Database tables, columns and indexes (see above), the order of items where the API does not
-promise one, and performance figures.</li>
+<li><strong>Experimental modules</strong> (off by default): endpoints, tools, events, settings and Rust API may break between minor
+releases; every change in the changelog, manual data steps in the upgrade notes.</li>
+<li>Anything else marked experimental: operations with <code>"x-stability": "experimental"</code>, MCP tools with
+<code>"stability": "experimental"</code>, features documented as experimental.</li>
+<li>The unstable and internal Rust tiers, and the Rust <code>api</code> of every module crate.</li>
+<li><strong>Advanced settings</strong> (not in the <a href="#configuration">stable list</a>).</li>
+<li><strong>GraphQL</strong> (<code>/api/v1/graphql</code>): projects REST, but field names and limits may change in a minor release; use REST
+for the promise.</li>
+<li>Non-public Rust items: <code>pub(crate)</code>, private and <code>#[doc(hidden)]</code> items, everything in a module crate outside <code>api</code>
+and <code>module(…)</code>. The sample module <code>notes</code> and the <code>xtask</code> crate are not part of the contract at all.</li>
+<li>Log lines (format, messages, fields). Metric names and labels follow the changelog but are not frozen.</li>
+<li>Text for people: error <code>message</code>s, translations, OpenAPI and MCP descriptions, CLI output without <code>--json</code>, <code>--help</code>.</li>
+<li>Database tables, columns and indexes, item order where the API promises none, performance figures.</li>
 </ul>
 <h2 id="supported-platforms"><a class="header" href="#supported-platforms">Supported platforms</a></h2>
-<p>What the project builds, tests and fixes bugs for. Outside this list Autoxide may work, but the CI does not test it
-and a problem that only shows there may not be fixed. <code>autoxide doctor</code> reports the database version it finds
-(check <code>database_version</code>) and warns when it is outside the list; the server still starts.</p>
+<p>What the project builds, tests and fixes bugs for. Outside it Autoxide may work but is untested and may not get fixes.
+<code>autoxide doctor</code> reports the database version (<code>database_version</code>) and warns outside the list; the server still
+starts.</p>
 <h3 id="databases"><a class="header" href="#databases">Databases</a></h3>
 <div class="table-wrapper">
 <table>
@@ -615,21 +558,20 @@ and a problem that only shows there may not be fixed. <code>autoxide doctor</cod
 <tr><th>Database</th><th>Supported</th><th>Tested by the CI</th></tr>
 </thead>
 <tbody>
-<tr><td>PostgreSQL</td><td>16, 17, 18, 19 — the majors the PostgreSQL project still maintains, from 16 up; <strong>19 recommended</strong></td><td>16 on every pull request; 16, 18 and 19 on every push to <code>main</code> (so before every release) and every night</td></tr>
+<tr><td>PostgreSQL</td><td>16, 17, 18, 19 — maintained upstream majors from 16; <strong>19 recommended</strong></td><td>16 on every pull request; 16, 18 and 19 on every push to <code>main</code> (so before every release) and nightly</td></tr>
 <tr><td>SQLite</td><td>3.45 or newer</td><td>the SQLite bundled in the binary (3.54)</td></tr>
 </tbody>
 </table>
 </div>
 <ul>
-<li><strong>PostgreSQL policy.</strong> A new PostgreSQL major is added in a minor release once the full gate passes on it, and the
-CI tests every supported major (today 16, 18 and 19; 19 is the recommended one for new installations). A major is dropped only after the
-<a href="https://www.postgresql.org/support/versioning/">PostgreSQL project</a> stops maintaining it (PostgreSQL 16: November
-2028), announced in the changelog one minor release ahead; <code>doctor</code> warns from that date. Upgrading PostgreSQL itself
+<li><strong>PostgreSQL.</strong> A new major is added in a minor release once the full gate passes on it. A major is dropped only after
+the <a href="https://www.postgresql.org/support/versioning/">PostgreSQL project</a> stops maintaining it (16: November 2028),
+announced in the changelog one minor release ahead; <code>doctor</code> warns from that date. Upgrading PostgreSQL itself
 (<code>pg_upgrade</code>, dump and restore) needs nothing from Autoxide.</li>
-<li><strong>SQLite.</strong> The official binaries and the image bundle SQLite, so the version does not depend on the operating
-system. Only a build that you link to the system SQLite can be older; such a build is not tested.</li>
-<li>Managed PostgreSQL services (and PostgreSQL-compatible proxies such as PgBouncer in session mode) work when they speak
-the PostgreSQL protocol of a supported major; products that only resemble PostgreSQL are not supported.</li>
+<li><strong>SQLite.</strong> Official binaries and the image bundle it; only a build linked to the system SQLite can be older, and
+such a build is not tested.</li>
+<li>Managed PostgreSQL and compatible proxies (e.g. PgBouncer in session mode) work when they speak the protocol of a
+supported major; products that only resemble PostgreSQL are not supported.</li>
 </ul>
 <h3 id="operating-systems-and-cpu-architectures"><a class="header" href="#operating-systems-and-cpu-architectures">Operating systems and CPU architectures</a></h3>
 <div class="table-wrapper">
@@ -642,84 +584,73 @@ the PostgreSQL protocol of a supported major; products that only resemble Postgr
 <tr><td>Linux binary</td><td><code>x86_64</code> and <code>aarch64</code> (<code>*-unknown-linux-gnu</code>), glibc 2.41 or newer (Debian 13, Ubuntu 25.04 and later)</td></tr>
 <tr><td>macOS binary</td><td>Apple silicon (<code>aarch64-apple-darwin</code>) and Intel (<code>x86_64-apple-darwin</code>), macOS 11 or newer</td></tr>
 <tr><td>Windows binary</td><td><code>x86_64-pc-windows-msvc</code>, Windows 10 / Server 2016 or newer; not signed</td></tr>
-<tr><td>Build from source</td><td>any target that the <a href="#minimum-supported-rust-version-msrv">MSRV</a> supports at Rust tier 1 or 2 with <code>std</code></td></tr>
+<tr><td>Build from source</td><td>any target the <a href="#minimum-supported-rust-version-msrv">MSRV</a> supports at Rust tier 1 or 2 with <code>std</code></td></tr>
 </tbody>
 </table>
 </div>
 <ul>
-<li>Production servers: the image, or the Linux binary. The macOS and Windows binaries are for development and trying
-Autoxide; the release CI builds them, but the test suite runs on Linux.</li>
-<li>On an older Linux (glibc below 2.41) use the image, or build from source on that system.</li>
-<li>A platform is removed only in a minor release announced in the changelog one minor release ahead.</li>
+<li>Production: the image or the Linux binary. macOS and Windows binaries are for development and trying it out; release
+CI builds them, tests run on Linux only.</li>
+<li>Older Linux (glibc below 2.41): use the image, or build from source there.</li>
+<li>A platform is removed only in a minor release, announced in the changelog one minor release ahead.</li>
 </ul>
 <h2 id="building-from-source"><a class="header" href="#building-from-source">Building from source</a></h2>
 <h3 id="minimum-supported-rust-version-msrv"><a class="header" href="#minimum-supported-rust-version-msrv">Minimum supported Rust version (MSRV)</a></h3>
-<p>The MSRV is the <code>rust-version</code> of the workspace <code>Cargo.toml</code> (today the release before the pinned toolchain in
-<code>rust-toolchain.toml</code>). Policy:</p>
+<p>The <code>rust-version</code> of the workspace <code>Cargo.toml</code> (today the release before the toolchain pinned in
+<code>rust-toolchain.toml</code>).</p>
 <ul>
-<li>The repository builds and its library crates compile with the MSRV; CI has a job that builds the workspace with
-exactly that version, so a newer language feature cannot slip in unnoticed.</li>
-<li>The pinned toolchain (<code>rust-toolchain.toml</code>, used by developers, CI and the Docker image) is newer than the MSRV and
-moves forward with stable Rust; the MSRV is raised only when a dependency or a feature needs it, never in a patch
-release, and the raise is listed in the changelog.</li>
-<li>Modules in other repositories need at least the MSRV. The external-module example uses the same <code>rust-version</code>
-(checked by <code>cargo xtask check</code>).</li>
+<li>The repository builds and its library crates compile with the MSRV; a CI job builds the workspace with exactly that
+version.</li>
+<li>The pinned toolchain (developers, CI, Docker image) is newer and follows stable Rust. The MSRV is raised only when a
+dependency or feature needs it, only in a minor release (never a patch), and listed in the changelog.</li>
+<li>External modules need at least the MSRV; <code>examples/external-module</code> uses the same <code>rust-version</code> (checked by
+<code>cargo xtask check</code>).</li>
 </ul>
 <h3 id="cargo-features"><a class="header" href="#cargo-features">Cargo features</a></h3>
-<p>The default build has every feature a production server needs. These optional features exist:</p>
+<p>The default build has everything a production server needs. Optional features, none in releases and none part of the
+promise (never enable them in an application):</p>
 <div class="table-wrapper">
 <table>
 <thead>
-<tr><th>Crate</th><th>Feature</th><th>What it does</th><th>In releases</th><th>Contract</th></tr>
+<tr><th>Crate</th><th>Feature</th><th>What it does</th></tr>
 </thead>
 <tbody>
-<tr><td><code>autoxide</code></td><td><code>bench-seed</code></td><td><code>task &lt;module&gt;.bench_seed</code> generates sample data for measurements</td><td>Off</td><td>None</td></tr>
-<tr><td><code>autoxide-kernel</code></td><td><code>permission-audit</code></td><td>Test-only: builds routes without the permission layer for audits</td><td>Off</td><td>None</td></tr>
-<tr><td>module crates</td><td><code>testing</code></td><td>Test helpers a module shares with <code>autoxide-testkit</code></td><td>Off</td><td>None</td></tr>
-<tr><td>module crates</td><td><code>bench-seed</code></td><td>Forwarded from the <code>autoxide</code> feature above</td><td>Off</td><td>As above</td></tr>
+<tr><td><code>autoxide</code></td><td><code>bench-seed</code></td><td><code>task &lt;module&gt;.bench_seed</code> generates sample data for measurements</td></tr>
+<tr><td><code>autoxide-kernel</code></td><td><code>permission-audit</code></td><td>Test-only: builds routes without the permission layer for audits</td></tr>
+<tr><td>module crates</td><td><code>testing</code></td><td>Test helpers a module shares with <code>autoxide-testkit</code></td></tr>
+<tr><td>module crates</td><td><code>bench-seed</code></td><td>Forwarded from the <code>autoxide</code> feature above</td></tr>
 </tbody>
 </table>
 </div>
-<p>“None” means not part of the compatibility promise: never enable these in an application. Features are additive; a
-new feature never changes the default build.</p>
+<p>Features are additive; a new feature never changes the default build.</p>
 <h3 id="reproducible-builds"><a class="header" href="#reproducible-builds">Reproducible builds</a></h3>
-<p>The release image is built with the aim that the same source gives the same binary. This is a goal: no automated test builds
-twice and compares yet, so do not rely on byte-for-byte identity. What is in place:</p>
+<p>A goal, not yet tested (nothing builds twice and compares), so do not rely on byte-for-byte identity. In place:</p>
 <ul>
-<li><code>Cargo.lock</code> is committed and every release build uses <code>--locked</code>; the toolchain is pinned (<code>rust-toolchain.toml</code>, the
-Docker <code>RUST_VERSION</code>), and the base images are pinned by digest.</li>
-<li>The Dockerfile builds in a fixed directory and passes <code>--remap-path-prefix</code> so no build path ends up in the binary,
-and <code>SOURCE_DATE_EPOCH</code> (the commit time of the release) is used for every timestamp, including the release archives
-(sorted, with fixed owner and modification time).</li>
-<li>To compare a release with your own build: rebuild from the tag with the same Dockerfile, copy
-<code>/usr/local/bin/autoxide</code> out of your image, unpack the release archive (<code>tar -xzf autoxide-X.Y.Z-&lt;target&gt;.tar.gz</code>) and
-compare <code>sha256sum</code> of the two <code>autoxide</code> files. (<code>SHA256SUMS</code> lists the archives, not the binary inside.) A difference
-is not proof of tampering: a different base image digest or target architecture also changes the binary.
-<a href="VERIFYING.html"><code>docs/VERIFYING.md</code></a> shows how to verify signatures and attestations, which is the supported check.</li>
+<li><code>Cargo.lock</code> committed, release builds <code>--locked</code>; toolchain pinned (<code>rust-toolchain.toml</code>, Docker <code>RUST_VERSION</code>);
+base images pinned by digest.</li>
+<li>Fixed build directory, <code>--remap-path-prefix</code> (no build path in the binary), <code>SOURCE_DATE_EPOCH</code> (release commit time)
+for every timestamp, including release archives (sorted, fixed owner and mtime).</li>
+<li>To compare: rebuild from the tag with the same Dockerfile, copy <code>/usr/local/bin/autoxide</code> out of your image, unpack
+<code>autoxide-X.Y.Z-&lt;target&gt;.tar.gz</code>, compare <code>sha256sum</code> of both binaries (<code>SHA256SUMS</code> lists archives, not the binary).
+A difference is not proof of tampering (base image digest or architecture also change it); the supported check is
+<a href="VERIFYING.html"><code>docs/VERIFYING.md</code></a>.</li>
 </ul>
 <h3 id="software-bill-of-materials-sbom"><a class="header" href="#software-bill-of-materials-sbom">Software bill of materials (SBOM)</a></h3>
-<p>Every release carries two lists of what is inside:</p>
 <ul>
-<li><strong>Rust crates in the binary.</strong> The binary is built with <code>cargo auditable</code>, which embeds the exact dependency list
-in the executable. Tools such as <code>cargo audit bin autoxide</code>, Syft, Trivy or Grype read it, so a vulnerability scanner
-sees the Rust crates even in a stripped binary.</li>
-<li><strong>CycloneDX file.</strong> <code>autoxide.cdx.json</code> (CycloneDX 1.5, generated from <code>Cargo.lock</code> by <code>cargo cyclonedx</code>) is attached to the
-GitHub Release and attested; the image also carries an SPDX SBOM (<code>sbom.spdx.json</code>).</li>
+<li><strong>Embedded:</strong> built with <code>cargo auditable</code>, so <code>cargo audit bin autoxide</code>, Syft, Trivy or Grype see the exact Rust
+crates even in a stripped binary.</li>
+<li><strong>Files:</strong> <code>autoxide.cdx.json</code> (CycloneDX 1.5 from <code>Cargo.lock</code> via <code>cargo cyclonedx</code>), attached to the GitHub
+Release and attested; the image carries an SPDX SBOM (<code>sbom.spdx.json</code>).</li>
 </ul>
 <h2 id="support"><a class="header" href="#support">Support</a></h2>
-<p>From the first stable major version (<code>1.x</code>) on, each major version has long-term support:</p>
 <ul>
-<li>The latest minor release gets every fix; the previous minor release gets security fixes for <strong>3 months</strong> after the next
-minor release; when a new major version comes out, the last minor release of the previous major version gets
-security fixes for <strong>6 months</strong>. Older releases are not patched. The table is in
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.1/.github/SECURITY.md#supported-versions"><code>SECURITY.md</code></a>.</li>
-<li><strong>Backporting.</strong> A fix is made on <code>main</code> first. For a supported older line, a maintainer cherry-picks it onto a
-<code>release/X.Y</code> branch cut from the latest <code>vX.Y.Z</code> tag, ships it as the next patch release (<code>X.Y.Z+1</code>) with only that
-fix, and runs the full gate on both databases first. A patch release never contains new features, new required
-settings or contract changes, so it is safe to install on its own.</li>
-<li>Compatibility between versions of the <strong>database</strong> (which version you can upgrade from, manual steps) is stated in
-the changelog of each release.
-How releases are made is in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.1/docs/RELEASING.md"><code>docs/RELEASING.md</code></a> (in Vietnamese).</li>
+<li>Supported lines and fix periods (from <code>1.x</code>: latest minor every fix; previous minor security fixes for 3 months; last
+minor of the previous major for 6 months): <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.2/.github/SECURITY.md#supported-versions"><code>SECURITY.md</code></a>.</li>
+<li><strong>Backporting.</strong> Fixed on <code>main</code> first. For a supported older line, a maintainer cherry-picks onto <code>release/X.Y</code> cut
+from the latest <code>vX.Y.Z</code> tag, runs the full gate on both databases, and ships <code>X.Y.Z+1</code> with only that fix. A patch
+release never has new features, new required settings or contract changes, so it is safe on its own.</li>
+<li>Database compatibility between versions (upgrade-from version, manual steps) is in each release’s changelog.</li>
+<li>Release process: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.2/docs/RELEASING.md"><code>docs/RELEASING.md</code></a> (Vietnamese).</li>
 </ul>
 
                     </main>
@@ -773,7 +704,7 @@ How releases are made is in <a href="https://github.com/thuongtamduy/autoxide/bl
         <script src="../book-609e4cb8.js"></script>
 
         <!-- Custom JS scripts -->
-        <script src="../version-switcher-8d728334.js"></script>
+        <script src="../version-switcher-aa4af6ac.js"></script>
 
 
 

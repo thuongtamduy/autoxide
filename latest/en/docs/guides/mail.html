@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Mail: delivery, bounces, suppression and test mails - Autoxide documentation v0.0.1</title>
+        <title>Mail: delivery, bounces, suppression and test mails - Autoxide documentation v0.0.2</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-47965880.js";
+            window.path_to_searchindex_js = "../../searchindex-4e7d6989.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-443f97ea.js"></script>
+        <script src="../../toc-3c5f93d5.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.1</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.2</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -178,105 +178,95 @@
                 <div id="mdbook-content" class="content">
                     <main>
                         <h1 id="mail-delivery-bounces-suppression-and-test-mails"><a class="header" href="#mail-delivery-bounces-suppression-and-test-mails">Mail: delivery, bounces, suppression and test mails</a></h1>
-<p>Vietnamese: <a href="mail.vi.html"><code>mail.vi.md</code></a>. Examples use <code>curl</code> with <code>API</code> set to your server (<code>export API=https://api.example.com</code>). They run as tests against every build, so they match the server of this version.</p>
-<p>Every module sends mail through the module <code>mail</code>: the mail is queued, sent in the background and retried on temporary errors. With <code>AUTOXIDE_MAIL_SMTP_URL</code> it goes to that SMTP server (<code>AUTOXIDE_MAIL_FROM</code> is the sender); without it, mail is written as <code>.eml</code> files to <code>AUTOXIDE_MAIL_FILE_DIR</code> (development). A tenant can use its own SMTP server and sender: the tenant settings <code>mail.connection.smtp.url</code> and <code>mail.connection.smtp.from</code>.</p>
-<p>What this guide covers:</p>
-<div class="table-wrapper">
-<table>
-<thead>
-<tr><th>Task</th><th>Endpoint</th><th>Permission</th></tr>
-</thead>
-<tbody>
-<tr><td>Send a test mail</td><td><code>POST /api/v1/mail/test</code></td><td><code>mail.test</code></td></tr>
-<tr><td>See bounced and suppressed addresses</td><td><code>GET /api/v1/mail/bounces</code>, <code>GET /api/v1/mail/bounces/stats</code></td><td><code>mail.bounces.read</code></td></tr>
-<tr><td>Suppress an address by hand</td><td><code>POST /api/v1/mail/bounces/suppress</code></td><td><code>mail.bounces.manage</code></td></tr>
-<tr><td>Take an address off the list</td><td><code>POST /api/v1/mail/bounces/{id}/release</code></td><td><code>mail.bounces.manage</code></td></tr>
-<tr><td>Erase what is kept about an address</td><td><code>DELETE /api/v1/mail/bounces/{id}</code></td><td><code>mail.bounces.manage</code></td></tr>
-<tr><td>Report a provider’s bounce or complaint</td><td><code>POST /api/v1/mail/feedback</code></td><td><code>mail.feedback.write</code></td></tr>
-</tbody>
-</table>
-</div>
-<p>The same actions are MCP tools for AI agents (<code>mail.send_test_mail</code>, <code>mail.list_mail_bounces</code>, <code>mail.suppress_mail_address</code>…, see <a href="mcp.html">mcp.md</a>).</p>
+<p>Read when: checking that mail arrives, finding out why someone gets no mail, or feeding a provider’s bounces and
+complaints back.</p>
+<h2 id="rules"><a class="header" href="#rules">Rules</a></h2>
+<ul>
+<li><strong>Transport:</strong> every module sends through <code>mail</code>: queued, sent in the background, retried on temporary errors. SMTP
+with <code>AUTOXIDE_MAIL_SMTP_URL</code> (sender <code>AUTOXIDE_MAIL_FROM</code>); without it, <code>.eml</code> files in <code>AUTOXIDE_MAIL_FILE_DIR</code>
+(development). Per tenant: settings <code>mail.connection.smtp.url</code>, <code>mail.connection.smtp.from</code>.</li>
+<li><strong>Test mail</strong> (<code>POST /api/v1/mail/test</code>, <code>mail.test</code>): checks queue + SMTP + mailbox (<code>POST /api/v1/kernel/settings/{name}/test</code> only opens the connection). Fixed subject and text, so it cannot send your own
+content. 10 per hour per tenant (<code>429 mail.test_throttled</code>). Not arriving? See the setting’s last SMTP error, the
+<code>mail.send</code> jobs (<code>GET /api/v1/kernel/jobs</code>), and the suppression list.</li>
+<li><strong>Sending limits per tenant:</strong> <code>AUTOXIDE_MAIL_TENANT_PER_MINUTE</code> / <code>_PER_HOUR</code> (<code>0</code> = off). Over the limit, mail
+waits (status <code>waiting</code>), is not dropped and not a failed attempt. Servers share the count (in the tenant’s
+database). Plan limits <code>mail.rate_per_minute</code> / <code>mail.rate_per_hour</code> override the server level (<code>0</code> holds all
+mail); tenant settings <code>mail.rate.per_minute</code> / <code>mail.rate.per_hour</code> can only lower it. The queue is FIFO: a big
+batch delays later mail, password resets included. Metric: <code>mail_rate_limited_total</code>.</li>
+<li><strong>Mail log</strong> (<code>GET /api/v1/mail/messages</code>, <code>mail.messages.read</code>): one row per mail, recipient masked, template key,
+status (<code>queued</code>, <code>waiting</code>, <code>sent</code>, <code>failed</code>, <code>bounced</code>, <code>complained</code>, <code>skipped</code>), times, server code. Subject and
+body are never kept. Filter <code>email</code> matches a keyed hash (HMAC under a tenant key from <code>AUTOXIDE_SECRET_KEY</code>), so
+the address itself is not stored. Kept <code>AUTOXIDE_MAIL_MESSAGE_RETENTION_DAYS</code>.</li>
+<li><strong>Suppression</strong> (per tenant) when:
+<ul>
+<li>the receiving server refused the address <code>AUTOXIDE_MAIL_HARD_BOUNCE_LIMIT</code> times, ≥ 24 h apart (enhanced status
+5.1.1, 5.1.2, 5.1.3, 5.1.6, 5.1.10 only; full mailbox or sender errors never count) → <code>"bounces"</code>;</li>
+<li>a provider reported a spam complaint → <code>"complaint"</code>, at once;</li>
+<li>an administrator suppressed it → <code>"manual"</code>.</li>
+</ul>
+</li>
+<li>Sending to a suppressed address answers as usual (no leak of which addresses are suppressed); the mail is dropped
+and counted (<code>skipped</code>, <code>last_skipped_source</code>). Event <code>mail.address_suppressed</code> with <code>reason</code>.</li>
+<li><code>GET /api/v1/mail/bounces?email=…</code> answers “why no mail?”; <code>POST …/bounces/{id}/release</code> resets strikes;
+<code>DELETE …/bounces/{id}</code> erases what is kept (data subject request). Records expire
+<code>AUTOXIDE_MAIL_BOUNCE_RETENTION_DAYS</code> after their last event, except <code>complaint</code> / <code>manual</code> suppressions, kept until
+released or deleted.</li>
+<li><strong>Provider feedback:</strong> the core speaks no provider format. A connector module (<a href="provider-adapters.html">provider-adapters.md</a>)
+verifies the provider’s webhook and reports <code>hard_bounce</code> or <code>complaint</code> through <code>autoxide_mail::api::MailFeedback</code>
+(register after <code>mail</code>), or from outside via <code>POST /api/v1/mail/feedback</code> (<code>mail.feedback.write</code>). Don’t report soft
+bounces; repeats are safe.</li>
+<li><strong>Unsubscribe headers:</strong> non-essential mail should carry <code>List-Unsubscribe</code> and <code>List-Unsubscribe-Post: List-Unsubscribe=One-Click</code> (RFC 8058), set with <code>Mail::header</code>; only <code>List-Unsubscribe</code>, <code>List-Unsubscribe-Post</code>,
+<code>List-Id</code> and <code>Auto-Submitted</code> are allowed. The core sends only security and transaction mail.</li>
+<li>Permissions: <code>mail.bounces.read</code> (list, stats), <code>mail.bounces.manage</code> (suppress, release, delete). MCP tools:
+<code>mail.*</code> in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.2/docs/mcp-tools.json"><code>mcp-tools.json</code></a>.</li>
+</ul>
+<h2 id="example"><a class="header" href="#example">Example</a></h2>
 <!-- example: sign-in -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/auth/login" \
   --json '{"email":"admin@example.com","password":"correct horse battery staple"}'
 # save: TOKEN=.data.access_token
 </code></pre>
-<h2 id="checking-that-mail-arrives"><a class="header" href="#checking-that-mail-arrives">Checking that mail arrives</a></h2>
-<p><code>POST /api/v1/kernel/settings/{name}/test</code> only opens the SMTP connection. A test mail checks the whole way: the queue, the tenant’s SMTP server (or the server’s), and the recipient’s mailbox. Its subject and text are fixed (in the language of <code>Accept-Language</code>), so the endpoint cannot be used to send mail of your own. At most 10 test mails an hour per tenant (<code>429</code>, code <code>mail.test_throttled</code>, with <code>Retry-After</code>).</p>
 <!-- example: test-mail -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/mail/test" -H "Authorization: Bearer $TOKEN" \
   -H "Idempotency-Key: $(uuidgen)" \
   --json '{"to":"ops@example.com"}'
 # expect: 202
 </code></pre>
-<p>If it does not arrive: the connection status in the tenant settings shows the last SMTP error, the <code>mail.send</code> jobs (<code>GET /api/v1/kernel/jobs</code>) show retries, and a suppressed address is skipped (below).</p>
-<h2 id="sending-limits-per-tenant"><a class="header" href="#sending-limits-per-tenant">Sending limits per tenant</a></h2>
-<p>Each tenant sends at most <code>AUTOXIDE_MAIL_TENANT_PER_MINUTE</code> mails a minute (60 by default) and <code>AUTOXIDE_MAIL_TENANT_PER_HOUR</code> mails an hour (1000 by default); <code>0</code> turns that limit off. Mail over the limit is not dropped and does not count as a failed attempt: it waits in the queue and goes out when the minute or the hour that was used up is over. Several servers sending at once share the same count, kept in the tenant’s database, so together they never send more than the limit.</p>
-<ul>
-<li>A tenant’s plan can set its own level with the limits <code>mail.rate_per_minute</code> and <code>mail.rate_per_hour</code> (unlimited lifts the limit; <code>0</code> holds every mail); a plan that does not set them keeps the server’s level.</li>
-<li>A tenant can lower its own level, never raise it, with the tenant settings <code>mail.rate.per_minute</code> and <code>mail.rate.per_hour</code> (1 to 1000000), for example to stay under the limit of its own SMTP server:</li>
-</ul>
 <!-- example: lower-sending-limit -->
 <pre><code class="language-bash">curl -sS -X PUT "$API/api/v1/kernel/settings/mail.rate.per_minute" -H "Authorization: Bearer $TOKEN" \
   --json '{"value":"20"}'
 </code></pre>
-<p>Mail waits in the order it was queued: a large batch (a newsletter to every customer) delays the mail queued after it, password resets included, until the batch is out. Set the limits to what your SMTP provider allows, or <code>0</code> where it has no limit.</p>
-<p>The metric <code>mail_rate_limited_total</code> counts mails put back because their tenant was at its limit.</p>
-<h2 id="the-mail-log"><a class="header" href="#the-mail-log">The mail log</a></h2>
-<p>Every mail has one row in the log of its tenant: the recipient, masked (<code>a***@example.com</code>), the template (the first part of the sender’s key, like <code>auth.password_reset</code>), the status, the times and the code the receiving server or the mail provider gave. The subject and body are never kept. Statuses: <code>queued</code>, <code>waiting</code> (held by the sending limit above), <code>sent</code>, <code>failed</code> (every attempt failed), <code>bounced</code> (refused for good, or reported as bounced by the provider), <code>complained</code> (the recipient reported it as spam) and <code>skipped</code> (the address is suppressed, below). Reading it needs <code>mail.messages.read</code>; the MCP tools are <code>mail.list_mail_messages</code> and <code>mail.get_mail_message</code>.</p>
-<p>Filter by <code>status</code>, by the time the mail was queued (<code>since</code>, <code>until</code>, RFC 3339) and by recipient (<code>email</code>): the log keeps a keyed hash of each address (HMAC-SHA256 under a key of the tenant derived from <code>AUTOXIDE_SECRET_KEY</code>), so it answers “did the mail to this person go out” without storing the address. Rows are deleted <code>AUTOXIDE_MAIL_MESSAGE_RETENTION_DAYS</code> days (90 by default) after the mail was queued.</p>
 <!-- example: mail-log -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/mail/messages?status=waiting" -H "Authorization: Bearer $TOKEN"
 </code></pre>
-<h2 id="bounces-and-the-suppression-list"><a class="header" href="#bounces-and-the-suppression-list">Bounces and the suppression list</a></h2>
-<p>An address is <strong>suppressed</strong> for one tenant (other tenants are not affected), and mail to it is no longer sent, when:</p>
-<ul>
-<li>the receiving server refused the address itself <code>AUTOXIDE_MAIL_HARD_BOUNCE_LIMIT</code> times (3 by default), at least 24 hours apart (SMTP enhanced status 5.1.1, 5.1.2, 5.1.3, 5.1.6, 5.1.10; a full mailbox or a sender-side error never counts) — <code>suppressed_reason: "bounces"</code>;</li>
-<li>a mail provider reported that the recipient marked a mail as spam — <code>"complaint"</code>, at once;</li>
-<li>an administrator suppressed it — <code>"manual"</code>, for example when the owner asks for no more mail.</li>
-</ul>
-<p>Sending to a suppressed address answers as usual (so a password-reset form does not reveal which addresses are suppressed), but the mail is dropped and counted on the record (<code>skipped</code>, <code>last_skipped_source</code>). Each new suppression emits the event <code>mail.address_suppressed</code> with its <code>reason</code>.</p>
 <!-- example: suppress -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/mail/bounces/suppress" -H "Authorization: Bearer $TOKEN" \
   -H "Idempotency-Key: $(uuidgen)" \
   --json '{"email":"no-more-mail@example.com"}'
 # save: BOUNCE=.data.id
 </code></pre>
-<p>Answer “why does this person get no mail?” by filtering on the address:</p>
 <!-- example: find -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/mail/bounces?email=no-more-mail@example.com" -H "Authorization: Bearer $TOKEN"
 </code></pre>
-<p>Once the address works again (the mailbox was created, the typo fixed, the owner asks for mail again), release it; its strikes go back to 0:</p>
 <!-- example: release -->
 <pre><code class="language-bash">curl -sS -X POST "$API/api/v1/mail/bounces/$BOUNCE/release" -H "Authorization: Bearer $TOKEN" \
   -H "Idempotency-Key: $(uuidgen)"
 </code></pre>
-<p>A data subject’s request to erase what is kept about an address: <code>DELETE /api/v1/mail/bounces/{id}</code>. Every record is also deleted <code>AUTOXIDE_MAIL_BOUNCE_RETENTION_DAYS</code> (365) days after its last event or skipped mail, except an address suppressed after a complaint or by hand: that refusal of mail is kept until the address is released or the record deleted.</p>
-<h2 id="bounces-and-complaints-reported-by-a-mail-provider"><a class="header" href="#bounces-and-complaints-reported-by-a-mail-provider">Bounces and complaints reported by a mail provider</a></h2>
-<p>Bounces that the SMTP server reports while sending are recorded by the core. Many providers report bounces later, and spam complaints only ever, through their own webhooks. The core does not speak any provider’s format: a <strong>provider connector</strong> (a module of your own, see <a href="provider-adapters.html">provider-adapters.md</a>) receives the provider’s webhook, checks its signature, and reports each event in one neutral shape:</p>
-<ul>
-<li>inside the server, through the trait <code>autoxide_mail::api::MailFeedback</code> (<code>context.require::&lt;dyn MailFeedback&gt;()</code>, your module registered after <code>mail</code>);</li>
-<li>from outside (a small relay function), with an API key that has <code>mail.feedback.write</code>:</li>
-</ul>
 <!-- example: feedback -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/mail/feedback" -H "Authorization: Bearer $TOKEN" \
   -H "Idempotency-Key: $(uuidgen)" \
   --json '{"email":"angry@example.com","kind":"complaint"}'
 </code></pre>
-<p><code>kind</code> is <code>hard_bounce</code> (counted like a bounce seen while sending) or <code>complaint</code> (suppressed at once); <code>code</code> is the provider’s status, kept for people to read. Do not report soft bounces. Sending the same report twice is safe.</p>
-<h2 id="mail-that-people-can-unsubscribe-from"><a class="header" href="#mail-that-people-can-unsubscribe-from">Mail that people can unsubscribe from</a></h2>
-<p>Mail the recipient did not strictly need (anything but security and transaction mail) should carry <code>List-Unsubscribe</code> and <code>List-Unsubscribe-Post: List-Unsubscribe=One-Click</code> (RFC 8058), which large mailbox providers require from bulk senders. A module sets them on the <code>Mail</code> it sends (<code>Mail::header</code>); only <code>List-Unsubscribe</code>, <code>List-Unsubscribe-Post</code>, <code>List-Id</code> and <code>Auto-Submitted</code> may be set. The core itself sends only security and transaction mail.</p>
 
                     </main>
 
                     <nav class="nav-wrapper" aria-label="Page navigation">
                         <!-- Mobile navigation buttons -->
-                            <a rel="prev" href="../../docs/guides/graphql.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                            <a rel="prev" href="../../docs/guides/files.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                             </a>
 
-                            <a rel="next prefetch" href="../../docs/guides/mcp-oauth.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                            <a rel="next prefetch" href="../../docs/guides/mcp.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                             </a>
 
@@ -286,11 +276,11 @@
             </div>
 
             <nav class="nav-wide-wrapper" aria-label="Page navigation">
-                    <a rel="prev" href="../../docs/guides/graphql.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                    <a rel="prev" href="../../docs/guides/files.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                     </a>
 
-                    <a rel="next prefetch" href="../../docs/guides/mcp-oauth.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                    <a rel="next prefetch" href="../../docs/guides/mcp.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                     </a>
             </nav>
@@ -319,7 +309,7 @@
         <script src="../../book-609e4cb8.js"></script>
 
         <!-- Custom JS scripts -->
-        <script src="../../version-switcher-8d728334.js"></script>
+        <script src="../../version-switcher-aa4af6ac.js"></script>
 
 
 

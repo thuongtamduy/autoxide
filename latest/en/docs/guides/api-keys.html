@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>API keys for programs and AI agents - Autoxide documentation v0.0.1</title>
+        <title>API keys for programs and AI agents - Autoxide documentation v0.0.2</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-47965880.js";
+            window.path_to_searchindex_js = "../../searchindex-4e7d6989.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-443f97ea.js"></script>
+        <script src="../../toc-3c5f93d5.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.1</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.2</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -178,16 +178,25 @@
                 <div id="mdbook-content" class="content">
                     <main>
                         <h1 id="api-keys-for-programs-and-ai-agents"><a class="header" href="#api-keys-for-programs-and-ai-agents">API keys for programs and AI agents</a></h1>
-<p>Vietnamese: <a href="api-keys.vi.html"><code>api-keys.vi.md</code></a>. Examples use <code>curl</code> with <code>API</code> set to your server (<code>export API=https://api.example.com</code>), and the TypeScript SDK (<code>sdk/typescript</code>). They run as tests against every build, so they match the server of this version.</p>
-<p>A program (a website build, a script, an AI agent) uses an <strong>API key</strong> instead of signing in. Give each key only the permissions it needs: it can never do more than you can, and a request beyond its permissions answers <code>403</code>.</p>
+<p>Read when: a script, build or AI agent calls the API without a person signing in.</p>
+<ul>
+<li>A key never does more than its owner can, and only its listed <code>permissions</code>; beyond them: <code>403</code>. Give each key the
+least its job needs. <code>kind</code> (<code>human</code>, <code>agent</code>, <code>service</code>) is recorded in the audit log; <code>agent</code> keys wait for a
+person’s approval on risky commands (<a href="mcp.html">MCP</a>). Other options (expiry, allowed IPs, unit): OpenAPI.</li>
+<li>Creating one needs <a href="authentication.html#your-account">proof that it is you</a> (<code>current_password</code>, <code>totp_code</code>, a
+passkey or a <code>reauth_token</code>), so a stolen access token cannot mint a key that outlives it.</li>
+<li>The key is shown <strong>once</strong>. Format <code>axk1_&lt;tenant id, 32 hex&gt;_&lt;random&gt;</code>: it names its tenant, so no
+<code>Autoxide-Tenant</code> header or tenant domain is needed. Send it as <code>Authorization: Bearer axk1_…</code>.</li>
+<li>Keys have their own rate limit (<code>AUTOXIDE_HTTP_RATE_LIMIT_API_KEY_PER_MINUTE</code>). A revoked or unknown key answers <code>401</code> before it is
+counted (unless its address is already over the address limit: <code>429</code>).</li>
+<li>Administrators with <code>auth.api_keys.manage</code>: <code>GET /api/v1/auth/all-api-keys</code> (<code>user_id=</code> filter, never secrets) and
+<code>DELETE /api/v1/auth/all-api-keys/{id}</code> revoke anyone’s key, e.g. when it leaks.</li>
+</ul>
 <!-- example: sign-in -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/auth/login" \
   --json '{"email":"admin@example.com","password":"correct horse battery staple"}'
 # save: TOKEN=.data.access_token
-# save: REFRESH=.data.refresh_token
 </code></pre>
-<h2 id="create-a-key"><a class="header" href="#create-a-key">Create a key</a></h2>
-<p>Creating a key asks for your current password, so a stolen access token alone cannot mint a key that outlives it. Instead of the password you may send <code>totp_code</code> (a code from your authenticator app, when two-step sign-in is on) or a passkey (<code>passkey_ceremony_id</code> from <code>POST /api/v1/auth/login/passkey/options</code> and <code>passkey_credential</code>, the browser’s answer) — exactly one of the three. The key is shown <strong>once</strong>: store it now.</p>
 <!-- example: create-key -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/auth/api-keys" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
   --json '{"name":"Reporting script","permissions":["auth.roles.read"],"current_password":"correct horse battery staple"}'
@@ -195,8 +204,6 @@
 # save: KEY=.data.key
 # save: KEY_ID=.data.id
 </code></pre>
-<h2 id="use-it"><a class="header" href="#use-it">Use it</a></h2>
-<p>Send it like a token: <code>Authorization: Bearer axk1_…</code>. A key looks like <code>axk1_&lt;tenant ID, 32 hex digits&gt;_&lt;random part&gt;</code>: it names its tenant, so it works without the <code>Autoxide-Tenant</code> header or the tenant’s domain. Keys created by older versions start with <code>axk_</code> and keep working.</p>
 <!-- example: use-key -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/auth/roles" -H "Authorization: Bearer $KEY"
 </code></pre>
@@ -205,11 +212,6 @@
   --json '{"name":"not-allowed"}'
 # expect: 403
 </code></pre>
-<p>Requests with an API key have their own rate limit (<code>AUTOXIDE_HTTP_RATE_LIMIT_API_KEY_PER_MINUTE</code>, 120 by default). Past it the answer is <code>429</code> <code>rate_limited</code> with <code>Retry-After</code>, and the message says “this API key”. The limit is a steady 120 requests a minute with a burst of 30 (<code>AUTOXIDE_HTTP_RATE_LIMIT_API_KEY_BURST</code>). The limit per client address (<code>AUTOXIDE_HTTP_RATE_LIMIT_PER_MINUTE</code>, 600 a minute with a burst of 60) is checked first, so one address sending fast sees “your address” instead. A revoked or unknown key is refused with <code>401</code> before the key is counted, unless that address is already over its own limit (then <code>429</code>). See <a href="errors.html">errors</a>.</p>
-<h2 id="list-and-revoke"><a class="header" href="#list-and-revoke">List and revoke</a></h2>
-<!-- example: list-keys -->
-<pre><code class="language-bash">curl -sS "$API/api/v1/auth/api-keys" -H "Authorization: Bearer $TOKEN"
-</code></pre>
 <!-- example: revoke-key -->
 <pre><code class="language-bash">curl -sS -X DELETE "$API/api/v1/auth/api-keys/$KEY_ID" -H "Authorization: Bearer $TOKEN"
 # expect: 204
@@ -217,18 +219,6 @@
 <!-- example: revoked-key-is-refused -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/auth/roles" -H "Authorization: Bearer $KEY"
 # expect: 401
-</code></pre>
-<h2 id="every-users-keys-administrators"><a class="header" href="#every-users-keys-administrators">Every user’s keys (administrators)</a></h2>
-<p>With the permission <code>auth.api_keys.manage</code>, <code>GET /api/v1/auth/all-api-keys</code> (filter <code>user_id=</code>) lists the keys of every user with their owner’s name and email, never their secrets, and <code>DELETE /api/v1/auth/all-api-keys/{id}</code> revokes any of them — e.g. when a key leaks or its owner leaves. The audit log records who revoked it.</p>
-<h2 id="with-the-sdk"><a class="header" href="#with-the-sdk">With the SDK</a></h2>
-<pre><code class="language-ts">import { createClient } from "@autoxide/sdk";
-
-// A build script. Never write the key in the code: read it from your secret store.
-const api = createClient({ baseUrl: "https://api.example.com", token: "axk1_…" /* read it from your secret store */ });
-
-for await (const role of api.paginate("/api/v1/auth/roles")) {
-  console.log(role.name, role.permissions);
-}
 </code></pre>
 
                     </main>
@@ -282,7 +272,7 @@ for await (const role of api.paginate("/api/v1/auth/roles")) {
         <script src="../../book-609e4cb8.js"></script>
 
         <!-- Custom JS scripts -->
-        <script src="../../version-switcher-8d728334.js"></script>
+        <script src="../../version-switcher-aa4af6ac.js"></script>
 
 
 

@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Capacity and running several servers - Autoxide documentation v0.0.1</title>
+        <title>Capacity and running several servers - Autoxide documentation v0.0.2</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-47965880.js";
+            window.path_to_searchindex_js = "../searchindex-4e7d6989.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-443f97ea.js"></script>
+        <script src="../toc-3c5f93d5.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.1</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.2</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -178,63 +178,48 @@
                 <div id="mdbook-content" class="content">
                     <main>
                         <h1 id="capacity-and-running-several-servers"><a class="header" href="#capacity-and-running-several-servers">Capacity and running several servers</a></h1>
-<p><strong>English</strong> · <a href="CAPACITY.vi.html">Tiếng Việt</a></p>
-<p>How much one Autoxide server carries, when to move from SQLite to PostgreSQL, how many tenants fit on a server, and
-what the project tests when several servers share one database. Numbers come from the measurements in
-<a href="BENCHMARKS.html"><code>docs/BENCHMARKS.md</code></a>: a release build on a shared 4-core machine, database on the same
-machine, PostgreSQL 16 without tuning. Treat them as an order of magnitude for planning, not a promise: your hardware,
-data and traffic decide. Measure your own with <code>scripts/loadtest.sh</code> before going live.</p>
-<h2 id="one-server"><a class="header" href="#one-server">One server</a></h2>
+<p>Order of magnitude for planning, from <a href="BENCHMARKS.html"><code>BENCHMARKS.md</code></a> (release build, shared 4-core machine, database
+on the same machine, PostgreSQL 16 untuned). Measure your own with <code>scripts/loadtest.sh</code> before going live.</p>
+<h2 id="one-server-4-cores-64-connections"><a class="header" href="#one-server-4-cores-64-connections">One server (4 cores, 64 connections)</a></h2>
 <div class="table-wrapper">
 <table>
 <thead>
-<tr><th>Work (4 cores, 64 connections)</th><th>SQLite</th><th>PostgreSQL</th></tr>
+<tr><th>Work</th><th>SQLite</th><th>PostgreSQL</th></tr>
 </thead>
 <tbody>
-<tr><td>Reads with an access token (<code>GET /auth/me</code>)</td><td>~4,500 requests/s</td><td>~4,000 requests/s</td></tr>
-<tr><td>A page of 50 rows (<code>GET /auth/users</code>)</td><td>~1,750 requests/s</td><td>~3,000 requests/s</td></tr>
-<tr><td>A write with its event, same row</td><td>~1,500 requests/s</td><td>~1,000 requests/s</td></tr>
-<tr><td>A write of new rows (<code>POST /files</code>, 4 KiB)</td><td>~860 requests/s</td><td>~1,400 requests/s</td></tr>
-<tr><td>Log in (Argon2id, by design slow)</td><td>~150 requests/s</td><td>~150 requests/s</td></tr>
+<tr><td>Read with an access token (<code>GET /auth/me</code>)</td><td>~4,500 req/s</td><td>~4,000 req/s</td></tr>
+<tr><td>Page of 50 rows (<code>GET /auth/users</code>)</td><td>~1,750 req/s</td><td>~3,000 req/s</td></tr>
+<tr><td>Write with its event, same row</td><td>~1,500 req/s</td><td>~1,000 req/s</td></tr>
+<tr><td>Write of new rows (<code>POST /files</code>, 4 KiB)</td><td>~860 req/s</td><td>~1,400 req/s</td></tr>
+<tr><td>Log in (Argon2id, slow by design; use API keys for machines and agents)</td><td>~150 req/s</td><td>~150 req/s</td></tr>
 </tbody>
 </table>
 </div>
 <ul>
-<li>Measured on 2 December 2026 (the official binary, with jemalloc). The server’s own CPU time per request is about
-0.5–0.8 ms for an authenticated read and 1–1.5 ms for a write; <code>scripts/loadtest.sh</code> prints it for your machine.</li>
-<li>At idle the server uses about 170 MB of resident memory, half of it the program itself.</li>
-<li>Past saturation the server queues: latency grows with the number of connections, requests do not fail (tested up to
-1,024 concurrent connections, no errors).</li>
-<li>Log-in is slow on purpose (password hashing resists guessing). Machines and AI agents should use API keys instead
-of logging in again.</li>
+<li>Measured 02/12/2026 (official binary, jemalloc). Server CPU ≈ 0.5–0.8 ms per authenticated read, 1–1.5 ms per write.</li>
+<li>Idle: ~170 MB resident memory.</li>
+<li>Past saturation requests queue (latency grows) instead of failing; tested to 1,024 concurrent connections.</li>
 </ul>
 <h2 id="sqlite-or-postgresql"><a class="header" href="#sqlite-or-postgresql">SQLite or PostgreSQL</a></h2>
-<p><strong>SQLite</strong> is a file next to the server: nothing else to run, backups are one command. It allows <strong>one server
-process</strong> and <strong>one writer at a time</strong> (writes queue; reads run in parallel). Good for:</p>
+<p><strong>SQLite:</strong> one server process, one writer at a time (reads parallel). Fits one machine, at most a few hundred writes/s,
+a database up to a few tens of GB.</p>
+<p><strong>Move to PostgreSQL</strong> (<a href="DEPLOY.html#moving-from-sqlite-to-postgresql">how</a>) when you need any of:</p>
 <ul>
-<li>one machine, a few hundred writes per second at most, a database up to a few tens of GB;</li>
-<li>trying Autoxide, a single shop or site, an installation without an operations team.</li>
-</ul>
-<p><strong>Move to PostgreSQL</strong> (<a href="DEPLOY.html#moving-from-sqlite-to-postgresql">how</a>) when any of these is true:</p>
-<ul>
-<li>you need <strong>more than one server</strong>: no downtime during updates, a second machine if the first fails, the API and
-the background work scaled separately;</li>
-<li>writes stay above a few hundred per second, or many people write at the same time and wait;</li>
-<li>you need point-in-time recovery or a read replica (<code>DATABASE_READ_URL</code>);</li>
-<li>the database grows past what a full copy for a backup handles comfortably (tens of GB).</li>
+<li>more than one server (updates without downtime, failover, API and workers scaled apart);</li>
+<li>sustained writes above a few hundred per second, or many concurrent writers waiting;</li>
+<li>point-in-time recovery or a read replica (<code>DATABASE_READ_URL</code>);</li>
+<li>a database too large for a full-copy backup (tens of GB).</li>
 </ul>
 <h2 id="tenants-per-server"><a class="header" href="#tenants-per-server">Tenants per server</a></h2>
-<p>In <code>multi</code> mode one process serves many tenants. Measured: 100 tenants on the shared database plus 10 tenants with
-their own SQLite database, on one server — a tenant on its own database ran as fast as one on the shared database, with
-no errors. What limits the number of tenants is their <strong>traffic and data</strong>, not the count:</p>
+<p>Measured: 100 tenants on the shared database + 10 on their own SQLite database, one server, no errors, same speed. The
+limit is tenants’ traffic and data, not their count.</p>
 <ul>
-<li><strong>Shared database</strong> (the default): thousands of small tenants fit; every query is filtered by tenant and indexed
-on it.</li>
-<li><strong>Own database</strong> (a placement) for large tenants, tenants that must be isolated, or to spread load over several
-database servers (<a href="DEPLOY.html#moving-a-tenant-to-another-database">moving a tenant</a>). A server keeps
-<code>AUTOXIDE_TENANCY_MAX_OPEN_DATABASES</code> (default 32) of them open; each open one holds
-<code>AUTOXIDE_TENANCY_WRITE_CONNECTIONS</code> + <code>AUTOXIDE_TENANCY_READ_CONNECTIONS</code> connections (default 2 + 4).</li>
-<li>With many placements, give each group its own worker processes with <code>AUTOXIDE_WORKER_PLACEMENTS</code>.</li>
+<li><strong>Shared database</strong> (default): thousands of small tenants; every query filtered and indexed by tenant.</li>
+<li><strong>Own database</strong> (placement) for large or isolated tenants, or to spread load
+(<a href="OPERATIONS.html#moving-a-tenant-to-another-database">moving a tenant</a>). A server keeps
+<code>AUTOXIDE_TENANCY_MAX_OPEN_DATABASES</code> (32) open, each with <code>AUTOXIDE_TENANCY_WRITE_CONNECTIONS</code> +
+<code>AUTOXIDE_TENANCY_READ_CONNECTIONS</code> (2 + 4) connections.</li>
+<li>Many placements: dedicated worker processes per group with <code>AUTOXIDE_WORKER_PLACEMENTS</code>.</li>
 </ul>
 <h2 id="suggested-setups"><a class="header" href="#suggested-setups">Suggested setups</a></h2>
 <div class="table-wrapper">
@@ -243,72 +228,64 @@ database servers (<a href="DEPLOY.html#moving-a-tenant-to-another-database">movi
 <tr><th>Size</th><th>Servers</th><th>Database</th><th>Files, mail</th></tr>
 </thead>
 <tbody>
-<tr><td>Small</td><td>1 server, 1–2 vCPU, 1–2 GB RAM</td><td>SQLite on a local SSD</td><td>local disk, SMTP</td></tr>
-<tr><td>Medium</td><td>2 servers (<code>AUTOXIDE_PROCESS_ROLE=all</code>) behind a proxy, 2–4 vCPU each</td><td>PostgreSQL, 2–4 vCPU, managed or with backups</td><td>S3, SMTP</td></tr>
-<tr><td>Large</td><td>N servers with <code>api</code> + at least 2 with <code>worker</code>, 4+ vCPU each</td><td>PostgreSQL with a connection pooler, read replica</td><td>S3, SMTP</td></tr>
+<tr><td>Small</td><td>1 server, 1–2 vCPU, 1–2 GB RAM</td><td>SQLite on local SSD</td><td>local disk, SMTP</td></tr>
+<tr><td>Medium</td><td>2 × <code>AUTOXIDE_PROCESS_ROLE=all</code> behind a proxy, 2–4 vCPU</td><td>PostgreSQL 2–4 vCPU, managed or backed up</td><td>S3, SMTP</td></tr>
+<tr><td>Large</td><td>N × <code>api</code> + ≥ 2 × <code>worker</code>, 4+ vCPU</td><td>PostgreSQL + connection pooler + read replica</td><td>S3, SMTP</td></tr>
 </tbody>
 </table>
 </div>
-<p>Connections: each server opens up to <code>AUTOXIDE_DATABASE_WRITE_CONNECTIONS</code> + <code>AUTOXIDE_DATABASE_READ_CONNECTIONS</code>
-(default 10 + 10) to the main database. Keep the sum over all servers below PostgreSQL’s <code>max_connections</code> (default
-100) minus what backups and administrators need, or put PgBouncer (session mode) in front. With several servers also
-set the same <code>AUTOXIDE_AUTH_TOKEN_SECRET</code> everywhere and, to share rate limits per API key,
-<code>AUTOXIDE_HTTP_RATE_LIMIT_STORE=database</code> (<a href="DEPLOY.html#running-several-servers">details</a>).</p>
-<h2 id="what-is-tested-with-several-servers"><a class="header" href="#what-is-tested-with-several-servers">What is tested with several servers</a></h2>
-<p>Every pull request runs, on SQLite and on PostgreSQL, a test where <strong>three servers</strong> — each with its own connection
-pool, its own modules, its own job worker and its own event dispatcher, like three processes — start together on an
-empty database and then work in parallel
-(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.1/crates/kernel/tests/integration/multi_server.rs"><code>crates/kernel/tests/integration/multi_server.rs</code></a>):</p>
-<ul>
-<li><strong>Migrations</strong> run once: the servers take the migration lock in turn; the total number of migrations they applied is
-exactly the number the program has, and none is left. The same holds for the real program with every module
-(<code>crates/app/src/e2e/startup.rs</code>: two <code>serve</code> started at once on an empty database).</li>
-<li><strong>Jobs</strong> run once each; a job that fails is retried once, possibly on another server; a scheduled job produces one
-job per period however many servers see it come due.</li>
-<li><strong>Events</strong> are delivered per subscriber: a healthy subscriber gets each event exactly once; a subscriber that fails
-the first time gets it exactly twice (the failure and one retry), whichever server retries; nothing ends in the
-dead-letter queue.</li>
-<li><strong>Losing the migration lock</strong> (a proxy or failover cuts the connection that holds it on PostgreSQL) stops the
-migration run instead of letting a second server start one (<code>migration_lock.rs</code>).</li>
-</ul>
-<p>SQLite passes the same test, but in production it still allows one server process: the file lock serialises writers,
-and two machines cannot share a SQLite file over a network file system safely.</p>
-<h2 id="fault-tests"><a class="header" href="#fault-tests">Fault tests</a></h2>
-<p>Every pull request also breaks things on purpose, on SQLite and on PostgreSQL, and checks that the system recovers by
-itself — no restart, no manual repair — without losing or doubling a finished job or event and without half-written
-data (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.1/crates/kernel/tests/integration/faults.rs"><code>crates/kernel/tests/integration/faults.rs</code></a>,
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.1/crates/app/src/e2e/faults.rs"><code>crates/app/src/e2e/faults.rs</code></a>):</p>
+<p>Each server opens up to <code>AUTOXIDE_DATABASE_WRITE_CONNECTIONS</code> + <code>AUTOXIDE_DATABASE_READ_CONNECTIONS</code> (10 + 10) to the
+main database: keep the total under PostgreSQL’s <code>max_connections</code> (100) minus room for backups and administrators, or
+use PgBouncer in session mode. Several servers: <a href="OPERATIONS.html#running-several-servers">running several servers</a>.</p>
+<h2 id="tested-with-several-servers"><a class="header" href="#tested-with-several-servers">Tested with several servers</a></h2>
+<p>Every pull request, on SQLite and PostgreSQL: three servers (own pool, modules, job worker, event dispatcher) start
+together on an empty database and work in parallel
+(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.2/crates/kernel/tests/integration/multi_server.rs"><code>multi_server.rs</code></a>; the real binary: two <code>serve</code> at once in
+<code>crates/app/src/e2e/startup.rs</code>).</p>
 <div class="table-wrapper">
 <table>
 <thead>
-<tr><th>Fault</th><th>How it is caused</th><th>What is checked</th></tr>
+<tr><th>Area</th><th>Guarantee checked</th></tr>
 </thead>
 <tbody>
-<tr><td>Connection lost in the middle of a transaction</td><td>PostgreSQL: <code>pg_terminate_backend</code> on the connection holding it; SQLite: the process dies before <code>COMMIT</code></td><td>nothing of that transaction stays (no event without its job); the next request gets a fresh connection; later work runs once</td></tr>
-<tr><td>Database restart or failover</td><td>PostgreSQL: every connection of the server is cut; SQLite: the process reopens the file</td><td>jobs and events waiting at that moment all run, each once; the server takes writes again without a restart</td></tr>
-<tr><td>Disk full</td><td>PostgreSQL: <strong>simulated</strong> — a trigger the test adds makes inserts fail with the error code PostgreSQL returns when its disk is full (<code>53100 disk_full</code>); the CI machine’s disk is not filled. SQLite: the file is capped (<code>max_page_count</code>, a real <code>SQLITE_FULL</code>)</td><td>every write is refused with an error (no crash, no hang) and leaves nothing behind; once space is freed, writes work again at once</td></tr>
-<tr><td>Process killed while running a job or delivering an event</td><td>the server is stopped in the middle; its hold on the work expires</td><td>another server does the work again from the start; it <strong>finishes exactly once</strong>, nothing reaches the dead-letter queue</td></tr>
-<tr><td>Process killed during migrations</td><td>the run is cancelled at several moments</td><td>the next run finishes; no migration is applied twice or skipped (a failing migration leaves nothing: <code>migration.rs</code>)</td></tr>
-<tr><td>Process killed during a backup</td><td><code>autoxide backup</code> cancelled before it starts, and the directory a cut just before its last step leaves (<code>backup.json</code> is written last, checked)</td><td>a cut directory has no <code>backup.json</code>, so <code>autoxide restore</code> refuses it; a finished one restores; the next backup works</td></tr>
+<tr><td>Migrations</td><td>Applied exactly once in total, none left (migration lock)</td></tr>
+<tr><td>Jobs</td><td>Each runs once; a failure is retried once, maybe on another server; a scheduled job yields one job per period</td></tr>
+<tr><td>Events</td><td>Healthy subscriber gets each event once; failing-once subscriber exactly twice; nothing dead-lettered</td></tr>
+<tr><td>Lost migration lock (PostgreSQL connection cut)</td><td>The run stops instead of a second server starting one (<code>migration_lock.rs</code>)</td></tr>
 </tbody>
 </table>
 </div>
-<p>What this means for you:</p>
+<p>SQLite passes too, but production SQLite is still one process (no shared SQLite file over a network file system).</p>
+<h2 id="fault-tests"><a class="header" href="#fault-tests">Fault tests</a></h2>
+<p>Every pull request, both databases: the system recovers by itself, no lost or doubled finished work, no half-written
+data (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.2/crates/kernel/tests/integration/faults.rs"><code>kernel faults.rs</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.2/crates/app/src/e2e/faults.rs"><code>app faults.rs</code></a>).</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Fault</th><th>How</th><th>Checked</th></tr>
+</thead>
+<tbody>
+<tr><td>Connection lost mid-transaction</td><td>PostgreSQL <code>pg_terminate_backend</code>; SQLite process dies before <code>COMMIT</code></td><td>Nothing of it stays; next request gets a fresh connection; later work runs once</td></tr>
+<tr><td>Database restart / failover</td><td>PostgreSQL: all connections cut; SQLite: file reopened</td><td>Waiting jobs and events run once each; writes resume without restart</td></tr>
+<tr><td>Disk full</td><td>PostgreSQL: <strong>simulated</strong> by a test trigger raising <code>53100 disk_full</code>; SQLite: real <code>SQLITE_FULL</code> via <code>max_page_count</code></td><td>Writes refused with an error, nothing left behind; work again once space is freed</td></tr>
+<tr><td>Process killed during a job / event delivery</td><td>Hold expires</td><td>Another server redoes it; finishes exactly once</td></tr>
+<tr><td>Process killed during migrations</td><td>Cancelled at several points</td><td>Next run finishes; nothing applied twice or skipped</td></tr>
+<tr><td>Process killed during a backup</td><td>Cancelled before start / before the last step</td><td>No <code>backup.json</code> (written last) → <code>restore</code> refuses; finished backups restore</td></tr>
+</tbody>
+</table>
+</div>
+<p>Consequences:</p>
 <ul>
-<li><strong>At least once.</strong> Work cut off in the middle is started again, so a job or an event subscriber can start twice
-for the same item; it finishes once. Module code must accept seeing the same event or job again
-(<a href="MODULE_GUIDE.html"><code>docs/MODULE_GUIDE.md</code></a>). Calls to outside providers carry idempotency keys for the same reason.</li>
-<li>A disk-full database refuses writes; free space (or grow the volume) and the server carries on without a restart.
-The alert rules in <code>deploy/prometheus</code> help to see it coming.</li>
-<li>During a PostgreSQL restart, a request that was using a cut connection can fail; retry it with the same
-<code>Idempotency-Key</code>. The test checks that later work succeeds, not what each interrupted request returns.</li>
+<li><strong>At least once:</strong> a job or subscriber may start twice for one item; module code must tolerate it
+(<a href="MODULE_GUIDE.html"><code>MODULE_GUIDE.md</code></a>); provider calls carry idempotency keys.</li>
+<li>A request on a connection cut by a PostgreSQL restart can fail: retry with the same <code>Idempotency-Key</code>.</li>
 </ul>
 
                     </main>
 
                     <nav class="nav-wrapper" aria-label="Page navigation">
                         <!-- Mobile navigation buttons -->
-                            <a rel="prev" href="../docs/BUILD-FROM-SOURCE.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                            <a rel="prev" href="../docs/BENCHMARKS.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                             </a>
 
@@ -322,7 +299,7 @@ The alert rules in <code>deploy/prometheus</code> help to see it coming.</li>
             </div>
 
             <nav class="nav-wide-wrapper" aria-label="Page navigation">
-                    <a rel="prev" href="../docs/BUILD-FROM-SOURCE.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                    <a rel="prev" href="../docs/BENCHMARKS.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                     </a>
 
@@ -355,7 +332,7 @@ The alert rules in <code>deploy/prometheus</code> help to see it coming.</li>
         <script src="../book-609e4cb8.js"></script>
 
         <!-- Custom JS scripts -->
-        <script src="../version-switcher-8d728334.js"></script>
+        <script src="../version-switcher-aa4af6ac.js"></script>
 
 
 

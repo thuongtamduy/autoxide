@@ -1,0 +1,459 @@
+<!DOCTYPE HTML>
+<html lang="en" class="light sidebar-visible" dir="ltr">
+    <head>
+        <!-- Book generated using mdBook -->
+        <meta charset="UTF-8">
+        <title>Building a web app - Autoxide documentation v0.0.2</title>
+
+
+        <!-- Custom HTML head -->
+
+        <meta name="description" content="">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="theme-color" content="#ffffff">
+
+        <link rel="icon" href="../../favicon-de23e50b.svg">
+        <link rel="shortcut icon" href="../../favicon-8114d1fc.png">
+        <link rel="stylesheet" href="../../css/variables-8adf115d.css">
+        <link rel="stylesheet" href="../../css/general-e96d0476.css">
+        <link rel="stylesheet" href="../../css/chrome-d279d366.css">
+        <link rel="stylesheet" href="../../css/print-9e4910d8.css" media="print">
+
+        <!-- Fonts -->
+        <link rel="stylesheet" href="../../fonts/fonts-9644e21d.css">
+
+        <!-- Highlight.js Stylesheets -->
+        <link rel="stylesheet" id="mdbook-highlight-css" href="../../highlight-493f70e1.css">
+        <link rel="stylesheet" id="mdbook-tomorrow-night-css" href="../../tomorrow-night-4c0ae647.css">
+        <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="../../ayu-highlight-3fdfc3ac.css">
+
+        <!-- Custom theme stylesheets -->
+
+
+        <!-- Provide site root and default themes to javascript -->
+        <script>
+            const path_to_root = "../../";
+            const default_light_theme = "light";
+            const default_dark_theme = "navy";
+            window.path_to_searchindex_js = "../../searchindex-4e7d6989.js";
+        </script>
+        <!-- Start loading toc.js asap -->
+        <script src="../../toc-3c5f93d5.js"></script>
+    </head>
+    <body>
+    <div id="mdbook-help-container">
+        <div id="mdbook-help-popup">
+            <h2 class="mdbook-help-title">Keyboard shortcuts</h2>
+            <div>
+                <p>Press <kbd>←</kbd> or <kbd>→</kbd> to navigate between chapters</p>
+                <p>Press <kbd>S</kbd> or <kbd>/</kbd> to search in the book</p>
+                <p>Press <kbd>?</kbd> to show this help</p>
+                <p>Press <kbd>Esc</kbd> to hide this help</p>
+            </div>
+        </div>
+    </div>
+    <div id="mdbook-body-container">
+        <!-- Work around some values being stored in localStorage wrapped in quotes -->
+        <script>
+            try {
+                let theme = localStorage.getItem('mdbook-theme');
+                let sidebar = localStorage.getItem('mdbook-sidebar');
+
+                if (theme.startsWith('"') && theme.endsWith('"')) {
+                    localStorage.setItem('mdbook-theme', theme.slice(1, theme.length - 1));
+                }
+
+                if (sidebar.startsWith('"') && sidebar.endsWith('"')) {
+                    localStorage.setItem('mdbook-sidebar', sidebar.slice(1, sidebar.length - 1));
+                }
+            } catch (e) { }
+        </script>
+
+        <!-- Set the theme before any content is loaded, prevents flash -->
+        <script>
+            const default_theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? default_dark_theme : default_light_theme;
+            let theme;
+            try { theme = localStorage.getItem('mdbook-theme'); } catch(e) { }
+            if (theme === null || theme === undefined) { theme = default_theme; }
+            const html = document.documentElement;
+            html.classList.remove('light')
+            html.classList.add(theme);
+            html.classList.add("js");
+        </script>
+
+        <input type="checkbox" id="mdbook-sidebar-toggle-anchor" class="hidden">
+
+        <!-- Hide / unhide sidebar before it is displayed -->
+        <script>
+            let sidebar = null;
+            const sidebar_toggle = document.getElementById("mdbook-sidebar-toggle-anchor");
+            if (document.body.clientWidth >= 1080) {
+                try { sidebar = localStorage.getItem('mdbook-sidebar'); } catch(e) { }
+                sidebar = sidebar || 'visible';
+            } else {
+                sidebar = 'hidden';
+                sidebar_toggle.checked = false;
+            }
+            if (sidebar === 'visible') {
+                sidebar_toggle.checked = true;
+            } else {
+                html.classList.remove('sidebar-visible');
+            }
+        </script>
+
+        <nav id="mdbook-sidebar" class="sidebar" aria-label="Table of contents">
+            <!-- populated by js -->
+            <mdbook-sidebar-scrollbox class="sidebar-scrollbox"></mdbook-sidebar-scrollbox>
+            <noscript>
+                <iframe class="sidebar-iframe-outer" src="../../toc.html"></iframe>
+            </noscript>
+            <div id="mdbook-sidebar-resize-handle" class="sidebar-resize-handle">
+                <div class="sidebar-resize-indicator"></div>
+            </div>
+        </nav>
+
+        <div id="mdbook-page-wrapper" class="page-wrapper">
+
+            <div class="page">
+                <div id="mdbook-menu-bar-hover-placeholder"></div>
+                <div id="mdbook-menu-bar" class="menu-bar sticky">
+                    <div class="left-buttons">
+                        <label id="mdbook-sidebar-toggle" class="icon-button" for="mdbook-sidebar-toggle-anchor" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M0 96C0 78.3 14.3 64 32 64H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32H32c-17.7 0-32-14.3-32-32s14.3-32 32-32H416c17.7 0 32 14.3 32 32z"/></svg></span>
+                        </label>
+                        <button id="mdbook-theme-toggle" class="icon-button" type="button" title="Change theme" aria-label="Change theme" aria-haspopup="true" aria-expanded="false" aria-controls="mdbook-theme-list">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M371.3 367.1c27.3-3.9 51.9-19.4 67.2-42.9L600.2 74.1c12.6-19.5 9.4-45.3-7.6-61.2S549.7-4.4 531.1 9.6L294.4 187.2c-24 18-38.2 46.1-38.4 76.1L371.3 367.1zm-19.6 25.4l-116-104.4C175.9 290.3 128 339.6 128 400c0 3.9 .2 7.8 .6 11.6c1.8 17.5-10.2 36.4-27.8 36.4H96c-17.7 0-32 14.3-32 32s14.3 32 32 32H240c61.9 0 112-50.1 112-112c0-2.5-.1-5-.2-7.5z"/></svg></span>
+                        </button>
+                        <ul id="mdbook-theme-list" class="theme-popup" aria-label="Themes" role="menu">
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-default_theme">Auto</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-light">Light</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-rust">Rust</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-coal">Coal</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-navy">Navy</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-ayu">Ayu</button></li>
+                        </ul>
+                        <button id="mdbook-search-toggle" class="icon-button" type="button" title="Search (`/`)" aria-label="Toggle Searchbar" aria-expanded="false" aria-keyshortcuts="/ s" aria-controls="mdbook-searchbar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M416 208c0 45.9-14.9 88.3-40 122.7L502.6 457.4c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376c-34.4 25.2-76.8 40-122.7 40C93.1 416 0 322.9 0 208S93.1 0 208 0S416 93.1 416 208zM208 352c79.5 0 144-64.5 144-144s-64.5-144-144-144S64 128.5 64 208s64.5 144 144 144z"/></svg></span>
+                        </button>
+                    </div>
+
+                    <h1 class="menu-title">Autoxide documentation v0.0.2</h1>
+
+                    <div class="right-buttons">
+                        <a href="../../print.html" title="Print this book" aria-label="Print this book">
+                            <span class=fa-svg id="print-button"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M128 0C92.7 0 64 28.7 64 64v96h64V64H354.7L384 93.3V160h64V93.3c0-17-6.7-33.3-18.7-45.3L400 18.7C388 6.7 371.7 0 354.7 0H128zM384 352v32 64H128V384 368 352H384zm64 32h32c17.7 0 32-14.3 32-32V256c0-35.3-28.7-64-64-64H64c-35.3 0-64 28.7-64 64v96c0 17.7 14.3 32 32 32H64v64c0 35.3 28.7 64 64 64H384c35.3 0 64-28.7 64-64V384zm-16-88c-13.3 0-24-10.7-24-24s10.7-24 24-24s24 10.7 24 24s-10.7 24-24 24z"/></svg></span>
+                        </a>
+                        <a href="https://github.com/thuongtamduy/autoxide" title="Git repository" aria-label="Git repository">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 496 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M165.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6zm-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3zm44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9zM244.8 8C106.1 8 0 113.3 0 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C428.2 457.8 496 362.9 496 252 496 113.3 383.5 8 244.8 8zM97.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1zm-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7zm32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1zm-11.4-14.7c-1.6 1-1.6 3.6 0 5.9 1.6 2.3 4.3 3.3 5.6 2.3 1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2z"/></svg></span>
+                        </a>
+
+                    </div>
+                </div>
+
+                <div id="mdbook-search-wrapper" class="hidden">
+                    <form id="mdbook-searchbar-outer" class="searchbar-outer">
+                        <div class="search-wrapper">
+                            <input type="search" id="mdbook-searchbar" name="searchbar" placeholder="Search this book ..." aria-controls="mdbook-searchresults-outer" aria-describedby="searchresults-header">
+                            <div class="spinner-wrapper">
+                                <span class=fa-svg id="fa-spin"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M304 48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zm0 416c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM48 304c26.5 0 48-21.5 48-48s-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48zm464-48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM142.9 437c18.7-18.7 18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zm0-294.2c18.7-18.7 18.7-49.1 0-67.9S93.7 56.2 75 75s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zM369.1 437c18.7 18.7 49.1 18.7 67.9 0s18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9z"/></svg></span>
+                            </div>
+                        </div>
+                    </form>
+                    <div id="mdbook-searchresults-outer" class="searchresults-outer hidden">
+                        <div id="mdbook-searchresults-header" class="searchresults-header"></div>
+                        <ul id="mdbook-searchresults">
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- Apply ARIA attributes after the sidebar and the sidebar toggle button are added to the DOM -->
+                <script>
+                    document.getElementById('mdbook-sidebar-toggle').setAttribute('aria-expanded', sidebar === 'visible');
+                    document.getElementById('mdbook-sidebar').setAttribute('aria-hidden', sidebar !== 'visible');
+                    Array.from(document.querySelectorAll('#mdbook-sidebar a')).forEach(function(link) {
+                        link.setAttribute('tabIndex', sidebar === 'visible' ? 0 : -1);
+                    });
+                </script>
+
+                <div id="mdbook-content" class="content">
+                    <main>
+                        <h1 id="building-a-web-app"><a class="header" href="#building-a-web-app">Building a web app</a></h1>
+<p>Read when: you build a browser front end (React, Vue, Svelte, plain TypeScript) on the Autoxide API.</p>
+<h2 id="cors"><a class="header" href="#cors">CORS</a></h2>
+<ul>
+<li>The server must list your page’s origin in <code>AUTOXIDE_HTTP_CORS_ORIGINS</code> (comma-separated; <code>*</code> not for production), e.g. <code>AUTOXIDE_HTTP_CORS_ORIGINS=http://localhost:5173 ./autoxide demo</code>. Otherwise the browser says “blocked by CORS policy”. More: <a href="../GETTING-STARTED.html#calling-the-api-from-a-browser-cors">Getting started</a>.</li>
+<li>Credentials go in <code>Authorization</code>, never cookies: no <code>credentials: "include"</code>.</li>
+<li>Readable answer headers: <code>ETag</code>, <code>Location</code>, <code>Retry-After</code>, <code>X-Request-Id</code>, <code>Idempotent-Replayed</code>, <code>Content-Disposition</code>, <code>Content-Range</code>, <code>Accept-Ranges</code>, <code>Link</code>, <code>Deprecation</code>, <code>Sunset</code>, <code>Mcp-Session-Id</code>.</li>
+</ul>
+<h2 id="client"><a class="header" href="#client">Client</a></h2>
+<ul>
+<li>Copy <code>sdk/typescript/src</code> or install the package of your server’s release (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.2/sdk/typescript/README.md">SDK README</a>); paths, bodies and answers are typed from the OpenAPI contract.</li>
+<li><code>language</code> (<code>en</code> default, <code>vi</code>) sets <code>Accept-Language</code>, the language of <code>detail</code>. A <code>{"data": …}</code> answer yields <code>data</code>; a list keeps <code>data</code> + <code>pagination</code> (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.2/docs/openapi.json">conventions</a>).</li>
+<li>Endpoints by task: <code>/api/docs</code> (one tag per module) or <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.2/docs/openapi.json"><code>docs/openapi.json</code></a>.</li>
+</ul>
+<h2 id="tokens"><a class="header" href="#tokens">Tokens</a></h2>
+<p>Sign-in flow, codes, refresh-once rule: <a href="authentication.html#refresh-before-the-access-token-expires">authentication</a>. Web-specific rules:</p>
+<ul>
+<li>Keep the access token in memory. The refresh token must survive a reload: <code>localStorage</code> works but any script on the page can read it — keep third-party scripts off those pages and set a strict CSP. <code>sessionStorage</code> ends with the tab. A framework server (Next.js, Nuxt, SvelteKit) can keep it in its own <code>HttpOnly</code> cookie instead.</li>
+<li>Give the client a <code>refresh</code> function: on <code>401 auth.token_expired</code> it runs one refresh for all requests that failed together, then resends them.
+<ul>
+<li><code>token</code> must be a <strong>function</strong> (a fixed string resends the old token).</li>
+<li>Call <code>/refresh</code> through a client <strong>without</strong> <code>refresh</code> (a client waiting for its own refresh never finishes).</li>
+<li>Store the new refresh token before <code>refresh</code> resolves. Tabs share the stored token: take a <a href="https://developer.mozilla.org/docs/Web/API/Web_Locks_API">Web Lock</a> and read the stored token inside it, or two tabs spend the same token → <code>auth.refresh_token_reused</code> → session ended.</li>
+<li>Only a <code>401</code> from <code>/refresh</code> means signed out; a network error, <code>429</code> or <code>503</code> is temporary — keep the tokens.</li>
+</ul>
+</li>
+<li>Sign out: <code>POST /api/v1/auth/logout</code> with the refresh token; forget both tokens even if the call fails.</li>
+</ul>
+<h2 id="permissions"><a class="header" href="#permissions">Permissions</a></h2>
+<ul>
+<li><code>GET /api/v1/auth/me</code> → <code>can</code> in <code>api.ts</code> (<code>all_permissions</code>, <code>permissions</code>; rules: <a href="authentication.html#staff-and-end-users">authentication</a>, <a href="authentication.html#your-account"><code>mfa_required</code></a>). Hiding a button is cosmetic; the server still answers <code>403</code>.</li>
+<li>An account with no permission (e.g. just self-registered): show “waiting for access”, not an empty admin.</li>
+<li>After a role change, read <code>/auth/me</code> again; no new token needed.</li>
+</ul>
+<h2 id="saving-errors-retries"><a class="header" href="#saving-errors-retries">Saving, errors, retries</a></h2>
+<ul>
+<li>Change with the version read: <code>requestWithHeaders</code> gives the <code>ETag</code>, <code>ifMatch</code> sends it; <code>412</code> → read again, reapply (<a href="errors.html#changing-a-record-if-match-428-and-412">details</a>).</li>
+<li>Errors throw <code>AutoxideError</code> (<code>status</code>, <code>code</code>, <code>detail</code>, <code>errors</code>, <code>retryAfter</code>, <code>requestId</code>); what to do per code: <a href="errors.html#what-your-app-should-do">errors</a>.</li>
+<li>Writes: one <code>idempotencyKey</code> (<code>crypto.randomUUID()</code>) per user action, the same on every retry (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.2/docs/openapi.json">conventions</a>). Never retry a sign-in automatically.</li>
+</ul>
+<h2 id="files-and-live-updates"><a class="header" href="#files-and-live-updates">Files and live updates</a></h2>
+<ul>
+<li>Upload: start → send bytes to <code>target</code> → complete (<a href="files.html">files</a>). Downloads need <code>Authorization</code>, so <code>&lt;img src&gt;</code> cannot point at <code>/content</code>: fetch it into a blob URL, or use a short-lived <code>download-url</code>.</li>
+<li>Live updates: <a href="realtime-events.html">realtime events</a> (read with <code>fetch</code>; <code>EventSource</code> cannot send <code>Authorization</code>).</li>
+<li>Public endpoints (e.g. <code>/api/v1/address/…</code>) need no sign-in; the tenant comes from the domain or <code>Autoxide-Tenant</code>; <code>site</code> picks the website (organization unit) when the page is not on that unit’s own domain.</li>
+</ul>
+<h2 id="the-whole-apits"><a class="header" href="#the-whole-apits">The whole <code>api.ts</code></a></h2>
+<p>Client, sign-in with the second step, refresh across tabs, sign-out, permissions, <code>If-Match</code>, retries, files. Change <code>API_URL</code>.</p>
+<pre><code class="language-ts">// api.ts — the Autoxide API for a web app.
+import { AutoxideError, createClient } from "@autoxide/sdk";
+
+export const API_URL = "https://api.example.com";
+const REFRESH_KEY = "autoxide.refresh_token";
+
+let access: string | undefined;
+let signedOutListener: () =&gt; void = () =&gt; {};
+
+/** Called when the session ends (signed out elsewhere, refresh refused): show the sign-in page. */
+export function onSignedOut(listener: () =&gt; void) {
+  signedOutListener = listener;
+}
+
+function storedRefresh(): string | undefined {
+  try {
+    return localStorage.getItem(REFRESH_KEY) ?? undefined;
+  } catch {
+    return undefined; // storage blocked (private mode): the session lasts as long as the page
+  }
+}
+
+function keep(tokens: { access_token: string; refresh_token: string } | undefined) {
+  access = tokens?.access_token;
+  try {
+    if (tokens) localStorage.setItem(REFRESH_KEY, tokens.refresh_token);
+    else localStorage.removeItem(REFRESH_KEY);
+  } catch {
+    // storage blocked: keep the access token in memory only
+  }
+}
+
+const language = navigator.language.toLowerCase().startsWith("vi") ? "vi" : "en";
+
+/** For sign-in, refresh, sign-out and public pages: no token. */
+export const publicApi = createClient({ baseUrl: API_URL, language });
+
+/** Runs `refresh` in one tab at a time (Web Locks), so two tabs never spend the same refresh token. */
+async function oneTabAtATime(work: () =&gt; Promise&lt;void&gt;) {
+  if (typeof navigator !== "undefined" &amp;&amp; "locks" in navigator) {
+    await navigator.locks.request("autoxide-refresh", work);
+  } else {
+    await work();
+  }
+}
+
+async function refresh() {
+  await oneTabAtATime(async () =&gt; {
+    // Read inside the lock: a tab that refreshed just before saved the newest refresh token here.
+    const current = storedRefresh();
+    if (!current) throw new Error("signed out");
+    try {
+      keep(await publicApi.post("/api/v1/auth/refresh", { body: { refresh_token: current } }));
+    } catch (error) {
+      // Only a 401 means the refresh token is spent, expired or revoked. A network error, 429 or 503 is
+      // temporary: keep the tokens, so the user stays signed in and the next request tries again.
+      if (error instanceof AutoxideError &amp;&amp; error.status === 401) {
+        keep(undefined);
+        signedOutListener();
+      }
+      throw error;
+    }
+  });
+}
+
+/** For everything that needs a signed-in user. */
+export const api = createClient({ baseUrl: API_URL, language, token: () =&gt; access, refresh });
+
+export type SignIn = { signedIn: true } | { signedIn: false; mfaToken: string; methods: string[] };
+
+export async function signIn(email: string, password: string): Promise&lt;SignIn&gt; {
+  const answer = await publicApi.post("/api/v1/auth/login", { body: { email, password } });
+  if ("mfa_token" in answer) return { signedIn: false, mfaToken: answer.mfa_token, methods: answer.methods };
+  keep(answer);
+  return { signedIn: true };
+}
+
+/** The second step: the 6-digit code of the authenticator app, or a recovery code. */
+export async function signInWithCode(mfaToken: string, code: string) {
+  keep(await publicApi.post("/api/v1/auth/login/mfa", { body: { mfa_token: mfaToken, code } }));
+}
+
+/** After a reload: `signed-in`, `signed-out` (show the sign-in page) or `unavailable` (offline or busy: retry later). */
+export async function resume(): Promise&lt;"signed-in" | "signed-out" | "unavailable"&gt; {
+  if (!storedRefresh()) return "signed-out";
+  try {
+    await refresh();
+    return "signed-in";
+  } catch (error) {
+    return error instanceof AutoxideError &amp;&amp; error.status === 401 ? "signed-out" : "unavailable";
+  }
+}
+
+export async function signOut() {
+  const refreshToken = storedRefresh();
+  keep(undefined);
+  if (refreshToken) {
+    await publicApi.post("/api/v1/auth/logout", { body: { refresh_token: refreshToken } }).catch(() =&gt; undefined);
+  }
+}
+
+/** `can("auth.users.manage")`: for showing or hiding buttons. The server still checks every request. */
+export async function permissions() {
+  const me = await api.get("/api/v1/auth/me");
+  return {
+    me,
+    can: (permission: string) =&gt; me.all_permissions || me.permissions.includes(permission),
+    waitingForAccess: !me.all_permissions &amp;&amp; me.permissions.length === 0,
+  };
+}
+
+/** Retries a request on 429, 503 and network errors. Give writes an `idempotencyKey`. */
+export async function withRetry&lt;T&gt;(send: () =&gt; Promise&lt;T&gt;, tries = 3): Promise&lt;T&gt; {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await send();
+    } catch (error) {
+      const busy =
+        error instanceof AutoxideError &amp;&amp;
+        (error.status === 503 || (error.status === 429 &amp;&amp; error.code !== "auth.login_throttled"));
+      if (attempt &gt;= tries || !(busy || error instanceof TypeError)) throw error;
+      const seconds = error instanceof AutoxideError ? (error.retryAfter ?? 1) : attempt;
+      await new Promise((resolve) =&gt; setTimeout(resolve, seconds * 1000));
+    }
+  }
+}
+
+/** The fields a form shows next to its inputs, from a 422. */
+export function fieldErrors(error: unknown): Record&lt;string, string&gt; {
+  const out: Record&lt;string, string&gt; = {};
+  if (error instanceof AutoxideError) for (const field of error.errors) out[field.field] = field.detail;
+  return out;
+}
+
+/** Renames an organization unit with the version just read; `false` when someone saved first (412). */
+export async function renameUnit(id: string, name: string): Promise&lt;boolean&gt; {
+  const { etag } = await api.requestWithHeaders("get", "/api/v1/organizations/units/{id}", { path: { id } });
+  try {
+    await api.patch("/api/v1/organizations/units/{id}", { path: { id }, ifMatch: etag, body: { name } });
+    return true;
+  } catch (error) {
+    if (error instanceof AutoxideError &amp;&amp; error.code === "precondition_failed") return false;
+    throw error;
+  }
+}
+
+/** Uploads a file of up to `part_size` bytes; every step is safe to retry. Larger files: docs/guides/files.md. */
+export async function uploadFile(file: File) {
+  const key = crypto.randomUUID();
+  const body = { name: file.name, content_type: file.type || "application/octet-stream", size: file.size };
+  const upload = await withRetry(() =&gt; api.post("/api/v1/files/uploads", { body, idempotencyKey: key }));
+  const target = upload.target;
+  if (!target) throw new Error("this file goes in parts: see docs/guides/files.md");
+  const headers = { ...target.headers };
+  delete headers["content-length"]; // the browser sets it
+  const url = target.url.startsWith("/") ? API_URL + target.url : target.url;
+  const sent = await withRetry(() =&gt; fetch(url, { method: target.method, headers, body: file }));
+  if (!sent.ok) throw new Error(`upload failed: ${sent.status}`);
+  const done = await withRetry(() =&gt;
+    api.post("/api/v1/files/uploads/{id}/complete", { path: { id: upload.id } }),
+  );
+  return done.file!;
+}
+
+/** A blob URL of a file, for an `&lt;img&gt;` or a download link; revoke it with `URL.revokeObjectURL`. */
+export async function fileUrl(id: string) {
+  const answer = await fetch(`${API_URL}/api/v1/files/${id}/content`, {
+    headers: access ? { Authorization: `Bearer ${access}` } : {},
+  });
+  if (!answer.ok) throw new Error(`download failed: ${answer.status}`);
+  return URL.createObjectURL(await answer.blob());
+}
+</code></pre>
+
+                    </main>
+
+                    <nav class="nav-wrapper" aria-label="Page navigation">
+                        <!-- Mobile navigation buttons -->
+                            <a rel="prev" href="../../docs/guides/upgrading-modules.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                            </a>
+
+                            <a rel="next prefetch" href="../../docs/guides/webhooks.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                            </a>
+
+                        <div style="clear: both"></div>
+                    </nav>
+                </div>
+            </div>
+
+            <nav class="nav-wide-wrapper" aria-label="Page navigation">
+                    <a rel="prev" href="../../docs/guides/upgrading-modules.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                    </a>
+
+                    <a rel="next prefetch" href="../../docs/guides/webhooks.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                    </a>
+            </nav>
+
+        </div>
+
+        <template id=fa-eye><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M288 32c-80.8 0-145.5 36.8-192.6 80.6C48.6 156 17.3 208 2.5 243.7c-3.3 7.9-3.3 16.7 0 24.6C17.3 304 48.6 356 95.4 399.4C142.5 443.2 207.2 480 288 480s145.5-36.8 192.6-80.6c46.8-43.5 78.1-95.4 93-131.1c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C433.5 68.8 368.8 32 288 32zM432 256c0 79.5-64.5 144-144 144s-144-64.5-144-144s64.5-144 144-144s144 64.5 144 144zM288 192c0 35.3-28.7 64-64 64c-11.5 0-22.3-3-31.6-8.4c-.2 2.8-.4 5.5-.4 8.4c0 53 43 96 96 96s96-43 96-96s-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6z"/></svg></span></template>
+        <template id=fa-eye-slash><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M38.8 5.1C28.4-3.1 13.3-1.2 5.1 9.2S-1.2 34.7 9.2 42.9l592 464c10.4 8.2 25.5 6.3 33.7-4.1s6.3-25.5-4.1-33.7L525.6 386.7c39.6-40.6 66.4-86.1 79.9-118.4c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C465.5 68.8 400.8 32 320 32c-68.2 0-125 26.3-169.3 60.8L38.8 5.1zM223.1 149.5C248.6 126.2 282.7 112 320 112c79.5 0 144 64.5 144 144c0 24.9-6.3 48.3-17.4 68.7L408 294.5c5.2-11.8 8-24.8 8-38.5c0-53-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6c0 10.2-2.4 19.8-6.6 28.3l-90.3-70.8zm223.1 298L373 389.9c-16.4 6.5-34.3 10.1-53 10.1c-79.5 0-144-64.5-144-144c0-6.9 .5-13.6 1.4-20.2L83.1 161.5C60.3 191.2 44 220.8 34.5 243.7c-3.3 7.9-3.3 16.7 0 24.6c14.9 35.7 46.2 87.7 93 131.1C174.5 443.2 239.2 480 320 480c47.8 0 89.9-12.9 126.2-32.5z"/></svg></span></template>
+        <template id=fa-copy><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M502.6 70.63l-61.25-61.25C435.4 3.371 427.2 0 418.7 0H255.1c-35.35 0-64 28.66-64 64l.0195 256C192 355.4 220.7 384 256 384h192c35.2 0 64-28.8 64-64V93.25C512 84.77 508.6 76.63 502.6 70.63zM464 320c0 8.836-7.164 16-16 16H255.1c-8.838 0-16-7.164-16-16L239.1 64.13c0-8.836 7.164-16 16-16h128L384 96c0 17.67 14.33 32 32 32h47.1V320zM272 448c0 8.836-7.164 16-16 16H63.1c-8.838 0-16-7.164-16-16L47.98 192.1c0-8.836 7.164-16 16-16H160V128H63.99c-35.35 0-64 28.65-64 64l.0098 256C.002 483.3 28.66 512 64 512h192c35.2 0 64-28.8 64-64v-32h-47.1L272 448z"/></svg></span></template>
+        <template id=fa-play><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M73 39c-14.8-9.1-33.4-9.4-48.5-.9S0 62.6 0 80V432c0 17.4 9.4 33.4 24.5 41.9s33.7 8.1 48.5-.9L361 297c14.3-8.7 23-24.2 23-41s-8.7-32.2-23-41L73 39z"/></svg></span></template>
+        <template id=fa-clock-rotate-left><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M75 75L41 41C25.9 25.9 0 36.6 0 57.9V168c0 13.3 10.7 24 24 24H134.1c21.4 0 32.1-25.9 17-41l-30.8-30.8C155 85.5 203 64 256 64c106 0 192 86 192 192s-86 192-192 192c-40.8 0-78.6-12.7-109.7-34.4c-14.5-10.1-34.4-6.6-44.6 7.9s-6.6 34.4 7.9 44.6C151.2 495 201.7 512 256 512c141.4 0 256-114.6 256-256S397.4 0 256 0C185.3 0 121.3 28.7 75 75zm181 53c-13.3 0-24 10.7-24 24V256c0 6.4 2.5 12.5 7 17l72 72c9.4 9.4 24.6 9.4 33.9 0s9.4-24.6 0-33.9l-65-65V152c0-13.3-10.7-24-24-24z"/></svg></span></template>
+
+
+
+        <script>
+            window.playground_copyable = true;
+        </script>
+
+
+        <script src="../../elasticlunr-ef4e11c1.min.js"></script>
+        <script src="../../mark-09e88c2c.min.js"></script>
+        <script src="../../searcher-09f2665d.js"></script>
+
+        <script src="../../clipboard-1626706a.min.js"></script>
+        <script src="../../highlight-abc7f01d.js"></script>
+        <script src="../../book-609e4cb8.js"></script>
+
+        <!-- Custom JS scripts -->
+        <script src="../../version-switcher-aa4af6ac.js"></script>
+
+
+
+    </div>
+    </body>
+</html>

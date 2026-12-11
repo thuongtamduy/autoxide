@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Reading errors - Autoxide documentation v0.0.1</title>
+        <title>Reading errors - Autoxide documentation v0.0.2</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-47965880.js";
+            window.path_to_searchindex_js = "../../searchindex-4e7d6989.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-443f97ea.js"></script>
+        <script src="../../toc-3c5f93d5.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.1</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.2</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -178,47 +178,36 @@
                 <div id="mdbook-content" class="content">
                     <main>
                         <h1 id="reading-errors"><a class="header" href="#reading-errors">Reading errors</a></h1>
-<p>Vietnamese: <a href="errors.vi.html"><code>errors.vi.md</code></a>. Examples use <code>curl</code> with <code>API</code> set to your server (<code>export API=https://api.example.com</code>), and the TypeScript SDK (<code>sdk/typescript</code>). They run as tests against every build, so they match the server of this version.</p>
-<p>Every error is RFC 9457 Problem Details (<code>application/problem+json</code>):</p>
+<p>Read when: handling any non-2xx answer. Every code, its status and message: <a href="../error-codes.html">error catalog</a>.</p>
+<p>Shape (<code>code</code>, <code>errors[]</code>, <code>Accept-Language</code>, <code>X-Request-Id</code>, <code>Retry-After</code>): the Conventions of
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.2/docs/openapi.json"><code>docs/openapi.json</code></a> (<code>info.description</code>). Beyond them:</p>
 <ul>
-<li><code>code</code> — stable, for programs: <strong>branch on it</strong>, never on the text. A module’s codes start with its name (<code>auth.role_not_found</code>).</li>
-<li><code>type</code> — a stable URI built from <code>code</code>: the row of the code in the <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.1/docs/error-codes.md">error catalog</a> (<code>…/docs/error-codes.md#auth.role_not_found</code>), with the HTTP status, the message and what to do. Same code, same <code>type</code>, on every server; codes of a module from outside this repository have no row there.</li>
-<li><code>detail</code> — a sentence for people, in the language of <code>Accept-Language</code> (<code>en</code> by default, or <code>vi</code>).</li>
-<li><code>errors</code> — on <code>422</code>, one entry per invalid input field: <code>field</code> (e.g. <code>items[0].url</code>), <code>code</code>, <code>detail</code>. Every problem of the request is listed at once.</li>
-<li>the <code>X-Request-Id</code> header — quote it when you report a problem.</li>
-<li><code>Retry-After</code> (header) — on <code>429</code> (too many requests) and <code>503</code> (the server is restarting), the seconds to wait.</li>
+<li>An unknown or misspelt body field is refused (<code>422 invalid_body</code>, <code>detail</code> names the expected fields), never ignored.</li>
+<li>An unknown query parameter is refused (<code>400 unknown_query_parameter</code>, one <code>errors[]</code> entry per name), so a misspelt
+filter never returns the unfiltered list. Endpoints that follow an outside standard (OAuth, SCIM, inbound webhooks,
+provider callbacks) ignore extra parameters, as the standard requires.</li>
 </ul>
 <!-- example: sign-in -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/auth/login" \
   --json '{"email":"admin@example.com","password":"correct horse battery staple"}'
 # save: TOKEN=.data.access_token
-# save: REFRESH=.data.refresh_token
 </code></pre>
-<p>Not signed in:</p>
-<!-- example: not-signed-in -->
-<pre><code class="language-bash">curl -sS "$API/api/v1/auth/roles"
-# expect: 401
-</code></pre>
-<p>Invalid input, with the details in Vietnamese:</p>
 <!-- example: invalid-input -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/auth/roles" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" -H 'Accept-Language: vi' \
   --json '{"name":"Not A Name","permissions":["nobody.knows"]}'
 # expect: 422
 </code></pre>
-<p>A misspelt or unknown field in the body is refused with <code>422</code> (code <code>invalid_body</code>, the <code>detail</code> names the field and the fields expected) rather than silently ignored:</p>
 <!-- example: unknown-field -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/auth/login" \
   --json '{"email":"admin@example.com","pasword":"correct horse battery staple"}'
 # expect: 422
 </code></pre>
-<p>A record that does not exist:</p>
-<!-- example: not-found -->
-<pre><code class="language-bash">curl -sS "$API/api/v1/auth/roles/0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11" -H "Authorization: Bearer $TOKEN"
-# expect: 404
+<!-- example: unknown-query-parameter -->
+<pre><code class="language-bash">curl -sS "$API/api/v1/auth/roles?limt=5" -H "Authorization: Bearer $TOKEN"
+# expect: 400
 </code></pre>
 <h2 id="changing-a-record-if-match-428-and-412"><a class="header" href="#changing-a-record-if-match-428-and-412">Changing a record: <code>If-Match</code>, <code>428</code> and <code>412</code></a></h2>
-<p>Reading one record returns its version in the <code>ETag</code> header. Endpoints that change a record take it back in <code>If-Match</code>, so two people never overwrite each other. Endpoints whose description says <code>If-Match</code> is required answer <code>428</code> (code <code>precondition_required</code>) without it; a version that is no longer current gets <code>412</code> (code <code>precondition_failed</code>): read the record again, apply your change to what you read, and send the new <code>ETag</code>. The example below changes a role (<code>PUT /api/v1/auth/roles/{id}</code>, where <code>If-Match</code> is optional).</p>
-<p>A compressed answer is another representation, so its <code>ETag</code> names the encoding (<code>"1732…-gzip"</code>, <code>"1732…-br"</code>); send whichever <code>ETag</code> you received — the server reads them all as the same version. <code>If-Match</code> also takes a list (<code>"a", "b"</code>), compared with the newest version listed; weak <code>ETag</code>s (<code>W/…</code>) never match <code>If-Match</code>.</p>
+<p>Rules: OpenAPI Conventions (“Concurrent edits”). A stale <code>If-Match</code> in action:</p>
 <!-- example: create-role -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/auth/roles" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
   --json '{"name":"editor","description":"First description"}'
@@ -240,64 +229,47 @@
 # expect: 412
 </code></pre>
 <h2 id="what-your-app-should-do"><a class="header" href="#what-your-app-should-do">What your app should do</a></h2>
-<p>The codes a web or mobile app meets most, and what to do with each. Branch on <code>code</code>; show <code>detail</code> to the
-user (it is already in their language). Codes of a module start with its name (<code>auth.role_not_found</code>,
-<code>auth.email_taken</code>): treat them by their status when you have no special case.</p>
+<p>Show <code>detail</code> to the user (already in their language). A module code without a special case: act on its status
+(<a href="../error-codes.html#what-to-do-by-http-status">catalog</a>).</p>
 <div class="table-wrapper">
 <table>
 <thead>
-<tr><th>Status</th><th><code>code</code></th><th>What it means</th><th>What the app does</th></tr>
+<tr><th>Status</th><th><code>code</code></th><th>What the app does</th></tr>
 </thead>
 <tbody>
-<tr><td>401</td><td><code>auth.token_expired</code></td><td>The access token expired</td><td>Refresh once (<code>POST /api/v1/auth/refresh</code>) and send the request again; the SDK does it with the <code>refresh</code> option</td></tr>
-<tr><td>401</td><td><code>auth.missing_token</code>, <code>auth.invalid_token</code>, <code>auth.session_ended</code></td><td>No token, a broken one, or the session was signed out (logout, password change, revoked)</td><td>Forget the tokens, show the sign-in page</td></tr>
-<tr><td>401</td><td><code>auth.invalid_refresh_token</code>, <code>auth.refresh_token_reused</code></td><td>From <code>/auth/refresh</code>: the refresh token is unknown, expired, or was already used (the session is now ended)</td><td>Sign in again. Never refresh twice at the same time</td></tr>
-<tr><td>401</td><td><code>auth.invalid_credentials</code></td><td>From <code>/auth/login</code>: wrong email or password</td><td>Say so, without telling which one</td></tr>
-<tr><td>401</td><td><code>auth.invalid_mfa_code</code>, <code>auth.invalid_mfa_token</code></td><td>From <code>/auth/login/mfa</code>: wrong or already used code; the sign-in attempt expired or ran out of tries</td><td>Ask for the next code; for <code>auth.invalid_mfa_token</code> start again with the password</td></tr>
-<tr><td>401</td><td><code>step_up_required</code></td><td>A sensitive action needs a fresh proof that it is you</td><td>Ask for the password or code, call <code>POST /api/v1/auth/me/reauth</code>, retry</td></tr>
-<tr><td>403</td><td><code>permission_denied</code></td><td>The user lacks the permission (the <code>detail</code> names it)</td><td>Hide the action; offer to ask an administrator</td></tr>
-<tr><td>403</td><td><code>auth.user_disabled</code></td><td>The account is disabled</td><td>Tell the user; do not retry</td></tr>
-<tr><td>404</td><td><code>not_found</code>, <code>&lt;module&gt;.…_not_found</code></td><td>Gone, or never existed (or in another tenant)</td><td>Refresh the list or go back</td></tr>
-<tr><td>409</td><td><code>idempotency_key_in_progress</code></td><td>The first request with this key is still running</td><td>Wait <code>Retry-After</code> (1 s) and send the same request with the <strong>same</strong> key</td></tr>
-<tr><td>409</td><td><code>&lt;module&gt;.…_taken</code>, <code>conflict</code></td><td>A unique value is taken, or the state does not allow it</td><td>Show <code>detail</code> next to the field</td></tr>
-<tr><td>412</td><td><code>precondition_failed</code></td><td>Someone changed the record since you read it</td><td>Read it again, show the new version, apply the change again</td></tr>
-<tr><td>413</td><td><code>payload_too_large</code></td><td>The body or file is larger than the server accepts</td><td>Tell the user the limit; files go through <a href="files.html">uploads</a>, never in a request body</td></tr>
-<tr><td>416</td><td><code>range_not_satisfiable</code>, <code>&lt;module&gt;.range_not_satisfiable</code></td><td>The <code>Range</code> you asked for is outside the file; <code>Content-Range: bytes */&lt;size&gt;</code> gives its size</td><td>Ask again for a range inside the size, or without <code>Range</code></td></tr>
-<tr><td>422</td><td><code>validation_failed</code></td><td>Invalid input; <strong>every</strong> invalid field is in <code>errors[]</code></td><td>Show each <code>errors[].detail</code> next to its <code>errors[].field</code></td></tr>
-<tr><td>422</td><td><code>invalid_body</code></td><td>Unknown or misspelt field, wrong JSON type</td><td>A bug in the app: fix the request</td></tr>
-<tr><td>422</td><td><code>idempotency_key_reused</code></td><td>The same key was sent with a different request</td><td>A bug in the app: one new key per user action</td></tr>
-<tr><td>428</td><td><code>precondition_required</code></td><td>The endpoint needs <code>If-Match</code></td><td>Read the record, send its <code>ETag</code> in <code>If-Match</code></td></tr>
-<tr><td>429</td><td><code>rate_limited</code></td><td>Too many requests from this client address (or with this API key)</td><td>Wait <code>Retry-After</code> seconds, then send fewer requests</td></tr>
-<tr><td>429</td><td><code>tenant_rate_limited</code></td><td>The whole tenant (every user and key together) is over its limit</td><td>Wait <code>Retry-After</code> seconds</td></tr>
-<tr><td>429</td><td><code>auth.login_throttled</code></td><td>Too many failed sign-ins for this email (from this address, or from everywhere)</td><td><strong>Do not retry by yourself.</strong> Tell the user to wait <code>Retry-After</code> seconds (often several minutes); signing in with the right password is refused too until then</td></tr>
-<tr><td>503</td><td><code>request_timeout</code>, <code>shutting_down</code></td><td>The request took too long, or the server is restarting</td><td>Wait <code>Retry-After</code> (or a few seconds) and retry; send writes with an <code>Idempotency-Key</code></td></tr>
+<tr><td>401</td><td><code>auth.token_expired</code></td><td>Refresh once, resend (the SDK’s <code>refresh</code> option does it)</td></tr>
+<tr><td>401</td><td><code>auth.missing_token</code>, <code>auth.invalid_token</code>, <code>auth.session_ended</code></td><td>Forget the tokens, show sign-in</td></tr>
+<tr><td>401</td><td><code>auth.invalid_refresh_token</code>, <code>auth.refresh_token_reused</code></td><td>Sign in again; never refresh twice at once</td></tr>
+<tr><td>401</td><td><code>auth.invalid_credentials</code></td><td>Say “wrong email or password”, not which</td></tr>
+<tr><td>401</td><td><code>auth.invalid_mfa_code</code> / <code>auth.invalid_mfa_token</code></td><td>Ask for the next code / start again with the password</td></tr>
+<tr><td>401</td><td><code>step_up_required</code></td><td>Ask for proof (<code>POST /api/v1/auth/me/reauth</code>), retry</td></tr>
+<tr><td>403</td><td><code>permission_denied</code></td><td>Hide the action (<code>detail</code> names the permission)</td></tr>
+<tr><td>403</td><td><code>auth.user_disabled</code></td><td>Tell the user; do not retry</td></tr>
+<tr><td>404</td><td><code>not_found</code>, <code>&lt;module&gt;.…_not_found</code></td><td>Gone, never existed or in another tenant: refresh the list</td></tr>
+<tr><td>409</td><td><code>idempotency_key_in_progress</code></td><td>Wait <code>Retry-After</code>, resend with the <strong>same</strong> key</td></tr>
+<tr><td>409</td><td><code>&lt;module&gt;.…_taken</code>, <code>conflict</code></td><td>Show <code>detail</code> next to the field</td></tr>
+<tr><td>412 / 428</td><td><code>precondition_failed</code> / <code>precondition_required</code></td><td>Read the record again, reapply, send its <code>ETag</code></td></tr>
+<tr><td>413</td><td><code>payload_too_large</code></td><td>Show the limit; files go through <a href="files.html">uploads</a></td></tr>
+<tr><td>416</td><td><code>range_not_satisfiable</code></td><td><code>Content-Range: bytes */&lt;size&gt;</code> gives the size; ask within it</td></tr>
+<tr><td>400 / 422</td><td><code>unknown_query_parameter</code>, <code>invalid_body</code>, <code>idempotency_key_reused</code></td><td>A bug in the app: fix the request</td></tr>
+<tr><td>422</td><td><code>validation_failed</code></td><td>Show each <code>errors[].detail</code> next to <code>errors[].field</code></td></tr>
+<tr><td>429</td><td><code>rate_limited</code>, <code>tenant_rate_limited</code></td><td>Wait <code>Retry-After</code>, send less (<code>RateLimit</code> header shows what is left)</td></tr>
+<tr><td>429</td><td><code>auth.login_throttled</code></td><td>Failed sign-ins per email: <strong>never retry by yourself</strong>; tell the user to wait <code>Retry-After</code> (often minutes; the right password is refused too)</td></tr>
+<tr><td>503</td><td><code>request_timeout</code>, <code>shutting_down</code></td><td>Wait <code>Retry-After</code>, retry; writes with an <code>Idempotency-Key</code></td></tr>
 </tbody>
 </table>
 </div>
-<p>The two common <code>429</code>s are counted apart: <code>rate_limited</code> counts <strong>requests</strong> per client address (every
-endpoint, <code>AUTOXIDE_HTTP_RATE_LIMIT_PER_MINUTE</code>, 600 a minute) and per API key (<code>AUTOXIDE_HTTP_RATE_LIMIT_API_KEY_PER_MINUTE</code>, 120 a minute); the message says which one (“your address” or “this API key”), while <code>auth.login_throttled</code> counts <strong>failed sign-ins</strong>
-per email (<code>AUTOXIDE_AUTH_LOGIN_MAX_FAILURES</code> within <code>AUTOXIDE_AUTH_LOGIN_LOCK_MINUTES</code>). A sign-in form
-must never retry by itself.</p>
-<h2 id="with-the-sdk"><a class="header" href="#with-the-sdk">With the SDK</a></h2>
-<p>Errors throw an <code>AutoxideError</code>:</p>
+<p>The SDK throws <code>AutoxideError</code> (<code>status</code>, <code>code</code>, <code>detail</code>, <code>errors</code>, <code>retryAfter</code>, <code>requestId</code>):</p>
 <pre><code class="language-ts">import { AutoxideError, createClient } from "@autoxide/sdk";
 
-const api = createClient({ baseUrl: "https://api.example.com", token: "axk1_…" /* read it from your secret store */, language: "vi" });
+const api = createClient({ baseUrl: "https://api.example.com", token: "axk1_…", language: "vi" });
 
 try {
   await api.post("/api/v1/auth/roles", { body: { name: "" } });
 } catch (error) {
   if (!(error instanceof AutoxideError)) throw error;
-  switch (error.code) {
-    case "validation_failed":
-      for (const field of error.errors) console.log(field.field, field.detail);
-      break;
-    case "rate_limited":
-      console.log(`try again in ${error.retryAfter} s`);
-      break;
-    default:
-      console.log(error.status, error.detail, error.requestId);
-  }
+  if (error.code === "validation_failed") for (const field of error.errors) console.log(field.field, field.detail);
+  else console.log(error.status, error.code, error.retryAfter, error.requestId);
 }
 </code></pre>
 
@@ -352,7 +324,7 @@ try {
         <script src="../../book-609e4cb8.js"></script>
 
         <!-- Custom JS scripts -->
-        <script src="../../version-switcher-8d728334.js"></script>
+        <script src="../../version-switcher-aa4af6ac.js"></script>
 
 
 

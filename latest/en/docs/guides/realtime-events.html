@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Receiving events in real time - Autoxide documentation v0.0.1</title>
+        <title>Receiving events in real time - Autoxide documentation v0.0.2</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-47965880.js";
+            window.path_to_searchindex_js = "../../searchindex-4e7d6989.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-443f97ea.js"></script>
+        <script src="../../toc-3c5f93d5.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.1</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.2</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -178,47 +178,65 @@
                 <div id="mdbook-content" class="content">
                     <main>
                         <h1 id="receiving-events-in-real-time"><a class="header" href="#receiving-events-in-real-time">Receiving events in real time</a></h1>
-<p>Vietnamese: <a href="realtime-events.vi.html"><code>realtime-events.vi.md</code></a>. Examples use <code>curl</code> with <code>API</code> set to your server (<code>export API=https://api.example.com</code>), and the TypeScript SDK (<code>sdk/typescript</code>). They run as tests against every build, so they match the server of this version.</p>
-<p><code>GET /api/v1/kernel/events/stream</code> keeps a connection open and pushes events to you as they happen, as <a href="https://html.spec.whatwg.org/multipage/server-sent-events.html">Server-Sent Events</a>: an admin screen refreshes when a record changes, a work queue when a new item comes in. Only events a module <strong>declares streamable</strong> are sent, with the same permission as reading the record over REST — the stream never pushes raw table changes. Systems that must not miss anything while they are offline for longer than a week use webhooks instead.</p>
-<p>The server must set <code>AUTOXIDE_EVENTS_STREAM=true</code>; otherwise the endpoint answers <code>404 kernel.stream_disabled</code>.</p>
+<p>Read when: a screen must update as things happen (<code>GET /api/v1/kernel/events/stream</code>, <a href="https://html.spec.whatwg.org/multipage/server-sent-events.html">Server-Sent Events</a>).</p>
+<ul>
+<li>Off unless the server sets <code>AUTOXIDE_EVENTS_STREAM=true</code>; otherwise <code>404 kernel.stream_disabled</code>.</li>
+<li>Only events a module declares streamable, never raw table changes. A system that may be offline longer than the retention (7 days) uses <a href="webhooks.html">webhooks</a>.</li>
+</ul>
 <!-- example: sign-in -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/auth/login" \
   --json '{"email":"admin@example.com","password":"correct horse battery staple"}'
 # save: TOKEN=.data.access_token
 </code></pre>
-<h2 id="which-events-stream"><a class="header" href="#which-events-stream">Which events stream</a></h2>
-<p>The module catalog lists each event with its <code>stream_permission</code>; events without it are not streamed. A module makes an event streamable when it declares it, with <code>EventInfo::new(…).streamable(&lt;permission&gt;)</code>. Events marked <code>stream_recipient</code> are meant for one person and need no permission (see <a href="#who-sees-what">Who sees what</a>): the <code>notifications</code> module sends <code>notifications.inbox_received</code>, <code>notifications.inbox_updated</code> and <code>notifications.inbox_all_read</code> so an app shows a new notification or an unread count at once. Apart from these, the foundation modules shipped with the core declare no streamable event: the others you stream are those of your own modules (the examples below use <code>notes.note_created</code>, an event of the sample module <code>notes</code>).</p>
+<h2 id="which-events"><a class="header" href="#which-events">Which events</a></h2>
+<p>The module catalog lists each event’s <code>stream_permission</code> (none: not streamed) or <code>stream_recipient</code>. Module side: <code>EventInfo::new(…).streamable(&lt;permission&gt;)</code>, <code>EventInfo::to_recipient()</code>. Of the foundation modules only <code>notifications</code> streams: <code>notifications.inbox_received</code>, <code>notifications.inbox_updated</code>, <code>notifications.inbox_all_read</code> (recipient events). Examples use <code>notes.note_created</code> of the sample module <code>notes</code>.</p>
 <!-- example: streamable-events -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/kernel/modules/auth" -H "Authorization: Bearer $TOKEN"
 </code></pre>
 <h2 id="open-a-stream"><a class="header" href="#open-a-stream">Open a stream</a></h2>
-<p>Name the events in <code>names</code>, comma-separated: <code>module.event</code>, or <code>module.*</code> for every streamable event of a module that you may see. This server does not enable streaming, so here it answers <code>404</code>; with <code>AUTOXIDE_EVENTS_STREAM=true</code> it answers <code>200</code> and keeps the connection open (<code>curl -N</code> prints each event as it comes).</p>
+<p><code>names</code>: comma-separated <code>module.event</code> or <code>module.*</code>. One stream per screen with every name it needs. <code>404</code> here (streaming off); on a server with it on, <code>200</code> and the connection stays open (<code>curl -N</code>).</p>
 <!-- example: open-stream -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/kernel/events/stream?names=notes.note_created,notes.*" \
   -H "Authorization: Bearer $TOKEN"
 # expect: 404
 </code></pre>
-<p>Each event is one frame:</p>
 <pre><code class="language-text">id: 0193f1c2-5a7e-7c3d-8e21-4b6f0a9d2c11
 event: notes.note_created
-data: {"id":"0193f1c2-5a7e-7c3d-8e21-4b6f0a9d2c11","name":"notes.note_created","occurred_at":"2026-11-18T09:30:00Z","subject":"notes.note:0193…","actor_kind":"user","payload":{"after":{…}}}
+data: {"id":"0193f1c2-…","name":"notes.note_created","occurred_at":"2026-11-18T09:30:00Z","subject":"notes.note:0193…","actor_kind":"user","payload":{"after":{…}}}
 </code></pre>
-<p>A <code>: ping</code> comment comes every 15 seconds so proxies keep the connection open.</p>
+<p>A <code>: ping</code> comment every 15 s keeps proxies open. Nginx: the answer carries <code>X-Accel-Buffering: no</code>; other proxies must not buffer <code>text/event-stream</code>.</p>
 <h2 id="who-sees-what"><a class="header" href="#who-sees-what">Who sees what</a></h2>
 <ul>
-<li>Only events of your tenant.</li>
-<li>For each event, the permission in <code>stream_permission</code>. Naming an event you may not see answers <code>403 permission_denied</code>; with <code>module.*</code> such events are left out.</li>
-<li>With a permission narrower than the whole tenant (a role at one organization unit), you receive only the events you caused yourself: the stream does not match your unit against the event’s.</li>
-<li>Through an API key bound to an organization unit, you receive only events about a unit of that branch (events a module declares about a unit, <code>EventInfo::about_unit()</code>); events about the whole tenant or naming no unit are left out, whoever caused them. Your own <code>stream_recipient</code> events still reach the key.</li>
-<li>Events marked <code>stream_recipient</code> (a module declares them with <code>EventInfo::to_recipient()</code>) reach only the person they are for, in their own tenant, without any permission: you receive your own and never anyone else’s, whatever permissions you or they hold. They carry ids and states, not content: on <code>notifications.inbox_received</code>, read the notification with <code>GET /api/v1/notifications/me/inbox</code>. They are not written to the audit log and never go to webhooks.</li>
+<li>Only your tenant’s events, each needing its <code>stream_permission</code>. Naming an event you may not see → <code>403 permission_denied</code>; <code>module.*</code> silently leaves it out.</li>
+<li>A permission narrower than the tenant (role at one unit): only events you caused yourself.</li>
+<li>API key bound to a unit: only events about a unit of that branch (<code>EventInfo::about_unit()</code>); tenant-wide events are left out.</li>
+<li><code>stream_recipient</code> events reach only the person they are for, without permission, never anyone else. They carry ids and states, not content (read the inbox over REST), and never go to the audit log or webhooks.</li>
 </ul>
 <h2 id="reconnect-without-losing-events"><a class="header" href="#reconnect-without-losing-events">Reconnect without losing events</a></h2>
-<p>Delivery is <strong>at least once</strong>. When the connection drops, reconnect with the <code>Last-Event-ID</code> header set to the last <code>id</code> you received — the browser’s <code>EventSource</code> does this for you — or with <code>last_event_id=</code> in the query when you cannot set headers. You then receive what you missed, and possibly a few events again: skip ids you already have.</p>
-<p>Events are kept 7 days. When your last id is older, or is not an event of the named ones you may see, the stream sends <code>event: reset</code> first: reload your data over REST, then keep listening. Every 10 seconds (<code>AUTOXIDE_EVENTS_RECHECK_SECONDS</code>) the server checks your credentials and permissions again: when your token was revoked or your account locked, or you may receive none of the named events any more, it closes the stream without sending what was still waiting (reconnecting then answers 401 or 403); when your permissions narrowed, it stops sending what you may no longer see, including events already waiting for a slow client. When the server itself cannot check (database trouble), it keeps your last permissions through at most two failed checks in a row and closes the stream at the third. It also closes each stream after 30 minutes and when it shuts down; reconnect the same way. Several servers behind a load balancer are fine: every server reads events from the database, so you may reconnect to any of them.</p>
+<p>Delivery is <strong>at least once</strong>: reconnect with <code>Last-Event-ID</code> (or <code>last_event_id=</code> in the query) = the last <code>id</code>; skip ids you already have. Any server behind a load balancer will do.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>The stream sends</th><th>Why</th><th>Do</th></tr>
+</thead>
+<tbody>
+<tr><td><code>event: reset</code> first</td><td>last id older than 7 days, or not one of the named events you may see</td><td>reload over REST, keep listening</td></tr>
+<tr><td>events, then <code>event: reset</code></td><td>more than 10000 missed (1000 when you fell behind while connected)</td><td>same</td></tr>
+<tr><td><code>event: closed</code>, <code>kernel.stream_slow_client</code></td><td>read nothing for <code>AUTOXIDE_EVENTS_STREAM_SLOW_CLIENT_SECONDS</code> while events waited (max 256 waiting)</td><td>reconnect with last id; nothing lost</td></tr>
+<tr><td>closes</td><td>token revoked, account locked, no named event visible any more (rechecked every <code>AUTOXIDE_EVENTS_RECHECK_SECONDS</code>; reconnect then answers 401/403), third failed check in a row, after 30 min, shutdown</td><td>reconnect with last id</td></tr>
+</tbody>
+</table>
+</div>
+<p>Narrowed permissions stop the events you may no longer see, also those already waiting.</p>
 <h2 id="limits"><a class="header" href="#limits">Limits</a></h2>
-<p>Each server keeps at most <code>AUTOXIDE_EVENTS_STREAM_MAX_PER_USER</code> streams per person (default 5) for their sign-in sessions together, and as many again for all their API keys together; <code>AUTOXIDE_EVENTS_STREAM_MAX_PER_TENANT</code> streams of staff per tenant (200) and <code>AUTOXIDE_EVENTS_STREAM_MAX_END_USERS_PER_TENANT</code> of end users (100), counted apart so end users never take the streams staff need; and <code>AUTOXIDE_EVENTS_STREAM_MAX_CONNECTIONS</code> in all (1000), of which end users may take <code>AUTOXIDE_EVENTS_STREAM_END_USER_PERCENT</code> (60 %). More answer <code>429 kernel.stream_too_many</code>. Open one stream per screen with every event name it needs, not one per event. Behind Nginx, the response already carries <code>X-Accel-Buffering: no</code>; other proxies must not buffer <code>text/event-stream</code>.</p>
-<h2 id="with-the-sdk"><a class="header" href="#with-the-sdk">With the SDK</a></h2>
-<p><code>EventSource</code> cannot send an <code>Authorization</code> header, so read the stream with <code>fetch</code>:</p>
+<p>Beyond these → <code>429 kernel.stream_too_many</code>:</p>
+<ul>
+<li>per person, per server: <code>AUTOXIDE_EVENTS_STREAM_MAX_PER_USER</code> for sign-in sessions, as many again for all their API keys;</li>
+<li>per tenant: <code>AUTOXIDE_EVENTS_STREAM_MAX_PER_TENANT</code> (staff) and <code>AUTOXIDE_EVENTS_STREAM_MAX_END_USERS_PER_TENANT</code> (end users), counted apart;</li>
+<li>per server: <code>AUTOXIDE_EVENTS_STREAM_MAX_CONNECTIONS</code>, of which end users take at most <code>AUTOXIDE_EVENTS_STREAM_END_USER_PERCENT</code>.</li>
+</ul>
+<h2 id="reading-with-fetch"><a class="header" href="#reading-with-fetch">Reading with <code>fetch</code></a></h2>
+<p><code>EventSource</code> cannot send <code>Authorization</code>:</p>
 <pre><code class="language-ts">const baseUrl = "https://api.example.com";
 const token = "axk1_…"; // read it from your secret store
 let lastId: string | undefined; // keep it across reconnects
@@ -257,7 +275,7 @@ export async function listen(): Promise&lt;void&gt; {
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                             </a>
 
-                            <a rel="next prefetch" href="../../docs/guides/retries.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                            <a rel="next prefetch" href="../../docs/guides/sandbox.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                             </a>
 
@@ -271,7 +289,7 @@ export async function listen(): Promise&lt;void&gt; {
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                     </a>
 
-                    <a rel="next prefetch" href="../../docs/guides/retries.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                    <a rel="next prefetch" href="../../docs/guides/sandbox.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                     </a>
             </nav>
@@ -300,7 +318,7 @@ export async function listen(): Promise&lt;void&gt; {
         <script src="../../book-609e4cb8.js"></script>
 
         <!-- Custom JS scripts -->
-        <script src="../../version-switcher-8d728334.js"></script>
+        <script src="../../version-switcher-aa4af6ac.js"></script>
 
 
 

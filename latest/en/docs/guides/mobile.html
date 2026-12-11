@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Building a mobile or desktop app - Autoxide documentation v0.0.1</title>
+        <title>Building a mobile or desktop app - Autoxide documentation v0.0.2</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-47965880.js";
+            window.path_to_searchindex_js = "../../searchindex-4e7d6989.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-443f97ea.js"></script>
+        <script src="../../toc-3c5f93d5.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.1</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.2</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -178,45 +178,43 @@
                 <div id="mdbook-content" class="content">
                     <main>
                         <h1 id="building-a-mobile-or-desktop-app"><a class="header" href="#building-a-mobile-or-desktop-app">Building a mobile or desktop app</a></h1>
-<p>Vietnamese: <a href="mobile.vi.html"><code>mobile.vi.md</code></a>. Examples use <code>curl</code> with <code>API</code> set to your server (<code>export API=https://api.example.com</code>). They run as tests against every build, so they match the server of this version.</p>
-<p>Autoxide is an API only: a phone app, a desktop app or a point-of-sale terminal calls the same endpoints as a website. This guide walks through what such an app needs, in the order you usually build it, and points to the guide with the details of each part.</p>
-<h2 id="1-pick-an-sdk"><a class="header" href="#1-pick-an-sdk">1. Pick an SDK</a></h2>
-<p>The TypeScript SDK (<a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.1/sdk/typescript"><code>sdk/typescript</code></a>) is generated from the API contract (<code>docs/openapi.json</code>), so it always matches the server of the same version. Use it for web, React Native and Node. There are no official Swift, Kotlin or Dart SDKs: for a native or Flutter app, generate a client from <code>docs/openapi.json</code> (also served at <code>/api/v1/openapi.json</code>) with the OpenAPI generator of your platform, or call the REST endpoints directly. Whatever the client, three rules hold for every call:</p>
+<p>Read when: you build a phone, desktop or point-of-sale app on the API. Shared client rules (tokens, refresh, errors, retries): <a href="web-app.html">web app</a>; this page has only what differs.</p>
+<h2 id="client"><a class="header" href="#client">Client</a></h2>
 <ul>
-<li>Send the access token in <code>Authorization: Bearer …</code>.</li>
-<li>Send an <code>Idempotency-Key</code> header (a new random UUID per action, kept across retries) on writes: phones retry on bad networks — see <a href="retries.html">Retrying safely</a>.</li>
-<li>Every error is a <code>Problem</code> with a stable <code>code</code>; show <code>detail</code> (send <code>Accept-Language: vi</code> for Vietnamese) and branch on <code>code</code> — see <a href="errors.html">Reading errors</a>.</li>
+<li>TypeScript SDK (<a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.2/sdk/typescript"><code>sdk/typescript</code></a>) for React Native and Node. No official Swift, Kotlin or Dart SDK: generate one from <code>/api/v1/openapi.json</code> or call REST directly.</li>
+<li>Every write you may retry: <code>Idempotency-Key</code>, kept across retries (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.2/docs/openapi.json">conventions</a>) — phone networks drop answers.</li>
 </ul>
-<h2 id="2-sign-in-and-stay-signed-in"><a class="header" href="#2-sign-in-and-stay-signed-in">2. Sign in and stay signed in</a></h2>
-<p>Sign in with email and password (or a passkey, or a sign-in link — see <a href="authentication.html">Signing in</a>). Keep both tokens in the platform’s secure store (Keychain on Apple platforms, Keystore-backed storage on Android), never in plain preferences.</p>
+<h2 id="tokens"><a class="header" href="#tokens">Tokens</a></h2>
+<ul>
+<li>Keep both tokens in the platform’s secure store (Keychain; Keystore-backed storage on Android), never plain preferences.</li>
+<li>Refresh from one place in the app, one at a time (two screens refreshing with the same token end the session). Save the new refresh token before using the new access token. <code>401</code> from <code>/refresh</code> → sign-in screen. Details: <a href="authentication.html">authentication</a>.</li>
+<li>Programs without a person (kiosk, sync service) use an <a href="api-keys.html">API key</a>.</li>
+</ul>
 <!-- example: sign-in -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/auth/login" \
   --json '{"email":"admin@example.com","password":"correct horse battery staple"}'
 # save: TOKEN=.data.access_token
 # save: REFRESH=.data.refresh_token
 </code></pre>
-<p>The access token lives <code>expires_in</code> seconds. Shortly before it expires, or when a call answers <code>401</code> with <code>auth.token_expired</code>, exchange the refresh token for a new pair. Each refresh token works <strong>once</strong>: save the new one before using the new access token. Refresh from one place in the app only (one in-flight refresh at a time); two screens refreshing with the same token look like a stolen token, and the server then ends the whole session.</p>
 <!-- example: refresh -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/auth/refresh" --json '{"refresh_token":"'"$REFRESH"'"}'
 # save: TOKEN=.data.access_token
 # save: REFRESH=.data.refresh_token
 </code></pre>
-<p>When the refresh answers <code>401</code> (<code>auth.invalid_refresh_token</code>, <code>auth.refresh_token_reused</code>), clear the tokens and show the sign-in screen. When signing out, send the refresh token to <code>POST /api/v1/auth/logout</code>, then delete both tokens and the push token of the device (section 4).</p>
-<p>Programs without a person (a kiosk, a sync service) use an API key instead — see <a href="api-keys.html">API keys</a>.</p>
-<h2 id="3-sign-in-with-google-microsoft-or-github-pkce"><a class="header" href="#3-sign-in-with-google-microsoft-or-github-pkce">3. Sign in with Google, Microsoft or GitHub (PKCE)</a></h2>
-<p>The server runs the OAuth 2.0 authorization-code flow with PKCE for the app, and keeps the PKCE verifier, <code>state</code> and <code>nonce</code> itself: the app never holds a client secret. An administrator adds the provider with the app’s return address in <code>redirect_uris</code> — a claimed HTTPS link (Universal Link on iOS, App Link on Android, e.g. <code>https://app.example.com/sign-in/callback</code>) or a custom scheme of your app (<code>com.example.app:/sign-in/callback</code>). See <a href="oidc.html">Signing in with Google, Microsoft, GitHub or OpenID Connect</a>.</p>
+<h2 id="google-microsoft-github-pkce"><a class="header" href="#google-microsoft-github-pkce">Google, Microsoft, GitHub (PKCE)</a></h2>
+<p>The server runs the authorization-code flow with PKCE and keeps verifier, <code>state</code> and <code>nonce</code>; the app holds no client secret. The provider’s <code>redirect_uris</code> holds the app’s return address: a claimed HTTPS link (Universal Link / App Link) or a custom scheme (<code>com.example.app:/sign-in/callback</code>). Setup: <a href="oidc.html">OIDC</a>.</p>
 <ol>
-<li>The app calls <code>POST /api/v1/auth/oidc/{slug}/start</code> with <code>{"redirect_uri": "&lt;the app's return address&gt;"}</code>.</li>
-<li>It opens <code>authorization_url</code> in the system’s sign-in browser — <code>ASWebAuthenticationSession</code> on Apple platforms, Custom Tabs on Android, <code>flutter_web_auth_2</code> in Flutter — not in an embedded web view, which providers refuse.</li>
-<li>The provider sends the browser back to the return address with <code>code</code> and <code>state</code>. The app sends both, unchanged, to <code>POST /api/v1/auth/oidc/{slug}/callback</code> and gets the same answer as <code>/login</code>: tokens, or <code>202</code> with an <code>mfa_token</code> when two-step sign-in is on.</li>
+<li><code>POST /api/v1/auth/oidc/{slug}/start</code> with <code>{"redirect_uri": …}</code>.</li>
+<li>Open <code>authorization_url</code> in the system sign-in browser (<code>ASWebAuthenticationSession</code>, Custom Tabs, <code>flutter_web_auth_2</code>) — not an embedded web view, which providers refuse.</li>
+<li>Send <code>code</code> and <code>state</code> unchanged to <code>POST /api/v1/auth/oidc/{slug}/callback</code>; the answer equals <code>/login</code> (tokens, or <code>202</code> + <code>mfa_token</code>).</li>
 </ol>
-<p>The list of providers the sign-in screen shows (this server has outside sign-in turned off, so it answers <code>404</code>):</p>
+<p>Provider list for the sign-in screen (<code>404</code> here: outside sign-in is off on this server):</p>
 <!-- example: providers -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/auth/oidc/providers"
 # expect: 404
 </code></pre>
-<h2 id="4-push-notifications"><a class="header" href="#4-push-notifications">4. Push notifications</a></h2>
-<p>After signing in, and whenever the operating system gives the app a new push token, register the device. Registering the same token again only updates it, so do it on every app start.</p>
+<h2 id="push-notifications"><a class="header" href="#push-notifications">Push notifications</a></h2>
+<p>Register the device after sign-in and on every app start (registering again only updates it):</p>
 <!-- example: register-device -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/notifications/me/device-tokens" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
   --json '{"platform":"ios","token":"apns-device-token-from-the-os","app_id":"com.example.app","locale":"vi"}'
@@ -224,31 +222,29 @@
 # save: DEVICE=.data.id
 </code></pre>
 <ul>
-<li><code>platform</code> is <code>ios</code> (APNs token) or <code>android</code> (Firebase Cloud Messaging token); <code>app_id</code> is the bundle id or package name; <code>locale</code> (<code>en</code>, <code>vi</code>) picks the language of the messages.</li>
-<li><code>GET /api/v1/notifications/me/device-tokens</code> lists the user’s devices; <code>DELETE /api/v1/notifications/me/device-tokens/{id}</code> stops pushes to one — call it when signing out.</li>
-<li>The server drops a token the push service reports as no longer valid; register again when the operating system hands out a new one.</li>
-<li>Which messages reach the phone follows the user’s notification preferences (<code>/api/v1/notifications/me/preferences</code>); the same messages are in the in-app inbox (<code>/api/v1/notifications/me/inbox</code>). Sending needs a push provider (FCM, APNs) set up on the server; without one, devices are still registered.</li>
+<li><code>platform</code>: <code>ios</code> (APNs) or <code>android</code> (FCM); <code>app_id</code>: bundle id / package name; <code>locale</code> picks the message language.</li>
+<li>On sign-out: <code>DELETE /api/v1/notifications/me/device-tokens/{id}</code>. The server drops tokens the push service reports invalid.</li>
+<li>What reaches the phone follows <code>/api/v1/notifications/me/preferences</code>; the same messages are in <code>/api/v1/notifications/me/inbox</code>. Without a push provider set up on the server, devices still register.</li>
 </ul>
-<h2 id="5-upload-photos"><a class="header" href="#5-upload-photos">5. Upload photos</a></h2>
-<p>Upload a photo the one way every file goes in — see <a href="files.html">Uploading files</a>: start the upload with the name, type and size of the exact bytes you will send (after resizing on the phone), send them to the address in the answer, then complete. On S3 or R2 the bytes go from the phone straight to the bucket; on disk to this API; the app’s code is the same. Send them with a background upload task on iOS (<code>WorkManager</code> on Android), so a large photo survives the app going to the background; <code>GET /api/v1/files/uploads/{id}/parts</code> tells what arrived after a cut.</p>
+<h2 id="photos"><a class="header" href="#photos">Photos</a></h2>
+<p>Same upload flow as every file (<a href="files.html">files</a>). Declare the size of the exact bytes you send (after resizing). Send with a background task (iOS background upload, <code>WorkManager</code>); after a cut, <code>GET /api/v1/files/uploads/{id}/parts</code> says what arrived.</p>
 <!-- example: start-upload -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/files/uploads" -H "Authorization: Bearer $TOKEN" \
   -H 'Idempotency-Key: 0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11' \
   --json '{"name":"shelf.jpg","content_type":"image/jpeg","size":482113}'
 # expect: 201
 </code></pre>
-<p>The answer has <code>target</code> (method, URL, headers) for a photo up to <code>part_size</code> bytes (8 MiB by default); send the bytes there with exactly those headers, then <code>POST /api/v1/files/uploads/{id}/complete</code>. The server reads the real type from the bytes: a photo declared <code>image/jpeg</code> that is really a PNG is kept as <code>image/png</code>.</p>
-<h2 id="6-work-offline"><a class="header" href="#6-work-offline">6. Work offline</a></h2>
-<p>An app that must keep working without a network (a shop counter, a delivery app) keeps a copy of the records on the device and sends its writes later. The server lists the kinds of records that can be kept in sync — each module of the server adds its own (the sample <code>notes</code> module adds <code>notes.notes</code>; this server has none):</p>
+<h2 id="offline-sync"><a class="header" href="#offline-sync">Offline sync</a></h2>
+<p>Kinds of records that can be synced (each module adds its own; the sample <code>notes</code> adds <code>notes.notes</code>, none here):</p>
 <!-- example: sync-resources -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/kernel/sync/resources" -H "Authorization: Bearer $TOKEN"
 </code></pre>
-<p>Each kind has a list endpoint (<code>path</code>) and a change feed (<code>changes</code>). The loop:</p>
+<p>Each kind has a list endpoint (<code>path</code>) and a change feed (<code>changes</code>):</p>
 <ol>
-<li><strong>First time:</strong> read the list endpoint (with <a href="pagination.html">pagination</a>), then <code>GET &lt;changes&gt;</code> without a cursor; keep the <code>cursor</code> of the last change you applied.</li>
-<li><strong>Catching up:</strong> <code>GET &lt;changes&gt;?cursor=&lt;last cursor&gt;</code>. Each item is <code>{id, cursor, deleted, version, data}</code>: the record <strong>as it is now</strong> (apply it again safely), or <code>deleted: true</code> — remove it, also when the user lost access to it. Read pages until <code>pagination.next_cursor</code> is <code>null</code>.</li>
-<li><strong>Too far behind:</strong> a cursor older than the server keeps changes (<code>AUTOXIDE_SYNC_RETENTION_DAYS</code>, 30 days by default) answers <code>410 sync_cursor_expired</code>: drop the local copy and start again from step 1. So does a cursor older than a split or merge of the tenant (records left it, or came in, with their old change history).</li>
-<li><strong>Writing offline:</strong> queue each write on the device with its own <code>idempotency_key</code> and the <code>version</code> (<code>ETag</code>) of the record it changed. When the network is back, send the queue with <code>POST /api/v1/kernel/sync/batch</code>:</li>
+<li><strong>First time:</strong> read the list (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.2/docs/openapi.json">conventions</a>), then <code>GET &lt;changes&gt;</code> without cursor; keep the <code>cursor</code> of the last change applied.</li>
+<li><strong>Catch up:</strong> <code>GET &lt;changes&gt;?cursor=…</code> until <code>pagination.next_cursor</code> is <code>null</code>. Each item is the record <strong>as it is now</strong> (safe to reapply) or <code>deleted: true</code> (also when access was lost).</li>
+<li><strong><code>410 sync_cursor_expired</code>:</strong> the cursor is older than retention (<code>AUTOXIDE_SYNC_RETENTION_DAYS</code>) or than a split / merge of the tenant — drop the local copy, start at 1.</li>
+<li><strong>Offline writes:</strong> queue each with its own <code>idempotency_key</code> and the record’s <code>version</code> (<code>ETag</code>); send the queue with <code>POST /api/v1/kernel/sync/batch</code>:</li>
 </ol>
 <pre><code class="language-json">{
   "operations": [
@@ -263,19 +259,9 @@
   ]
 }
 </code></pre>
-<p>Each write runs exactly as its REST endpoint would — same permissions, checks and answers — and gets its own result <code>{id, status, etag, location, body}</code>; a failed write does not stop the others. Sending the batch again (the answer was lost) does not repeat what was done, thanks to the kept <code>idempotency_key</code>. A result <code>412</code> means someone changed the record since: its <code>body.current</code> is the record on the server. Merge, or ask the user, and queue a new write with the new version — the server never merges for you.</p>
-<h2 id="7-real-time-events"><a class="header" href="#7-real-time-events">7. Real-time events</a></h2>
-<p>Screens that must refresh as things happen subscribe to events with Server-Sent Events: <code>GET /api/v1/kernel/events/stream</code> — one-way, plain HTTP. The server must set <code>AUTOXIDE_EVENTS_STREAM=true</code> (otherwise the endpoint answers <code>404 kernel.stream_disabled</code>). See <a href="realtime-events.html">Receiving events in real time</a>.</p>
-<p>On a phone, close the stream when the app goes to the background and rely on push notifications (section 4); reopen it with <code>last_event_id</code> when the app comes back.</p>
-<h2 id="checklist"><a class="header" href="#checklist">Checklist</a></h2>
-<ul>
-<li>Tokens in the secure store; one refresh at a time; <code>401</code> after a refresh → sign-in screen.</li>
-<li><code>Idempotency-Key</code> on every write you may retry, kept across retries.</li>
-<li>Push token registered on every start, deleted on sign-out.</li>
-<li>Large files straight to storage.</li>
-<li>Offline: change feed with a kept cursor, queued writes with <code>if_match</code>, <code>412</code> handled by the app.</li>
-<li>SSE only while the app is in the foreground; reconnect with <code>last_event_id</code>.</li>
-</ul>
+<p>Each operation runs exactly as its REST endpoint (same permissions, checks, answers) and gets its own result; one failure does not stop the others; resending the batch does not repeat done work. <code>412</code>: <code>body.current</code> is the server’s record — merge or ask the user, queue a new write. The server never merges.</p>
+<h2 id="real-time-events"><a class="header" href="#real-time-events">Real-time events</a></h2>
+<p><a href="realtime-events.html">Server-Sent Events</a> only while in the foreground; in the background rely on push, and reopen with <code>last_event_id</code> on return.</p>
 
                     </main>
 
@@ -328,7 +314,7 @@
         <script src="../../book-609e4cb8.js"></script>
 
         <!-- Custom JS scripts -->
-        <script src="../../version-switcher-8d728334.js"></script>
+        <script src="../../version-switcher-aa4af6ac.js"></script>
 
 
 

@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Connecting an AI agent over MCP - Autoxide documentation v0.0.1</title>
+        <title>Connecting an AI agent over MCP - Autoxide documentation v0.0.2</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-47965880.js";
+            window.path_to_searchindex_js = "../../searchindex-4e7d6989.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-443f97ea.js"></script>
+        <script src="../../toc-3c5f93d5.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.1</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.2</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -178,15 +178,14 @@
                 <div id="mdbook-content" class="content">
                     <main>
                         <h1 id="connecting-an-ai-agent-over-mcp"><a class="header" href="#connecting-an-ai-agent-over-mcp">Connecting an AI agent over MCP</a></h1>
-<p>Vietnamese: <a href="mcp.vi.html"><code>mcp.vi.md</code></a>. Examples use <code>curl</code> with <code>API</code> set to your server (<code>export API=https://api.example.com</code>), and the TypeScript SDK (<code>sdk/typescript</code>). They run as tests against every build, so they match the server of this version.</p>
-<p>AI agents call Autoxide as tools through the <a href="https://modelcontextprotocol.io">Model Context Protocol</a> at <code>/mcp</code> (Streamable HTTP). Each tool runs the same code as the matching REST endpoint, with the same permission: a tool can never do what REST with the same permission cannot.</p>
-<h2 id="1-create-a-key-with-the-least-permissions"><a class="header" href="#1-create-a-key-with-the-least-permissions">1. Create a key with the least permissions</a></h2>
-<p>Give the agent its own API key, with only what its job needs. Here it may read the organization tree and the roles, and change nothing.</p>
+<p>Read when: connecting an AI agent or MCP client (Claude, ChatGPT, Cursor, an IDE, your own) to Autoxide.</p>
+<p><a href="https://modelcontextprotocol.io">Model Context Protocol</a> at <code>/mcp</code> (Streamable HTTP). Each tool runs the same code as its REST endpoint with the same permission. Two ways to authenticate: an <strong>API key</strong> (every client) or <strong>OAuth sign-in</strong> (clients that support MCP authorization; no key to copy).</p>
+<h2 id="with-an-api-key"><a class="header" href="#with-an-api-key">With an API key</a></h2>
+<p>Give the agent its own key with only what its job needs (here: read the organization tree and roles).</p>
 <!-- example: sign-in -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/auth/login" \
   --json '{"email":"admin@example.com","password":"correct horse battery staple"}'
 # save: TOKEN=.data.access_token
-# save: REFRESH=.data.refresh_token
 </code></pre>
 <!-- example: create-agent-key -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/auth/api-keys" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
@@ -197,322 +196,108 @@
 <!-- example: agent-sees-its-permissions -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/auth/me" -H "Authorization: Bearer $AUTOXIDE_AGENT_KEY"
 </code></pre>
-<h2 id="2-connect-the-client"><a class="header" href="#2-connect-the-client">2. Connect the client</a></h2>
-<p>When the server has OAuth sign-in on, clients that support it (Claude, ChatGPT, Claude Code, IDEs) connect with the address alone and the person approves them in your interface: see <a href="mcp-oauth.html">Connecting MCP clients with OAuth sign-in</a>. The rest of this section connects with an API key, which works with every client.</p>
-<p>Claude Code:</p>
-<pre><code class="language-bash">claude mcp add --transport http autoxide https://api.example.com/mcp --header "Authorization: Bearer $AUTOXIDE_AGENT_KEY"
-</code></pre>
-<p>Other MCP clients take a Streamable HTTP server with a header, e.g.:</p>
-<pre><code class="language-json">{
-  "mcpServers": {
-    "autoxide": {
-      "type": "http",
-      "url": "https://api.example.com/mcp",
-      "headers": { "Authorization": "Bearer ${AUTOXIDE_AGENT_KEY}" }
-    }
-  }
-}
-</code></pre>
-<p>No MCP client at hand? Check the endpoint with plain <code>curl</code> (JSON-RPC over HTTP). The <code>Accept</code> header naming both types is required, or the server answers <code>406 not_acceptable</code>:</p>
-<pre><code class="language-bash">MCP_URL="$API/mcp"
-H=(-H "Authorization: Bearer $AUTOXIDE_AGENT_KEY" -H "Accept: application/json, text/event-stream")
-curl -sS "$MCP_URL" "${H[@]}" --json '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
-curl -sS "$MCP_URL" "${H[@]}" --json '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"organizations.list_units","arguments":{}}}'
-</code></pre>
-<p>An agent that works with one module only can connect to that module’s own endpoint, <code>/mcp/&lt;module&gt;</code> (for example <code>https://api.example.com/mcp/organizations</code>): same authentication and permissions, but only that module’s tools, resources and prompts, so the model does not have to read the descriptions of every tool on the server. <code>/llms.txt</code> links each module’s endpoint.</p>
-<h2 id="3-what-the-agent-can-do"><a class="header" href="#3-what-the-agent-can-do">3. What the agent can do</a></h2>
-<p><code>tools/list</code> shows only the tools the key’s permissions allow. Each description ends with the permission it needs, and annotations say whether a tool is read-only or destructive (clients ask before calling those). A deprecated tool says so in its description and in every result (<code>_meta.autoxide/deprecation</code>), with the tool to use instead.</p>
-<p>Limits:</p>
+<h3 id="client-configuration"><a class="header" href="#client-configuration">Client configuration</a></h3>
 <ul>
-<li>Requests with an API key share its rate limit (<code>AUTOXIDE_HTTP_RATE_LIMIT_API_KEY_PER_MINUTE</code>).</li>
-<li>Every write lands in the audit log. Its entry carries <code>actor_api_key_id</code>, the id of the key (<code>GET /api/v1/auth/api-keys</code> lists the keys with their names).</li>
-<li>Tool results have the same shape as REST: <code>{"data": …}</code>, or a page with <code>pagination</code>; errors carry the same <code>code</code>.</li>
-<li>A tool the key may not use is hidden, and calling it answers <code>Unknown tool</code>, exactly like a tool that does not exist. Tools that always fail for an API key (<code>auth.create_api_key</code>, <code>auth.rotate_api_key</code>: they need a password session) are hidden from API keys too.</li>
-<li>Changing a record that has a <code>version</code>: send the <code>version</code> exactly as the tool returned it; the same value without its quotes works too (<code>"1795…"</code> or <code>"\"1795…\""</code>). If the record changed since, the tool answers <code>precondition_failed</code>: read it again and pass the new <code>version</code>.</li>
-<li>Filters with a value the server does not know (<code>audit.list_entries</code> <code>module</code> or <code>subject</code>) are an error listing what is accepted, not an empty list.</li>
+<li>
+<p>Claude Code: <code>claude mcp add --transport http autoxide https://api.example.com/mcp --header "Authorization: Bearer $AUTOXIDE_AGENT_KEY"</code></p>
+</li>
+<li>
+<p>Clients that take a Streamable HTTP server with headers (Cursor: <code>~/.cursor/mcp.json</code>; do not commit the key):</p>
+<pre><code class="language-json">{"mcpServers": {"autoxide": {"url": "https://api.example.com/mcp",
+  "headers": {"Authorization": "Bearer ${env:AUTOXIDE_AGENT_KEY}"}}}}
+</code></pre>
+</li>
+<li>
+<p>Clients that only run local (stdio) servers (Claude Desktop, <code>claude_desktop_config.json</code>): bridge with <a href="https://www.npmjs.com/package/mcp-remote"><code>mcp-remote</code></a> (Node.js; plain HTTP only to <code>localhost</code>):</p>
+<pre><code class="language-json">{"mcpServers": {"autoxide": {"command": "npx",
+  "args": ["-y", "mcp-remote", "http://127.0.0.1:8080/mcp", "--header", "Authorization:${AUTOXIDE_AUTH}"],
+  "env": {"AUTOXIDE_AUTH": "Bearer axk1_…"}}}}
+</code></pre>
+</li>
+<li>
+<p>Plain <code>curl</code> (JSON-RPC): send <code>Accept: application/json, text/event-stream</code>, or the answer is <code>406 not_acceptable</code>.</p>
+</li>
+<li>
+<p><code>/mcp/&lt;module&gt;</code> (e.g. <code>/mcp/organizations</code>) serves one module’s tools, resources and prompts only, with the same authentication: fewer tool descriptions for the model.</p>
+</li>
 </ul>
-<p><strong>Retrying a write safely.</strong> Two mechanisms exist, and a tool uses one of them:</p>
+<h2 id="with-oauth-sign-in"><a class="header" href="#with-oauth-sign-in">With OAuth sign-in</a></h2>
+<p>On when both are set: <code>AUTOXIDE_HTTP_PUBLIC_URL</code> (the issuer, e.g. <code>https://api.example.com</code>, <strong>no path</strong> — with a path OAuth stays off and the log says why) and <code>AUTOXIDE_AUTH_OAUTH_CONSENT_URL</code> (your interface’s consent page, with <code>{token}</code>, e.g. <code>https://app.example.com/connect?request={token}</code>). Other settings: <code>AUTOXIDE_AUTH_OAUTH_DYNAMIC_REGISTRATION</code>, <code>AUTOXIDE_AUTH_OAUTH_GRANT_DAYS</code> (longest approval, 1–365), <code>AUTOXIDE_AUTH_OAUTH_ALLOW_PRIVATE_NETWORKS</code> (<strong>tests only</strong>: lets anyone make the server fetch internal addresses). <code>autoxide doctor</code> (line <code>mcp_oauth</code>) says whether it is on.</p>
+<p>Standards: <a href="https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization">MCP authorization</a> 2026-07-28 — OAuth 2.1 + PKCE <code>S256</code>, RFC 9728 (<code>/.well-known/oauth-protected-resource/mcp</code>), RFC 8414 (<code>/.well-known/oauth-authorization-server</code>), RFC 8707, client metadata documents, RFC 7591 (<code>/api/v1/auth/oauth/register</code>), RFC 7009 (<code>/revoke</code>), RFC 8693 (token exchange). Off: the well-known documents answer <code>404 oauth_unavailable</code>, API endpoints <code>auth.oauth_disabled</code>.</p>
+<p>Connecting a client: give it <code>https://api.example.com/mcp</code> (or <code>/mcp/&lt;module&gt;</code>). Claude and ChatGPT (web) connect from the internet: the address must be public <code>https://</code>. Claude Code: <code>claude mcp add --transport http autoxide https://api.example.com/mcp</code>, then <code>/mcp</code> → authenticate. Loopback redirects accept any port for <code>127.0.0.1</code> / <code>[::1]</code>, not for <code>localhost</code> (RFC 8252).</p>
+<p>Flow: <code>/mcp</code> without a token → <code>401</code> with <code>WWW-Authenticate: Bearer resource_metadata=…</code> → client identifies (metadata document URL as <code>client_id</code>, or <code>/register</code>) → browser to <code>/api/v1/auth/oauth/authorize</code> (parameter errors answer <code>400</code> there, never redirect) → your consent page → code → <code>/token</code> → <code>Authorization: Bearer axo1_…</code>.</p>
+<h3 id="tokens-and-scope"><a class="header" href="#tokens-and-scope">Tokens and scope</a></h3>
 <ul>
-<li>The tools whose input lists a <code>reference</code> field (a module adds one to commands that must never run twice for the same business fact, such as moving stock or money; none of the foundation modules shipped with the core has such a tool) make the write once per reference: the same <code>reference</code> with the same content returns the first result; the same <code>reference</code> with different content is the error <code>reference_reused</code>. Choose a stable reference for the business fact (an order number, a supplier delivery note), not a random one per attempt.</li>
-<li>Any other write is made safe to retry by the HTTP header <code>Idempotency-Key</code> on the <code>tools/call</code> request: the same key with the same call returns the first result (resend the identical request body, JSON-RPC <code>id</code> included: a client that numbers requests anew must reuse the <code>id</code> when it retries) (with the response header <code>Idempotent-Replayed: true</code>); the same key with a different call is a tool error with <code>code</code> <code>idempotency_key_reused</code> (<code>isError</code>), so send a new key for each distinct call.</li>
+<li>Access <code>axo1_…</code> is short-lived; refresh <code>axr1_…</code> works once. Refresh <strong>one at a time</strong>: a reused refresh token is treated as theft and revokes the approval.</li>
+<li>A token for <code>/mcp</code> also works on <code>/mcp/&lt;module&gt;</code>. REST <code>/api/v1</code> is a separate resource (<code>resource=https://api.example.com/api/v1</code>).</li>
+<li>The client acts as the person (kind <code>agent</code>), never beyond the approved permissions <strong>and</strong> what the person can do now.</li>
+<li>Calling something not approved: <code>403</code> with <code>WWW-Authenticate: Bearer error="insufficient_scope", scope="…"</code>; reconnect and approve it.</li>
+<li>Only staff accounts approve (<code>403 auth.oauth_staff_only</code>); the approval belongs to the tenant signed in on the consent page.</li>
 </ul>
-<p>The tools of this version, by module (<code>docs/mcp-tools.json</code> has their full input schemas):</p>
-<!-- tools:start -->
+<h3 id="the-consent-page-your-interface"><a class="header" href="#the-consent-page-your-interface">The consent page (your interface)</a></h3>
+<p>Needs the person’s own signed-in session; an API key or OAuth token gets <code>403 auth.session_required</code>, so a client cannot approve itself.</p>
+<ol>
+<li>Read <code>request</code> from the address (sign in first if needed; requests wait 10 minutes, then <code>404 auth.oauth_request_not_found</code>).</li>
+<li><code>GET /api/v1/auth/oauth/requests/{token}</code>. Show <code>client_host</code> and <code>redirect_host</code> prominently; <code>client_name</code> is unverified, never show it alone. <code>registration</code> <code>dynamic</code> means anyone could have chosen the name. Warn when <code>localhost_redirect</code> is <code>true</code> (any program on the device could pose as the client). Pre-select <code>permissions</code> with <code>requested: true</code>; a prefix such as <code>organizations.*</code> is stored as the exact names chosen.</li>
+<li><code>POST …/requests/{token}/approve</code> (<code>permissions</code>, optional <code>days</code> ≤ <code>AUTOXIDE_AUTH_OAUTH_GRANT_DAYS</code>) or <code>…/deny</code>; a permission not offered or <code>days</code> out of range answers <code>422</code>. A permission whose <code>risk</code> is <code>destructive</code>, <code>sensitive_data</code> or <code>money</code> needs <code>reauth_token</code> (<code>POST /api/v1/auth/me/reauth</code>), else <code>422</code>. A sign-in older than <code>AUTOXIDE_AUTH_STEP_UP_MINUTES</code> answers <code>401 step_up_required</code>: reauth, retry with the returned <code>access_token</code>. The request keeps waiting after either.</li>
+<li>Set <code>window.location</code> to the answer’s <code>redirect_to</code>.</li>
+</ol>
+<h3 id="token-exchange-narrower-token-for-a-sub-agent"><a class="header" href="#token-exchange-narrower-token-for-a-sub-agent">Token exchange (narrower token for a sub-agent)</a></h3>
+<p><code>POST /api/v1/auth/oauth/token</code> with <code>grant_type=urn:ietf:params:oauth:grant-type:token-exchange</code>, <code>subject_token=axo1_…</code>, <code>subject_token_type=urn:ietf:params:oauth:token-type:access_token</code>, <code>client_id</code>, <code>scope</code> (required, a subset) and <code>actor_name</code>. No refresh token; cannot be exchanged again; a separate approval linked by <code>parent_grant_id</code>, revocable alone, revoked with its parent; at most 20 alive per approval.</p>
+<h3 id="revoking"><a class="header" href="#revoking">Revoking</a></h3>
+<ul>
+<li>The person: <code>GET</code> / <code>DELETE /api/v1/auth/me/oauth-grants[/{id}]</code>. Administrators (<code>auth.oauth_grants.manage</code>): <code>/api/v1/auth/oauth-grants</code>. Both need a signed-in session in the person’s own tenant. The client: <code>POST /api/v1/auth/oauth/revoke</code>.</li>
+<li>Automatic: locking, disabling or deleting the account, account recovery, a password change that ends other sessions, “sign out everywhere”. Automation rules created through a client pause.</li>
+<li>Audit events <code>auth.oauth_granted</code>, <code>auth.oauth_revoked</code>; every change through a client records which client acted for whom.</li>
+</ul>
+<h3 id="oauth-problems"><a class="header" href="#oauth-problems">OAuth problems</a></h3>
 <div class="table-wrapper">
 <table>
 <thead>
-<tr><th>Tool</th><th>Permission</th><th>Kind</th></tr>
+<tr><th>Symptom</th><th>Fix</th></tr>
 </thead>
 <tbody>
-<tr><td><code>address.list_communes</code></td><td>—</td><td>read-only</td></tr>
-<tr><td><code>address.list_provinces</code></td><td>—</td><td>read-only</td></tr>
-<tr><td><code>address.search_units</code></td><td>—</td><td>read-only</td></tr>
-<tr><td><code>address.validate_address</code></td><td>—</td><td>read-only</td></tr>
-<tr><td><code>audit.get_entry</code></td><td><code>audit.read</code></td><td>read-only</td></tr>
-<tr><td><code>audit.list_entries</code></td><td><code>audit.read</code></td><td>read-only</td></tr>
-<tr><td><code>audit.verify_chain</code></td><td><code>audit.verify</code></td><td>read-only</td></tr>
-<tr><td><code>auth.count_memberships</code></td><td><code>auth.users.read</code></td><td>read-only</td></tr>
-<tr><td><code>auth.count_role_members</code></td><td><code>auth.roles.read</code></td><td>read-only</td></tr>
-<tr><td><code>auth.create_api_key</code></td><td>—</td><td>writes</td></tr>
-<tr><td><code>auth.create_invitation</code></td><td><code>auth.invitations.manage</code></td><td>writes</td></tr>
-<tr><td><code>auth.create_oidc_provider</code></td><td><code>auth.oidc.manage</code></td><td>writes</td></tr>
-<tr><td><code>auth.create_role</code></td><td><code>auth.roles.manage</code></td><td>writes</td></tr>
-<tr><td><code>auth.delete_oidc_provider</code></td><td><code>auth.oidc.manage</code></td><td>destructive</td></tr>
-<tr><td><code>auth.delete_role</code></td><td><code>auth.roles.manage</code></td><td>destructive</td></tr>
-<tr><td><code>auth.get_role</code></td><td><code>auth.roles.read</code></td><td>read-only</td></tr>
-<tr><td><code>auth.get_user_roles</code></td><td><code>auth.users.read</code></td><td>read-only</td></tr>
-<tr><td><code>auth.list_api_keys</code></td><td>—</td><td>read-only</td></tr>
-<tr><td><code>auth.list_invitations</code></td><td><code>auth.invitations.manage</code></td><td>read-only</td></tr>
-<tr><td><code>auth.list_memberships</code></td><td><code>auth.users.read</code></td><td>read-only</td></tr>
-<tr><td><code>auth.list_my_identities</code></td><td>—</td><td>read-only</td></tr>
-<tr><td><code>auth.list_oidc_providers</code></td><td><code>auth.oidc.read</code></td><td>read-only</td></tr>
-<tr><td><code>auth.list_permissions</code></td><td><code>auth.roles.read</code></td><td>read-only</td></tr>
-<tr><td><code>auth.list_roles</code></td><td><code>auth.roles.read</code></td><td>read-only</td></tr>
-<tr><td><code>auth.list_users</code></td><td><code>auth.users.read</code></td><td>read-only</td></tr>
-<tr><td><code>auth.replace_role</code></td><td><code>auth.roles.manage</code></td><td>writes</td></tr>
-<tr><td><code>auth.revoke_api_key</code></td><td>—</td><td>destructive</td></tr>
-<tr><td><code>auth.revoke_invitation</code></td><td><code>auth.invitations.manage</code></td><td>writes</td></tr>
-<tr><td><code>auth.rotate_api_key</code></td><td>—</td><td>writes</td></tr>
-<tr><td><code>auth.set_memberships</code></td><td><code>auth.roles.manage</code></td><td>writes</td></tr>
-<tr><td><code>auth.set_user_roles</code></td><td><code>auth.roles.manage</code></td><td>writes</td></tr>
-<tr><td><code>auth.update_oidc_provider</code></td><td><code>auth.oidc.manage</code></td><td>writes</td></tr>
-<tr><td><code>auth.update_user</code></td><td><code>auth.users.manage</code></td><td>writes</td></tr>
-<tr><td><code>auth.whoami</code></td><td>—</td><td>read-only</td></tr>
-<tr><td><code>files.cancel_upload</code></td><td><code>files.upload</code> or <code>files.manage</code></td><td>destructive</td></tr>
-<tr><td><code>files.complete_upload</code></td><td><code>files.upload</code> or <code>files.manage</code></td><td>writes</td></tr>
-<tr><td><code>files.create_share_link</code></td><td><code>files.share</code></td><td>writes</td></tr>
-<tr><td><code>files.delete_file</code></td><td><code>files.upload</code> or <code>files.manage</code></td><td>writes</td></tr>
-<tr><td><code>files.get_download_url</code></td><td><code>files.upload</code> or <code>files.manage</code></td><td>read-only</td></tr>
-<tr><td><code>files.get_file</code></td><td><code>files.upload</code> or <code>files.manage</code></td><td>read-only</td></tr>
-<tr><td><code>files.get_upload</code></td><td><code>files.upload</code> or <code>files.manage</code></td><td>read-only</td></tr>
-<tr><td><code>files.list_file_variants</code></td><td><code>files.upload</code> or <code>files.manage</code></td><td>read-only</td></tr>
-<tr><td><code>files.list_files</code></td><td><code>files.upload</code></td><td>read-only</td></tr>
-<tr><td><code>files.list_quarantined_files</code></td><td><code>files.manage</code></td><td>read-only</td></tr>
-<tr><td><code>files.list_share_links</code></td><td><code>files.upload</code> or <code>files.manage</code></td><td>read-only</td></tr>
-<tr><td><code>files.list_trashed_files</code></td><td><code>files.upload</code> or <code>files.manage</code></td><td>read-only</td></tr>
-<tr><td><code>files.list_upload_parts</code></td><td><code>files.upload</code> or <code>files.manage</code></td><td>read-only</td></tr>
-<tr><td><code>files.purge_file</code></td><td><code>files.upload</code> or <code>files.manage</code></td><td>destructive</td></tr>
-<tr><td><code>files.read_file</code></td><td><code>files.upload</code> or <code>files.manage</code></td><td>read-only</td></tr>
-<tr><td><code>files.restore_file</code></td><td><code>files.upload</code> or <code>files.manage</code></td><td>writes</td></tr>
-<tr><td><code>files.revoke_share_link</code></td><td><code>files.upload</code> or <code>files.manage</code></td><td>writes</td></tr>
-<tr><td><code>files.scan_file</code></td><td><code>files.manage</code></td><td>writes</td></tr>
-<tr><td><code>files.start_upload</code></td><td><code>files.upload</code></td><td>writes</td></tr>
-<tr><td><code>kernel.add_domain</code></td><td><code>kernel.domains.manage</code></td><td>writes</td></tr>
-<tr><td><code>kernel.cancel_import</code></td><td>—</td><td>writes</td></tr>
-<tr><td><code>kernel.cancel_tenant_export</code></td><td><code>kernel.data.export</code></td><td>writes</td></tr>
-<tr><td><code>kernel.create_import</code></td><td>—</td><td>writes</td></tr>
-<tr><td><code>kernel.create_plan</code></td><td><code>kernel.plans.manage</code></td><td>writes</td></tr>
-<tr><td><code>kernel.create_sandbox</code></td><td><code>kernel.sandboxes.manage</code></td><td>writes</td></tr>
-<tr><td><code>kernel.current_tenant</code></td><td>—</td><td>read-only</td></tr>
-<tr><td><code>kernel.decide_approval</code></td><td>—</td><td>writes</td></tr>
-<tr><td><code>kernel.delete_plan</code></td><td><code>kernel.plans.manage</code></td><td>destructive</td></tr>
-<tr><td><code>kernel.delete_setting</code></td><td><code>kernel.settings.manage</code></td><td>destructive</td></tr>
-<tr><td><code>kernel.export_tenant</code></td><td><code>kernel.data.export</code></td><td>writes</td></tr>
-<tr><td><code>kernel.extend_sandbox</code></td><td><code>kernel.sandboxes.manage</code></td><td>writes</td></tr>
-<tr><td><code>kernel.get_import</code></td><td>—</td><td>read-only</td></tr>
-<tr><td><code>kernel.get_migration_run</code></td><td><code>kernel.tenants.operate</code></td><td>read-only</td></tr>
-<tr><td><code>kernel.get_module</code></td><td><code>kernel.modules.read</code></td><td>read-only</td></tr>
-<tr><td><code>kernel.get_plan</code></td><td><code>kernel.plans.read</code></td><td>read-only</td></tr>
-<tr><td><code>kernel.get_tenant</code></td><td><code>kernel.tenants.read</code></td><td>read-only</td></tr>
-<tr><td><code>kernel.get_tenant_export</code></td><td><code>kernel.data.export</code></td><td>read-only</td></tr>
-<tr><td><code>kernel.get_tenant_move</code></td><td><code>kernel.tenants.read</code></td><td>read-only</td></tr>
-<tr><td><code>kernel.get_tenant_plan</code></td><td><code>kernel.plans.read</code></td><td>read-only</td></tr>
-<tr><td><code>kernel.list_approvals</code></td><td>—</td><td>read-only</td></tr>
-<tr><td><code>kernel.list_connection_webhooks</code></td><td><code>kernel.settings.manage</code></td><td>read-only</td></tr>
-<tr><td><code>kernel.list_domains</code></td><td><code>kernel.domains.manage</code></td><td>read-only</td></tr>
-<tr><td><code>kernel.list_feature_flags</code></td><td><code>kernel.flags.read</code></td><td>read-only</td></tr>
-<tr><td><code>kernel.list_import_errors</code></td><td>—</td><td>read-only</td></tr>
-<tr><td><code>kernel.list_importers</code></td><td>—</td><td>read-only</td></tr>
-<tr><td><code>kernel.list_imports</code></td><td>—</td><td>read-only</td></tr>
-<tr><td><code>kernel.list_modules</code></td><td><code>kernel.modules.read</code></td><td>read-only</td></tr>
-<tr><td><code>kernel.list_my_feature_flags</code></td><td>—</td><td>read-only</td></tr>
-<tr><td><code>kernel.list_plans</code></td><td><code>kernel.plans.read</code></td><td>read-only</td></tr>
-<tr><td><code>kernel.list_sandbox_messages</code></td><td><code>kernel.sandboxes.read</code></td><td>read-only</td></tr>
-<tr><td><code>kernel.list_sandboxes</code></td><td><code>kernel.sandboxes.read</code></td><td>read-only</td></tr>
-<tr><td><code>kernel.list_settings</code></td><td><code>kernel.settings.manage</code></td><td>read-only</td></tr>
-<tr><td><code>kernel.list_tenants</code></td><td><code>kernel.tenants.read</code></td><td>read-only</td></tr>
-<tr><td><code>kernel.migrate_placements</code></td><td><code>kernel.tenants.operate</code></td><td>writes</td></tr>
-<tr><td><code>kernel.move_tenant</code></td><td><code>kernel.tenants.move</code></td><td>destructive</td></tr>
-<tr><td><code>kernel.my_plan</code></td><td><code>kernel.usage.read</code></td><td>read-only</td></tr>
-<tr><td><code>kernel.navigation</code></td><td>—</td><td>read-only</td></tr>
-<tr><td><code>kernel.ops_backlog</code></td><td><code>kernel.ops.read</code></td><td>read-only</td></tr>
-<tr><td><code>kernel.remove_tenant_feature_flag</code></td><td><code>kernel.flags.manage</code></td><td>writes</td></tr>
-<tr><td><code>kernel.remove_tenant_plan</code></td><td><code>kernel.plans.manage</code></td><td>writes</td></tr>
-<tr><td><code>kernel.request_log</code></td><td><code>kernel.devtools.read</code></td><td>read-only</td></tr>
-<tr><td><code>kernel.set_feature_flag_rollout</code></td><td><code>kernel.flags.rollout</code></td><td>writes</td></tr>
-<tr><td><code>kernel.set_setting</code></td><td><code>kernel.settings.manage</code></td><td>writes</td></tr>
-<tr><td><code>kernel.set_tenant_feature_flag</code></td><td><code>kernel.flags.manage</code></td><td>writes</td></tr>
-<tr><td><code>kernel.set_tenant_plan</code></td><td><code>kernel.plans.manage</code></td><td>writes</td></tr>
-<tr><td><code>kernel.test_connection</code></td><td><code>kernel.settings.manage</code></td><td>writes</td></tr>
-<tr><td><code>kernel.update_domain</code></td><td><code>kernel.domains.manage</code></td><td>writes</td></tr>
-<tr><td><code>kernel.update_plan</code></td><td><code>kernel.plans.manage</code></td><td>writes</td></tr>
-<tr><td><code>kernel.verify_domain</code></td><td><code>kernel.domains.manage</code></td><td>writes</td></tr>
-<tr><td><code>mail.delete_mail_bounce</code></td><td><code>mail.bounces.manage</code></td><td>destructive</td></tr>
-<tr><td><code>mail.get_mail_bounce</code></td><td><code>mail.bounces.read</code></td><td>read-only</td></tr>
-<tr><td><code>mail.get_mail_bounce_stats</code></td><td><code>mail.bounces.read</code></td><td>read-only</td></tr>
-<tr><td><code>mail.get_mail_message</code></td><td><code>mail.messages.read</code></td><td>read-only</td></tr>
-<tr><td><code>mail.list_mail_bounces</code></td><td><code>mail.bounces.read</code></td><td>read-only</td></tr>
-<tr><td><code>mail.list_mail_messages</code></td><td><code>mail.messages.read</code></td><td>read-only</td></tr>
-<tr><td><code>mail.release_mail_bounce</code></td><td><code>mail.bounces.manage</code></td><td>writes</td></tr>
-<tr><td><code>mail.send_test_mail</code></td><td><code>mail.test</code></td><td>writes</td></tr>
-<tr><td><code>mail.suppress_mail_address</code></td><td><code>mail.bounces.manage</code></td><td>writes</td></tr>
-<tr><td><code>notifications.get_my_delivery_settings</code></td><td>—</td><td>read-only</td></tr>
-<tr><td><code>notifications.get_template_schema</code></td><td>—</td><td>read-only</td></tr>
-<tr><td><code>notifications.list_kinds</code></td><td>—</td><td>read-only</td></tr>
-<tr><td><code>notifications.list_messages</code></td><td><code>notifications.messages.read</code></td><td>read-only</td></tr>
-<tr><td><code>notifications.list_my_devices</code></td><td>—</td><td>read-only</td></tr>
-<tr><td><code>notifications.list_my_inbox</code></td><td>—</td><td>read-only</td></tr>
-<tr><td><code>notifications.mark_inbox_read</code></td><td>—</td><td>writes</td></tr>
-<tr><td><code>notifications.preview_template</code></td><td><code>notifications.templates.read</code> or <code>notifications.templates.manage</code></td><td>read-only</td></tr>
-<tr><td><code>notifications.retry_message</code></td><td><code>notifications.send</code></td><td>writes</td></tr>
-<tr><td><code>notifications.send_notification</code></td><td><code>notifications.send</code></td><td>writes</td></tr>
-<tr><td><code>notifications.set_my_delivery_settings</code></td><td>—</td><td>writes</td></tr>
-<tr><td><code>notifications.update_inbox_item</code></td><td>—</td><td>writes</td></tr>
-<tr><td><code>notifications.update_template_draft</code></td><td><code>notifications.templates.manage</code></td><td>writes</td></tr>
-<tr><td><code>organizations.add_group_members</code></td><td><code>organizations.groups.manage</code></td><td>writes</td></tr>
-<tr><td><code>organizations.change_unit_status</code></td><td><code>organizations.units.manage</code></td><td>destructive</td></tr>
-<tr><td><code>organizations.create_group</code></td><td><code>organizations.groups.manage</code></td><td>writes</td></tr>
-<tr><td><code>organizations.create_unit</code></td><td><code>organizations.units.write</code></td><td>writes</td></tr>
-<tr><td><code>organizations.get_settings</code></td><td><code>organizations.units.read</code></td><td>read-only</td></tr>
-<tr><td><code>organizations.get_unit</code></td><td><code>organizations.units.read</code></td><td>read-only</td></tr>
-<tr><td><code>organizations.list_groups</code></td><td><code>organizations.units.read</code></td><td>read-only</td></tr>
-<tr><td><code>organizations.list_units</code></td><td><code>organizations.units.read</code></td><td>read-only</td></tr>
-<tr><td><code>organizations.move_unit</code></td><td><code>organizations.units.write</code></td><td>writes</td></tr>
-<tr><td><code>organizations.remove_group_member</code></td><td><code>organizations.groups.manage</code></td><td>writes</td></tr>
-<tr><td><code>organizations.set_setting</code></td><td><code>organizations.settings.write</code></td><td>writes</td></tr>
-<tr><td><code>organizations.update_unit</code></td><td><code>organizations.units.write</code></td><td>writes</td></tr>
-<tr><td><code>privacy.close_request</code></td><td><code>privacy.requests.manage</code></td><td>writes</td></tr>
-<tr><td><code>privacy.list_breaches</code></td><td><code>privacy.breaches.read</code></td><td>read-only</td></tr>
-<tr><td><code>privacy.list_my_consents</code></td><td>—</td><td>read-only</td></tr>
-<tr><td><code>privacy.list_my_requests</code></td><td>—</td><td>read-only</td></tr>
-<tr><td><code>privacy.list_purposes</code></td><td>—</td><td>read-only</td></tr>
-<tr><td><code>privacy.list_requests</code></td><td><code>privacy.requests.read</code></td><td>read-only</td></tr>
-<tr><td><code>privacy.record_breach</code></td><td><code>privacy.breaches.manage</code></td><td>writes</td></tr>
-<tr><td><code>privacy.record_breach_notification</code></td><td><code>privacy.breaches.manage</code></td><td>writes</td></tr>
-<tr><td><code>privacy.set_my_consent</code></td><td>—</td><td>writes</td></tr>
-<tr><td><code>privacy.submit_my_request</code></td><td>—</td><td>writes</td></tr>
-<tr><td><code>webhooks.get_delivery</code></td><td><code>webhooks.manage</code></td><td>read-only</td></tr>
-<tr><td><code>webhooks.get_event_example</code></td><td><code>webhooks.manage</code></td><td>read-only</td></tr>
-<tr><td><code>webhooks.list_attempts</code></td><td><code>webhooks.manage</code></td><td>read-only</td></tr>
-<tr><td><code>webhooks.list_deliveries</code></td><td><code>webhooks.manage</code></td><td>read-only</td></tr>
-<tr><td><code>webhooks.list_endpoints</code></td><td><code>webhooks.manage</code></td><td>read-only</td></tr>
-<tr><td><code>webhooks.recover_deliveries</code></td><td><code>webhooks.manage</code></td><td>writes</td></tr>
-<tr><td><code>webhooks.redeliver</code></td><td><code>webhooks.manage</code></td><td>writes</td></tr>
-<tr><td><code>webhooks.send_test</code></td><td><code>webhooks.manage</code></td><td>writes</td></tr>
+<tr><td><code>400 auth.oauth_client_invalid</code></td><td>Metadata document unreachable or invalid (<code>https</code>, port 443, public, ≤ 5 KB, <code>client_id</code> = its URL, no secret), or dynamic registration is off.</td></tr>
+<tr><td><code>400 auth.oauth_redirect_invalid</code></td><td><code>redirect_uri</code> not registered.</td></tr>
+<tr><td><code>400 auth.oauth_request_invalid</code></td><td><code>code_challenge_method</code> must be <code>S256</code>; <code>resource</code> must be <code>…/mcp</code>, <code>…/mcp/&lt;module&gt;</code> or <code>…/api/v1</code>.</td></tr>
+<tr><td><code>/token</code> answers <code>invalid_grant</code></td><td>Approval expired or revoked, person can no longer sign in, or two refreshes at once. Reconnect.</td></tr>
+<tr><td><code>auth.oauth_rate_limited</code></td><td>Too many authorization requests from one address; wait a minute.</td></tr>
 </tbody>
 </table>
 </div>
-<!-- tools:end -->
+<h2 id="what-the-agent-can-do"><a class="header" href="#what-the-agent-can-do">What the agent can do</a></h2>
+<ul>
+<li>Tools: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.2/docs/mcp-tools.json"><code>docs/mcp-tools.json</code></a> (input schemas, permission, kind) or <code>/llms-full.txt</code> on the server. <code>tools/list</code> shows only what the credential allows; a hidden tool answers <code>Unknown tool</code>, like one that does not exist. <code>auth.create_api_key</code> and <code>auth.rotate_api_key</code> need a password session and are hidden from API keys.</li>
+<li>Results have the REST shape (<code>{"data": …}</code> or a page with <code>pagination</code>); errors carry the REST <code>code</code>. Deprecated tools say so in their description and in <code>_meta.autoxide/deprecation</code>.</li>
+<li>A record with <code>version</code>: send it as returned (quoted or not); a stale one answers <code>precondition_failed</code>.</li>
+<li>An unknown filter value (e.g. <code>audit.list_entries</code> <code>module</code>) is an error listing accepted values, not an empty list.</li>
+<li>Every write is audited with <code>actor_api_key_id</code>; API-key calls share the key’s rate limit.</li>
+<li>Retrying a write: a tool with a <code>reference</code> input writes once per reference (same content → first result, different → <code>reference_reused</code>; use a business id, not a random one). Any other write: HTTP header <code>Idempotency-Key</code> on <code>tools/call</code>, resending the identical body <strong>including the JSON-RPC <code>id</code></strong>; a different call with the same key → tool error <code>idempotency_key_reused</code>.</li>
+<li>Text from records is marked untrusted: <a href="untrusted-content.html">untrusted-content.md</a>.</li>
+</ul>
 <h3 id="commands-that-wait-for-a-person"><a class="header" href="#commands-that-wait-for-a-person">Commands that wait for a person</a></h3>
-<p>When an AI agent (an API key of kind <code>agent</code>, or an MCP / OAuth client) calls a command that deletes data, touches
-money or cannot be undone — erasing or moving a tenant, replacing a role, any <code>DELETE</code> — nothing runs yet. REST answers <code>202</code> with an approval request (<code>x-approval: "agent"</code> in the OpenAPI
-document marks these operations); the MCP tool answers <code>approval_required</code> and points to that REST endpoint. A person
-approves or rejects it from their work inbox (<code>POST /api/v1/kernel/approvals/{id}/approve</code> | <code>/reject</code>); then the
-agent sends exactly the same request again, with the same <code>Idempotency-Key</code> and the header <code>Autoxide-Approval: &lt;id&gt;</code>.</p>
-<p>Who approves: a person holding one of the command’s permissions, in their own signed-in session. A command that needs
-no permission (an action on the caller’s own data) is approved by the agent’s owner. An agent never approves its
-own requests. Revoking a credential and editing the caller’s own small data do not wait.</p>
-<h2 id="4-resources-and-prompts"><a class="header" href="#4-resources-and-prompts">4. Resources and prompts</a></h2>
-<p>Besides tools, <code>/mcp</code> offers <strong>resources</strong> (read-only documents: <code>resources/list</code>, <code>resources/read</code>) and <strong>prompts</strong> (templates for common jobs: <code>prompts/list</code>, <code>prompts/get</code>). Both follow permissions like tools: a resource is listed only to callers with its permission, and a prompt only to callers who may call every tool it leads to. A resource or prompt the caller may not use answers exactly like one that does not exist.</p>
-<p>Every signed-in caller can read <code>autoxide://kernel/llms.txt</code> (the same text as <code>/llms.txt</code>) and <code>autoxide://kernel/openapi.json</code> (the REST contract). Prompts never call anything by themselves: they return messages that tell the model which tools to call, and the user’s arguments come inside tags such as <code>&lt;topic&gt;…&lt;/topic&gt;</code>, marked as data.</p>
-<p>The resources and prompts of this version (<code>docs/mcp-tools.json</code> lists them too). The foundation modules shipped with the core declare no prompt; your own modules can add resources and prompts:</p>
-<!-- resources:start -->
-<div class="table-wrapper">
-<table>
-<thead>
-<tr><th>Resource</th><th>Permission</th><th>Type</th></tr>
-</thead>
-<tbody>
-<tr><td><code>autoxide://kernel/modules</code></td><td><code>kernel.modules.read</code></td><td>application/json</td></tr>
-</tbody>
-</table>
-</div>
-<!-- resources:end -->
-<!-- prompts:start -->
-<div class="table-wrapper">
-<table>
-<thead>
-<tr><th>Prompt</th><th>Arguments</th><th>Leads to</th></tr>
-</thead>
-<tbody></tbody>
-</table>
-</div>
-<!-- prompts:end -->
-<h2 id="5-let-the-agent-find-its-way-llmstxt"><a class="header" href="#5-let-the-agent-find-its-way-llmstxt">5. Let the agent find its way: <code>/llms.txt</code></a></h2>
-<p><code>/llms.txt</code> is a public page in the <a href="https://llmstxt.org">llmstxt.org</a> format: where the OpenAPI document and <code>/mcp</code> are, how to authenticate, the conventions every endpoint follows, the installed modules and the MCP prompts and resources. It is generated from the code when the server starts, so it always matches this version. Links are absolute when <code>AUTOXIDE_HTTP_PUBLIC_URL</code> is set.</p>
+<p>When an agent (API key of kind <code>agent</code>, or an OAuth client) calls a command marked <code>x-approval: "agent"</code> in OpenAPI (deletes, money, irreversible: any <code>DELETE</code>, replacing a role, moving or erasing a tenant), REST answers <code>202</code> with an approval request and the tool answers <code>approval_required</code>. A person holding one of the command’s permissions (for a permission-free command: the agent’s owner), in their own session, calls <code>POST /api/v1/kernel/approvals/{id}/approve</code> or <code>/reject</code>. Then the agent resends the identical request with the same <code>Idempotency-Key</code> and <code>Autoxide-Approval: &lt;id&gt;</code>. An agent never approves its own requests. Revoking a credential and editing the caller’s own small data do not wait.</p>
+<h3 id="resources-and-prompts"><a class="header" href="#resources-and-prompts">Resources and prompts</a></h3>
+<p><code>resources/list</code> / <code>resources/read</code> and <code>prompts/list</code> / <code>prompts/get</code>, filtered by permission like tools (a prompt is listed only if the caller may call every tool it leads to). Every signed-in caller can read <code>autoxide://kernel/llms.txt</code> and <code>autoxide://kernel/openapi.json</code>. Prompts call nothing; arguments arrive inside <code>&lt;name&gt;…&lt;/name&gt;</code> tags as data.</p>
+<h2 id="discovery-for-agents"><a class="header" href="#discovery-for-agents">Discovery for agents</a></h2>
+<ul>
+<li><code>/llms.txt</code> (<a href="https://llmstxt.org">llmstxt.org</a>): where OpenAPI and <code>/mcp</code> are, authentication, conventions, modules with their own OpenAPI and MCP endpoint. Generated at start; absolute links when <code>AUTOXIDE_HTTP_PUBLIC_URL</code> is set. <code>/llms-full.txt</code> adds every endpoint (permission, <code>[approval]</code>) and every tool.</li>
+<li><code>/api/v1/openapi/&lt;module&gt;.json</code>: one module’s endpoints and schemas.</li>
+<li><code>/.well-known/api-catalog</code> (RFC 9727): linkset of the OpenAPI document, overview, reference, health probe and MCP endpoint.</li>
+<li>Multi-step flows (agent key, approval, token exchange) in Arazzo: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.2/docs/arazzo.json"><code>docs/arazzo.json</code></a>.</li>
+</ul>
 <!-- example: llms-txt -->
 <pre><code class="language-bash">curl -sS "$API/llms.txt"
 </code></pre>
-<p>Under each module, <code>/llms.txt</code> links its own OpenAPI document and MCP endpoint and names its tools. A module’s OpenAPI document holds only the endpoints under <code>/api/v1/&lt;module&gt;</code> and the schemas they use, with the same conventions as the whole document — enough to call that module correctly without loading the rest of the API:</p>
 <!-- example: module-openapi -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/openapi/auth.json"
 </code></pre>
-<p><code>/llms-full.txt</code> is the same page followed by every endpoint (with the permission it needs, and <code>[approval]</code> when an
-agent’s call waits for a person) and every MCP tool — one file to read when the agent needs the whole surface.
-<code>/.well-known/api-catalog</code> (RFC 9727) is the machine-readable entry point: a linkset naming the OpenAPI document, this
-overview, the API reference, the health probe and the MCP endpoint. Multi-step tasks (creating an agent key, a command
-that waits for approval, handing a narrower token to a sub-agent) are described in Arazzo in <code>docs/arazzo.json</code> of the
-repository.</p>
-<h2 id="6-from-the-quickstart-to-a-working-agent"><a class="header" href="#6-from-the-quickstart-to-a-working-agent">6. From the quickstart to a working agent</a></h2>
-<p>A walk-through on your own machine, from an empty directory to an assistant that answers questions about your organization, its people and its roles. It starts from the <a href="../../README.html#quickstart">Quickstart</a> (<code>compose.quickstart.yml</code>), so the server is at <code>http://127.0.0.1:8080</code>.</p>
-<p><strong>1. Sign in and make a key for the assistant.</strong> Use the administrator’s password from the file the server wrote (<code>docker compose -f compose.quickstart.yml exec autoxide autoxide initial-password</code>). Give the key only what the assistant needs — here, reading the organization units, the users, the roles and the audit log:</p>
-<pre><code class="language-bash">API=http://127.0.0.1:8080
-TOKEN=$(curl -sS "$API/api/v1/auth/login" \
-  --json '{"email":"admin@example.com","password":"&lt;password from the log&gt;"}' | jq -r .data.access_token)
-curl -sS "$API/api/v1/auth/api-keys" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
-  --json '{"name":"Desk assistant","permissions":["organizations.units.read","auth.users.read","auth.roles.read","audit.read"],"current_password":"&lt;password from the log&gt;"}' \
-  | jq -r .data.key
-</code></pre>
-<p>The key (<code>axk1_…</code>) is shown once: keep it in your password manager. Check what it may do with <code>curl -sS "$API/api/v1/auth/me" -H "Authorization: Bearer axk1_…"</code>.</p>
-<p><strong>2. Connect the client.</strong></p>
-<p><em>Claude Desktop</em> takes local (stdio) servers in its configuration file (Settings → Developer → Edit Config, <code>claude_desktop_config.json</code>). The <a href="https://www.npmjs.com/package/mcp-remote"><code>mcp-remote</code></a> bridge (needs Node.js) connects it to an HTTP server with a header:</p>
-<pre><code class="language-json">{
-  "mcpServers": {
-    "autoxide": {
-      "command": "npx",
-      "args": ["-y", "mcp-remote", "http://127.0.0.1:8080/mcp", "--header", "Authorization:${AUTOXIDE_AUTH}"],
-      "env": { "AUTOXIDE_AUTH": "Bearer axk1_…" }
-    }
-  }
-}
-</code></pre>
-<p>Restart Claude Desktop; the tools appear under the tools icon of a new chat. (<code>mcp-remote</code> speaks plain HTTP only to <code>localhost</code>; a server elsewhere needs HTTPS.)</p>
-<p><em>Cursor</em> talks Streamable HTTP itself. In <code>~/.cursor/mcp.json</code> (every project) or <code>.cursor/mcp.json</code> (one project — do not commit the key):</p>
-<pre><code class="language-json">{
-  "mcpServers": {
-    "autoxide": {
-      "url": "http://127.0.0.1:8080/mcp",
-      "headers": { "Authorization": "Bearer ${env:AUTOXIDE_AGENT_KEY}" }
-    }
-  }
-}
-</code></pre>
-<p>Start Cursor with <code>AUTOXIDE_AGENT_KEY=axk1_…</code> in its environment, then check Settings → MCP: <code>autoxide</code> should list its tools. For a narrower assistant, connect to one module only, e.g. <code>http://127.0.0.1:8080/mcp/organizations</code>.</p>
-<p><strong>3. Ask for real work.</strong> A fresh installation has only its root unit, the administrator and the built-in roles: add units, users and roles first, over REST (<code>POST /api/v1/organizations/units</code>, <code>POST /api/v1/auth/users</code>, <code>POST /api/v1/auth/roles</code>; the API reference at <code>/api/docs</code> after setting <code>AUTOXIDE_HTTP_API_DOCS=true</code>, or your own front end). Then ask in plain words; the model picks the tools, and the client shows each call before or after it runs.</p>
-<div class="table-wrapper">
-<table>
-<thead>
-<tr><th>You ask</th><th>Tools the agent calls</th><th>What you get</th></tr>
-</thead>
-<tbody>
-<tr><td>“Which branches do we have, and which ones are suspended?”</td><td><code>organizations.list_units</code></td><td>The units of the tree with their type and status</td></tr>
-<tr><td>“What may someone with the role <code>editor</code> do?”</td><td><code>auth.list_roles</code>, <code>auth.get_role</code></td><td>The role’s permissions, with their scope</td></tr>
-<tr><td>“Who changed roles or accounts this week?”</td><td><code>audit.list_entries</code> (module <code>auth</code>)</td><td>The audit entries, each with who did it and when</td></tr>
-</tbody>
-</table>
-</div>
-<p>What keeps this safe:</p>
-<ul>
-<li>The key decides: <code>tools/list</code> shows only the tools its permissions allow, and a tool can never do more than REST with the same permission. The assistant above can only read; it cannot create a user, change a role or move a unit.</li>
-<li>Writes are safe to retry (idempotency) and every write is in the audit log (<code>/api/v1/audit</code>), each entry carrying the id of the key (<code>actor_api_key_id</code>).</li>
-<li>Remove the key when you are done: <code>DELETE /api/v1/auth/api-keys/{id}</code>.</li>
-</ul>
 
                     </main>
 
                     <nav class="nav-wrapper" aria-label="Page navigation">
                         <!-- Mobile navigation buttons -->
-                            <a rel="prev" href="../../docs/guides/mcp-oauth.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                            <a rel="prev" href="../../docs/guides/mail.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                             </a>
 
@@ -526,7 +311,7 @@ curl -sS "$API/api/v1/auth/api-keys" -H "Authorization: Bearer $TOKEN" -H "Idemp
             </div>
 
             <nav class="nav-wide-wrapper" aria-label="Page navigation">
-                    <a rel="prev" href="../../docs/guides/mcp-oauth.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                    <a rel="prev" href="../../docs/guides/mail.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                     </a>
 
@@ -559,7 +344,7 @@ curl -sS "$API/api/v1/auth/api-keys" -H "Authorization: Bearer $TOKEN" -H "Idemp
         <script src="../../book-609e4cb8.js"></script>
 
         <!-- Custom JS scripts -->
-        <script src="../../version-switcher-8d728334.js"></script>
+        <script src="../../version-switcher-aa4af6ac.js"></script>
 
 
 

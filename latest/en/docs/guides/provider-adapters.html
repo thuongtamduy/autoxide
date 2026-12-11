@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Writing a provider adapter - Autoxide documentation v0.0.1</title>
+        <title>Writing a provider adapter - Autoxide documentation v0.0.2</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-47965880.js";
+            window.path_to_searchindex_js = "../../searchindex-4e7d6989.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-443f97ea.js"></script>
+        <script src="../../toc-3c5f93d5.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.1</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.2</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -178,19 +178,14 @@
                 <div id="mdbook-content" class="content">
                     <main>
                         <h1 id="writing-a-provider-adapter"><a class="header" href="#writing-a-provider-adapter">Writing a provider adapter</a></h1>
-<p>An adapter connects Autoxide to one outside service: an SMS provider, a push service, a
-storage service, a partner API. The kernel publishes the contracts for SMS and push (<code>SmsSender</code>, <code>WebPushSender</code>,
-<code>MobilePushSender</code>) and mail (<code>Mailer</code>); a contract for anything else (a partner API of your product) is published
-by a module of your own. The core ships no adapter for SMS or push, so you write the ones your product
-needs, in your own repository (<a href="writing-a-module.html">writing a module</a>). This guide is for developers who add one. Every
-adapter is built the same way, so that a tenant sets up any of them with the same API.</p>
-<p>Vietnamese: <a href="provider-adapters.vi.html"><code>provider-adapters.vi.md</code></a>.</p>
+<p>An adapter connects Autoxide to one outside service (SMS, push, storage, a partner API) by implementing a contract:
+<code>SmsSender</code>, <code>WebPushSender</code>, <code>MobilePushSender</code>, <code>Mailer</code> of the kernel, or a trait of a module of yours. The core
+ships no SMS or push adapter; write yours in your own repository (<a href="../MODULE_GUIDE.html">Writing a module</a>). Every
+adapter is built the same way, so a tenant sets up any of them with the same API.</p>
 <h2 id="the-rules"><a class="header" href="#the-rules">The rules</a></h2>
 <ol>
-<li><strong>One small module crate per adapter</strong>, that depends only on the kernel (and on the module that
-publishes the contract, when the contract is not in the kernel). It implements a contract
-(<code>SmsSender</code>, <code>WebPushSender</code>, <code>MobilePushSender</code> or <code>Mailer</code> of <code>autoxide_kernel</code>, or one of your own
-modules) and is registered before the module of yours that uses it.</li>
+<li><strong>One small module crate per adapter</strong>, depending only on the kernel (and on the module that publishes the
+contract, when it is not in the kernel).</li>
 <li><strong>The account at the provider belongs to the tenant.</strong> API keys, shop ids and webhook secrets are
 tenant settings in the <code>connection</code> group, never environment variables. Two tenants on one server
 use two different accounts. A tenant that has not set its account gets the error
@@ -368,15 +363,12 @@ signature, body), the documented error answers, a webhook with a wrong signature
 twice, and two tenants with two accounts that never mix.</p>
 <h2 id="6-register-and-document"><a class="header" href="#6-register-and-document">6. Register and document</a></h2>
 <ul>
-<li>Register the module in your server with <code>.module(…)</code>, before the module that uses the contract
-(<a href="writing-a-module.html">writing a module</a>).</li>
-<li>Implement <code>Manifest::new</code>, <code>Manifest::stability</code> (<code>Stability::Experimental</code> until the adapter
-has run against the real service) and <code>Manifest::depends_on</code> (what <code>start</code> requires).</li>
-<li>Tests that need the module that uses the adapter go in your server’s tests; a module’s own tests may
-not call another module’s <code>module()</code>.</li>
-<li>Say in the adapter’s guide how to turn it on: <code>AUTOXIDE_MODULES=official,&lt;name&gt;</code>.</li>
-<li>Add <code>locales/vi.json</code> for every error code of the adapter.</li>
-<li>For a compliance feature, write down the legal basis (document, article, date in force).</li>
+<li>Register the adapter with <code>.module(…)</code> before the module that uses the contract.</li>
+<li><code>Manifest::stability(Stability::Experimental)</code> until it has run against the real service; <code>Manifest::depends_on</code>
+for what <code>start</code> requires.</li>
+<li>Tests that need the using module go in your server’s tests (a module’s tests may not call another <code>module()</code>).</li>
+<li>Say how to turn it on (<code>AUTOXIDE_MODULES=official,&lt;name&gt;</code>); translate every error code in <code>locales/vi.json</code>; for a
+compliance feature, record the legal basis (document, article, date in force).</li>
 </ul>
 
                     </main>
@@ -430,7 +422,7 @@ not call another module’s <code>module()</code>.</li>
         <script src="../../book-609e4cb8.js"></script>
 
         <!-- Custom JS scripts -->
-        <script src="../../version-switcher-8d728334.js"></script>
+        <script src="../../version-switcher-aa4af6ac.js"></script>
 
 
 

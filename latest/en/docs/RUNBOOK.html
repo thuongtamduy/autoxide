@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Runbook - Autoxide documentation v0.0.1</title>
+        <title>Runbook - Autoxide documentation v0.0.2</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-47965880.js";
+            window.path_to_searchindex_js = "../searchindex-4e7d6989.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-443f97ea.js"></script>
+        <script src="../toc-3c5f93d5.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.1</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.2</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -178,115 +178,145 @@
                 <div id="mdbook-content" class="content">
                     <main>
                         <h1 id="runbook"><a class="header" href="#runbook">Runbook</a></h1>
-<p><strong>English</strong> · <a href="RUNBOOK.vi.html">Tiếng Việt</a></p>
-<p>What to do when something goes wrong in production, in the order to do it. Every command and endpoint here exists in
-this version (the CLI help, <code>docs/openapi.json</code> and the metric names were checked against the code). The per-alert
-cases (server errors, slow requests, connections, backups, the last administrator) are in the
-<a href="DEPLOY.html#runbook">runbook of <code>DEPLOY.md</code></a>; this page covers the incidents that need a decision and a sequence of steps.</p>
-<h2 id="how-to-use-this-page"><a class="header" href="#how-to-use-this-page">How to use this page</a></h2>
+<p>What to do when something goes wrong in production. Setup and routine operations: <a href="OPERATIONS.html"><code>OPERATIONS.md</code></a>.</p>
+<h2 id="rules"><a class="header" href="#rules">Rules</a></h2>
 <ol>
-<li><strong>Contain first, explain later.</strong> Stop the damage (suspend a tenant, revoke a key, take a server out of rotation), then
-find the cause.</li>
-<li><strong>Write down what you do and when</strong> (a plain text log in your incident channel). You will need it for the review, and
-for a data breach notice if personal data was exposed (<a href="DEPLOY.html#personal-data-breaches"><code>DEPLOY.md</code></a>).</li>
-<li><strong>Never paste secrets, tokens or personal data</strong> into tickets or chat. Refer to a <code>request_id</code> instead; every error
-response carries one.</li>
-<li>First command for almost everything: <code>autoxide doctor</code> (add <code>--json</code> for scripts and AI agents). It changes nothing and
-says what is wrong and how to fix it.</li>
+<li><strong>Contain first, explain later</strong>: suspend a tenant, revoke a key, take a server out of rotation; then find the cause.</li>
+<li><strong>Log what you do and when</strong> (needed for the review and for a breach notice).</li>
+<li><strong>No secrets, tokens or personal data</strong> in tickets or chat; quote the <code>request_id</code> every error response carries.</li>
+<li><strong>First command</strong>: <code>autoxide doctor</code> (<code>--json</code> for scripts). It changes nothing and says what is wrong and how to fix it.</li>
 </ol>
-<p>In the commands below, <code>API</code> is the address of the API, <code>TOKEN</code> is an access token of a user with the permission the step
-names, and <code>jq</code> is installed.</p>
-<h2 id="before-an-incident"><a class="header" href="#before-an-incident">Before an incident</a></h2>
+<p>Below, <code>API</code> is the API address and <code>TOKEN</code> an access token with the permission named.</p>
+<p><strong>Be ready before an incident:</strong> alerts and dashboard loaded (<a href="OPERATIONS.html#monitoring">Monitoring</a>); scheduled
+backups copied off their storage and a restore practised (<a href="OPERATIONS.html#restoring-step-by-step">steps</a>); two people
+can sign in as platform staff and one can run <code>autoxide</code> on the server; <code>AUTOXIDE_SECRET_KEY</code> and
+<code>AUTOXIDE_AUTH_TOKEN_SECRET</code> stored outside the repository and the backups.</p>
+<h2 id="alerts"><a class="header" href="#alerts">Alerts</a></h2>
+<p>Each rule in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.2/deploy/prometheus/autoxide-alerts.yml"><code>deploy/prometheus/autoxide-alerts.yml</code></a> has an <code>action</code>
+annotation. Thresholds are starting points: tune them after a few weeks.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Alert</th><th>Fires on</th><th>Section</th></tr>
+</thead>
+<tbody>
+<tr><td><code>AutoxideHigh5xxRate</code></td><td>5xx above 2% for 10 min</td><td><a href="#server-errors">Server errors</a></td></tr>
+<tr><td><code>AutoxideSlowP95</code></td><td>p95 of a route slow for 10 min</td><td><a href="#slow-requests-and-database-connections">Slow requests and database connections</a></td></tr>
+<tr><td><code>AutoxideDbPoolExhausted</code></td><td>a pool 90% in use</td><td><a href="#slow-requests-and-database-connections">Slow requests and database connections</a></td></tr>
+<tr><td><code>AutoxideJobsStuck</code>, <code>AutoxideEventsBacklog</code></td><td>a job waiting over 10 min, events not delivered for 5 min</td><td><a href="#stuck-queue-and-dead-letter-queue">Stuck queue and dead-letter queue</a></td></tr>
+<tr><td><code>AutoxideDeadLetterGrowing</code></td><td><code>jobs_dead</code> / <code>events_dead</code> rising</td><td><a href="#stuck-queue-and-dead-letter-queue">Stuck queue and dead-letter queue</a></td></tr>
+<tr><td><code>AutoxideBackupTooOld</code>, <code>AutoxideBackupFailed</code>, <code>AutoxideBackupLeftOutTables</code></td><td>no recent good backup, a failed run, tables left out</td><td><a href="#backups">Backups</a></td></tr>
+<tr><td><code>AutoxideRateLimitedClients</code></td><td>rate-limited requests above 1/s for 15 min</td><td><a href="#mass-revocation-of-api-keys-and-sessions">Mass revocation</a></td></tr>
+<tr><td><code>AutoxideWebhooksFailing</code></td><td>over 20% of webhook deliveries failing for 30 min</td><td><a href="#webhooks-failing">Webhooks failing</a></td></tr>
+<tr><td><code>AutoxideMailHardBounces</code></td><td>over 20 hard bounces per hour</td><td><a href="#mail-bouncing">Mail bouncing</a></td></tr>
+</tbody>
+</table>
+</div>
+<p>Worth a panel without an alert: <code>database_write_retries_total</code>, <code>kernel_request_log_dropped_total</code>,
+<code>entitlement_denials_total</code>, <code>mcp_tool_calls_total</code>, <code>jobs_retried_total</code>, <code>backup_size_bytes</code>,
+<code>backup_duration_seconds</code>.</p>
+<h2 id="server-errors"><a class="header" href="#server-errors">Server errors</a></h2>
 <ul>
-<li>Prometheus scrapes <code>/metrics</code> (<code>AUTOXIDE_HTTP_METRICS=true</code>, own port) and loads
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.1/deploy/prometheus/autoxide-alerts.yml"><code>deploy/prometheus/autoxide-alerts.yml</code></a>; the Grafana dashboard
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.1/deploy/grafana/autoxide-dashboard.json"><code>deploy/grafana/autoxide-dashboard.json</code></a> is imported.</li>
-<li>Scheduled backups run (<code>autoxide doctor</code> warns when not), are copied off the storage they sit on, and a restore was
-practised on a spare machine (<a href="DEPLOY.html#restoring-step-by-step"><code>DEPLOY.md</code></a>).</li>
-<li>At least two people can sign in as platform staff, and at least one can run <code>autoxide</code> on the server
-(<code>autoxide user create … --admin</code> makes a new administrator if every one is locked out).</li>
-<li>The secrets (<code>AUTOXIDE_SECRET_KEY</code>, <code>AUTOXIDE_AUTH_TOKEN_SECRET</code>) are stored outside the repository and outside the
-database backups, and you know where.</li>
+<li><strong>Check:</strong> search the logs for the <code>request_id</code>; <code>autoxide doctor</code> checks configuration, database, migrations,
+storage and mail.</li>
+<li><strong>Fix:</strong> what the log says (database gone, disk full, an outside service down). An error inside the code is a bug:
+report it with the log lines, without secrets or personal data.</li>
 </ul>
-<h2 id="database-full-or-slow"><a class="header" href="#database-full-or-slow">Database full or slow</a></h2>
-<p>Full (writes fail with “no space left on device”): free or add disk space first, then see
-<a href="DEPLOY.html#database-full"><code>DEPLOY.md</code>, “Database full”</a>. SQLite: look at the size of the database file and its <code>-wal</code>
-file (a long read such as a backup keeps <code>-wal</code> growing). PostgreSQL: the largest tables with
-<code>SELECT relname, pg_size_pretty(pg_total_relation_size(relid)) FROM pg_statio_user_tables ORDER BY pg_total_relation_size(relid) DESC LIMIT 10;</code>.
-Finished jobs and delivered events are removed after 7 days by themselves.</p>
-<p>Slow (alert <code>AutoxideSlowP95</code>, requests waiting): check <code>database_connections{state="in_use"}</code> against
-<code>database_connections_max</code> (alert <code>AutoxideDbPoolExhausted</code>); on PostgreSQL look at <code>pg_stat_activity</code> for long queries,
-on SQLite remember there is one write connection by design. A query without an index belongs in a new migration of the
-module that owns the table (<code>EXPLAIN ANALYZE</code> on PostgreSQL, <code>EXPLAIN QUERY PLAN</code> on SQLite). Raise
-<code>AUTOXIDE_DATABASE_READ_CONNECTIONS</code> / <code>AUTOXIDE_DATABASE_WRITE_CONNECTIONS</code> only after ending what holds connections,
-and keep the total of all processes under PostgreSQL’s <code>max_connections</code>.</p>
-<h2 id="background-queue-backlog"><a class="header" href="#background-queue-backlog">Background queue backlog</a></h2>
-<p>Signs: alerts <code>AutoxideJobsStuck</code>, <code>AutoxideEventsBacklog</code>, <code>AutoxideDeadLetterGrowing</code>; mail, webhooks, exports arrive late.</p>
+<h2 id="slow-requests-and-database-connections"><a class="header" href="#slow-requests-and-database-connections">Slow requests and database connections</a></h2>
+<ul>
+<li><strong>Check:</strong> <code>database_connections{state="in_use"}</code> against <code>database_connections_max</code> (requests waiting for a
+connection); PostgreSQL <code>pg_stat_activity</code> for long queries; the plan of the route’s queries (<code>EXPLAIN ANALYZE</code> /
+SQLite <code>EXPLAIN QUERY PLAN</code>).</li>
+<li><strong>Fix:</strong> a missing index goes in a new migration of the module owning the table. End what holds connections (slow
+query, stuck job) before raising <code>AUTOXIDE_DATABASE_READ_CONNECTIONS</code> / <code>AUTOXIDE_DATABASE_WRITE_CONNECTIONS</code>; every
+process opens that many, so keep the total under PostgreSQL’s <code>max_connections</code>. SQLite has one write connection by
+design.</li>
+</ul>
+<h2 id="too-many-connections"><a class="header" href="#too-many-connections">Too many connections</a></h2>
+<ul>
+<li><strong>Sign:</strong> requests wait before any byte is answered; <code>/health/ready</code> slow or timing out.</li>
+<li><strong>Check:</strong> <code>ss -tn state established '( sport = :8080 )' | wc -l</code> against <code>AUTOXIDE_HTTP_MAX_CONNECTIONS</code>; at the
+limit, new connections (health checks included) wait.</li>
+<li><strong>Fix:</strong> limit connections per client in the reverse proxy, then raise the setting with the open-file limit. Give the
+liveness probe a timeout and threshold that ride out a short saturation (e.g. 5 s × 3): a restart drops every
+connection, a failing readiness probe only takes the instance out of rotation.</li>
+</ul>
+<h2 id="database-full"><a class="header" href="#database-full">Database full</a></h2>
+<ul>
+<li><strong>Sign:</strong> “disk full” / “no space left on device” in the logs.</li>
+<li><strong>Check:</strong> SQLite: size of the database and its <code>-wal</code> file (a long read such as a backup keeps <code>-wal</code> growing).
+PostgreSQL: <code>SELECT relname, pg_size_pretty(pg_total_relation_size(relid)) FROM pg_statio_user_tables ORDER BY pg_total_relation_size(relid) DESC LIMIT 10;</code>.</li>
+<li><strong>Fix:</strong> free or add disk first. Finished jobs and delivered events are removed after 7 days by themselves; on
+PostgreSQL <code>VACUUM</code> a table after deleting much from it.</li>
+</ul>
+<h2 id="stuck-queue-and-dead-letter-queue"><a class="header" href="#stuck-queue-and-dead-letter-queue">Stuck queue and dead-letter queue</a></h2>
 <ol>
-<li>Is a worker running? At least one process must have <code>AUTOXIDE_PROCESS_ROLE</code> set to <code>all</code> or <code>worker</code>; check its
-<code>/health/ready</code> and logs.</li>
-<li>Which module is behind? <code>jobs_pending</code> and <code>jobs_oldest_pending_seconds</code> by <code>module</code> and <code>database</code>, or, as platform
-staff with <code>kernel.ops.read</code>: <code>curl -H "Authorization: Bearer $TOKEN" "$API/api/v1/kernel/ops/backlog"</code>.</li>
-<li>Multi-tenant: a database being migrated answers <code>503 tenant_maintenance</code> and its work waits; let
-<code>autoxide migrate up --all</code> finish.</li>
-<li>Jobs that gave up: <code>autoxide jobs failed [--module &lt;module&gt;] [--limit &lt;n&gt;]</code> lists them with the last error. Fix the cause
-(a wrong SMTP password, a partner down) <strong>before</strong> <code>autoxide jobs retry &lt;module&gt; &lt;id&gt;</code>; a job retried too early only fails again.</li>
-<li>Events that gave up: a module that kept failing on one event is retried alone, so the other modules already have
-it. Each row of <code>kernel_event_deliveries</code> with <code>failed_at</code> set is one module (<code>subscriber</code>) that never received one
-event (<code>module</code>, <code>event_id</code>), with <code>last_error</code>. Fix the cause, then run
-<code>UPDATE kernel_event_deliveries SET failed_at = NULL, attempts = 0 WHERE id = '&lt;id&gt;';</code> to retry that module only.
-A row of <code>&lt;module&gt;_events</code> with <code>failed_at</code> set could not be read at all (damaged payload, tenant gone).
-Before <code>autoxide rollback</code> to a release older than the <code>kernel_event_deliveries</code> table, let <code>events_pending</code> reach 0:
-the rollback drops that table, so waiting per-module retries are lost and the older release, which sees those
-events as delivered, does not send them again.</li>
-<li>Still behind with a healthy worker: raise <code>AUTOXIDE_JOBS_CONCURRENCY</code> or start more worker processes.</li>
+<li><strong>A worker runs?</strong> At least one process with <code>AUTOXIDE_PROCESS_ROLE</code> <code>all</code> or <code>worker</code>: its <code>/health/ready</code> and logs.</li>
+<li><strong>Which module?</strong> <code>jobs_pending</code>, <code>jobs_oldest_pending_seconds</code> by <code>module</code> and <code>database</code>, or
+<code>curl -H "Authorization: Bearer $TOKEN" "$API/api/v1/kernel/ops/backlog"</code> (<code>kernel.ops.read</code>).</li>
+<li><strong>Multi-tenant:</strong> a database being migrated (<code>503 tenant_maintenance</code>) waits for <code>autoxide migrate up --all</code>.</li>
+<li><strong>Jobs that gave up:</strong> <code>autoxide jobs failed [--module &lt;module&gt;] [--limit &lt;n&gt;]</code> shows the last error. Fix the cause
+(SMTP password, partner down) <strong>before</strong> <code>autoxide jobs retry &lt;module&gt; &lt;id&gt;</code>.</li>
+<li><strong>Events that gave up:</strong> logs say <code>event delivery failed</code>. Each <code>kernel_event_deliveries</code> row with <code>failed_at</code> is one
+subscriber module that never got one event (<code>last_error</code>). After fixing,
+<code>UPDATE kernel_event_deliveries SET failed_at = NULL, attempts = 0 WHERE id = '&lt;id&gt;';</code> retries that module only. A
+<code>&lt;module&gt;_events</code> row with <code>failed_at</code> could not be read at all (damaged payload, tenant gone).</li>
+<li><strong>Still behind with a healthy worker:</strong> raise <code>AUTOXIDE_JOBS_CONCURRENCY</code> or add workers.</li>
 </ol>
+<h2 id="backups"><a class="header" href="#backups">Backups</a></h2>
+<ul>
+<li><strong>Check:</strong> newest rows of <code>kernel_backups</code> (<code>status</code>, <code>error</code>, <code>left_out</code>), the log line <code>backup failed</code>, free space
+on the server (a backup is built in the temporary directory, as large as the database) and on the storage.</li>
+<li><strong>Fix:</strong> what the error says (no <code>files</code> module, full disk, storage credentials). A <code>running</code> row whose process died
+is marked <code>failed</code> by the next run after 15 minutes. Tables left out: turn on the module that owns them or drop them
+(<a href="OPERATIONS.html#backups-and-recovery">backups</a>). Meanwhile, <code>autoxide backup &lt;directory&gt;</code> by hand.</li>
+</ul>
+<h2 id="webhooks-failing"><a class="header" href="#webhooks-failing">Webhooks failing</a></h2>
+<p>Look at the tenants’ failing endpoints (<code>GET /api/v1/webhooks</code>) and the <code>webhook delivery failed</code> log lines. A receiver
+that is down is its owner’s to fix.</p>
+<h2 id="mail-bouncing"><a class="header" href="#mail-bouncing">Mail bouncing</a></h2>
+<p>Check the sender domain (SPF, DKIM, DMARC) and the SMTP account. Bounces and suppression per address:
+<a href="guides/mail.html">guides/mail.md</a>.</p>
+<h2 id="the-last-administrator-is-gone"><a class="header" href="#the-last-administrator-is-gone">The last administrator is gone</a></h2>
+<p><code>autoxide doctor</code> warns when no active administrator exists. On the server (add <code>--tenant &lt;slug&gt;</code> for another
+tenant):</p>
+<pre><code class="language-bash">autoxide user create --email you@example.com --name "Your Name" --admin   # new administrator, prints the password
+autoxide user reset-mfa --email you@example.com                          # lost second factor
+autoxide user remove-passkeys --email you@example.com                    # lost passkeys
+</code></pre>
+<p>Through the API: <code>DELETE /api/v1/auth/users/{id}/mfa</code> (<code>auth.users.manage</code>, step-up),
+<code>DELETE /api/v1/auth/users/{id}/passkeys</code> (<code>auth.passkeys.manage</code>).</p>
 <h2 id="a-key-leaked"><a class="header" href="#a-key-leaked">A key leaked</a></h2>
-<p>Decide which key, then rotate it. Do not wait to be sure.</p>
-<p><strong>The access token signing key (<code>AUTOXIDE_AUTH_TOKEN_SECRET</code>).</strong> An attacker who has it can forge access tokens.</p>
-<ol>
-<li>Generate a new value: <code>openssl rand -base64 48</code>.</li>
-<li>Set it on <strong>every</strong> server and restart them. Do <strong>not</strong> put the leaked value in <code>AUTOXIDE_AUTH_TOKEN_SECRET_PREVIOUS</code>
-(that variable keeps an old key accepted for a smooth routine change).</li>
-<li>Every access token stops working at once; clients get a new one with their refresh token, which stays valid. If the
-refresh tokens may be stolen too, also sign users out: see <a href="#mass-revocation-of-api-keys-and-sessions">mass revocation</a>.</li>
-</ol>
-<p><strong>The encryption key (<code>AUTOXIDE_SECRET_KEY</code>).</strong> It encrypts stored secrets (two-step sign-in secrets, webhook signing
-secrets, provider credentials) and keys the hashes of visitors’ IP addresses.</p>
-<ol>
-<li>Set the new value, and the old one in <code>AUTOXIDE_SECRET_KEY_PREVIOUS</code>, on every server; restart.</li>
-<li>Run <code>autoxide upgrade</code> once if you upgraded, then <code>autoxide secrets reseal</code>: it encrypts every stored secret again
-with the new key.</li>
-<li>Remove <code>AUTOXIDE_SECRET_KEY_PREVIOUS</code> from every server and restart.</li>
-<li>Backups made before the rotation still open with the old key: delete them or keep them as safe as the key was. If
-the <strong>database</strong> (or a backup) leaked together with the key, the secrets inside must be treated as exposed: ask the
-tenants to rotate their provider credentials and webhook secrets.</li>
-</ol>
-<p><strong>The key store (<code>AUTOXIDE_KEY_STORE</code>) or a copy of it.</strong> Together with the database (or a backup) and the master key,
-it opens the encrypted fields of every tenant in it. Rotate the installation key as above, then run
-<code>autoxide keys rotate-kek</code> and back up the key store again; delete old key store backups. A copy of the key store
-without the master key that wraps it opens nothing.</p>
-<p><strong>An API key or a provider credential.</strong> Revoke the key (<code>DELETE /api/v1/auth/all-api-keys/{id}</code> for any user’s key, with
-<code>auth.users.manage</code>; users revoke their own with <code>DELETE /api/v1/auth/api-keys/{id}</code>); <code>POST /api/v1/auth/api-keys/{id}/rotate</code>
-replaces one with a new key. A provider credential (payment, SMS, shipping) is changed in the provider’s console first,
-then in the tenant’s settings.</p>
+<p>Rotate at once; do not wait to be sure.</p>
+<ul>
+<li><strong><code>AUTOXIDE_AUTH_TOKEN_SECRET</code></strong> (forges access tokens): new value (<code>openssl rand -base64 48</code>) on every server,
+restart, <strong>without</strong> the leaked one in <code>AUTOXIDE_AUTH_TOKEN_SECRET_PREVIOUS</code>. Access tokens die at once; refresh
+tokens stay valid — if they may be stolen too, see <a href="#mass-revocation-of-api-keys-and-sessions">mass revocation</a>.</li>
+<li><strong><code>AUTOXIDE_SECRET_KEY</code></strong> (stored secrets, IP hashes): new value with the old in <code>AUTOXIDE_SECRET_KEY_PREVIOUS</code> on every
+server, restart, <code>autoxide secrets reseal</code> (and <code>autoxide keys rotate-kek</code> with a key store), remove the old, restart.
+Older backups still open with the old key: delete them or guard them like the key. If the database or a backup
+leaked with it, treat the stored secrets as exposed: tenants rotate provider credentials and webhook secrets.
+IP-based counters restart.</li>
+<li><strong>Key store (<code>AUTOXIDE_KEY_STORE</code>)</strong>: with the database and the master key it opens encrypted fields. Rotate the master
+key as above, <code>autoxide keys rotate-kek</code>, back up the key store, delete old key store backups.</li>
+<li><strong>API key</strong>: <code>DELETE /api/v1/auth/all-api-keys/{id}</code> (<code>auth.users.manage</code>) or <code>DELETE /api/v1/auth/api-keys/{id}</code> (own);
+<code>POST /api/v1/auth/api-keys/{id}/rotate</code> replaces one.</li>
+<li><strong>Webhook secret</strong>: rotate it through the API. <strong>Provider credential</strong>: change it at the provider, then in the
+tenant’s settings.</li>
+</ul>
 <h2 id="mass-revocation-of-api-keys-and-sessions"><a class="header" href="#mass-revocation-of-api-keys-and-sessions">Mass revocation of API keys and sessions</a></h2>
-<p>Use it when accounts or devices may be compromised and you cannot tell which. Containment first:</p>
+<p>When accounts or devices may be compromised and you cannot tell which:</p>
 <ul>
 <li>
-<p><strong>Stop one tenant completely:</strong> <code>autoxide tenant suspend &lt;id-or-slug&gt;</code> (every request to it answers 403) or
-<code>PATCH /api/v1/kernel/tenants/{id}</code> with <code>{"status": "suspended", "reason": "…"}</code> (permission <code>kernel.tenants.manage</code>, platform
-staff). Undo with <code>autoxide tenant resume &lt;id-or-slug&gt;</code> or <code>"status": "active"</code>. For “readable but not changeable” use
-<code>autoxide tenant read-only &lt;id-or-slug&gt;</code> or <code>{"read_only": true}</code>, undone by <code>autoxide tenant writable</code>.</p>
+<p><strong>Stop a tenant</strong>: <code>autoxide tenant suspend &lt;id-or-slug&gt;</code> (every request 403; undo <code>resume</code>) or <code>PATCH /api/v1/kernel/tenants/{id}</code> <code>{"status": "suspended", "reason": "…"}</code> (<code>kernel.tenants.manage</code>). Readable but frozen:
+<code>autoxide tenant read-only</code> / <code>writable</code>.</p>
 </li>
 <li>
-<p><strong>Sign one user out everywhere:</strong> <code>DELETE /api/v1/auth/users/{id}/sessions</code> (permission <code>auth.users.manage</code>). An access
-token already issued keeps working until it expires (15 minutes by default, <code>AUTOXIDE_AUTH_ACCESS_TOKEN_SECONDS</code>).
-Disabling the account (<code>PATCH /api/v1/auth/users/{id}</code>) stops new sign-ins.</p>
+<p><strong>One user</strong>: <code>DELETE /api/v1/auth/users/{id}/sessions</code> (<code>auth.users.manage</code>); issued access tokens live until expiry
+(<code>AUTOXIDE_AUTH_ACCESS_TOKEN_SECONDS</code>, 15 min). <code>PATCH /api/v1/auth/users/{id}</code> to disable the account.</p>
 </li>
 <li>
-<p><strong>Sign every user of a tenant out:</strong> there is no single call; loop over the users (the list is paged: <code>limit</code> up to 200,
-<code>cursor</code> from <code>pagination.next_cursor</code>):</p>
+<p><strong>Every user of a tenant</strong> (no single call):</p>
 <pre><code class="language-bash">cursor=""
 while :; do
   page="$(curl -sf -H "Authorization: Bearer $TOKEN" "$API/api/v1/auth/users?limit=200${cursor:+&amp;cursor=$cursor}")"
@@ -297,122 +327,68 @@ while :; do
   [ -n "$cursor" ] || break
 done
 </code></pre>
-<p>Then change <code>AUTOXIDE_AUTH_TOKEN_SECRET</code> (see “A key leaked”) so access tokens die at once instead of within 15 minutes.</p>
+<p>Then rotate <code>AUTOXIDE_AUTH_TOKEN_SECRET</code> so access tokens die at once.</p>
 </li>
 <li>
-<p><strong>Revoke every API key of a tenant:</strong> list them with <code>GET /api/v1/auth/all-api-keys</code> (same paging) and call
-<code>DELETE /api/v1/auth/all-api-keys/{id}</code> for each; build the loop like the one above. Re-issue the keys that are
-legitimate afterwards (<code>POST /api/v1/auth/api-keys</code>).</p>
+<p><strong>Every API key of a tenant</strong>: the same loop over <code>GET /api/v1/auth/all-api-keys</code> with
+<code>DELETE /api/v1/auth/all-api-keys/{id}</code>; re-issue legitimate keys (<code>POST /api/v1/auth/api-keys</code>).</p>
 </li>
 <li>
-<p><strong>A user who lost a device or a second factor:</strong> <code>autoxide user reset-mfa</code> and <code>autoxide user remove-passkeys</code> on the
-server, or <code>DELETE /api/v1/auth/users/{id}/mfa</code> and <code>DELETE /api/v1/auth/users/{id}/passkeys</code> through the API.</p>
+<p><strong>Rate-limit flood</strong> (<code>AutoxideRateLimitedClients</code>): find the address, API key or tenant in the logs (<code>rate_limited</code>
+problems); fix or revoke a runaway integration, limit a flood in the reverse proxy.</p>
 </li>
 </ul>
-<p>Afterwards read the audit log for what the compromised credentials did (see
-<a href="#a-customer-reports-lost-data">a customer reports lost data</a>).</p>
+<p>Afterwards, read the audit log for what the credentials did (<a href="#a-customer-reports-lost-data">lost data</a>).</p>
 <h2 id="restoring-one-tenant-from-a-backup"><a class="header" href="#restoring-one-tenant-from-a-backup">Restoring one tenant from a backup</a></h2>
-<p>There is no command that restores one tenant into a live shared database: it would overwrite newer data of that tenant
-with old data and cannot be undone. Choose by how the tenant is stored.</p>
+<p>No command restores one tenant into a live shared database (it would overwrite newer data irreversibly).</p>
 <ul>
-<li>
-<p><strong>The tenant has its own database (its own placement).</strong> Restore that placement’s database from its backup as in
-<a href="DEPLOY.html#restoring-step-by-step"><code>DEPLOY.md</code></a>, or from a PostgreSQL point-in-time recovery to the second before the
-mistake. Suspend the tenant first (<code>autoxide tenant suspend &lt;id-or-slug&gt;</code>), restore, run <code>autoxide doctor</code> and
-<code>autoxide migrate up --all</code>, then <code>autoxide tenant resume &lt;id-or-slug&gt;</code>.</p>
-</li>
-<li>
-<p><strong>The tenant shares the main database.</strong> Restore the backup into a <strong>temporary installation</strong> (a spare database and
-storage, the same <code>AUTOXIDE_SECRET_KEY</code>):</p>
-<pre><code class="language-bash"># on the spare machine, DATABASE_URL and the storage settings point at EMPTY targets
-autoxide restore ./restore-dir        # applies the migrations, copies every table and file
-autoxide doctor
-autoxide serve
-</code></pre>
-<p>There, read the tenant’s data (the API, or <code>POST /api/v1/kernel/tenants/{id}/exports</code>, permission
-<code>kernel.data.export</code>, then <code>GET …/exports/{export_id}/content</code>), and put back what was lost through the live API: single
-records (<code>POST</code>/<code>PATCH</code> of the module), a revision or an item in the trash where your module keeps them, CSV
-imports where the module has one. For a large loss, moving the tenant to its own placement
-(<code>autoxide tenant move … --dry-run</code> first) gives it a database that can be restored alone next time.</p>
-</li>
-<li>
-<p>Afterwards run the module’s own checks where they exist (<code>autoxide task &lt;module&gt;.&lt;task&gt;</code>) and tell the tenant what was restored and what is lost
-(everything changed after the backup).</p>
-</li>
+<li><strong>Own placement</strong>: suspend the tenant, restore that placement’s database (<a href="OPERATIONS.html#restoring-step-by-step">steps</a>)
+or a PostgreSQL point-in-time recovery, <code>autoxide doctor</code>, <code>autoxide migrate up --all</code>, resume.</li>
+<li><strong>Shared database</strong>: restore into a temporary installation (empty database and storage, same <code>AUTOXIDE_SECRET_KEY</code>):
+<code>autoxide restore ./restore-dir</code>, <code>autoxide doctor</code>, <code>autoxide serve</code>. Read the tenant’s data there (API, or
+<code>POST /api/v1/kernel/tenants/{id}/exports</code> with <code>kernel.data.export</code>, then <code>GET …/exports/{export_id}/content</code>) and put
+back what was lost through the live API (records, revisions, trash, CSV imports where the module has them). After a
+large loss, <a href="OPERATIONS.html#moving-a-tenant-to-another-database">move the tenant</a> to its own placement.</li>
+<li>Run the module’s checks (<code>autoxide task &lt;module&gt;.&lt;task&gt;</code>) and tell the tenant what was restored and what is lost.</li>
 </ul>
 <h2 id="an-upgrade-failed-or-went-wrong"><a class="header" href="#an-upgrade-failed-or-went-wrong">An upgrade failed or went wrong</a></h2>
-<p><code>autoxide upgrade</code> (see <a href="DEPLOY.html#upgrading-with-one-command"><code>DEPLOY.md</code>, “Upgrading with one command”</a>) prints what
-it did. With <code>--json</code>, the <code>outcome</code> field tells you which case you are in, and <code>rollback</code> lists the way back. Its exit
-code is 0 done, 1 refused or failed, 2 invalid configuration, 3 partial.</p>
-<ul>
-<li><strong><code>refused</code></strong> (exit 1): nothing was changed. The message says why: a release too old, a manual step to confirm with
-<code>--confirm</code>, a database migrated by a newer release (<code>kernel.database_newer</code>), or a backup that failed. Fix that, then
-run the same command again. The servers of the current release keep working meanwhile.</li>
-<li><strong><code>failed</code></strong> (exit 1): the main database could not be upgraded. Each migration runs in its own transaction, so the
-ones before the failed one stay applied. Keep the servers of the earlier release stopped. Fix the cause the message
-names, then run <code>autoxide upgrade</code> again: what is applied is skipped. Or go back with the steps under <code>rollback</code>.</li>
-<li><strong><code>partial</code></strong> (exit 3): the main database is upgraded, but the tenant databases marked with an <code>error</code> are not. Their
-tenants get <code>503 tenant_maintenance</code>; the others work. Fix the cause and run <code>autoxide upgrade</code> again.</li>
-<li><strong>The upgrade is done, but the new release misbehaves:</strong> stop the servers, then with the new binary run
-<code>autoxide rollback --to &lt;earlier release&gt; --dry-run</code>, then <code>--yes</code>
-(<a href="DEPLOY.html#rolling-back-to-an-earlier-release"><code>DEPLOY.md</code></a>). Data written since the upgrade is kept. When the
-rollback refuses (a migration that cannot be reverted), restore the backup the upgrade took (<code>backup</code> in the report),
-or your own backup if you ran it with <code>--no-backup</code>.</li>
-<li>Full error texts, including database addresses that the report leaves out, are in the log of the command.</li>
-</ul>
-<h2 id="a-customer-reports-lost-data"><a class="header" href="#a-customer-reports-lost-data">A customer reports lost data</a></h2>
-<ol>
-<li><strong>Do not change anything yet.</strong> Note the tenant, the record, the time the customer last saw it, and who can act in the
-tenant.</li>
-<li><strong>Look for what happened.</strong> The audit log (permission <code>audit.read</code>):
-<code>curl -H "Authorization: Bearer $TOKEN" "$API/api/v1/audit?subject=&lt;record id&gt;&amp;limit=50"</code>; narrow with <code>module</code>,
-<code>action</code>, <code>actor_user_id</code>, <code>actor_kind</code> (a person, an API key or an AI agent). The request log of the tenant
-(<code>GET /api/v1/kernel/devtools/requests</code>, permission <code>kernel.devtools.read</code>) shows recent signed-in calls for <code>AUTOXIDE_REQUEST_LOG_DAYS</code> days (default 14). Search
-the server logs with the <code>request_id</code> and with <code>tenant_id</code> (see “Monitoring”).</li>
-<li><strong>It was deleted or changed by someone legitimate:</strong> a deletion can be undone from the module when it keeps
-revisions or a trash. Otherwise take the old value from the audit entry and write it back through the API.</li>
-<li><strong>It was done by a credential that should not have acted:</strong> treat it as a compromise: revoke
-(<a href="#mass-revocation-of-api-keys-and-sessions">mass revocation</a>), then restore as above.</li>
-<li><strong>No trace of a change and the data is simply gone:</strong> suspect the platform: check <code>autoxide doctor</code>, the migration
-history (<code>autoxide migrate status</code>), recent deployments and manual database access. Restore from a backup or
-point-in-time recovery (<a href="#restoring-one-tenant-from-a-backup">above</a>).</li>
-<li><strong>Tell the customer</strong> what you found, what was restored and what could not be. If personal data was exposed or lost,
-follow <a href="DEPLOY.html#personal-data-breaches"><code>DEPLOY.md</code>, “Personal data breaches”</a> (deadlines apply).</li>
-</ol>
-<h2 id="monitoring-what-to-watch-and-when-to-alert"><a class="header" href="#monitoring-what-to-watch-and-when-to-alert">Monitoring: what to watch and when to alert</a></h2>
-<p>Enable <code>AUTOXIDE_HTTP_METRICS=true</code> and give <code>/metrics</code> its own port (<code>AUTOXIDE_HTTP_METRICS_ADDRESS</code>); never expose it to the
-internet. With <code>OTEL_EXPORTER_OTLP_ENDPOINT</code> set, traces are exported too, carrying <code>tenant_id</code> (metrics have no tenant
-label by design; look a tenant up in logs and traces). If your collector is the one place you watch, add
-<code>AUTOXIDE_OTEL_METRICS=true</code> and <code>AUTOXIDE_OTEL_LOGS=true</code> to send the same metrics and the logs there as well.</p>
+<p><code>autoxide upgrade --json</code> gives <code>outcome</code> and <code>rollback</code> (<a href="OPERATIONS.html#upgrading-with-one-command">reference</a>). Full
+errors, database addresses included, are in the command’s log.</p>
 <div class="table-wrapper">
 <table>
 <thead>
-<tr><th>Watch (metric)</th><th>Healthy</th><th>Alert (file <code>autoxide-alerts.yml</code>)</th><th>Then</th></tr>
+<tr><th>Outcome (exit)</th><th>State</th><th>Do</th></tr>
 </thead>
 <tbody>
-<tr><td><code>http_requests_total{status=~"5.."}</code> over all requests</td><td>under 1%</td><td><code>AutoxideHigh5xxRate</code> above 2% for 10 min</td><td><code>DEPLOY.md</code> “Server errors”</td></tr>
-<tr><td><code>http_request_duration_seconds</code> p95 by <code>route</code></td><td>under 0.5 s</td><td><code>AutoxideSlowP95</code> for 10 min</td><td>“Database full or slow”</td></tr>
-<tr><td><code>database_connections{state="in_use"}</code> / <code>…_max</code></td><td>under 70%</td><td><code>AutoxideDbPoolExhausted</code> at 90%</td><td>“Database full or slow”</td></tr>
-<tr><td><code>jobs_oldest_pending_seconds</code>, <code>events_oldest_pending_seconds</code></td><td>seconds</td><td><code>AutoxideJobsStuck</code>, <code>AutoxideEventsBacklog</code></td><td>“Background queue backlog”</td></tr>
-<tr><td><code>jobs_dead</code>, <code>events_dead</code></td><td>0</td><td><code>AutoxideDeadLetterGrowing</code></td><td><code>autoxide jobs failed</code></td></tr>
-<tr><td><code>backup_last_success_timestamp_seconds</code>, <code>backup_runs_total{outcome="failed"}</code></td><td>within one interval</td><td><code>AutoxideBackupTooOld</code>, <code>AutoxideBackupFailed</code></td><td><code>DEPLOY.md</code> “Backups”</td></tr>
-<tr><td><code>backup_left_out_tables</code></td><td>0</td><td><code>AutoxideBackupLeftOutTables</code></td><td><code>autoxide doctor</code>, <code>DEPLOY.md</code> “Backups”</td></tr>
-<tr><td><code>http_rate_limited_total</code>, <code>http_api_key_rate_limited_total</code>, <code>http_tenant_rate_limited_total</code></td><td>near 0</td><td><code>AutoxideRateLimitedClients</code> above 1/s for 15 min</td><td>“Mass revocation”</td></tr>
-<tr><td><code>webhooks_failed_total</code> vs <code>webhooks_delivered_total</code></td><td>under 5% failing</td><td><code>AutoxideWebhooksFailing</code> above 20% for 30 min</td><td>the receivers’ owners</td></tr>
-<tr><td><code>mail_bounces_total{kind="hard"}</code></td><td>few</td><td><code>AutoxideMailHardBounces</code> above 20 per hour</td><td><code>DEPLOY.md</code> “Mail that bounces”</td></tr>
+<tr><td><code>refused</code> (1)</td><td>Nothing changed; old servers keep working</td><td>Fix what it names (release too old, <code>--confirm</code> a manual step, <code>kernel.database_newer</code>, failed backup), rerun</td></tr>
+<tr><td><code>failed</code> (1)</td><td>Main database failed; earlier migrations stay applied</td><td>Keep old servers stopped; fix, rerun (applied ones are skipped), or follow <code>rollback</code></td></tr>
+<tr><td><code>partial</code> (3)</td><td>Main upgraded; tenant databases with <code>error</code> not (their tenants 503)</td><td>Fix, rerun</td></tr>
+<tr><td>done, but misbehaving</td><td>—</td><td>Stop servers; with the new binary <code>autoxide rollback --to &lt;earlier&gt; --dry-run</code>, then <code>--yes</code> (<a href="OPERATIONS.html#rolling-back-to-an-earlier-release">rollback</a>). If it refuses, restore the upgrade’s backup (<code>backup</code> in the report)</td></tr>
 </tbody>
 </table>
 </div>
-<p>Other series worth a panel (no alert by default): <code>database_write_retries_total</code> (write contention),
-<code>kernel_request_log_dropped_total</code> (request log overloaded), <code>entitlement_denials_total</code> (plan limits hit),
-<code>mcp_tool_calls_total</code> (agent traffic), <code>jobs_retried_total</code>, <code>backup_size_bytes</code> and <code>backup_duration_seconds</code> (growth).</p>
-<p>Thresholds are starting points: watch for a few weeks, then tighten them to what is normal for your deployment. Every
-alert has an <code>action</code> annotation that says what to do; add routing (severity <code>page</code> wakes someone, <code>warn</code> goes to a channel)
-in Alertmanager.</p>
+<h2 id="a-customer-reports-lost-data"><a class="header" href="#a-customer-reports-lost-data">A customer reports lost data</a></h2>
+<ol>
+<li><strong>Change nothing yet.</strong> Note tenant, record, when it was last seen, who can act in the tenant.</li>
+<li><strong>Find what happened.</strong> Audit log (<code>audit.read</code>):
+<code>curl -H "Authorization: Bearer $TOKEN" "$API/api/v1/audit?subject=&lt;record id&gt;&amp;limit=50"</code>, narrowed with <code>module</code>,
+<code>action</code>, <code>actor_user_id</code>, <code>actor_kind</code>. Request log: <code>GET /api/v1/kernel/devtools/requests</code>
+(<code>kernel.devtools.read</code>, <code>AUTOXIDE_REQUEST_LOG_DAYS</code>, 14). Server logs by <code>request_id</code> and <code>tenant_id</code>.</li>
+<li><strong>Legitimate change</strong>: undo from revisions or trash where the module keeps them, or write the old value from the
+audit entry back through the API.</li>
+<li><strong>A credential that should not have acted</strong>: <a href="#mass-revocation-of-api-keys-and-sessions">revoke</a>, then restore.</li>
+<li><strong>No trace</strong>: suspect the platform (<code>autoxide doctor</code>, <code>autoxide migrate status</code>, recent deployments, manual database
+access); <a href="#restoring-one-tenant-from-a-backup">restore</a>.</li>
+<li><strong>Tell the customer</strong> what was found, restored and lost. Personal data involved: <a href="#personal-data-breaches">breaches</a>.</li>
+</ol>
+<h2 id="personal-data-breaches"><a class="header" href="#personal-data-breaches">Personal data breaches</a></h2>
+<p>In Vietnam the report to the authority is due <strong>72 hours after detection</strong>. The core keeps no breach register: record it
+in your own process at once (<code>incident.alert_emails</code> sends the reminders). Find what was reached with the audit log
+(<code>GET /api/v1/audit</code>), the request log (<code>GET /api/v1/kernel/devtools/requests</code>) and the server logs.</p>
 <h2 id="after-the-incident"><a class="header" href="#after-the-incident">After the incident</a></h2>
-<p>Within a week write a short review: what happened and when, how it was found, what was done, what it cost, and what
-changes so it does not happen again (an alert, a check, a step added to this page). Fix the runbook where reality differed
-from it. A vulnerability in Autoxide itself goes through <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.1/.github/SECURITY.md"><code>SECURITY.md</code></a>, not a public issue.</p>
+<p>Within a week: what happened and when, how it was found, what was done, the cost, what changes (an alert, a check, a
+step here). Fix this page where reality differed. A vulnerability in Autoxide goes through
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.2/.github/SECURITY.md"><code>SECURITY.md</code></a>, not a public issue.</p>
 
                     </main>
 
@@ -465,7 +441,7 @@ from it. A vulnerability in Autoxide itself goes through <a href="https://github
         <script src="../book-609e4cb8.js"></script>
 
         <!-- Custom JS scripts -->
-        <script src="../version-switcher-8d728334.js"></script>
+        <script src="../version-switcher-aa4af6ac.js"></script>
 
 
 

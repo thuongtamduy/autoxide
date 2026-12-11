@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Building a web app with Autoxide - Autoxide documentation v0.0.1</title>
+        <title>Building a web app - Autoxide documentation v0.0.2</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-47965880.js";
+            window.path_to_searchindex_js = "../../searchindex-4e7d6989.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-443f97ea.js"></script>
+        <script src="../../toc-3c5f93d5.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.1</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.2</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -177,320 +177,54 @@
 
                 <div id="mdbook-content" class="content">
                     <main>
-                        <h1 id="building-a-web-app-with-autoxide"><a class="header" href="#building-a-web-app-with-autoxide">Building a web app with Autoxide</a></h1>
-<p>Vietnamese: <a href="web-app.vi.html"><code>web-app.vi.md</code></a>. Examples use <code>curl</code> with <code>API</code> set to your server (<code>export API=https://api.example.com</code>), and the TypeScript SDK (<code>sdk/typescript</code>). They run as tests against every build, so they match the server of this version.</p>
-<p>This guide is for people who build the front end — an admin screen, a shop, a website — in the browser,
-with React, Vue, Svelte or plain TypeScript. Autoxide is only the API; your app is a separate project.
-At the end there is a whole <code>api.ts</code> you can copy into your app.</p>
+                        <h1 id="building-a-web-app"><a class="header" href="#building-a-web-app">Building a web app</a></h1>
+<p>Read when: you build a browser front end (React, Vue, Svelte, plain TypeScript) on the Autoxide API.</p>
+<h2 id="cors"><a class="header" href="#cors">CORS</a></h2>
 <ul>
-<li><a href="#1-let-the-browser-call-the-api-cors">1. Let the browser call the API (CORS)</a></li>
-<li><a href="#2-create-the-client">2. Create the client</a></li>
-<li><a href="#3-sign-in-stay-signed-in-sign-out">3. Sign in, stay signed in, sign out</a></li>
-<li><a href="#4-show-only-what-the-user-may-do">4. Show only what the user may do</a></li>
-<li><a href="#5-change-a-record-without-overwriting-someone-else-etag">5. Change a record without overwriting someone else (ETag)</a></li>
-<li><a href="#6-errors-and-retries">6. Errors and retries</a></li>
-<li><a href="#7-upload-a-file-and-show-it">7. Upload a file and show it</a></li>
-<li><a href="#8-live-updates">8. Live updates</a></li>
-<li><a href="#9-public-endpoints-language-and-website">9. Public endpoints: language and website</a></li>
-<li><a href="#10-which-endpoint-for-which-task">10. Which endpoint for which task</a></li>
-<li><a href="#11-the-whole-apits">11. The whole <code>api.ts</code></a></li>
+<li>The server must list your page’s origin in <code>AUTOXIDE_HTTP_CORS_ORIGINS</code> (comma-separated; <code>*</code> not for production), e.g. <code>AUTOXIDE_HTTP_CORS_ORIGINS=http://localhost:5173 ./autoxide demo</code>. Otherwise the browser says “blocked by CORS policy”. More: <a href="../GETTING-STARTED.html#calling-the-api-from-a-browser-cors">Getting started</a>.</li>
+<li>Credentials go in <code>Authorization</code>, never cookies: no <code>credentials: "include"</code>.</li>
+<li>Readable answer headers: <code>ETag</code>, <code>Location</code>, <code>Retry-After</code>, <code>X-Request-Id</code>, <code>Idempotent-Replayed</code>, <code>Content-Disposition</code>, <code>Content-Range</code>, <code>Accept-Ranges</code>, <code>Link</code>, <code>Deprecation</code>, <code>Sunset</code>, <code>Mcp-Session-Id</code>.</li>
 </ul>
-<h2 id="1-let-the-browser-call-the-api-cors"><a class="header" href="#1-let-the-browser-call-the-api-cors">1. Let the browser call the API (CORS)</a></h2>
-<p>A page on another origin (<code>http://localhost:5173</code> while you develop, <code>https://admin.example.com</code> later)
-may call the API only when the server lists it in <code>AUTOXIDE_HTTP_CORS_ORIGINS</code> (comma-separated; <code>*</code> for
-any origin, not for production). Without it the browser blocks the answer, and the console says
-“blocked by CORS policy”. For the demo:</p>
-<pre><code class="language-bash">AUTOXIDE_HTTP_CORS_ORIGINS=http://localhost:5173 ./autoxide demo
-</code></pre>
-<p>With Docker, pass it with <code>-e AUTOXIDE_HTTP_CORS_ORIGINS=http://localhost:5173</code>. More in
-<a href="../GETTING-STARTED.html#calling-the-api-from-a-browser-cors">Getting started</a>.</p>
-<p>Credentials are sent in the <code>Authorization</code> header, never in cookies, so there is nothing to set for
-cookies (<code>credentials: "include"</code> is not needed). JavaScript can read these headers of an answer: <code>ETag</code>,
-<code>Location</code>, <code>Retry-After</code>, <code>X-Request-Id</code>, <code>Idempotent-Replayed</code>, <code>Content-Disposition</code>, <code>Content-Range</code>,
-<code>Accept-Ranges</code>, <code>Link</code>, <code>Deprecation</code>, <code>Sunset</code> and <code>Mcp-Session-Id</code>.</p>
-<h2 id="2-create-the-client"><a class="header" href="#2-create-the-client">2. Create the client</a></h2>
-<p>Copy <code>sdk/typescript/src</code> into your project or install the package of your server’s release (see the
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.1/sdk/typescript/README.md">SDK README</a>). Paths, parameters, bodies and answers are typed from the
-API contract, so your editor completes them.</p>
-<pre><code class="language-ts">import { createClient } from "@autoxide/sdk";
-
-// Public endpoints need no token.
-const api = createClient({ baseUrl: "https://api.example.com", language: "vi" });
-
-const provinces = await api.get("/api/v1/address/provinces", { query: { limit: 10 } });
-console.log(provinces.data.map((province) =&gt; province.name));
-</code></pre>
-<p><code>language</code> chooses the language of error messages (<code>detail</code>): <code>en</code> (the default) or <code>vi</code>. A <code>{"data": …}</code>
-answer gives you the <code>data</code>; a list keeps <code>data</code> and <code>pagination</code> (see <a href="pagination.html">Reading long lists</a>).</p>
-<h2 id="3-sign-in-stay-signed-in-sign-out"><a class="header" href="#3-sign-in-stay-signed-in-sign-out">3. Sign in, stay signed in, sign out</a></h2>
-<p><code>POST /api/v1/auth/login</code> answers <code>200</code> with an access token (about 15 minutes, <code>expires_in</code> seconds)
-and a refresh token, or <code>202</code> with an <code>mfa_token</code> when the account has two-step sign-in: ask for the
-6-digit code and send both to <code>POST /api/v1/auth/login/mfa</code>. Details: <a href="authentication.html">Signing in</a>.</p>
-<p><strong>Where to keep the tokens.</strong> The API uses bearer tokens, not cookies. Keep the access token in memory.
-The refresh token must survive a reload to keep the user signed in: <code>localStorage</code> does that, but any
-script that runs on your page can read it, so keep third-party scripts off the pages that hold it and set a
-strict Content Security Policy. <code>sessionStorage</code> ends the session with the tab. If your framework has its
-own server (Next.js, Nuxt, SvelteKit), it can keep the refresh token in an <code>HttpOnly</code> cookie of its own and
-call the API for the browser instead.</p>
-<p><strong>Refresh when the access token expires.</strong> An expired access token answers <code>401</code> with code
-<code>auth.token_expired</code>. Give the client a <code>refresh</code> function: the client then calls it, and sends the
-request once more with the new token. A refresh token works <strong>once</strong>. If two requests refresh at the same
-time with the same refresh token, the server sees a reused token, refuses it
-(<code>auth.refresh_token_reused</code>) and <strong>ends the whole session</strong>. The client runs one <code>refresh</code> at a time for
-the requests that fail together; open tabs share the stored token, so the <code>api.ts</code> below also takes a
-<a href="https://developer.mozilla.org/docs/Web/API/Web_Locks_API">Web Lock</a> around the refresh and reads the
-stored refresh token inside it, so a tab never refreshes with a token another tab has already spent.</p>
-<pre><code class="language-ts">import { createClient } from "@autoxide/sdk";
-
-let access: string | undefined;
-let refreshToken = localStorage.getItem("refresh_token") ?? undefined;
-
-// Login, refresh and logout go through a client without a token.
-const auth = createClient({ baseUrl: "https://api.example.com" });
-
-const api = createClient({
-  baseUrl: "https://api.example.com",
-  token: () =&gt; access,
-  // Called once for all the requests that got `auth.token_expired` together; they are then sent again.
-  // `token` is a function (the client reads the new token), and `/refresh` goes through `auth`, a client
-  // without `refresh`: a client waiting for its own refresh would never finish.
-  refresh: async () =&gt; {
-    if (!refreshToken) throw new Error("signed out");
-    const next = await auth.post("/api/v1/auth/refresh", { body: { refresh_token: refreshToken } });
-    access = next.access_token;
-    refreshToken = next.refresh_token;
-    localStorage.setItem("refresh_token", refreshToken);
-  },
-});
-
-const me = await api.get("/api/v1/auth/me");
-console.log(me.name);
-</code></pre>
-<p>Other <code>401</code> codes do not refresh: <code>auth.session_ended</code> (signed out, password changed, session revoked),
-<code>auth.invalid_token</code>, <code>auth.missing_token</code>, and <code>auth.refresh_token_reused</code> or
-<code>auth.invalid_refresh_token</code> from <code>/refresh</code> itself. Then forget the tokens and show the sign-in page.</p>
-<p>Three rules for <code>refresh</code>:</p>
+<h2 id="client"><a class="header" href="#client">Client</a></h2>
 <ul>
-<li><code>token</code> must be a <strong>function</strong> that reads the current token: with a fixed string the client would send the
-old token again after refreshing, and get <code>401</code> again.</li>
-<li>Call <code>/refresh</code> through a client <strong>without</strong> the <code>refresh</code> option (<code>auth</code> above): a client that waits for
-its own refresh never finishes.</li>
-<li>Store the new refresh token <strong>before</strong> <code>refresh</code> resolves. If a refresh fails, the next expired request
-refreshes again with the stored token; when the failure was only a lost answer and the server did refresh,
-that token is already spent and the server answers <code>auth.refresh_token_reused</code> (the session ends). So treat
-a failed refresh as temporary unless it is a <code>401</code>, and send the user to sign in on a <code>401</code> — as <code>api.ts</code>
-below does.</li>
+<li>Copy <code>sdk/typescript/src</code> or install the package of your server’s release (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.2/sdk/typescript/README.md">SDK README</a>); paths, bodies and answers are typed from the OpenAPI contract.</li>
+<li><code>language</code> (<code>en</code> default, <code>vi</code>) sets <code>Accept-Language</code>, the language of <code>detail</code>. A <code>{"data": …}</code> answer yields <code>data</code>; a list keeps <code>data</code> + <code>pagination</code> (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.2/docs/openapi.json">conventions</a>).</li>
+<li>Endpoints by task: <code>/api/docs</code> (one tag per module) or <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.2/docs/openapi.json"><code>docs/openapi.json</code></a>.</li>
 </ul>
-<p><strong>Sign out</strong> with <code>POST /api/v1/auth/logout</code> and the refresh token (<code>204</code>). The session’s access tokens
-stop working at once. Forget both tokens even if the call fails (no network): the session then ends by
-itself when the refresh token expires.</p>
-<h2 id="4-show-only-what-the-user-may-do"><a class="header" href="#4-show-only-what-the-user-may-do">4. Show only what the user may do</a></h2>
-<p><code>GET /api/v1/auth/me</code> lists the user’s <code>permissions</code> (names such as <code>auth.users.manage</code>; the
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.1/docs/openapi.json">OpenAPI document</a> and the module guides name the permission each endpoint needs).
-When <code>all_permissions</code> is <code>true</code> (the <code>admin</code> role), <code>permissions</code> is <strong>empty</strong> and the user may do
-everything: check <code>all_permissions</code> first.</p>
-<pre><code class="language-ts">import { createClient } from "@autoxide/sdk";
-
-const api = createClient({ baseUrl: "https://api.example.com", token: () =&gt; sessionStorage.getItem("access") ?? undefined });
-
-const me = await api.get("/api/v1/auth/me");
-const can = (permission: string) =&gt; me.all_permissions || me.permissions.includes(permission);
-
-const inviteButton = document.querySelector&lt;HTMLButtonElement&gt;("#invite");
-if (inviteButton) inviteButton.hidden = !can("auth.users.manage");
-if (me.mfa_required) {
-  // A role of this user needs two-step sign-in: until it is on, that role's permissions are left out.
-}
-</code></pre>
+<h2 id="tokens"><a class="header" href="#tokens">Tokens</a></h2>
+<p>Sign-in flow, codes, refresh-once rule: <a href="authentication.html#refresh-before-the-access-token-expires">authentication</a>. Web-specific rules:</p>
 <ul>
-<li>Hiding a button is for comfort only: the server checks every request and answers <code>403</code>
-(<code>permission_denied</code>) when the permission is missing.</li>
-<li>An account made by self-registration (<code>POST /api/v1/auth/registrations</code>, on when the server sets
-<code>AUTOXIDE_AUTH_SELF_REGISTRATION=true</code>) has <strong>no role and no permission</strong> until an administrator gives it
-a role (<code>PUT /api/v1/auth/users/{id}/roles</code>, permission <code>auth.roles.manage</code>). Show such users a
-“waiting for access” screen instead of an empty admin.</li>
-<li>Read <code>/auth/me</code> again after a role change; a new access token is not needed.</li>
-<li>A permission may be given only at some organization units (a role at one branch): <code>can</code> then says yes,
-and the server’s <code>403</code> (<code>org_out_of_scope</code>) decides for records of other units.</li>
-<li><code>POST /api/v1/auth/registrations</code> always answers <code>202</code> with the same body for a valid request, whether or
-not the email already has an account (the owner gets a notice by mail instead), so it never reveals who
-is registered. Tell the user to check their mail, then sign in.</li>
-</ul>
-<h2 id="5-change-a-record-without-overwriting-someone-else-etag"><a class="header" href="#5-change-a-record-without-overwriting-someone-else-etag">5. Change a record without overwriting someone else (ETag)</a></h2>
-<p>Reading one record returns its version in the <code>ETag</code> header. Changing it takes that version back in
-<code>If-Match</code>: a record someone changed meanwhile answers <code>412</code> (<code>precondition_failed</code>), and endpoints that
-require it answer <code>428</code> (<code>precondition_required</code>) without it. <code>requestWithHeaders</code> gives you the
-headers, and <code>ifMatch</code> sends the version:</p>
-<pre><code class="language-ts">import { AutoxideError, createClient } from "@autoxide/sdk";
-
-const api = createClient({ baseUrl: "https://api.example.com", token: () =&gt; sessionStorage.getItem("access") ?? undefined });
-
-async function rename(id: string, name: string) {
-  const { data: unit, etag } = await api.requestWithHeaders("get", "/api/v1/organizations/units/{id}", { path: { id } });
-  console.log("was", unit.name);
-  try {
-    return await api.patch("/api/v1/organizations/units/{id}", { path: { id }, ifMatch: etag, body: { name } });
-  } catch (error) {
-    if (error instanceof AutoxideError &amp;&amp; error.code === "precondition_failed") {
-      // Someone saved first: read again, show their version, let the user apply the change again.
-    }
-    throw error;
-  }
-}
-</code></pre>
-<p>The answer to a change carries the new <code>ETag</code> too (<code>requestWithHeaders("patch", …)</code>), so you can save
-twice in a row without reading again. More in <a href="errors.html#changing-a-record-if-match-428-and-412">Reading errors</a>.</p>
-<h2 id="6-errors-and-retries"><a class="header" href="#6-errors-and-retries">6. Errors and retries</a></h2>
-<p>Every error is a Problem with a stable <code>code</code>; the SDK throws it as an <code>AutoxideError</code> (<code>status</code>, <code>code</code>,
-<code>detail</code>, <code>errors</code>, <code>retryAfter</code>, <code>requestId</code>). The <a href="errors.html#what-your-app-should-do">error table for apps</a>
-lists the common codes and what to do with each. In short:</p>
-<div class="table-wrapper">
-<table>
-<thead>
-<tr><th>Status</th><th>What to do</th></tr>
-</thead>
-<tbody>
-<tr><td><code>401</code></td><td><code>auth.token_expired</code>: refresh (the client does it with <code>refresh</code>). Other codes: back to sign-in. <code>step_up_required</code>: ask for the password or code again (<code>POST /api/v1/auth/me/reauth</code>)</td></tr>
-<tr><td><code>403</code></td><td>Not allowed: hide the action, or tell the user to ask for access</td></tr>
-<tr><td><code>404</code></td><td>Gone or never existed: refresh the list</td></tr>
-<tr><td><code>412</code> / <code>428</code></td><td>Read the record again, then apply the change to what you read</td></tr>
-<tr><td><code>422</code></td><td>Show <code>errors[]</code> next to their fields (<code>field</code> is a path such as <code>items[0].url</code>)</td></tr>
-<tr><td><code>429</code></td><td>Wait <code>Retry-After</code> seconds; never retry a sign-in automatically</td></tr>
-</tbody>
-</table>
-</div>
-<p>A write that fails on the network may still have happened. Send an <code>idempotencyKey</code> (a new
-<code>crypto.randomUUID()</code> for each user action, the <strong>same</strong> one on each retry of it): a repeat returns the
-first result instead of doing it twice. See <a href="retries.html">Retrying safely</a>.</p>
-<pre><code class="language-ts">import { AutoxideError, createClient } from "@autoxide/sdk";
-
-const api = createClient({ baseUrl: "https://api.example.com", token: () =&gt; sessionStorage.getItem("access") ?? undefined });
-
-async function withRetry&lt;T&gt;(send: () =&gt; Promise&lt;T&gt;, tries = 3): Promise&lt;T&gt; {
-  for (let attempt = 1; ; attempt += 1) {
-    try {
-      return await send();
-    } catch (error) {
-      const busy = error instanceof AutoxideError &amp;&amp; (error.status === 429 || error.status === 503);
-      const network = error instanceof TypeError; // fetch failed: offline, DNS, connection reset
-      if (attempt &gt;= tries || !(busy || network)) throw error;
-      const seconds = error instanceof AutoxideError ? (error.retryAfter ?? 1) : attempt;
-      await new Promise((resolve) =&gt; setTimeout(resolve, seconds * 1000));
-    }
-  }
-}
-
-const key = crypto.randomUUID(); // one key for this one action, reused by every retry
-const created = await withRetry(() =&gt;
-  api.post("/api/v1/organizations/groups", { body: { name: "Hello" }, idempotencyKey: key }),
-);
-console.log(created.id);
-</code></pre>
-<h2 id="7-upload-a-file-and-show-it"><a class="header" href="#7-upload-a-file-and-show-it">7. Upload a file and show it</a></h2>
-<p>Start an upload with the file’s name, type and size, send the bytes to the address in the answer (the bucket
-on S3 or R2, or this API on disk — the same code either way), then complete it; the
-<a href="files.html">files guide</a> has the details, large files in parts included. A file is private: only the person who
-uploaded it (and holders of <code>files.manage</code>) can read it, and downloading it needs the <code>Authorization</code>
-header, so an <code>&lt;img src&gt;</code> cannot point at it directly. Download it with <code>fetch</code> and show it from a blob URL:</p>
-<pre><code class="language-ts">import { createClient } from "@autoxide/sdk";
-
-const API_URL = "https://api.example.com";
-const api = createClient({ baseUrl: API_URL, token: () =&gt; sessionStorage.getItem("access") ?? undefined });
-
-/** Uploads a file of up to `part_size` bytes (8 MiB by default); larger files go in parts (files guide). */
-async function uploadFile(file: File) {
-  const upload = await api.post("/api/v1/files/uploads", {
-    body: { name: file.name, content_type: file.type || "application/octet-stream", size: file.size },
-    idempotencyKey: crypto.randomUUID(),
-  });
-  const target = upload.target;
-  if (!target) throw new Error("this file goes in parts: see docs/guides/files.md");
-  const headers = { ...target.headers };
-  delete headers["content-length"]; // the browser sets it
-  const url = target.url.startsWith("/") ? API_URL + target.url : target.url;
-  const sent = await fetch(url, { method: target.method, headers, body: file });
-  if (!sent.ok) throw new Error(`upload failed: ${sent.status}`);
-  const done = await api.post("/api/v1/files/uploads/{id}/complete", { path: { id: upload.id } });
-  return done.file!;
-}
-
-/** A URL an `&lt;img&gt;` or a download link can use; call `URL.revokeObjectURL` when done. */
-async function fileUrl(id: string) {
-  const answer = await fetch(`${API_URL}/api/v1/files/${id}/content`, {
-    headers: { Authorization: `Bearer ${sessionStorage.getItem("access")}` },
-  });
-  if (!answer.ok) throw new Error(`download failed: ${answer.status}`);
-  return URL.createObjectURL(await answer.blob());
-}
-
-const input = document.querySelector&lt;HTMLInputElement&gt;("input[type=file]");
-const file = input?.files?.[0];
-if (file) {
-  const saved = await uploadFile(file);
-  console.log(saved.id, saved.size, saved.sha256, await fileUrl(saved.id));
-}
-</code></pre>
-<p>Files larger than <code>part_size</code> go in parts: see <a href="files.html">Uploading files</a>. Files that
-everyone may see on a public page belong to a module of yours that decides who may read them.</p>
-<h2 id="8-live-updates"><a class="header" href="#8-live-updates">8. Live updates</a></h2>
-<p>A screen that must refresh as things happen reads the event stream (<code>GET /api/v1/kernel/events/stream</code>,
-Server-Sent Events) with <code>fetch</code>, because the browser’s <code>EventSource</code> cannot send the <code>Authorization</code>
-header. The server must set <code>AUTOXIDE_EVENTS_STREAM=true</code>, and only the events modules declare streamable
-are sent (the example names the events of the sample module <code>notes</code>). Reconnecting without losing
-events and limits: <a href="realtime-events.html">Receiving events in real time</a>.</p>
-<pre><code class="language-ts">export const API_URL = "https://api.example.com";
-
-const answer = await fetch(`${API_URL}/api/v1/kernel/events/stream?names=notes.*`, {
-  headers: { Authorization: `Bearer ${sessionStorage.getItem("access")}` },
-});
-const reader = answer.body!.pipeThrough(new TextDecoderStream()).getReader();
-for (;;) {
-  const { value, done } = await reader.read();
-  if (done) break; // closed by the server: reconnect with the last `id` in `Last-Event-ID`
-  console.log(value); // frames of `id:`, `event:` and `data:` lines, separated by a blank line
-}
-</code></pre>
-<h2 id="9-public-endpoints-language-and-website"><a class="header" href="#9-public-endpoints-language-and-website">9. Public endpoints: language and website</a></h2>
-<p>Public endpoints need no sign-in: in the foundation modules, the administrative units
-(<code>/api/v1/address/…</code>).</p>
+<li>Keep the access token in memory. The refresh token must survive a reload: <code>localStorage</code> works but any script on the page can read it — keep third-party scripts off those pages and set a strict CSP. <code>sessionStorage</code> ends with the tab. A framework server (Next.js, Nuxt, SvelteKit) can keep it in its own <code>HttpOnly</code> cookie instead.</li>
+<li>Give the client a <code>refresh</code> function: on <code>401 auth.token_expired</code> it runs one refresh for all requests that failed together, then resends them.
 <ul>
-<li>Messages follow <code>Accept-Language</code> (<code>language</code> when you create the client): <code>en</code> by default, or <code>vi</code>.</li>
-<li><code>site</code> chooses the website (an organization unit) for public endpoints of your modules that take it, when
-your pages are not served on that website’s own domain; on a domain bound to a unit, the domain chooses it.</li>
-<li>Without a sign-in, the tenant comes from the domain or from the <code>Autoxide-Tenant</code> header.</li>
+<li><code>token</code> must be a <strong>function</strong> (a fixed string resends the old token).</li>
+<li>Call <code>/refresh</code> through a client <strong>without</strong> <code>refresh</code> (a client waiting for its own refresh never finishes).</li>
+<li>Store the new refresh token before <code>refresh</code> resolves. Tabs share the stored token: take a <a href="https://developer.mozilla.org/docs/Web/API/Web_Locks_API">Web Lock</a> and read the stored token inside it, or two tabs spend the same token → <code>auth.refresh_token_reused</code> → session ended.</li>
+<li>Only a <code>401</code> from <code>/refresh</code> means signed out; a network error, <code>429</code> or <code>503</code> is temporary — keep the tokens.</li>
 </ul>
-<h2 id="10-which-endpoint-for-which-task"><a class="header" href="#10-which-endpoint-for-which-task">10. Which endpoint for which task</a></h2>
-<p>The API has several hundred endpoints, grouped by module (each module’s tag in <code>/api/docs</code>). The
-ones a web app needs most:</p>
-<div class="table-wrapper">
-<table>
-<thead>
-<tr><th>Task</th><th>Endpoint</th><th>Permission</th></tr>
-</thead>
-<tbody>
-<tr><td>Sign in / second step / refresh / sign out</td><td><code>POST /api/v1/auth/login</code>, <code>/login/mfa</code>, <code>/refresh</code>, <code>/logout</code></td><td>—</td></tr>
-<tr><td>Create an account (when allowed)</td><td><code>POST /api/v1/auth/registrations</code> (always <code>202</code>)</td><td>—</td></tr>
-<tr><td>Forgot password</td><td><code>POST /api/v1/auth/password-reset</code>, then <code>/password-reset/confirm</code> with the token from the mail</td><td>—</td></tr>
-<tr><td>Who am I, what may I do</td><td><code>GET /api/v1/auth/me</code></td><td>signed in</td></tr>
-<tr><td>Change my name, language, time zone</td><td><code>PATCH /api/v1/auth/me</code></td><td>signed in</td></tr>
-<tr><td>My signed-in devices</td><td><code>GET /api/v1/auth/me/sessions</code></td><td>signed in</td></tr>
-<tr><td>Users and their roles</td><td><code>GET /api/v1/auth/users</code>, <code>PUT /api/v1/auth/users/{id}/roles</code></td><td><code>auth.users.read</code>, <code>auth.roles.manage</code></td></tr>
-<tr><td>Roles</td><td><code>GET</code>/<code>POST /api/v1/auth/roles</code></td><td><code>auth.roles.read</code>, <code>auth.roles.manage</code></td></tr>
-<tr><td>Organization units (branches, stores)</td><td><code>GET</code>/<code>POST /api/v1/organizations/units</code>, <code>PATCH /api/v1/organizations/units/{id}</code></td><td><code>organizations.units.read</code>, <code>organizations.units.write</code></td></tr>
-<tr><td>Upload, list, download files</td><td><code>POST /api/v1/files/uploads</code> (then <code>…/complete</code>), <code>GET /api/v1/files</code>, <code>GET /api/v1/files/{id}/content</code></td><td><code>files.upload</code></td></tr>
-<tr><td>My notifications</td><td><code>GET /api/v1/notifications/me/inbox</code>, <code>/me/inbox/unread-count</code>, <code>/me/preferences</code>, <code>/me/delivery-settings</code></td><td>signed in</td></tr>
-<tr><td>Audit log</td><td><code>GET /api/v1/audit</code></td><td><code>audit.read</code></td></tr>
-<tr><td>Webhooks to other systems</td><td><code>GET</code>/<code>POST /api/v1/webhooks</code></td><td><code>webhooks.manage</code></td></tr>
-<tr><td>Provinces and communes (public)</td><td><code>GET /api/v1/address/provinces</code>, <code>/address/provinces/{code}/communes</code></td><td>—</td></tr>
-<tr><td>Live updates</td><td><code>GET /api/v1/kernel/events/stream</code> (<a href="realtime-events.html">Server-Sent Events</a>)</td><td>signed in</td></tr>
-</tbody>
-</table>
-</div>
-<p>For everything else, search <code>docs/openapi.json</code> (or <code>/api/docs</code>) for the noun you need; each module has a
-guide in <a href="../MODULES.html"><code>docs/</code></a>.</p>
-<h2 id="11-the-whole-apits"><a class="header" href="#11-the-whole-apits">11. The whole <code>api.ts</code></a></h2>
-<p>One file for your app: the client, signing in (with the second step), refreshing safely across tabs,
-signing out, permissions, saving with <code>If-Match</code>, retries and files. Change <code>API_URL</code>.</p>
+</li>
+<li>Sign out: <code>POST /api/v1/auth/logout</code> with the refresh token; forget both tokens even if the call fails.</li>
+</ul>
+<h2 id="permissions"><a class="header" href="#permissions">Permissions</a></h2>
+<ul>
+<li><code>GET /api/v1/auth/me</code> → <code>can</code> in <code>api.ts</code> (<code>all_permissions</code>, <code>permissions</code>; rules: <a href="authentication.html#staff-and-end-users">authentication</a>, <a href="authentication.html#your-account"><code>mfa_required</code></a>). Hiding a button is cosmetic; the server still answers <code>403</code>.</li>
+<li>An account with no permission (e.g. just self-registered): show “waiting for access”, not an empty admin.</li>
+<li>After a role change, read <code>/auth/me</code> again; no new token needed.</li>
+</ul>
+<h2 id="saving-errors-retries"><a class="header" href="#saving-errors-retries">Saving, errors, retries</a></h2>
+<ul>
+<li>Change with the version read: <code>requestWithHeaders</code> gives the <code>ETag</code>, <code>ifMatch</code> sends it; <code>412</code> → read again, reapply (<a href="errors.html#changing-a-record-if-match-428-and-412">details</a>).</li>
+<li>Errors throw <code>AutoxideError</code> (<code>status</code>, <code>code</code>, <code>detail</code>, <code>errors</code>, <code>retryAfter</code>, <code>requestId</code>); what to do per code: <a href="errors.html#what-your-app-should-do">errors</a>.</li>
+<li>Writes: one <code>idempotencyKey</code> (<code>crypto.randomUUID()</code>) per user action, the same on every retry (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.2/docs/openapi.json">conventions</a>). Never retry a sign-in automatically.</li>
+</ul>
+<h2 id="files-and-live-updates"><a class="header" href="#files-and-live-updates">Files and live updates</a></h2>
+<ul>
+<li>Upload: start → send bytes to <code>target</code> → complete (<a href="files.html">files</a>). Downloads need <code>Authorization</code>, so <code>&lt;img src&gt;</code> cannot point at <code>/content</code>: fetch it into a blob URL, or use a short-lived <code>download-url</code>.</li>
+<li>Live updates: <a href="realtime-events.html">realtime events</a> (read with <code>fetch</code>; <code>EventSource</code> cannot send <code>Authorization</code>).</li>
+<li>Public endpoints (e.g. <code>/api/v1/address/…</code>) need no sign-in; the tenant comes from the domain or <code>Autoxide-Tenant</code>; <code>site</code> picks the website (organization unit) when the page is not on that unit’s own domain.</li>
+</ul>
+<h2 id="the-whole-apits"><a class="header" href="#the-whole-apits">The whole <code>api.ts</code></a></h2>
+<p>Client, sign-in with the second step, refresh across tabs, sign-out, permissions, <code>If-Match</code>, retries, files. Change <code>API_URL</code>.</p>
 <pre><code class="language-ts">// api.ts — the Autoxide API for a web app.
 import { AutoxideError, createClient } from "@autoxide/sdk";
 
@@ -637,7 +371,7 @@ export async function renameUnit(id: string, name: string): Promise&lt;boolean&g
   }
 }
 
-/** Uploads a file of up to `part_size` bytes; every step is safe to retry. */
+/** Uploads a file of up to `part_size` bytes; every step is safe to retry. Larger files: docs/guides/files.md. */
 export async function uploadFile(file: File) {
   const key = crypto.randomUUID();
   const body = { name: file.name, content_type: file.type || "application/octet-stream", size: file.size };
@@ -716,7 +450,7 @@ export async function fileUrl(id: string) {
         <script src="../../book-609e4cb8.js"></script>
 
         <!-- Custom JS scripts -->
-        <script src="../../version-switcher-8d728334.js"></script>
+        <script src="../../version-switcher-aa4af6ac.js"></script>
 
 
 

@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Syncing staff from your identity provider (SCIM 2.0) - Autoxide documentation v0.0.1</title>
+        <title>Syncing staff from your identity provider (SCIM 2.0) - Autoxide documentation v0.0.2</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-47965880.js";
+            window.path_to_searchindex_js = "../../searchindex-4e7d6989.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-443f97ea.js"></script>
+        <script src="../../toc-3c5f93d5.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.1</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.2</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -178,12 +178,17 @@
                 <div id="mdbook-content" class="content">
                     <main>
                         <h1 id="syncing-staff-from-your-identity-provider-scim-20"><a class="header" href="#syncing-staff-from-your-identity-provider-scim-20">Syncing staff from your identity provider (SCIM 2.0)</a></h1>
-<p>Vietnamese: <a href="scim.vi.html"><code>scim.vi.md</code></a>. Examples use <code>curl</code> with <code>API</code> set to your server (<code>export API=https://api.example.com</code>). They run as tests against every build, so they match the server of this version.</p>
-<p>A company that keeps its people in Microsoft Entra ID, Okta or Google Workspace can let that system manage their Autoxide accounts over <a href="https://www.rfc-editor.org/rfc/rfc7644">SCIM 2.0</a>: someone added there gets a staff account here; someone who leaves is disabled at once — their sessions, refresh tokens and API keys are revoked in the same step, with no one having to remember.</p>
-<p>The SCIM endpoint is <code>/api/v1/auth/scim/v2</code> (<code>Users</code>, <code>Groups</code>, <code>ServiceProviderConfig</code>, <code>ResourceTypes</code>, <code>Schemas</code>). It follows the SCIM standard, not the usual Autoxide conventions: bodies are <code>application/scim+json</code>, lists are <code>ListResponse</code> with <code>startIndex</code> / <code>count</code>, and errors use the SCIM error schema (<code>status</code>, <code>scimType</code>, <code>detail</code>).</p>
+<p>Read when: Microsoft Entra ID, Okta or Google Workspace should create, change and disable staff accounts.</p>
+<ul>
+<li>Endpoint <code>/api/v1/auth/scim/v2</code> (<code>Users</code>, <code>Groups</code>, <code>ServiceProviderConfig</code>, <code>ResourceTypes</code>, <code>Schemas</code>), per
+<a href="https://www.rfc-editor.org/rfc/rfc7644">RFC 7644</a> — not Autoxide conventions: <code>application/scim+json</code>,
+<code>ListResponse</code> with <code>startIndex</code> / <code>count</code>, SCIM errors (<code>status</code>, <code>scimType</code>, <code>detail</code>).</li>
+<li>Someone who leaves is disabled at once; sessions, refresh tokens and API keys are revoked in the same step.</li>
+<li>Every change is in the audit log with actor kind <code>scim</code>.</li>
+</ul>
 <h2 id="1-create-a-scim-token"><a class="header" href="#1-create-a-scim-token">1. Create a SCIM token</a></h2>
-<p>Needs the permission <code>auth.scim.manage</code>, a plan with the feature <code>auth.scim</code>, and a signed-in session: an API key cannot create one (<code>auth.session_required</code>). The token belongs to the tenant, works only on the SCIM endpoint, and is shown once.</p>
-<p><strong>A token can do only what the person who created it can do now.</strong> It can create accounts, but it gives, takes away, disables or deletes only within that person’s current permissions: an account with permissions they lack cannot be disabled or deleted with it, and a group’s role they could not give themselves cannot be given or taken away through it (<code>403</code>). Create the token from an account that holds every role your group mappings give — usually an administrator.</p>
+<p>Needs <code>auth.scim.manage</code>, the plan feature <code>auth.scim</code>, and a signed-in session (API key: <code>auth.session_required</code>).
+The token belongs to the tenant, works only on the SCIM endpoint, and is shown once. At most 5 per tenant.</p>
 <!-- example: sign-in -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/auth/login" \
   --json '{"email":"admin@example.com","password":"correct horse battery staple"}'
@@ -195,15 +200,28 @@
 # expect: 201
 # save: SCIM=.data.token_secret
 </code></pre>
-<p>The response also has <code>scim_base_path</code> (<code>/api/v1/auth/scim/v2</code>): put your server’s public address in front of it for the provider. List tokens with <code>GET /api/v1/auth/scim/tokens</code> (never with their secret). To rotate, create a new token, switch the provider to it, then <code>DELETE /api/v1/auth/scim/tokens/{id}</code> the old one. A tenant has at most 5.</p>
-<p><strong>Rotate the token when its creator leaves or loses roles.</strong> Otherwise removing people from mapped groups and disabling leavers fails quietly in the provider (it receives <code>403</code>). <code>GET /api/v1/auth/scim/tokens</code> shows <code>creator_status</code> for each token: <code>disabled</code>, <code>deleted</code> or <code>missing_permission</code> (no longer holds <code>auth.scim.manage</code>) means rotate now. A creator who was only demoted shows <code>active</code> but the token is limited to their new roles: rotate then too.</p>
+<ul>
+<li>Give the provider your public address + <code>scim_base_path</code> from the answer.</li>
+<li><strong>The token can do only what its creator can do now.</strong> It creates accounts, but changes, disables, deletes, gives
+or takes roles only within the creator’s current permissions (else <code>403</code>, which the provider swallows quietly).
+Create it from an account that holds every role your group mappings give, and whose email the provider does <strong>not</strong>
+manage: changing or disabling the creator through SCIM revokes the token (sync stops with <code>401</code>).</li>
+<li><code>GET /api/v1/auth/scim/tokens</code> shows <code>creator_status</code>: <code>disabled</code>, <code>deleted</code>, <code>missing_permission</code> ⇒ rotate now;
+rotate also when the creator was demoted (still <code>active</code>). Rotate: create new, switch the provider,
+<code>DELETE /api/v1/auth/scim/tokens/{id}</code> the old one.</li>
+</ul>
 <h2 id="2-set-up-the-provider"><a class="header" href="#2-set-up-the-provider">2. Set up the provider</a></h2>
 <ul>
-<li><strong>Microsoft Entra ID</strong> — <em>Enterprise applications → New application → Create your own application</em> (not in the gallery). Under <em>Provisioning</em>, choose <em>Automatic</em>; <em>Tenant URL</em> <code>https://api.example.com/api/v1/auth/scim/v2</code>, <em>Secret Token</em> the SCIM token; <em>Test Connection</em>. In <em>Mappings</em>, keep <code>userName</code> ← <code>userPrincipalName</code>, map <code>emails[type eq "work"].value</code> ← <code>mail</code>, and prefer <code>externalId</code> ← <code>objectId</code>. Entra disables people with <code>PATCH active=false</code> and deletes them later.</li>
-<li><strong>Okta</strong> — open the app integration, <em>General → Provisioning: SCIM</em>. In <em>Provisioning → Integration</em>: <em>SCIM connector base URL</em> as above, <em>Unique identifier field for users</em> <code>userName</code>, actions <em>Push New Users</em>, <em>Push Profile Updates</em> and <em>Push Groups</em>, <em>Authentication Mode</em> <em>HTTP Header</em> with the SCIM token. Under <em>To App</em>, turn on <em>Create Users</em>, <em>Update User Attributes</em> and <em>Deactivate Users</em>.</li>
-<li><strong>Google Workspace</strong> — automatic provisioning only reaches apps in Google’s catalog. Until Autoxide is listed there, use a SCIM bridge that reads Google Workspace, or let staff sign in with Google (<a href="oidc.html"><code>oidc.md</code></a>) and give new accounts a role there.</li>
+<li><strong>Entra ID</strong> — Enterprise applications → New application → Create your own (non-gallery). Provisioning:
+Automatic, <em>Tenant URL</em> <code>https://api.example.com/api/v1/auth/scim/v2</code>, <em>Secret Token</em>. Mappings: keep <code>userName</code> ←
+<code>userPrincipalName</code>, <code>emails[type eq "work"].value</code> ← <code>mail</code>, prefer <code>externalId</code> ← <code>objectId</code>. Entra disables with
+<code>PATCH active=false</code>, deletes later.</li>
+<li><strong>Okta</strong> — app integration → General → Provisioning: SCIM. Integration: base URL as above, unique identifier
+<code>userName</code>, actions Push New Users / Push Profile Updates / Push Groups, auth mode HTTP Header with the token. To
+App: Create Users, Update User Attributes, Deactivate Users.</li>
+<li><strong>Google Workspace</strong> — auto-provisioning only reaches catalog apps: use a SCIM bridge, or <a href="oidc.html">Google sign-in</a>
+with a default role.</li>
 </ul>
-<p>Check what the server supports (no token needed):</p>
 <!-- example: service-provider-config -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/auth/scim/v2/ServiceProviderConfig"
 </code></pre>
@@ -214,15 +232,14 @@
 <tr><th>Provider call</th><th>In Autoxide</th></tr>
 </thead>
 <tbody>
-<tr><td><code>GET /Users?filter=userName eq "…"</code></td><td>Finds the linked account (<code>userName</code> without case; <code>externalId</code> with case).</td></tr>
-<tr><td><code>POST /Users</code></td><td>Creates a staff account without a password — the person signs in with your sign-in provider or sets a password by reset. An existing staff account with the same email, not yet linked, is taken over instead of duplicated.</td></tr>
-<tr><td><code>PUT</code> / <code>PATCH /Users/{id}</code></td><td>Changes <code>userName</code>, <code>externalId</code>, the name and the work email (treated as verified). Never the password or two-step sign-in. Any change to an account with permissions the token’s creator lacks is refused (<code>403</code>) — so a provider using a token created by someone who is not an administrator gets <code>403</code> whenever it changes anything about an administrator. Changing the email of a linked account also signs it out everywhere and removes its password, passkeys, two-step sign-in and API keys: the person signs in through your provider or resets the password at the new address. SCIM tokens the account created are revoked too. Run machine-to-machine integrations with an API key of a separate service account whose email your provider does not manage, or they stop when the provider changes a person’s email (for example a new email domain). The same goes for the SCIM token itself: create it from a separate staff account whose email the provider does not manage, or changing (or disabling) its creator revokes the very token the provider is using and syncing stops with <code>401</code>.</td></tr>
-<tr><td><code>active: false</code></td><td>Disables the account and, in the same transaction, revokes every session, refresh token and API key. Turning it back on does not bring the API keys back. The last active administrator cannot be disabled (409).</td></tr>
-<tr><td><code>DELETE /Users/{id}</code></td><td>Deletes the account like any account deletion; other modules delete what they keep about the person.</td></tr>
+<tr><td><code>GET /Users?filter=userName eq "…"</code></td><td>Finds the linked account (<code>userName</code> case-insensitive, <code>externalId</code> case-sensitive)</td></tr>
+<tr><td><code>POST /Users</code></td><td>Creates a staff account without password; an unlinked staff account with the same email is taken over, not duplicated</td></tr>
+<tr><td><code>PUT</code> / <code>PATCH /Users/{id}</code></td><td>Changes <code>userName</code>, <code>externalId</code>, name, work email (treated as verified); never password or two-step. Changing a linked account’s email signs it out everywhere and removes password, passkeys, two-step, API keys and SCIM tokens it created — so run integrations with a service account whose email the provider does not manage</td></tr>
+<tr><td><code>active: false</code></td><td>Disables and, in one transaction, revokes sessions, refresh tokens, API keys (not restored on re-enable). The last active administrator: <code>409</code></td></tr>
+<tr><td><code>DELETE /Users/{id}</code></td><td>Deletes the account like any account deletion</td></tr>
 </tbody>
 </table>
 </div>
-<p>Example calls, as a provider makes them:</p>
 <!-- example: create-user -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/auth/scim/v2/Users" -H "Authorization: Bearer $SCIM" \
   --json '{"schemas":["urn:ietf:params:scim:schemas:core:2.0:User"],"userName":"grace@example.com","externalId":"8f2c1e","name":{"givenName":"Grace","familyName":"Hopper"},"emails":[{"value":"grace@example.com","type":"work","primary":true}],"active":true}'
@@ -236,25 +253,46 @@
 <pre><code class="language-bash">curl -sS -X PATCH "$API/api/v1/auth/scim/v2/Users/$USER" -H "Authorization: Bearer $SCIM" \
   --json '{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"replace","path":"active","value":false}]}'
 </code></pre>
-<p>Every change is in the audit log with the actor kind <code>scim</code>.</p>
 <h2 id="4-groups-and-roles"><a class="header" href="#4-groups-and-roles">4. Groups and roles</a></h2>
-<p>The provider can also push its groups (<code>/Groups</code>; Okta: <em>Push Groups</em>, Entra ID: assign groups to the app). A group gives nothing by itself: the tenant decides what it means with <strong>mapping rules</strong> — “members of group X hold role R at unit N”.</p>
+<p>A pushed group gives nothing until a <strong>mapping rule</strong> says “members of group X hold role R at unit N”.</p>
 <ol>
-<li>Let the provider push the group, then find its id with <code>GET /api/v1/auth/scim/groups</code> (member count, rule count). Groups without a rule also show up in the work inbox (<code>auth.scim_unmapped_groups</code>).</li>
-<li>Add a rule with <code>POST /api/v1/auth/scim/group-mappings</code> and <code>{"group_id": "…", "org_id": "…", "role_id": "…"}</code> (<code>org_id</code> is the tenant id for the root unit). You must be able to give that role at that unit yourself. Current members get the role at once if the SCIM token that added them to the group could give it too; the response lists who holds it now in <code>granted_user_ids</code>, who could not be given it (for example the plan’s staff limit is reached) in <code>failed</code> with an error code — they get it on the next successful sync — and who <strong>waits for approval</strong> in <code>waiting_user_ids</code>. While a group has no rules, anyone holding a SCIM token can add people to it; a rule you add later does not raise the people a low-rights token added. Approve each waiting member you vouch for with <code>POST /api/v1/auth/scim/groups/{group_id}/members/{user_id}/approve</code> (you must be able to give every role the group’s rules give). Members added before this check existed count as waiting too.</li>
-<li>From then on, people added to or removed from the group gain or lose the role at once — if the SCIM token’s creator can give that role; otherwise the change is refused (<code>403</code>) and nothing is written. A role someone was given by hand is never removed by SCIM, and a role two groups give stays while the person is in either. Every account has a <strong>voucher</strong>: the person whose SCIM token created it, or last changed its email through SCIM, or approved it. An existing account that SCIM claims by its email has no voucher, since its old password and sessions are still there: new roles from SCIM wait for approval. A group’s rules give a role only if both the token that added the person to the group and the account’s voucher can give it; otherwise the person waits for approval. So a low-rights token cannot create an account with its own email and password and have an administrator’s token raise it later — that account waits. Approving it (<code>POST /api/v1/auth/scim/groups/{group_id}/members/{user_id}/approve</code>) makes you its voucher when the old one cannot give the group’s roles, and then every old way into the account is revoked first — password, sessions, API keys, passkeys, two-factor setup, sign-in links: send the account’s email as you saw it in the body (<code>{"email": "…"}</code>): you vouch for that email, and the approval is refused with <code>409</code> (<code>auth.scim_member_email_changed</code>) if it changed since. Becoming the voucher counts for all the account’s groups: even approving it in a group with a low role lets other rules give it any role you could give. An identity provider that sends the account’s email with an administrator’s token makes that token’s creator the voucher at once (the email change revokes the old ways in). <strong>After upgrading:</strong> accounts linked before this check existed have no known voucher, so roles SCIM would give them from now on wait for approval (roles they already hold stay). If the account’s email or link changes while the sync runs, the sync starts over; if it keeps changing the provider gets <code>409</code> (<code>auth.scim_link_changed</code>) and sends the request again.</li>
+<li>Find the group: <code>GET /api/v1/auth/scim/groups</code> (unmapped groups also appear in the work inbox,
+<code>auth.scim_unmapped_groups</code>).</li>
+<li><code>POST /api/v1/auth/scim/group-mappings</code> <code>{"group_id", "org_id", "role_id"}</code> (<code>org_id</code> = tenant id for the root).
+You must be able to give that role there. The answer splits current members into <code>granted_user_ids</code>, <code>failed</code>
+(with a code, e.g. staff limit; retried on the next sync) and <code>waiting_user_ids</code> (need approval).</li>
+<li>Afterwards, joining / leaving the group gives / takes the role at once — if the token’s creator can give it, else
+<code>403</code> and nothing is written. Roles given by hand are never removed by SCIM; a role two groups give stays while
+either applies.</li>
+<li><code>DELETE /api/v1/auth/scim/group-mappings/{id}</code> removes a rule (<code>auth.role_beyond_you</code> if you cannot give its
+role); deleting the group in the provider removes its rules and the roles they gave.</li>
 </ol>
-<p>Remove a rule with <code>DELETE /api/v1/auth/scim/group-mappings/{id}</code> (you must be able to give its role yourself, <code>auth.role_beyond_you</code> otherwise); deleting the group in the provider removes its rules and the roles it gave.</p>
-<h2 id="5-what-is-supported"><a class="header" href="#5-what-is-supported">5. What is supported</a></h2>
+<p><strong>Approval (anti-escalation).</strong> A rule gives a role only if both the token that added the person to the group and the
+account’s <strong>voucher</strong> can give it; otherwise the person waits.</p>
 <ul>
-<li>Filters: <code>eq</code>, <code>ne</code>, <code>co</code>, <code>sw</code>, <code>ew</code>, <code>pr</code>, joined with <code>and</code> / <code>or</code> and parentheses. Users by <code>userName</code>, <code>externalId</code>, <code>emails</code>, <code>active</code>, <code>id</code>. Anything else answers <code>400</code> with <code>scimType</code> <code>invalidFilter</code>.</li>
-<li><code>PATCH</code> (RFC 7644 §3.5.2): <code>add</code>, <code>replace</code>, <code>remove</code>, with paths such as <code>active</code>, <code>name.givenName</code>, <code>emails[type eq "work"].value</code>, or without a path. Attributes Autoxide does not keep (enterprise extension, phone numbers, title…) are ignored.</li>
-<li>Paging: <code>startIndex</code> (from 1) and <code>count</code> (at most 200).</li>
-<li>Not supported: bulk, sorting, ETags, password change.</li>
+<li>Voucher = whoever’s token created the account, last changed its email through SCIM, or approved it. An existing
+account claimed by email has none (its old password and sessions remain), nor do accounts linked before this check
+existed; members added while a group had no rule also wait.</li>
+<li>Approve: <code>POST /api/v1/auth/scim/groups/{group_id}/members/{user_id}/approve</code> with <code>{"email"}</code> as you saw it (you
+must be able to give every role the group’s rules give). If you become the voucher, every old way in is revoked
+first (password, sessions, API keys, passkeys, two-step setup, sign-in links); a changed email answers
+<code>409 auth.scim_member_email_changed</code>. Being voucher counts for all the account’s groups.</li>
+<li>An email sent with an administrator’s token makes that token’s creator the voucher at once.</li>
+<li>Email or link changing mid-sync: the sync restarts; persistently <code>409 auth.scim_link_changed</code>, and the provider
+retries.</li>
 </ul>
-<p>Errors: <code>401</code> without a valid SCIM token, <code>403</code> when the plan lacks <code>auth.scim</code> or the change goes beyond the token creator’s permissions (no <code>scimType</code>), <code>404</code> for an id of another tenant, <code>409</code> <code>uniqueness</code> when <code>userName</code>, <code>externalId</code> or the email belongs to another account, <code>400</code> <code>invalidValue</code> / <code>invalidSyntax</code> / <code>invalidPath</code> / <code>noTarget</code> / <code>mutability</code> for a wrong body.</p>
-<h2 id="personal-data"><a class="header" href="#personal-data">Personal data</a></h2>
-<p>The tenant is the controller of its staff data and Autoxide processes it on the tenant’s instructions (Vietnam’s Personal Data Protection Law 91/2025/QH15 — check the original text with a legal expert). Only the attributes listed above are stored; the SCIM link is exported with the account and deleted with it.</p>
+<h2 id="5-supported"><a class="header" href="#5-supported">5. Supported</a></h2>
+<ul>
+<li>Filters <code>eq ne co sw ew pr</code>, <code>and</code> / <code>or</code>, parentheses; Users by <code>userName</code>, <code>externalId</code>, <code>emails</code>, <code>active</code>, <code>id</code>
+(else <code>400 invalidFilter</code>).</li>
+<li><code>PATCH</code> <code>add</code> / <code>replace</code> / <code>remove</code>, with or without path (<code>active</code>, <code>name.givenName</code>,
+<code>emails[type eq "work"].value</code>); unknown attributes are ignored.</li>
+<li>Paging <code>startIndex</code> (from 1), <code>count</code> ≤ 200. Not supported: bulk, sorting, ETags, password change.</li>
+<li>Errors: <code>401</code> bad token; <code>403</code> plan lacks <code>auth.scim</code> or beyond the creator’s permissions; <code>404</code> other tenant’s id;
+<code>409 uniqueness</code>; <code>400</code> <code>invalidValue</code> / <code>invalidSyntax</code> / <code>invalidPath</code> / <code>noTarget</code> / <code>mutability</code>.</li>
+</ul>
+<p>Personal data: the tenant is the controller, Autoxide the processor (Law 91/2025/QH15). Only the attributes above are
+stored; the SCIM link is exported and deleted with the account.</p>
 
                     </main>
 
@@ -307,7 +345,7 @@
         <script src="../../book-609e4cb8.js"></script>
 
         <!-- Custom JS scripts -->
-        <script src="../../version-switcher-8d728334.js"></script>
+        <script src="../../version-switcher-aa4af6ac.js"></script>
 
 
 

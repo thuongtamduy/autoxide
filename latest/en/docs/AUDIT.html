@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Audit log - Autoxide documentation v0.0.1</title>
+        <title>Audit log - Autoxide documentation v0.0.2</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-47965880.js";
+            window.path_to_searchindex_js = "../searchindex-4e7d6989.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-443f97ea.js"></script>
+        <script src="../toc-3c5f93d5.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.1</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.2</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -178,114 +178,95 @@
                 <div id="mdbook-content" class="content">
                     <main>
                         <h1 id="audit-log"><a class="header" href="#audit-log">Audit log</a></h1>
-<p><a href="AUDIT.vi.html">Tiếng Việt</a></p>
-<p>The <code>audit</code> module keeps an <strong>append-only record of every change</strong>: who did it (a person, an AI agent,
-another program, platform staff, the system), what happened, to which record, when, and the state before
-and after. No module calls it: every module emits events about its own changes, and the audit log writes
-one entry per event. A module you add is audited without changing <code>audit</code>.</p>
+<p>The <code>audit</code> module keeps an <strong>append-only record of every change</strong>: who (person, AI agent, program, platform staff,
+system), what, to which record, when, before and after. No module calls it: it writes one entry per event every module
+emits about its own changes, so a new module is audited without changing <code>audit</code>.</p>
 <h2 id="reading-the-log"><a class="header" href="#reading-the-log">Reading the log</a></h2>
+<p>Endpoint details (filters, paging, errors): OpenAPI under <code>/api/v1/audit</code>; MCP tools <code>audit.list_entries</code>,
+<code>audit.get_entry</code>, <code>audit.verify_chain</code>.</p>
 <div class="table-wrapper">
 <table>
 <thead>
-<tr><th>What</th><th>REST</th><th>MCP tool</th><th>Permission</th></tr>
+<tr><th>What</th><th>REST</th><th>Permission</th></tr>
 </thead>
 <tbody>
-<tr><td>List, newest first, paged</td><td><code>GET /api/v1/audit</code></td><td><code>audit.list_entries</code></td><td><code>audit.read</code></td></tr>
-<tr><td>One entry</td><td><code>GET /api/v1/audit/{id}</code></td><td><code>audit.get_entry</code></td><td><code>audit.read</code></td></tr>
-<tr><td>Export a period as a file</td><td><code>GET /api/v1/audit/export</code></td><td>— (use <code>list_entries</code>)</td><td><code>audit.read</code></td></tr>
-<tr><td>Check nothing was tampered with</td><td><code>GET /api/v1/audit/verification</code></td><td><code>audit.verify_chain</code></td><td><code>audit.verify</code></td></tr>
-<tr><td>Recent activity as sentences</td><td><code>GET /api/v1/audit/activity</code></td><td>—</td><td>signed in</td></tr>
-<tr><td>Activity of one record</td><td><code>GET /api/v1/kernel/records/{kind}/{id}/activity</code></td><td>—</td><td>able to read the record</td></tr>
+<tr><td>List / one entry</td><td><code>GET /api/v1/audit</code>, <code>GET /api/v1/audit/{id}</code></td><td><code>audit.read</code></td></tr>
+<tr><td>Export (NDJSON / CSV)</td><td><code>GET /api/v1/audit/export?format=ndjson|csv</code></td><td><code>audit.read</code></td></tr>
+<tr><td>Tamper check</td><td><code>GET /api/v1/audit/verification</code></td><td><code>audit.verify</code> at the root unit</td></tr>
+<tr><td>Recent activity as sentences</td><td><code>GET /api/v1/audit/activity</code></td><td>signed in</td></tr>
+<tr><td>Activity of one record</td><td><code>GET /api/v1/kernel/records/{kind}/{id}/activity</code></td><td>able to read the record</td></tr>
 </tbody>
 </table>
 </div>
-<p>Filters combine with AND, the same on the list, the export and the tool:</p>
-<div class="table-wrapper">
-<table>
-<thead>
-<tr><th>Filter</th><th>Example</th></tr>
-</thead>
-<tbody>
-<tr><td><code>actor_user_id</code></td><td>changes made by this user</td></tr>
-<tr><td><code>actor_kind</code></td><td><code>agent,service</code> — <code>user</code>, <code>agent</code>, <code>service</code>, <code>support</code>, <code>app</code>, <code>scim</code>, <code>system</code>, <code>public</code></td></tr>
-<tr><td><code>subject</code></td><td><code>auth.user:&lt;id&gt;</code> — changes to one record</td></tr>
-<tr><td><code>action</code></td><td><code>auth.user_updated</code> — one kind of change (event name)</td></tr>
-<tr><td><code>module</code></td><td><code>auth</code></td></tr>
-<tr><td><code>from</code>, <code>to</code></td><td><code>2026-12-01T00:00:00Z</code> — when the change happened; <code>from</code> included, <code>to</code> excluded</td></tr>
-</tbody>
-</table>
-</div>
-<p><code>include=actor</code> (tool: <code>include_actor: true</code>) adds the display name of who made each change. A filter
-value that makes no sense (an unknown kind of actor, <code>to</code> not after <code>from</code>, a malformed <code>subject</code>)
-answers <code>422 validation_failed</code> with every problem at once, never an empty list.</p>
+<ul>
+<li>Filters (AND, same on list, export and tool): <code>actor_user_id</code>, <code>actor_kind</code> (<code>user</code>, <code>agent</code>, <code>service</code>, <code>support</code>,
+<code>app</code>, <code>scim</code>, <code>system</code>, <code>public</code>), <code>subject</code> (<code>auth.user:&lt;id&gt;</code>), <code>action</code> (event name), <code>module</code>, <code>from</code> (included)
+/ <code>to</code> (excluded). A nonsensical value answers <code>422 validation_failed</code> listing every problem, never an empty list.
+<code>include=actor</code> (tool <code>include_actor</code>) adds who made each change.</li>
+<li>Export: oldest first, same filters, reach and masking as the list; CSV cells that a spreadsheet would read as a
+formula (<code>=</code>, <code>+</code>, <code>-</code>, <code>@</code>) get a <code>'</code> prefix. At most 20000 entries and 32 MB of before / after / details, else
+<code>422 audit.export_too_large</code>: split the period.</li>
+</ul>
 <h3 id="who-sees-what"><a class="header" href="#who-sees-what">Who sees what</a></h3>
-<p><code>audit.read</code> is granted <strong>at a unit of the organization tree</strong>, like any data permission. Each entry
-remembers the unit of the record it is about (<code>org_id</code>; the tenant’s root unit for records that belong
-to no unit):</p>
+<p><code>audit.read</code> is granted at a unit like any data permission; each entry keeps the unit of its record (<code>org_id</code>; the
+root unit for records of no unit):</p>
 <ul>
-<li>at depth <code>tenant</code>: every entry of the tenant;</li>
-<li>at depth <code>subtree</code> / <code>unit</code>: entries about records at that unit (and the units below it);</li>
-<li>at depth <code>own</code>: the entries of changes the caller made.</li>
+<li><code>tenant</code>: every entry; <code>subtree</code> / <code>unit</code>: entries about records at that unit (and below); <code>own</code>: changes the caller
+made.</li>
+<li>An entry out of reach does not exist for you (left out; <code>GET …/{id}</code> → 404). An API key “for selected records only”
+sees no entry (entries hold data of every record).</li>
+<li>Before / after of an event carrying personal data is <code>null</code> unless you also hold that module’s unmasked-personal-data
+permission <strong>at the entry’s unit</strong>.</li>
 </ul>
-<p>An entry outside your reach does not exist for you: the list leaves it out and <code>GET /api/v1/audit/{id}</code>
-answers 404. An API key “for selected records only” sees no entry at all: an entry holds data of every
-record, not only the shared ones. The before / after values of an event that carries personal data are left out (<code>null</code>) unless
-you also hold that module’s permission to read unmasked personal data <strong>at the entry’s unit</strong>.</p>
-<h3 id="export"><a class="header" href="#export">Export</a></h3>
-<p><code>GET /api/v1/audit/export?format=ndjson|csv</code> returns one file, oldest entry first, with the same filters,
-reach and masking as the list. NDJSON has one JSON object per line (the fields of the API); CSV has a
-header row and the before / after / details values as JSON text. A cell that a spreadsheet would read as a
-formula (starting with <code>=</code>, <code>+</code>, <code>-</code>, <code>@</code>) is prefixed with <code>'</code>. At most 20000 entries and 32 MB of before / after / details per
-file: more answers <code>422 audit.export_too_large</code> — split the period with <code>from</code> / <code>to</code>.</p>
 <h2 id="tamper-evidence"><a class="header" href="#tamper-evidence">Tamper evidence</a></h2>
-<p>Entries of a tenant form a <strong>hash chain</strong>: each entry carries an HMAC-SHA256 of its content and of the
-entry before it, under a key of the tenant that the database does not hold in clear. Changing, removing or
-inserting an entry breaks the chain from that point. When <code>AUTOXIDE_AUDIT_ANCHOR_DIR</code> (or a connector
-module) is set, a job signs a <strong>checkpoint</strong> of every chain every 15 minutes and stores it outside the
-database, so even rebuilding the whole chain is detected (see <a href="DEPLOY.html">DEPLOY</a>).</p>
-<p>Three ways to check:</p>
+<p>Entries of a tenant form a <strong>hash chain</strong>: each carries an HMAC-SHA256 of its content and of the previous entry, under
+a per-tenant key the database does not hold in clear; changing, removing or inserting an entry breaks the chain from
+there. With <code>AUTOXIDE_AUDIT_ANCHOR_DIR</code> (or a connector module) a job signs a <strong>checkpoint</strong> of every chain every 15
+minutes outside the database, so even a rebuilt chain is detected (setup:
+<a href="OPERATIONS.html#keys-for-encrypted-data-and-the-audit-log">OPERATIONS</a>).</p>
+<p>Checks (all read-only):</p>
 <ul>
-<li><code>GET /api/v1/audit/verification</code> (permission <code>audit.verify</code> at the tenant’s root unit; not through an
-API key for selected records) or the tool <code>audit.verify_chain</code>: checks
-the caller’s tenant and answers <code>intact</code> with the number of entries, or <code>broken</code> with the first entry
-that does not match and why. It reads the whole log, so it is slow on a large tenant; it changes nothing.</li>
-<li><code>autoxide doctor</code>: checks every tenant and the latest checkpoint.</li>
-<li>the task <code>audit.verify_anchors</code>: checks every tenant against every checkpoint.</li>
+<li><code>GET /api/v1/audit/verification</code> / tool <code>audit.verify_chain</code>: the caller’s tenant; <code>intact</code> with the entry count, or
+<code>broken</code> with the first bad entry and why; <code>removed_before</code> after a purge. Reads the whole log (slow on large
+tenants). Not through an API key for selected records.</li>
+<li><code>autoxide doctor</code>: every tenant and the latest checkpoint.</li>
+<li>Task <code>audit.verify_anchors</code>: every tenant against every checkpoint.</li>
 </ul>
+<p><strong>Rotate the chain key</strong> of every tenant: stop every server writing to the database, then
+<code>autoxide task audit.rotate_chain_key confirm=true</code>. It first checks every chain and the latest checkpoint (any
+mismatch → changes nothing); then per tenant retires the key, re-signs with the new key the proofs kept for deleted
+accounts (records, kept past retention, that their entries were erased on purpose) and adds <code>audit.chain_key_changed</code>.
+Afterwards only proofs signed with the current key count. If it stopped half way, new entries and the retention purge
+are refused and <code>autoxide doctor</code> reports it: rerun with <code>resume=true</code> — only if you started that rotation yourself
+(with no checkpoint store, also <code>without_checkpoints=true</code>). Audit events refused meanwhile are redelivered and land
+among failed events after 10 attempts.</p>
 <h2 id="sensitive-data-in-entries"><a class="header" href="#sensitive-data-in-entries">Sensitive data in entries</a></h2>
 <ul>
-<li>A field whose name says it holds a secret is stored as <code>"[redacted]"</code>, at any depth of the payload: a
-name with one of the words <code>password</code>, <code>passwd</code>, <code>passphrase</code>, <code>secret</code>, <code>token</code>, <code>apikey</code>, <code>otp</code>,
-<code>totp</code>, <code>pin</code>, <code>cvv</code>, <code>cvc</code>, <code>credential(s)</code>, <code>cookie</code>, <code>authorization</code>, or the pairs <code>api key</code>,
-<code>private key</code>, <code>access key</code>, <code>signing key</code>, <code>secret key</code>, <code>encryption key</code>, <code>recovery code(s)</code>,
-<code>card number</code> — words split at <code>_</code>, <code>-</code> and camelCase, so <code>client_secret</code>, <code>refreshToken</code>,
-<code>password_hash</code> and <code>pin_code</code> all count. A name whose last word only describes the secret (<code>id</code>,
-<code>ids</code>, <code>at</code>, <code>count</code>, <code>changed</code>, <code>kind</code>, <code>type</code>, <code>name</code>, <code>expires</code>, <code>hint</code>, <code>set</code>, <code>enabled</code>, e.g.
-<code>token_id</code>, <code>password_changed_at</code>) and a <code>true</code> / <code>false</code> / <code>null</code> value are kept. Modules should
-never put secrets in events; this is the safety net.</li>
-<li>Email addresses of people without an account (invitations, failed deliveries) are stored only as a
-SHA-256 hash.</li>
-<li>When an account is deleted, the before / after / details values of every entry about it are erased; who
-did what and when stays, and the chain still checks.</li>
+<li><strong>Secrets</strong> are stored as <code>"[redacted]"</code> at any depth: field names containing a word <code>password</code>, <code>passwd</code>,
+<code>passphrase</code>, <code>secret</code>, <code>token</code>, <code>apikey</code>, <code>otp</code>, <code>totp</code>, <code>pin</code>, <code>cvv</code>, <code>cvc</code>, <code>credential(s)</code>, <code>cookie</code>,
+<code>authorization</code>, or a pair <code>api key</code>, <code>private key</code>, <code>access key</code>, <code>signing key</code>, <code>secret key</code>, <code>encryption key</code>,
+<code>recovery code(s)</code>, <code>card number</code> (words split at <code>_</code>, <code>-</code>, camelCase: <code>client_secret</code>, <code>refreshToken</code>,
+<code>password_hash</code>, <code>pin_code</code>). Kept: a name whose last word only describes the secret (<code>id</code>, <code>ids</code>, <code>at</code>, <code>count</code>,
+<code>changed</code>, <code>kind</code>, <code>type</code>, <code>name</code>, <code>expires</code>, <code>hint</code>, <code>set</code>, <code>enabled</code>: <code>token_id</code>, <code>password_changed_at</code>) and
+<code>true</code> / <code>false</code> / <code>null</code> values. This is a safety net: modules must never put secrets in events.</li>
+<li>Emails of people without an account (invitations, failed deliveries) are stored only as a SHA-256 hash.</li>
+<li>Account deleted → before / after / details of every entry about it are erased; who did what and when stays, and the
+chain still checks.</li>
 </ul>
 <h2 id="how-long-entries-are-kept"><a class="header" href="#how-long-entries-are-kept">How long entries are kept</a></h2>
-<p><code>AUTOXIDE_AUDIT_RETENTION_MONTHS</code> months (default and minimum 12; a month counts as 31 days). Decree
-333/2026/ND-CP (in force from 19/08/2026, detailing the Cybersecurity Law 116/2025/QH15) requires system
-logs to stay retrievable for at least 12 months (Article 16, clause 6, point c; Article 20, clause 3), so a
-lower value stops the program at startup; set more when another law asks you to keep records longer.</p>
-<p>A daily job (<code>audit.purge</code>) removes older entries from the <strong>start</strong> of each tenant’s chain, in batches,
-never from the middle. Before removing a batch it checks it against the chain (a batch that was tampered
-with is not removed, and the job fails); the chain head then records, under its signature, where the
-removed part ended, so <code>GET /api/v1/audit/verification</code>, <code>autoxide doctor</code> and the checkpoints keep
-checking the rest. The verification answers <code>removed_before</code> when entries were removed. The entry of an
-account deletion stays until the erased entries after it are old enough too. Personal data inside entries
-is limited as described above, following the storage-limitation principle of the Personal Data Protection
-Law 91/2025/QH15.</p>
+<p><code>AUTOXIDE_AUDIT_RETENTION_MONTHS</code> (default and minimum 12; a month = 31 days; lower stops the program at startup).
+Basis: Decree 333/2026/ND-CP (in force 19/08/2026, detailing Cybersecurity Law 116/2025/QH15) requires system logs
+retrievable for at least 12 months (Article 16, clause 6, point c; Article 20, clause 3). Set more when another law
+asks for longer.</p>
+<p>Daily job <code>audit.purge</code> removes old entries from the <strong>start</strong> of each tenant’s chain, in batches, never the middle.
+Each batch is checked against the chain first (a tampered batch is not removed and the job fails); the chain head then
+records, under its signature, where the removed part ended, so verification, <code>doctor</code> and checkpoints still check the
+rest. An account-deletion entry is removed like any other; first its signed proof is saved in the <code>audit_forgotten</code> table (never purged), so erased entries after it still verify. Personal data in entries
+is limited as above, per the storage-limitation principle of the Personal Data Protection Law 91/2025/QH15.</p>
 <h2 id="for-module-authors"><a class="header" href="#for-module-authors">For module authors</a></h2>
-<p>Nothing to call. Declare your events (<code>Manifest::events</code>), write them in the same transaction as the
-change (<code>Outbox::record</code>) with <code>{"before": …, "after": …}</code> and the record’s <code>org_id</code>, and they appear in
-the log. Mark an event whose payload carries personal data with <code>EventInfo::personal(…)</code>, and give it a
-sentence with <code>EventInfo::activity(…)</code> to show it in recent activity.</p>
+<p>Nothing to call: declare events (<code>Manifest::events</code>), write them in the change’s transaction (<code>Outbox::record</code>) with
+<code>{"before": …, "after": …}</code> and the record’s <code>org_id</code>. Mark personal-data payloads with <code>EventInfo::personal(…)</code>; add
+<code>EventInfo::activity(…)</code> to show a sentence in recent activity.</p>
 
                     </main>
 
@@ -338,7 +319,7 @@ sentence with <code>EventInfo::activity(…)</code> to show it in recent activit
         <script src="../book-609e4cb8.js"></script>
 
         <!-- Custom JS scripts -->
-        <script src="../version-switcher-8d728334.js"></script>
+        <script src="../version-switcher-aa4af6ac.js"></script>
 
 
 

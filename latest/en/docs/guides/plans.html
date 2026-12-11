@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Plans and limits for tenants - Autoxide documentation v0.0.1</title>
+        <title>Plans and limits for tenants - Autoxide documentation v0.0.2</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-47965880.js";
+            window.path_to_searchindex_js = "../../searchindex-4e7d6989.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-443f97ea.js"></script>
+        <script src="../../toc-3c5f93d5.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.1</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.2</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -178,44 +178,57 @@
                 <div id="mdbook-content" class="content">
                     <main>
                         <h1 id="plans-and-limits-for-tenants"><a class="header" href="#plans-and-limits-for-tenants">Plans and limits for tenants</a></h1>
-<p>A plan says what a tenant may use: which modules, which features, and how much of each limit (storage,
-staff, API requests per month…). Plans are data: platform staff create them through the API, put a tenant
-on one, and give a tenant its own levels when it needs more (or less). The core enforces them; nothing to
-install.</p>
-<p>Vietnamese: <a href="plans.vi.html"><code>plans.vi.md</code></a>.</p>
-<p>What happens without plans: <strong>nothing is limited</strong>. A tenant with no plan assigned, when there is no default
-plan, uses everything without limits — exactly as an installation with one tenant. The platform tenant (the
-operator’s own) is never limited, so you cannot lock yourself out.</p>
-<p>You need an account of the platform tenant with <code>kernel.plans.manage</code> (create, change, assign) or
-<code>kernel.plans.read</code> (look); the <code>admin</code> role has both.</p>
+<p>Read when: limiting what a tenant may use (modules, features, storage, staff, monthly requests), or handling a
+“limit used up” answer.</p>
+<h2 id="rules"><a class="header" href="#rules">Rules</a></h2>
+<ul>
+<li><strong>No plan, no limits.</strong> A tenant with no plan and no default plan is unlimited. The platform tenant is never
+limited and cannot be put on a plan (<code>409 plan_platform_tenant</code>).</li>
+<li><strong>Permissions:</strong> platform-tenant account with <code>kernel.plans.manage</code> (write) / <code>kernel.plans.read</code>; the <code>admin</code> role
+has both. A tenant reads its own plan and usage with <code>kernel.usage.read</code> (<code>GET /api/v1/kernel/plan</code>).</li>
+<li><strong>Limits</strong> are declared by modules (<code>files.storage_bytes</code>, <code>auth.members</code>, <code>kernel.api_requests</code>…), each with a
+kind: <code>count</code> (records), <code>amount</code> (in use), <code>metered</code> (per month). <code>GET /api/v1/kernel/modules</code> lists them.</li>
+<li><strong>A plan</strong> (<code>/api/v1/kernel/plans</code>): <code>modules</code> and <code>features</code> default to <code>["*"]</code> (including what modules add
+later); <code>limits</code> maps key → level, <code>null</code> = unlimited. A key the plan does not list does not limit, except limits
+with a server default (<code>kernel.sandboxes</code>, <code>kernel.api_rate_per_minute</code>) which keep it. Unknown keys or modules,
+negative levels: <code>422</code> listing every problem.</li>
+<li><strong>Changing a plan:</strong> <code>PATCH /api/v1/kernel/plans/{id or code}</code> with <code>If-Match</code>; <code>limits</code> replaces the whole map.
+<code>"is_default": true</code> makes it the plan of every tenant without one. <code>DELETE</code> is refused while a tenant uses it
+(<code>409 plan_in_use</code>).</li>
+<li><strong>Assigning:</strong> <code>PUT /api/v1/kernel/tenants/{tenant}/plan</code> (needs <code>AUTOXIDE_TENANCY_MODE=multi</code>); its <code>limits</code>
+override the plan’s per key. The answer shows each limit’s <code>max</code> and <code>used</code>. Existing usage counts at once: a
+tenant over a new level keeps its data but cannot add more. <code>DELETE</code> falls back to the default plan, or none.</li>
+<li><strong>Changes apply</strong> at once on the server that made them, on others within <code>AUTOXIDE_TENANCY_CACHE_SECONDS</code>. A job
+every 10 minutes releases reservations left by crashed requests and recounts usage.</li>
+<li><strong>Billing:</strong> built-in plans have no prices or payments. A billing module may publish <code>dyn Entitlements</code>; the kernel
+then uses it and the plans API is not served.</li>
+<li><strong>MCP:</strong> <code>kernel.list_plans</code>, <code>kernel.create_plan</code>, <code>kernel.update_plan</code>, <code>kernel.delete_plan</code>,
+<code>kernel.set_tenant_plan</code>, <code>kernel.get_tenant_plan</code>, <code>kernel.remove_tenant_plan</code>, <code>kernel.my_plan</code>.</li>
+</ul>
+<h2 id="what-a-tenant-gets-when-a-limit-is-used-up"><a class="header" href="#what-a-tenant-gets-when-a-limit-is-used-up">What a tenant gets when a limit is used up</a></h2>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Answer</th><th>When</th><th>What to do</th></tr>
+</thead>
+<tbody>
+<tr><td><code>403 limit_exceeded</code> (<code>limit</code>, <code>used</code>, <code>max</code>)</td><td><code>count</code> / <code>amount</code> limit</td><td>Free some up or move to a bigger plan</td></tr>
+<tr><td><code>429 quota_exhausted</code> + <code>Retry-After</code></td><td><code>metered</code> limit (e.g. <code>kernel.api_requests</code>)</td><td>Wait; resets on the 1st (UTC). Counted per server and summed each minute, so a tenant may go slightly over. Core endpoints (<code>/api/v1/kernel/…</code>) and sign-in still answer</td></tr>
+<tr><td><code>403 module_not_enabled</code> / <code>feature_not_enabled</code></td><td>The plan leaves it out</td><td>Foundation modules (<code>auth</code>, <code>files</code>…) are always on</td></tr>
+</tbody>
+</table>
+</div>
+<h2 id="example"><a class="header" href="#example">Example</a></h2>
 <!-- example: sign-in -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/auth/login" \
   --json '{"email":"admin@example.com","password":"correct horse battery staple"}'
 # save: TOKEN=.data.access_token
 </code></pre>
-<h2 id="see-which-limits-exist"><a class="header" href="#see-which-limits-exist">See which limits exist</a></h2>
-<p>Every module declares its limits (<code>files.storage_bytes</code>, <code>auth.members</code>, <code>kernel.api_requests</code>…) with a
-description, a kind (<code>count</code> of records, <code>amount</code> in use in a unit, <code>metered</code> per month) and the module.
-They are listed by the module catalog:</p>
-<!-- example: list-limits -->
-<pre><code class="language-bash">curl -sS "$API/api/v1/kernel/modules" -H "Authorization: Bearer $TOKEN"
-</code></pre>
-<h2 id="create-a-plan"><a class="header" href="#create-a-plan">Create a plan</a></h2>
-<p><code>modules</code> and <code>features</code> default to <code>["*"]</code> (everything, including what modules add later). <code>limits</code> gives
-a level per key; <code>null</code> means unlimited. <strong>A limit the plan does not list does not limit the tenant</strong> (a
-limit with a server default, such as <code>kernel.sandboxes</code> = 1 or <code>kernel.api_rate_per_minute</code>, keeps that
-default).</p>
 <!-- example: create-plan -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/kernel/plans" -H "Authorization: Bearer $TOKEN" \
   --json '{"code":"starter","name":"Starter","limits":{"files.storage_bytes":1073741824,"auth.members":5,"kernel.api_requests":100000}}'
 # expect: 201
 </code></pre>
-<p>An unknown key, a negative level or an unknown module is refused with <code>422</code> listing every problem.</p>
-<!-- example: list-plans -->
-<pre><code class="language-bash">curl -sS "$API/api/v1/kernel/plans" -H "Authorization: Bearer $TOKEN"
-</code></pre>
-<p>Change a plan with <code>PATCH /api/v1/kernel/plans/{id or code}</code>; send the <code>ETag</code> you read in <code>If-Match</code>.
-<code>limits</code> replaces every level, so send the whole map:</p>
 <!-- example: read-plan -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/kernel/plans/starter" -H "Authorization: Bearer $TOKEN"
 # save: ETAG=header:etag
@@ -225,52 +238,19 @@ default).</p>
   -H "If-Match: $ETAG" \
   --json '{"limits":{"files.storage_bytes":2147483648,"auth.members":10,"kernel.api_requests":100000}}'
 </code></pre>
-<p><code>"is_default": true</code> makes a plan the one of every tenant without a plan assigned (the previous default stops
-being one). Delete a plan with <code>DELETE /api/v1/kernel/plans/{id or code}</code>; it is refused (<code>409 plan_in_use</code>)
-while a tenant is on it.</p>
-<h2 id="put-a-tenant-on-a-plan"><a class="header" href="#put-a-tenant-on-a-plan">Put a tenant on a plan</a></h2>
-<p>This needs several tenants (<code>AUTOXIDE_TENANCY_MODE=multi</code>). <code>limits</code> holds the tenant’s own levels: they
-replace the plan’s for the keys listed.</p>
-<pre><code class="language-bash">curl -sS -X PUT "$API/api/v1/kernel/tenants/acme/plan" -H "Authorization: Bearer $TOKEN" \
-  --json '{"plan":"starter","limits":{"auth.members":50}}'
-</code></pre>
-<p>The answer is the tenant’s plan and every limit with its level (<code>max</code>) and what is used (<code>used</code>). What the
-tenant already had is counted at once (files already stored, staff already there): a tenant over a new level
-keeps its data but cannot add more until it is under the level again. <code>GET /api/v1/kernel/tenants/acme/plan</code>
-shows the same; <code>DELETE</code> takes the tenant off its plan (it gets the default plan, or no limits). The platform
-tenant cannot be put on a plan (<code>409 plan_platform_tenant</code>).</p>
-<h2 id="what-a-tenant-sees"><a class="header" href="#what-a-tenant-sees">What a tenant sees</a></h2>
-<p>Anyone with <code>kernel.usage.read</code> in a tenant reads their own plan and usage:</p>
 <!-- example: my-plan -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/kernel/plan" -H "Authorization: Bearer $TOKEN"
 </code></pre>
-<p>When a limit is used up the API answers:</p>
-<ul>
-<li><code>403 limit_exceeded</code> for a <code>count</code> or <code>amount</code> limit (with <code>limit</code>, <code>used</code>, <code>max</code>): free some up, or move
-to a bigger plan;</li>
-<li><code>429 quota_exhausted</code> with <code>Retry-After</code> for a <code>metered</code> limit such as <code>kernel.api_requests</code> (requests are
-counted on each server and added up every minute, so a tenant can go a little over before it is stopped);
-the month starts again on the 1st (UTC). Every module is stopped, foundations included; the core’s own
-endpoints (<code>/api/v1/kernel/…</code>, such as the plan and the menu) keep answering, and signing in is not counted;</li>
-<li><code>403 module_not_enabled</code> / <code>feature_not_enabled</code> when the plan leaves the module or feature out (foundation
-modules such as <code>auth</code> and <code>files</code> are always on).</li>
-</ul>
-<h2 id="how-fast-changes-apply"><a class="header" href="#how-fast-changes-apply">How fast changes apply</a></h2>
-<p>A change applies at once on the server that made it, and on the others within
-<code>AUTOXIDE_TENANCY_CACHE_SECONDS</code> (the tenant cache’s lifetime). A background job every 10 minutes gives back
-reservations a crashed request left behind and recounts usage against the modules’ real data.</p>
-<p>With MCP, the same operations are the tools <code>kernel.list_plans</code>, <code>kernel.create_plan</code>, <code>kernel.update_plan</code>,
-<code>kernel.delete_plan</code>, <code>kernel.set_tenant_plan</code>, <code>kernel.get_tenant_plan</code>, <code>kernel.remove_tenant_plan</code> and
-<code>kernel.my_plan</code>.</p>
-<h2 id="billing-of-your-own"><a class="header" href="#billing-of-your-own">Billing of your own</a></h2>
-<p>The built-in plans have no prices, payments or renewals. A billing module of your own (in its own repository)
-can publish <code>dyn Entitlements</code>; the kernel then uses it instead, and the plans API above is not served.</p>
+<p>With several tenants:</p>
+<pre><code class="language-bash">curl -sS -X PUT "$API/api/v1/kernel/tenants/acme/plan" -H "Authorization: Bearer $TOKEN" \
+  --json '{"plan":"starter","limits":{"auth.members":50}}'
+</code></pre>
 
                     </main>
 
                     <nav class="nav-wrapper" aria-label="Page navigation">
                         <!-- Mobile navigation buttons -->
-                            <a rel="prev" href="../../docs/guides/pagination.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                            <a rel="prev" href="../../docs/guides/oidc.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                             </a>
 
@@ -284,7 +264,7 @@ can publish <code>dyn Entitlements</code>; the kernel then uses it instead, and 
             </div>
 
             <nav class="nav-wide-wrapper" aria-label="Page navigation">
-                    <a rel="prev" href="../../docs/guides/pagination.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                    <a rel="prev" href="../../docs/guides/oidc.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                     </a>
 
@@ -317,7 +297,7 @@ can publish <code>dyn Entitlements</code>; the kernel then uses it instead, and 
         <script src="../../book-609e4cb8.js"></script>
 
         <!-- Custom JS scripts -->
-        <script src="../../version-switcher-8d728334.js"></script>
+        <script src="../../version-switcher-aa4af6ac.js"></script>
 
 
 

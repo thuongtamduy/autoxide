@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Signing in with Google, Microsoft, GitHub or OpenID Connect - Autoxide documentation v0.0.1</title>
+        <title>Signing in with Google, Microsoft, GitHub or OpenID Connect - Autoxide documentation v0.0.2</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-47965880.js";
+            window.path_to_searchindex_js = "../../searchindex-4e7d6989.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-443f97ea.js"></script>
+        <script src="../../toc-3c5f93d5.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.1</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.2</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -178,19 +178,27 @@
                 <div id="mdbook-content" class="content">
                     <main>
                         <h1 id="signing-in-with-google-microsoft-github-or-openid-connect"><a class="header" href="#signing-in-with-google-microsoft-github-or-openid-connect">Signing in with Google, Microsoft, GitHub or OpenID Connect</a></h1>
-<p>Vietnamese: <a href="oidc.vi.html"><code>oidc.vi.md</code></a>. Examples use <code>curl</code> with <code>API</code> set to your server (<code>export API=https://api.example.com</code>). They run as tests against every build, so they match the server of this version.</p>
-<p>People can sign in with an outside identity provider instead of a password: Google, Microsoft (Entra ID), GitHub, or any OpenID Connect issuer. Each tenant adds its own providers. Autoxide is only the <em>client</em> of the provider; your interface drives the browser.</p>
-<p>It is <strong>off by default</strong>. The server operator turns it on with <code>AUTOXIDE_AUTH_OIDC=true</code>. Providers can be managed while it is off; signing in then answers <code>404 auth.oidc_disabled</code>.</p>
+<p>Read when: letting people sign in with an outside identity provider. Autoxide is the OAuth <em>client</em>; your interface
+drives the browser. Server switch: <code>AUTOXIDE_AUTH_OIDC=true</code> (while off, providers can be managed but sign-in
+answers <code>404 auth.oidc_disabled</code>).</p>
 <h2 id="1-register-the-application-at-the-provider"><a class="header" href="#1-register-the-application-at-the-provider">1. Register the application at the provider</a></h2>
-<p>Register a web application at the provider and note its client id and client secret. Give it your interface’s callback page as the redirect (return) address, e.g. <code>https://app.example.com/sign-in/callback</code>.</p>
-<ul>
-<li><strong>Google</strong> — Google Cloud console, <em>APIs &amp; Services → Credentials → OAuth client ID</em> (type <em>Web application</em>). Scopes <code>openid email profile</code>.</li>
-<li><strong>Microsoft</strong> — Microsoft Entra admin center, <em>App registrations → New registration</em>, platform <em>Web</em>. Create a client secret under <em>Certificates &amp; secrets</em>. To trust the email of work accounts, add the optional claim <code>xms_edov</code> to the ID token (<em>Token configuration</em>): without it, Autoxide never links by email for Microsoft, because Entra lets the email be changed without verifying it.</li>
-<li><strong>GitHub</strong> — <em>Settings → Developer settings → OAuth Apps → New OAuth App</em>. GitHub has no OpenID Connect: Autoxide reads the user’s id and their primary, verified email from the GitHub API.</li>
-<li><strong>Any OpenID Connect issuer</strong> (Keycloak, Auth0, Okta, Zitadel…) — the issuer must publish <code>/.well-known/openid-configuration</code> and sign ID tokens with <code>RS256</code> or <code>ES256</code>.</li>
-</ul>
+<p>Register a web application, note client id and secret, set your interface’s callback page as redirect URI.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Provider</th><th>Where</th><th>Notes</th></tr>
+</thead>
+<tbody>
+<tr><td>Google</td><td>Cloud console → APIs &amp; Services → Credentials → OAuth client ID (Web)</td><td>Scopes <code>openid email profile</code></td></tr>
+<tr><td>Microsoft</td><td>Entra admin center → App registrations (platform Web), secret under Certificates &amp; secrets</td><td>Add optional ID-token claim <code>xms_edov</code>, else Autoxide never links Microsoft accounts by email (Entra emails can change unverified)</td></tr>
+<tr><td>GitHub</td><td>Settings → Developer settings → OAuth Apps</td><td>No OIDC: Autoxide reads the user id and primary verified email from the GitHub API</td></tr>
+<tr><td>Any OIDC issuer</td><td>—</td><td>Must publish <code>/.well-known/openid-configuration</code> and sign ID tokens <code>RS256</code> or <code>ES256</code></td></tr>
+</tbody>
+</table>
+</div>
 <h2 id="2-add-the-provider-to-the-tenant"><a class="header" href="#2-add-the-provider-to-the-tenant">2. Add the provider to the tenant</a></h2>
-<p>Needs the permission <code>auth.oidc.manage</code> (<code>auth.oidc.read</code> to only list them) and, to add or change a provider, a signed-in session: an API key cannot (<code>auth.session_required</code>). The client secret is stored encrypted and never shown again (<code>has_secret</code> tells whether one is stored).</p>
+<p>Needs <code>auth.oidc.manage</code> (<code>auth.oidc.read</code> to list) and a signed-in session (API key: <code>auth.session_required</code>). The
+secret is stored encrypted, never shown again (<code>has_secret</code>).</p>
 <!-- example: sign-in -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/auth/login" \
   --json '{"email":"admin@example.com","password":"correct horse battery staple"}'
@@ -202,40 +210,51 @@
 # expect: 201
 </code></pre>
 <ul>
-<li><code>kind</code> <code>oidc</code> needs <code>issuer</code>. <code>microsoft</code> defaults to any work or school account (<code>https://login.microsoftonline.com/organizations/v2.0</code>); give <code>https://login.microsoftonline.com/&lt;tenant id&gt;/v2.0</code> to allow only your company. <code>github</code> with an <code>issuer</code> is a GitHub Enterprise Server.</li>
-<li><code>redirect_uris</code>: the exact pages the provider may send the browser back to. They are compared character by character.</li>
-<li><code>allowed_email_domains</code>: only these email domains may sign in.</li>
-<li><code>allow_signup</code>: someone without an account gets one on first sign-in — only if self-registration is open too (<code>AUTOXIDE_AUTH_SELF_REGISTRATION</code> for staff, the setting <code>auth.end_user_registration</code> for <code>realm</code> <code>end_user</code>), <strong>or</strong> the provider gives new accounts a role (<code>default_role_id</code>, at <code>default_org_id</code>), which is how a company lets its staff in with its own Entra ID. Whoever saves a provider that gives a role must be able to give that role themselves, on every save. At each sign-up the server checks again that the person who last saved the provider is still active, still holds <code>auth.oidc.manage</code> and can still give that role; otherwise sign-up is refused (<code>auth.oidc_default_role_unavailable</code>) until an administrator saves the provider again.</li>
-<li>The provider address must be public: addresses on private networks are refused unless the operator sets <code>AUTOXIDE_AUTH_OIDC_ALLOW_PRIVATE_NETWORKS=true</code> (for tests only).</li>
+<li><code>kind</code> <code>oidc</code> needs <code>issuer</code>. <code>microsoft</code> defaults to any work/school account; set
+<code>issuer</code> <code>https://login.microsoftonline.com/&lt;tenant id&gt;/v2.0</code> for your company only. <code>github</code> with <code>issuer</code> = GitHub
+Enterprise Server.</li>
+<li><code>redirect_uris</code> are compared exactly. <code>allowed_email_domains</code> restricts who may sign in.</li>
+<li><code>allow_signup</code> creates accounts on first sign-in only if self-registration is open (<code>AUTOXIDE_AUTH_SELF_REGISTRATION</code>
+for staff, setting <code>auth.end_user_registration</code> for <code>realm</code> <code>end_user</code>) <strong>or</strong> the provider gives a role
+(<code>default_role_id</code> at <code>default_org_id</code>). The saver must be able to give that role; at every sign-up the server
+rechecks that the last saver is active, holds <code>auth.oidc.manage</code> and can still give it, else
+<code>auth.oidc_default_role_unavailable</code> until someone saves the provider again.</li>
+<li>Provider addresses on private networks are refused (<code>AUTOXIDE_AUTH_OIDC_ALLOW_PRIVATE_NETWORKS=true</code> for tests only).</li>
+<li><code>PATCH</code> / <code>DELETE /api/v1/auth/oidc-providers/{id}</code>; deleting removes every account link to it.</li>
 </ul>
-<p>Change it with <code>PATCH /api/v1/auth/oidc-providers/{id}</code> and remove it with <code>DELETE</code> (every account link to it goes too).</p>
 <h2 id="3-sign-in"><a class="header" href="#3-sign-in">3. Sign in</a></h2>
-<p>The interface lists the buttons from <code>GET /api/v1/auth/oidc/providers</code> (public). This example server has outside sign-in off:</p>
 <!-- example: list-providers -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/auth/oidc/providers"
 # expect: 404
 </code></pre>
-<p>Then, with outside sign-in on:</p>
+<p>(<code>404</code> here because this example server has outside sign-in off; the list is public.)</p>
 <ol>
-<li><code>POST /api/v1/auth/oidc/{slug}/start</code> with <code>{"redirect_uri": "https://app.example.com/sign-in/callback"}</code> answers <code>authorization_url</code>. Open it in the browser. The server keeps the PKCE verifier, <code>state</code> and <code>nonce</code> for 10 minutes; they never leave it.</li>
-<li>The provider sends the browser back to your page with <code>code</code> and <code>state</code> in the query.</li>
-<li><code>POST /api/v1/auth/oidc/{slug}/callback</code> with <code>{"code": "…", "state": "…"}</code> answers exactly like <code>POST /api/v1/auth/login</code>: tokens, or <code>202</code> with an <code>mfa_token</code> when the account has two-step sign-in (continue with <code>POST /api/v1/auth/login/mfa</code>). The <code>state</code> works once.</li>
+<li><code>POST /api/v1/auth/oidc/{slug}/start</code> <code>{"redirect_uri"}</code> → <code>authorization_url</code>; open it. PKCE verifier, <code>state</code>
+and <code>nonce</code> stay on the server (10 minutes).</li>
+<li>The provider returns the browser with <code>code</code> and <code>state</code>.</li>
+<li><code>POST /api/v1/auth/oidc/{slug}/callback</code> <code>{"code", "state"}</code> answers like <code>/api/v1/auth/login</code> (tokens, or <code>202</code>
+<code>mfa_token</code>). <code>state</code> works once.</li>
 </ol>
 <p>Which account signs in:</p>
+<ol>
+<li>the account already linked to this identity;</li>
+<li>else the account with the same email — <strong>only if both the provider and Autoxide verified it</strong>, otherwise
+<code>409 auth.oidc_link_required</code> (sign in normally and link, below) — this blocks takeover of an account
+pre-created with someone else’s email;</li>
+<li>else a new account if <code>allow_signup</code> permits, otherwise <code>403 auth.oidc_signup_closed</code>; an unverified email never
+creates one (<code>403 auth.oidc_email_unverified</code>).</li>
+</ol>
+<p>Other errors: <code>400 auth.oidc_state_invalid</code> (start again), <code>401 auth.oidc_token_invalid</code> (<code>reason</code>),
+<code>403 auth.oidc_email_domain_not_allowed</code>, <code>503 auth.oidc_provider_unavailable</code>.</p>
+<h2 id="4-link-and-unlink"><a class="header" href="#4-link-and-unlink">4. Link and unlink</a></h2>
 <ul>
-<li>the account already linked to this provider identity;</li>
-<li>otherwise the account with the same email — <strong>only when both the provider and Autoxide have verified it</strong>; if either has not, the answer is <code>409 auth.oidc_link_required</code>: sign in the usual way and link the provider (below). This stops someone from taking over an account created in advance with another person’s email;</li>
-<li>otherwise a new account, when allowed (see <code>allow_signup</code>), else <code>403 auth.oidc_signup_closed</code>. An unverified email never creates an account (<code>403 auth.oidc_email_unverified</code>).</li>
+<li><code>GET /api/v1/auth/me/identities</code> lists links.</li>
+<li>Link: <code>POST /api/v1/auth/me/identities/{slug}/start</code> with <code>redirect_uri</code> and <a href="authentication.html#your-account">proof that it is
+you</a>, then <code>…/{slug}/callback</code> with <code>code</code>, <code>state</code>, in the same session.</li>
+<li><code>DELETE /api/v1/auth/me/identities/{id}</code> unlinks, except the last way to sign in (<code>409 auth.identity_last_method</code>).</li>
+<li>Links are part of the account’s data export and are deleted with it. Outside sign-in does not replace the phone
+verification some modules require for posting content (Decree 147/2024/ND-CP).</li>
 </ul>
-<p>Errors: <code>400 auth.oidc_state_invalid</code> (start again), <code>401 auth.oidc_token_invalid</code> with <code>reason</code> (<code>signature</code>, <code>issuer</code>, <code>audience</code>, <code>expired</code>, <code>nonce</code>, <code>unknown_key</code>, <code>algorithm</code>…), <code>403 auth.oidc_email_domain_not_allowed</code>, <code>503 auth.oidc_provider_unavailable</code>.</p>
-<h2 id="4-link-and-unlink-in-the-account"><a class="header" href="#4-link-and-unlink-in-the-account">4. Link and unlink in the account</a></h2>
-<ul>
-<li><code>GET /api/v1/auth/me/identities</code> lists the linked providers.</li>
-<li><code>POST /api/v1/auth/me/identities/{slug}/start</code> with <code>redirect_uri</code> and your <code>current_password</code> (or a <code>reauth_token</code> from <code>POST /api/v1/auth/me/reauth</code>), then <code>POST /api/v1/auth/me/identities/{slug}/callback</code> with <code>code</code> and <code>state</code>, signed in with the same session.</li>
-<li><code>DELETE /api/v1/auth/me/identities/{id}</code> removes a link, but not your last way to sign in (<code>409 auth.identity_last_method</code>): set a password or add a passkey first.</li>
-</ul>
-<p>Linked identities (provider subject and email) are part of the account’s personal data export and are deleted with the account.</p>
-<p>Signing in with Google or GitHub does not replace the phone-number verification some modules require for posting content (Vietnamese Decree 147/2024/ND-CP).</p>
 
                     </main>
 
@@ -245,7 +264,7 @@
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                             </a>
 
-                            <a rel="next prefetch" href="../../docs/guides/pagination.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                            <a rel="next prefetch" href="../../docs/guides/plans.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                             </a>
 
@@ -259,7 +278,7 @@
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                     </a>
 
-                    <a rel="next prefetch" href="../../docs/guides/pagination.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                    <a rel="next prefetch" href="../../docs/guides/plans.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                     </a>
             </nav>
@@ -288,7 +307,7 @@
         <script src="../../book-609e4cb8.js"></script>
 
         <!-- Custom JS scripts -->
-        <script src="../../version-switcher-8d728334.js"></script>
+        <script src="../../version-switcher-aa4af6ac.js"></script>
 
 
 

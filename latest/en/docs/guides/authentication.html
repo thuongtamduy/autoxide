@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Signing in and staying signed in - Autoxide documentation v0.0.1</title>
+        <title>Signing in and staying signed in - Autoxide documentation v0.0.2</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-47965880.js";
+            window.path_to_searchindex_js = "../../searchindex-4e7d6989.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-443f97ea.js"></script>
+        <script src="../../toc-3c5f93d5.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.1</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.2</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -178,10 +178,18 @@
                 <div id="mdbook-content" class="content">
                     <main>
                         <h1 id="signing-in-and-staying-signed-in"><a class="header" href="#signing-in-and-staying-signed-in">Signing in and staying signed in</a></h1>
-<p>Vietnamese: <a href="authentication.vi.html"><code>authentication.vi.md</code></a>. Examples use <code>curl</code> with <code>API</code> set to your server (<code>export API=https://api.example.com</code>), and the TypeScript SDK (<code>sdk/typescript</code>). They run as tests against every build, so they match the server of this version.</p>
+<p>Read when: a person signs in, refreshes, signs out or proves it is them. Browser client code: <a href="web-app.html">web-app</a>.</p>
 <h2 id="sign-in"><a class="header" href="#sign-in">Sign in</a></h2>
-<p>Send the email and password. The answer holds a short-lived <strong>access token</strong> (send it with every request) and a <strong>refresh token</strong> (to get the next pair). An account with two-step sign-in answers <code>202</code> with an <code>mfa_token</code> instead (and <code>methods</code>, <code>expires_in</code>); finish with <code>POST /api/v1/auth/login/mfa</code> and <code>{"mfa_token": …, "code": …}</code>, where <code>code</code> is the 6-digit code of the authenticator app or an unused recovery code. The <code>mfa_token</code> allows a few tries within <code>expires_in</code> seconds and ends when a code is accepted; afterwards it answers <code>401 auth.invalid_mfa_token</code> (sign in again). A wrong code answers <code>401 auth.invalid_mfa_code</code>. A code that was accepted once cannot be used again within its 30-second window, nor an older one — signing in twice in a row, wait for the next code.</p>
-<p>On a server that hosts several tenants, sign in on the tenant’s domain or with the <code>Autoxide-Tenant</code> header. The tokens you get name their tenant, so the requests that follow — with the access token, <code>/refresh</code>, <code>/logout</code>, <code>/login/mfa</code>, and the links in password-reset and verification mails — need neither the header nor the domain. Sending a token together with a header (or domain) of another tenant is refused.</p>
+<ul>
+<li><code>POST /api/v1/auth/login</code> answers a short-lived <strong>access token</strong> (send with every request; lifetime <code>expires_in</code>
+seconds) and a <strong>refresh token</strong>.</li>
+<li>With two-step sign-in it answers <code>202</code> with <code>mfa_token</code> (<code>methods</code>, <code>expires_in</code>): finish with
+<code>POST /api/v1/auth/login/mfa</code> <code>{"mfa_token", "code"}</code> (authenticator code or unused recovery code). Wrong code:
+<code>401 auth.invalid_mfa_code</code>; the <code>mfa_token</code> allows a few tries within <code>expires_in</code>, then <code>401 auth.invalid_mfa_token</code> (sign in again). An accepted code is not accepted again in its 30-second window, nor an
+older one.</li>
+<li>Several tenants on one server: sign in on the tenant’s domain or with <code>Autoxide-Tenant</code>. Tokens name their tenant,
+so later requests (and mail links) need neither; a token sent with another tenant’s header or domain is refused.</li>
+</ul>
 <!-- example: sign-in -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/auth/login" \
   --json '{"email":"admin@example.com","password":"correct horse battery staple"}'
@@ -192,19 +200,49 @@
 <pre><code class="language-bash">curl -sS "$API/api/v1/auth/me" -H "Authorization: Bearer $TOKEN"
 </code></pre>
 <h2 id="sign-in-with-a-link"><a class="header" href="#sign-in-with-a-link">Sign in with a link</a></h2>
-<p>When the server turns it on (<code>AUTOXIDE_AUTH_LOGIN_LINK=true</code>), <code>POST /api/v1/auth/login/link</code> with <code>{"email": …}</code> sends a one-time sign-in link (valid <code>AUTOXIDE_AUTH_LOGIN_LINK_MINUTES</code>, 15 by default). It always answers 202 the same way, whether or not the email has an account. Finish with <code>POST /api/v1/auth/login/link/confirm</code> and the <code>token</code> from the mail; the answer is the same as <code>/login</code> (tokens, or an <code>mfa_token</code> when two-step sign-in is on). Send <code>"bind_device": true</code> to get a <code>device_secret</code> and send it back with the token: the link then works only on this device. Opening a link on an account whose email is not verified yet proves the email is yours: the email becomes verified, and the password, sessions, passkeys, API keys, an unfinished two-step sign-in setup and external sign-ins set before are removed (someone else may have signed up with your email). An account whose second step would be lost is left as it is: with TOTP the link still asks for the code; when a passkey is its only second step for a role requiring two-step sign-in, the link is refused (<code>auth.login_link_passkey_required</code>) and you sign in with the passkey.</p>
+<p>On with <code>AUTOXIDE_AUTH_LOGIN_LINK=true</code>.</p>
+<ul>
+<li><code>POST /api/v1/auth/login/link</code> <code>{"email"}</code> always answers <code>202</code> the same way (account or not). Finish with
+<code>POST /api/v1/auth/login/link/confirm</code> and the mail’s <code>token</code>; the answer is that of <code>/login</code>.</li>
+<li><code>"bind_device": true</code> returns a <code>device_secret</code> to send back with the token: the link then works only on that device.</li>
+<li>A link opened for an account whose email is unverified verifies it <strong>and removes</strong> what was set before (password,
+sessions, passkeys, API keys, unfinished two-step setup, external sign-ins) — someone else may have signed up with
+that email. Exceptions: with TOTP the link still asks for the code; when a passkey is the only second step of a role
+that requires one, the link is refused (<code>auth.login_link_passkey_required</code>).</li>
+</ul>
 <h2 id="staff-and-end-users"><a class="header" href="#staff-and-end-users">Staff and end users</a></h2>
-<p>A tenant has two kinds of accounts. <strong>Staff</strong> (<code>"realm": "staff"</code>, the default) work with roles and permissions. <strong>End users</strong> (<code>"realm": "end_user"</code>) are the people the tenant serves through your product: they sign in, have no permissions, and are separate from staff even with the same email. Send <code>"realm": "end_user"</code> to <code>/registrations</code>, <code>/login</code>, <code>/password-reset</code> and <code>/login/link</code> to act on an end-user account. A tenant lets end users create their own accounts unless it turns off the organization setting <code>auth.end_user_registration</code>; staff with <code>auth.end_users.read</code> / <code>auth.end_users.manage</code> list and manage them under <code>/api/v1/auth/end-users</code>.</p>
+<ul>
+<li><strong>Staff</strong> (<code>"realm": "staff"</code>, default) have roles and permissions. <strong>End users</strong> (<code>"realm": "end_user"</code>) are the
+tenant’s own customers: they sign in, hold no permissions, and are separate accounts even with the same email.</li>
+<li>Send <code>"realm": "end_user"</code> to <code>/registrations</code>, <code>/login</code>, <code>/password-reset</code>, <code>/login/link</code>.</li>
+<li>End users may self-register unless the organization setting <code>auth.end_user_registration</code> is off. Staff manage them
+under <code>/api/v1/auth/end-users</code> (<code>auth.end_users.read</code> / <code>auth.end_users.manage</code>).</li>
+<li>Staff self-registration (<code>AUTOXIDE_AUTH_SELF_REGISTRATION=true</code>) creates accounts with <strong>no role</strong> until an
+administrator gives one. <code>POST /api/v1/auth/registrations</code> always answers <code>202</code> the same way, so it never reveals
+who is registered.</li>
+</ul>
 <h2 id="spam-protection-on-public-forms"><a class="header" href="#spam-protection-on-public-forms">Spam protection on public forms</a></h2>
-<p>With <code>AUTOXIDE_AUTH_ANTISPAM=true</code> (off by default; <code>antispam</code> in <code>GET /api/v1/kernel/client-config</code> says which), creating an account, asking for a password reset or a sign-in link, and accepting an invitation without signing in need a <strong>form token</strong>. When the form is shown, get one from <code>GET /api/v1/antispam/token?scope=…</code> (<code>auth:registration</code>, <code>auth:password-reset</code>, <code>auth:login-link</code>, <code>auth:invitation</code>) and send it as <code>form_token</code> with the form. When the server also sets <code>AUTOXIDE_ANTISPAM_CHALLENGE=altcha</code>, the token comes with a <code>challenge</code>: solve it with the ALTCHA widget and send the solution as <code>challenge</code>. A missing, wrong, expired or other form’s token answers 400 (<code>antispam.token_missing</code>, <code>antispam.token_invalid</code>, <code>antispam.token_expired</code>, <code>antispam.challenge_required</code>, <code>antispam.challenge_failed</code>): get a new token and send again. Each token works once — sending it again answers as the first time without doing anything (accepting an invitation answers <code>auth.form_token_used</code>) — so fetch a new one for every attempt, also after an answer 422 (a weak password). Each form is also limited per network (an IPv4 /24 or IPv6 /64 block, <code>AUTOXIDE_AUTH_ANTISPAM_PER_ADDRESS_PER_HOUR</code>, 30 by default) and, when the server sets it, per email (<code>AUTOXIDE_AUTH_ANTISPAM_PER_EMAIL_PER_HOUR</code>, off by default) each hour: beyond it the answer is 429 <code>auth.form_rate_limited</code> — show the user how long to wait (<code>Retry-After</code>, in seconds) and keep the form as it is.</p>
+<p>On with <code>AUTOXIDE_AUTH_ANTISPAM=true</code> (<code>antispam</code> in <code>GET /api/v1/kernel/client-config</code> tells the interface).</p>
+<ul>
+<li>Registration, password reset, sign-in link and accepting an invitation without signing in need a <code>form_token</code>:
+fetch one when showing the form, <code>GET /api/v1/antispam/token?scope=auth:registration</code> (or <code>auth:password-reset</code>,
+<code>auth:login-link</code>, <code>auth:invitation</code>).</li>
+<li>With <code>AUTOXIDE_ANTISPAM_CHALLENGE=altcha</code> the token comes with a <code>challenge</code>: solve it with the ALTCHA widget and
+send the solution as <code>challenge</code>.</li>
+<li>Missing, wrong, expired or other-form token: <code>400 antispam.*</code>. A token works once (a repeat answers as the first
+time without acting; invitations answer <code>auth.form_token_used</code>): fetch a new one for every attempt, also after a
+<code>422</code>.</li>
+<li>Per-network and optional per-email hourly limits: <code>429 auth.form_rate_limited</code> — show <code>Retry-After</code>, keep the form.</li>
+</ul>
 <h2 id="refresh-before-the-access-token-expires"><a class="header" href="#refresh-before-the-access-token-expires">Refresh before the access token expires</a></h2>
-<p><code>expires_in</code> says how many seconds the access token lives. Shortly before, exchange the refresh token for a new pair. Each refresh token works <strong>once</strong>: keep the new one.</p>
+<p>Exchange the refresh token shortly before <code>expires_in</code> runs out. Each refresh token works <strong>once</strong>: keep the new one.
+Sending a used one again counts as theft: <code>401 auth.refresh_token_reused</code> <strong>and the whole session ends</strong>, newest
+token included.</p>
 <!-- example: refresh -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/auth/refresh" --json '{"refresh_token":"'"$REFRESH"'"}'
 # save: TOKEN=.data.access_token
 # save: NEW_REFRESH=.data.refresh_token
 </code></pre>
-<p>Sending an old refresh token again looks like a stolen token: the server refuses it (<code>auth.refresh_token_reused</code>) <strong>and ends the whole session</strong>, so the newest refresh token stops working too. Sign in again.</p>
 <!-- example: refresh-token-reused -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/auth/refresh" --json '{"refresh_token":"'"$REFRESH"'"}'
 # expect: 401
@@ -214,7 +252,9 @@
 # expect: 401
 </code></pre>
 <h2 id="sign-out"><a class="header" href="#sign-out">Sign out</a></h2>
-<p>Ending a session takes its refresh token. Its access tokens stop working at once (code <code>auth.session_ended</code>), without waiting for them to expire; the same happens when you end a session from the list below, change your password, or an administrator signs you out or disables the account.</p>
+<p><code>POST /api/v1/auth/logout</code> with the refresh token ends the session: its access tokens fail at once
+(<code>auth.session_ended</code>). The same happens when a session is ended from the list below, the password changes, or an
+administrator signs the person out or disables the account.</p>
 <!-- example: sign-in-again -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/auth/login" \
   --json '{"email":"admin@example.com","password":"correct horse battery staple"}'
@@ -229,51 +269,22 @@
 <pre><code class="language-bash">curl -sS "$API/api/v1/auth/me" -H "Authorization: Bearer $TOKEN"
 # expect: 401
 </code></pre>
-<h2 id="your-sessions"><a class="header" href="#your-sessions">Your sessions</a></h2>
-<p><code>GET /api/v1/auth/me/sessions</code> lists the devices signed in to your account: <code>user_agent</code>, <code>sign_in_method</code> (<code>password</code>, <code>password_and_mfa</code>, <code>passkey</code>, <code>email_link</code>, <code>password_change</code>) and, when the server’s reverse proxy tells it (<code>AUTOXIDE_AUTH_COUNTRY_HEADER</code>, e.g. <code>CF-IPCountry</code>), the approximate <code>country</code>. The IP address is never kept. End a session you do not know with <code>DELETE /api/v1/auth/me/sessions/{id}</code>.</p>
+<h2 id="sessions"><a class="header" href="#sessions">Sessions</a></h2>
+<p><code>GET /api/v1/auth/me/sessions</code> lists signed-in devices (<code>user_agent</code>, <code>sign_in_method</code>, and <code>country</code> when the proxy
+sends <code>AUTOXIDE_AUTH_COUNTRY_HEADER</code>; the IP address is never kept). <code>DELETE /api/v1/auth/me/sessions/{id}</code> ends one.</p>
 <h2 id="your-account"><a class="header" href="#your-account">Your account</a></h2>
-<p><code>PATCH /api/v1/auth/me</code> changes your display name (<code>name</code>), preferred language (<code>locale</code>: <code>en</code> or <code>vi</code>) and time zone (<code>time_zone</code>, IANA, e.g. <code>Asia/Ho_Chi_Minh</code>); <code>null</code> clears the language or time zone. Mails sent later (password reset, email change notice) use your preferred language.</p>
-<p>Sensitive changes — creating an API key, changing your email, turning on two-step sign-in, adding a passkey, deleting your account — need proof that it is you. Send your <code>current_password</code>, or first get a short-lived confirmation token with <code>POST /api/v1/auth/me/reauth</code> (<code>{"method": "password" | "totp" | "passkey" | "email_link", …}</code>) and send it as <code>reauth_token</code>. Each token works once, for <code>AUTOXIDE_AUTH_REAUTH_MINUTES</code> (10 by default). Accounts without a password use <code>passkey</code>, <code>totp</code> or <code>email_link</code>.</p>
-<p>A role can require two-step sign-in (<code>requires_mfa</code>, also on the built-in <code>admin</code> role). Until the account turns on an authenticator app or adds a passkey, that role’s permissions are left out and <code>GET /api/v1/auth/me</code> answers <code>mfa_required: true</code>; a request that needs one of them is refused with <code>403</code> and code <code>mfa_enrollment_required</code> (not <code>permission_denied</code>), naming the permission.</p>
-<h2 id="with-the-sdk"><a class="header" href="#with-the-sdk">With the SDK</a></h2>
-<p>Give the client a function for the token, so each request reads the current one:</p>
-<pre><code class="language-ts">import { createClient } from "@autoxide/sdk";
-
-let tokens = { access: "", refresh: "" };
-const api = createClient({ baseUrl: "https://api.example.com", token: () =&gt; tokens.access });
-
-const signedIn = await api.post("/api/v1/auth/login", {
-  body: { email: "admin@example.com", password: "correct horse battery staple" },
-});
-if ("access_token" in signedIn) {
-  tokens = { access: signedIn.access_token, refresh: signedIn.refresh_token };
-}
-
-const me = await api.get("/api/v1/auth/me");
-console.log(me.email, me.permissions);
-
-const next = await api.post("/api/v1/auth/refresh", { body: { refresh_token: tokens.refresh } });
-tokens = { access: next.access_token, refresh: next.refresh_token };
-</code></pre>
-<p>Or let the client refresh by itself: with a <code>refresh</code> function, a request that gets <code>401 auth.token_expired</code>
-waits for one refresh — shared by every request that failed at the same time, since a refresh token works
-once — and is sent again. <a href="web-app.html">Building a web app</a> has the whole setup, with storage and several tabs.</p>
-<pre><code class="language-ts">import { createClient } from "@autoxide/sdk";
-
-let tokens = { access: "", refresh: "" };
-const signIn = createClient({ baseUrl: "https://api.example.com" });
-const api = createClient({
-  baseUrl: "https://api.example.com",
-  token: () =&gt; tokens.access,
-  refresh: async () =&gt; {
-    const next = await signIn.post("/api/v1/auth/refresh", { body: { refresh_token: tokens.refresh } });
-    tokens = { access: next.access_token, refresh: next.refresh_token };
-  },
-});
-
-const me = await api.get("/api/v1/auth/me");
-console.log(me.all_permissions || me.permissions.includes("auth.users.manage"));
-</code></pre>
+<ul>
+<li><code>PATCH /api/v1/auth/me</code>: <code>name</code>, <code>locale</code> (<code>en</code>, <code>vi</code>; later mails use it), <code>time_zone</code> (IANA); <code>null</code> clears.</li>
+<li><strong>Proof that it is you</strong> — needed to create an API key, change the email, turn on two-step sign-in, add a passkey,
+delete the account: send <code>current_password</code>, or get a one-use <code>reauth_token</code> from <code>POST /api/v1/auth/me/reauth</code>
+(<code>method</code>: <code>password</code>, <code>totp</code>, <code>passkey</code>, <code>email_link</code>; valid <code>AUTOXIDE_AUTH_REAUTH_MINUTES</code>). Accounts without a
+password use the other methods.</li>
+<li>A role may require two-step sign-in (<code>requires_mfa</code>, set on the built-in <code>admin</code>). Until the account enrols an
+authenticator or passkey, that role’s permissions are left out, <code>GET /api/v1/auth/me</code> shows <code>mfa_required: true</code>,
+and requests needing them answer <code>403 mfa_enrollment_required</code>.</li>
+<li><code>GET /api/v1/auth/me</code> lists <code>permissions</code>; when <code>all_permissions</code> is <code>true</code> the list is empty and everything is
+allowed. A permission may hold only at some units: the server’s <code>403 org_out_of_scope</code> decides there.</li>
+</ul>
 
                     </main>
 
@@ -326,7 +337,7 @@ console.log(me.all_permissions || me.permissions.includes("auth.users.manage"));
         <script src="../../book-609e4cb8.js"></script>
 
         <!-- Custom JS scripts -->
-        <script src="../../version-switcher-8d728334.js"></script>
+        <script src="../../version-switcher-aa4af6ac.js"></script>
 
 
 

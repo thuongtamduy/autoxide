@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Guides - Autoxide documentation v0.0.1</title>
+        <title>Guides - Autoxide documentation v0.0.2</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-47965880.js";
+            window.path_to_searchindex_js = "../../searchindex-4e7d6989.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-443f97ea.js"></script>
+        <script src="../../toc-3c5f93d5.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.1</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.2</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -178,53 +178,69 @@
                 <div id="mdbook-content" class="content">
                     <main>
                         <h1 id="guides"><a class="header" href="#guides">Guides</a></h1>
-<p>Task-by-task guides to the Autoxide API. Each has <code>curl</code> examples, which run as tests against every build,
-and TypeScript examples with the SDK in <a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.1/sdk/typescript"><code>sdk/typescript</code></a>.</p>
-<p>Vietnamese: <a href="README.vi.html"><code>README.vi.md</code></a>.</p>
-<p>The <code>curl</code> examples send JSON with <code>--json '…'</code>, which needs curl 7.82 or newer (<code>curl --version</code>). With an
-older curl, replace <code>--json '…'</code> with <code>-H 'Content-Type: application/json' -H 'Accept: application/json' -d '…'</code>.</p>
-<p>The examples make a fresh <code>Idempotency-Key</code> with <code>$(uuidgen)</code>. If your system has no <code>uuidgen</code> (minimal Linux
-images often lack it), the header goes out empty and the API answers <code>idempotency_key_required</code>: use
-<code>$(cat /proc/sys/kernel/random/uuid)</code> instead, or install <code>uuid-runtime</code> (Debian, Ubuntu) / <code>util-linux</code>.</p>
-<ul>
-<li><a href="web-app.html">Building a web app</a>: CORS, the TypeScript client, tokens and refreshing, permissions, <code>ETag</code>, errors, files, live updates, which endpoint for which task, a whole <code>api.ts</code></li>
-<li><a href="authentication.html">Signing in and staying signed in</a>: access and refresh tokens, signing out</li>
-<li><a href="oidc.html">Signing in with Google, Microsoft, GitHub or OpenID Connect</a>: providers per tenant, linking accounts safely</li>
-<li><a href="scim.html">Syncing staff from your identity provider (SCIM 2.0)</a>: Entra ID, Okta and Google Workspace create, change and disable staff accounts</li>
-<li><a href="api-keys.html">API keys for programs and AI agents</a>: least permissions, rate limit, revoking</li>
-<li><a href="retries.html">Retrying safely</a>: <code>Idempotency-Key</code></li>
-<li><a href="pagination.html">Reading long lists</a>: <code>limit</code>, <code>cursor</code>, <code>order</code></li>
-<li><a href="errors.html">Reading errors</a>: <code>code</code>, <code>errors</code>, <code>Retry-After</code></li>
-<li><a href="mcp.html">Connecting an AI agent over MCP</a>: a key for the agent, client setup, the tools</li>
-<li><a href="untrusted-content.html">Untrusted content: agents that data cannot steer</a>: <code>_meta</code> <code>autoxide/untrusted</code>, <code>x-autoxide-untrusted</code>, least permissions, approvals</li>
-<li><a href="mcp-oauth.html">Connecting MCP clients with OAuth sign-in</a>: Claude, ChatGPT and other clients without a key, the consent page, revoking</li>
-<li><a href="graphql.html">Querying the API with GraphQL</a>: one request for several reads, connections, errors with the REST <code>code</code>, limits</li>
-<li><a href="realtime-events.html">Receiving events in real time</a>: Server-Sent Events, <code>Last-Event-ID</code>, limits</li>
-<li><a href="webhooks.html">Sending events to other systems with webhooks</a>: signatures, test events, delivery history, retries and pausing, sending again, replacing the secret without downtime</li>
-<li><a href="files.html">Uploading files</a>: one way for disk, S3 and R2 — start, send the bytes to the given address, complete; large files in parts, resuming, real-type checks</li>
-<li><a href="mail.html">Mail: test mails, bounces and the suppression list</a>: checking delivery, why someone gets no mail, provider bounces and complaints</li>
-<li><a href="sandbox.html">Trying changes in a sandbox</a>: a test copy of your tenant, simulated partners, a fake mailbox</li>
-<li><a href="plans.html">Plans and limits for tenants</a>: plans as data, putting a tenant on a plan, its own levels, what a tenant sees when a limit is used up</li>
-<li><a href="feature-flags.html">Feature flags: rolling out a new feature step by step</a>: a tenant’s override, a percentage of users, the default; reading your own flags</li>
-<li><a href="bulk-import.html">Bulk import: CSV and Excel files</a>: importers, dry runs, progress and row errors, cancelling; offering an importer in a module</li>
-<li><a href="mobile.html">Building a mobile or desktop app</a>: SDKs, tokens and PKCE, push, offline sync, real-time events</li>
-<li><a href="provider-adapters.html">Writing a provider adapter</a>: SMS, push or mail adapters of your own: per-tenant accounts, secrets, webhooks, testing without the network (for developers)</li>
-</ul>
-<p>For developers who extend the core:</p>
-<ul>
-<li><a href="first-module.html">Your first module</a>: <code>cargo xtask new-module --minimal</code>, one endpoint in under 50 lines, then one part at a time</li>
-<li><a href="module-recipes.html">Module recipes</a>: add a field, a list, a permission, a background job, an MCP tool — each pointing to real code</li>
-<li><a href="writing-a-module.html">Writing a module in your own repository</a>: your module and your server next to the official modules, tests on both databases, no fork</li>
-<li><a href="upgrading-modules.html">Moving your module to a newer Autoxide</a>: reading <code>### Breaking (Rust)</code>, changing the tag, the usual compiler errors and fixes</li>
-<li><a href="trash.html">The trash: soft delete in a module</a>: delete into a trash, restore, delete for good, the daily purge, unique values of live rows</li>
-<li><a href="rust-errors.html">Common Rust compiler errors when writing a module</a>: nine errors from the first week, what they mean here, how to fix them (for developers)</li>
-</ul>
+<p>One line per guide: read it when. New here: <a href="../GETTING-STARTED.html">Getting started</a>.</p>
+<p><code>curl</code> examples run as tests against every build; <code>$API</code> is the server’s base address (for example
+<code>http://127.0.0.1:8080</code>). <code>--json</code> needs curl 7.82+ (older: <code>-H 'Content-Type: application/json' -H 'Accept: application/json' -d '…'</code>). Without <code>uuidgen</code>, use <code>$(cat /proc/sys/kernel/random/uuid)</code>;
+an empty <code>Idempotency-Key</code> answers <code>idempotency_key_required</code>. TypeScript examples use <a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.2/sdk/typescript"><code>sdk/typescript</code></a>.</p>
+<h2 id="calling-the-api"><a class="header" href="#calling-the-api">Calling the API</a></h2>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Guide</th><th>Read when</th></tr>
+</thead>
+<tbody>
+<tr><td><a href="web-app.html">web-app.md</a></td><td>you build a browser app: CORS, the TypeScript client, tokens, <code>ETag</code>, errors, files, live updates</td></tr>
+<tr><td><a href="mobile.html">mobile.md</a></td><td>you build a mobile or desktop app: SDKs, PKCE, push, offline sync</td></tr>
+<tr><td><a href="authentication.html">authentication.md</a></td><td>you sign users in and keep them signed in (access and refresh tokens)</td></tr>
+<tr><td><a href="oidc.html">oidc.md</a></td><td>users sign in with Google, Microsoft, GitHub or another OpenID Connect provider</td></tr>
+<tr><td><a href="scim.html">scim.md</a></td><td>an identity provider (Entra ID, Okta, Google Workspace) manages staff accounts</td></tr>
+<tr><td><a href="api-keys.html">api-keys.md</a></td><td>a program or AI agent needs a key</td></tr>
+<tr><td><a href="errors.html">errors.md</a></td><td>you handle an error (<code>code</code>, <code>errors</code>, <code>Retry-After</code>)</td></tr>
+<tr><td><a href="realtime-events.html">realtime-events.md</a></td><td>a screen should update live (Server-Sent Events)</td></tr>
+<tr><td><a href="webhooks.html">webhooks.md</a></td><td>another system should receive events</td></tr>
+<tr><td><a href="files.html">files.md</a></td><td>you upload or download files</td></tr>
+<tr><td><a href="mail.html">mail.md</a></td><td>mail does not arrive: test mails, bounces, suppression list</td></tr>
+<tr><td><a href="bulk-import.html">bulk-import.md</a></td><td>you import CSV or Excel files</td></tr>
+<tr><td><a href="trash.html">trash.md</a></td><td>you restore deleted records, or add a trash to a module</td></tr>
+<tr><td><a href="sandbox.html">sandbox.md</a></td><td>you try changes on a test copy of a tenant</td></tr>
+<tr><td><a href="plans.html">plans.md</a></td><td>you put tenants on plans and limits</td></tr>
+<tr><td><a href="feature-flags.html">feature-flags.md</a></td><td>you roll out a feature to some tenants or users first</td></tr>
+</tbody>
+</table>
+</div>
+<h2 id="ai-agents"><a class="header" href="#ai-agents">AI agents</a></h2>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Guide</th><th>Read when</th></tr>
+</thead>
+<tbody>
+<tr><td><a href="mcp.html">mcp.md</a></td><td>you connect an agent over MCP (API key or OAuth sign-in)</td></tr>
+<tr><td><a href="untrusted-content.html">untrusted-content.md</a></td><td>an agent reads data written by others</td></tr>
+</tbody>
+</table>
+</div>
+<h2 id="writing-modules"><a class="header" href="#writing-modules">Writing modules</a></h2>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Guide</th><th>Read when</th></tr>
+</thead>
+<tbody>
+<tr><td><a href="../MODULE_GUIDE.html">Writing a module</a></td><td>you write a module: every part of the contract, in this repository or your own</td></tr>
+<tr><td><a href="module-recipes.html">module-recipes.md</a></td><td>you add one part: a field, a list, a permission, a job, an MCP tool</td></tr>
+<tr><td><a href="provider-adapters.html">provider-adapters.md</a></td><td>you connect an outside service (SMS, push, mail, a partner API)</td></tr>
+<tr><td><a href="upgrading-modules.html">upgrading-modules.md</a></td><td>you move your module to a newer Autoxide</td></tr>
+<tr><td><a href="../MODULE_ECOSYSTEM.html">Module ecosystem</a></td><td>you publish a module for others</td></tr>
+</tbody>
+</table>
+</div>
 
                     </main>
 
                     <nav class="nav-wrapper" aria-label="Page navigation">
                         <!-- Mobile navigation buttons -->
-                            <a rel="prev" href="../../docs/VERIFYING.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                            <a rel="prev" href="../../docs/error-codes.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                             </a>
 
@@ -238,7 +254,7 @@ images often lack it), the header goes out empty and the API answers <code>idemp
             </div>
 
             <nav class="nav-wide-wrapper" aria-label="Page navigation">
-                    <a rel="prev" href="../../docs/VERIFYING.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                    <a rel="prev" href="../../docs/error-codes.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                     </a>
 
@@ -271,7 +287,7 @@ images often lack it), the header goes out empty and the API answers <code>idemp
         <script src="../../book-609e4cb8.js"></script>
 
         <!-- Custom JS scripts -->
-        <script src="../../version-switcher-8d728334.js"></script>
+        <script src="../../version-switcher-aa4af6ac.js"></script>
 
 
 

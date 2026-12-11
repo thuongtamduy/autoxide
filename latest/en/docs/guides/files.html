@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Uploading files - Autoxide documentation v0.0.1</title>
+        <title>Uploading files - Autoxide documentation v0.0.2</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-47965880.js";
+            window.path_to_searchindex_js = "../../searchindex-4e7d6989.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-443f97ea.js"></script>
+        <script src="../../toc-3c5f93d5.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.1</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.2</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -178,22 +178,23 @@
                 <div id="mdbook-content" class="content">
                     <main>
                         <h1 id="uploading-files"><a class="header" href="#uploading-files">Uploading files</a></h1>
-<p>Vietnamese: <a href="files.vi.html"><code>files.vi.md</code></a>. Examples use <code>curl</code> with <code>API</code> set to your server (<code>export API=https://api.example.com</code>), and the TypeScript SDK (<code>sdk/typescript</code>). They run as tests against every build, so they match the server of this version.</p>
-<p>There is <strong>one way</strong> to upload a file, whatever the server stores files on — its own disk, Amazon S3, Cloudflare R2 or another S3-compatible service. Your client never sends file bytes in the body of an ordinary API call:</p>
+<p>Read when: your client uploads, downloads or shares files. One flow for disk, S3, R2 and any S3-compatible store — switching storage changes nothing in the client. File bytes never go in the body of an ordinary API call.</p>
 <ol>
-<li><strong>Start</strong> an upload: <code>POST /api/v1/files/uploads</code> with the file’s name, type and size. The answer says where to send the bytes (a URL, a method and headers).</li>
-<li><strong>Send</strong> the bytes there with exactly that method and headers. On S3 or R2 it is a signed URL of the bucket; on disk it is an address of this API with a signed <code>token</code> in it. Neither needs your sign-in.</li>
-<li><strong>Complete</strong> the upload: <code>POST /api/v1/files/uploads/{id}/complete</code>. The server reads the bytes back, checks them and creates the file.</li>
+<li><strong>Start</strong>: <code>POST /api/v1/files/uploads</code> with name, type, exact size (and <code>sha256</code> if known). The answer says where to send the bytes.</li>
+<li><strong>Send</strong> the bytes to <code>target</code> (S3/R2: a signed bucket URL; disk: this API with a signed <code>token</code>).</li>
+<li><strong>Complete</strong>: <code>POST /api/v1/files/uploads/{id}/complete</code>; the server reads the bytes back, checks them, creates the file.</li>
 </ol>
-<p>Write this once: switching the server from disk to S3 or R2 changes nothing in your client.</p>
 <!-- example: sign-in -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/auth/login" \
   --json '{"email":"admin@example.com","password":"correct horse battery staple"}'
 # save: TOKEN=.data.access_token
 </code></pre>
-<h2 id="1-start-the-upload"><a class="header" href="#1-start-the-upload">1. Start the upload</a></h2>
-<p>Give the file’s name, media type and exact size in bytes; give its SHA-256 too if you have it (64 hex digits, e.g. <code>sha256sum file</code>) — it is checked at the end, and S3 refuses other bytes outright. Every problem is reported at once (<code>422</code>). From now on the upload holds its size in the tenant’s storage quota (<code>403 limit_exceeded</code> if it does not fit), until it completes, is cancelled, fails or expires.</p>
-<p>This example uploads <code>hello world</code> (11 bytes).</p>
+<h2 id="1-start"><a class="header" href="#1-start">1. Start</a></h2>
+<ul>
+<li><code>sha256</code> (64 hex) is checked at the end; S3 refuses other bytes outright. All field errors at once (<code>422</code>).</li>
+<li>The upload holds its size in the tenant’s storage quota (<code>403 limit_exceeded</code> if it does not fit) until it completes, is cancelled, fails or expires.</li>
+<li>The answer: <code>id</code> (also the future file’s id), <code>part_size</code>, <code>part_count</code>, <code>expires_at</code>, and <code>target</code> (<code>method</code>, <code>url</code>, <code>headers</code>, <code>expires_at</code>) when the file fits in one part.</li>
+</ul>
 <!-- example: start-upload -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/files/uploads" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
   --json '{"name":"hello.txt","content_type":"text/plain","size":11,"sha256":"b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9"}'
@@ -201,41 +202,29 @@
 # save: ID=.data.id
 # save: URL=.data.target.url
 </code></pre>
-<p>The answer has the upload’s <code>id</code> (also the id of the file it becomes), <code>part_count</code>, <code>part_size</code>, <code>expires_at</code> and, for a file that goes in one part, <code>target</code>:</p>
-<pre><code class="language-json">{"data": {"id": "0193f2a0-…", "status": "pending", "size": 11, "part_size": 11, "part_count": 1,
-  "target": {"method": "PUT", "url": "/api/v1/files/uploads/0193f2a0-…/parts/1?token=1765363200-9f2c…",
-    "headers": {"content-length": "11"}, "expires_at": "2026-12-10T11:00:00Z"},
-  "expires_at": "2026-12-11T10:00:00Z", "…": "…"}}
-</code></pre>
-<p>On S3 the same <code>target</code> points at the bucket instead, for example
-<code>"url": "https://my-bucket.s3.amazonaws.com/files-parts/0193f2a0-…/…?X-Amz-Signature=…"</code> with the headers
-<code>content-type</code> and <code>x-amz-checksum-sha256</code>.</p>
 <h2 id="2-send-the-bytes"><a class="header" href="#2-send-the-bytes">2. Send the bytes</a></h2>
-<p>Send the bytes as the body of <code>target.method</code> to <code>target.url</code>, with exactly <code>target.headers</code>, before <code>target.expires_at</code> (an hour by default, <code>AUTOXIDE_FILES_UPLOAD_LINK_SECONDS</code>). Do not add your <code>Authorization</code> header: the URL carries its own permission. A <code>url</code> that starts with <code>/</code> is an address of this API (the server has no public address set, <code>AUTOXIDE_HTTP_PUBLIC_URL</code>): put your API address in front of it.</p>
+<ul>
+<li>Use exactly <code>target.method</code> and <code>target.headers</code>, before <code>target.expires_at</code> (<code>AUTOXIDE_FILES_UPLOAD_LINK_SECONDS</code>). <strong>No</strong> <code>Authorization</code>: the URL carries its own permission.</li>
+<li>A <code>url</code> starting with <code>/</code> is this API (no <code>AUTOXIDE_HTTP_PUBLIC_URL</code> set): prefix your API address.</li>
+<li>Resending replaces what was sent: retries are safe. Disk stops at the declared size (<code>422 files.part_mismatch</code> for a wrong size); a wrong or expired address → <code>403 files.upload_link_invalid</code> / <code>files.upload_link_expired</code>, like S3.</li>
+</ul>
 <!-- example: send-bytes -->
 <pre><code class="language-bash">curl -sS -X PUT "$API$URL" -H 'Content-Type: application/octet-stream' --data-binary @hello.txt
 # expect: 200
 </code></pre>
-<p>Sending again replaces what was sent, so a retry is always safe. On disk the server stops reading at the declared size and answers <code>422 files.part_mismatch</code> for bytes of the wrong size; a wrong or expired address answers <code>403</code> (<code>files.upload_link_invalid</code>, <code>files.upload_link_expired</code>), like S3.</p>
-<h2 id="3-complete-the-upload"><a class="header" href="#3-complete-the-upload">3. Complete the upload</a></h2>
+<h2 id="3-complete"><a class="header" href="#3-complete">3. Complete</a></h2>
 <!-- example: complete-upload -->
 <pre><code class="language-bash">curl -sS -X POST "$API/api/v1/files/uploads/$ID/complete" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)"
 # expect: 200
 # save: FILE=.data.file.id
 </code></pre>
-<p>The server reads the bytes back and checks them:</p>
+<p>Checks:</p>
 <ul>
-<li>the size and the SHA-256 (if you gave one) must match, or the upload fails with <code>422 files.upload_mismatch</code>;</li>
-<li>the <strong>real type</strong> is read from the first bytes (magic bytes). It must be allowed here (<code>AUTOXIDE_FILES_ALLOWED_TYPES</code>), or the upload fails with <code>415 files.type_not_allowed</code> naming the real type. It must be in the same group as the declared type (<code>image/…</code>, <code>video/…</code>, <code>application/…</code>): a file declared <code>image/png</code> that is a program or a web page fails with <code>422 files.type_mismatch</code>. Within the group the file keeps the real type (declared <code>image/jpg</code>, really PNG: the file is <code>image/png</code>). A declared text type (<code>text/*</code>, JSON, XML, SVG…) must be UTF-8 without binary bytes. A type without a recognizable signature keeps the declared type.</li>
+<li>Size and <code>sha256</code> must match → else <code>422 files.upload_mismatch</code>.</li>
+<li>The <strong>real type</strong> is read from the magic bytes. It must be allowed (<code>AUTOXIDE_FILES_ALLOWED_TYPES</code>) → else <code>415 files.type_not_allowed</code>; and in the declared type’s group (<code>image/…</code>, <code>video/…</code>, <code>application/…</code>) → else <code>422 files.type_mismatch</code>. Within the group the real type wins (declared <code>image/jpg</code>, really PNG → <code>image/png</code>). Declared text types (<code>text/*</code>, JSON, XML, SVG…) must be UTF-8 without binary bytes. No recognizable signature → the declared type stays.</li>
 </ul>
-<p>Then the file is created like any other (event, virus scan, quota) and the answer is <code>200</code> with <code>status</code> <code>completed</code> and the <code>file</code>. Calling it again answers the same way. A failed upload’s bytes are removed and its quota given back; start a new upload. <code>409 files.upload_incomplete</code> means the bytes have not arrived yet: send them, then complete again.</p>
-<p>The file is downloadable as usual (unless the virus scanner still has to clear it):</p>
-<!-- example: download -->
-<pre><code class="language-bash">curl -sS "$API/api/v1/files/$FILE/content" -H "Authorization: Bearer $TOKEN"
-# expect: 200
-</code></pre>
-<h3 id="declaring-the-wrong-type"><a class="header" href="#declaring-the-wrong-type">Declaring the wrong type</a></h3>
-<p>Here the same bytes are declared as a PNG image. Sending works; completing finds text, not PNG, and the upload fails:</p>
+<p>Then the file is created (event, virus scan, quota); the answer is <code>200</code>, <code>status: completed</code>, with <code>file</code>. Repeating answers the same. A failed upload’s bytes are removed and quota returned: start a new one. <code>409 files.upload_incomplete</code>: bytes not there yet.</p>
+<p>Declaring the bytes above as PNG: sending works, completing fails:</p>
 <!-- example: start-wrong-type -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/files/uploads" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
   --json '{"name":"photo.png","content_type":"image/png","size":11}'
@@ -252,22 +241,17 @@
 # expect: 422
 </code></pre>
 <h2 id="large-files-parts"><a class="header" href="#large-files-parts">Large files: parts</a></h2>
-<p>A file larger than <code>part_size</code> (8 MiB by default, <code>AUTOXIDE_FILES_UPLOAD_PART_BYTES</code>) has <code>part_count</code> parts and no <code>target</code>. Every part but the last is exactly <code>part_size</code> bytes. Get each part’s address from <code>GET /api/v1/files/uploads/{id}/parts</code> (paged like every list, <code>limit</code> up to 200):</p>
-<pre><code class="language-json">{"data": [{"number": 1, "size": 8388608, "received": false,
-  "target": {"method": "PUT", "url": "…", "headers": {"content-length": "8388608"}, "expires_at": "…"}}, "…"],
-  "pagination": {"limit": 50, "next_cursor": null}}
-</code></pre>
 <ul>
-<li>Send the parts in any order, several at once if you like; sending a part again replaces it.</li>
-<li><strong>After a cut</strong>, ask the same list again: <code>received</code> says which parts arrived; send the rest. Every call gives fresh addresses, so it is also how you renew addresses that expired.</li>
-<li>Then complete. Putting a large file together takes a while, so the answer is <code>202</code> with <code>status</code> <code>completing</code>; poll <code>GET /api/v1/files/uploads/{id}</code> until <code>status</code> is <code>completed</code> (the <code>file</code>) or <code>failed</code> (the <code>error</code>). A missing part answers <code>409 files.upload_incomplete</code> naming the first one; a part of the wrong size <code>422 files.part_mismatch</code> (send it again, then complete again).</li>
+<li>Larger than <code>part_size</code> (<code>AUTOXIDE_FILES_UPLOAD_PART_BYTES</code>): <code>part_count</code> parts, no <code>target</code>. Every part but the last is exactly <code>part_size</code>.</li>
+<li><code>GET /api/v1/files/uploads/{id}/parts</code> (paged, <code>limit</code> ≤ 200) gives each part’s <code>target</code> and <code>received</code>. Send in any order, in parallel; resending replaces. <strong>After a cut</strong> or when addresses expired, list again: fresh addresses, and <code>received</code> says what arrived.</li>
+<li>Complete answers <code>202</code>, <code>status: completing</code>: poll <code>GET /api/v1/files/uploads/{id}</code> until <code>completed</code> (<code>file</code>) or <code>failed</code> (<code>error</code>). Missing part → <code>409 files.upload_incomplete</code> naming the first; wrong size → <code>422 files.part_mismatch</code> (resend, complete again).</li>
+<li>Complete within <code>AUTOXIDE_FILES_UPLOAD_HOURS</code> of the start, or an hourly job removes it. <code>DELETE /api/v1/files/uploads/{id}</code> cancels. Largest file: <code>AUTOXIDE_FILES_MAX_BYTES</code> (up to 64 GiB).</li>
 </ul>
-<p>An upload must be completed within <code>AUTOXIDE_FILES_UPLOAD_HOURS</code> (24 by default) of its start; after that it is removed with what was sent, by an hourly job. <code>DELETE /api/v1/files/uploads/{id}</code> cancels it earlier. The largest file is <code>AUTOXIDE_FILES_MAX_BYTES</code> (5 GiB by default, up to 64 GiB).</p>
-<h2 id="downloading"><a class="header" href="#downloading">Downloading</a></h2>
-<p><code>GET /api/v1/files/{id}/content</code> sends the file (your own with <code>files.upload</code>, anyone’s with <code>files.manage</code>), with its type, its size and its name as <code>attachment</code>. Only files the virus scanner cleared (or that were never scanned) can be downloaded.</p>
+<h2 id="download"><a class="header" href="#download">Download</a></h2>
+<p><code>GET /api/v1/files/{id}/content</code> (own files with <code>files.upload</code>, anyone’s with <code>files.manage</code>), as <code>attachment</code>. Only files the virus scanner cleared (or never scanned).</p>
 <ul>
-<li><strong>Part of a file</strong>: send <code>Range: bytes=start-end</code> (one range; <code>bytes=100-</code> and <code>bytes=-100</code> work too). The answer is <code>206</code> with <code>Content-Range</code>; a range outside the file answers <code>416 files.range_not_satisfiable</code> with <code>Content-Range: bytes */&lt;size&gt;</code>. Add <code>If-Range: &lt;etag&gt;</code> to get the whole file instead when it changed. Several ranges in one request get the whole file.</li>
-<li><strong>Without this API in between</strong>: <code>GET /api/v1/files/{id}/download-url</code> gives an address that works for a few minutes (<code>AUTOXIDE_FILES_DOWNLOAD_LINK_SECONDS</code>, 5 by default) without sign-in — for a browser download, an <code>&lt;img&gt;</code> or a video player. On S3 or R2 it is a signed URL of the bucket and the bytes never pass through the server; on disk it is <code>GET /api/v1/files/{id}/download?token=…</code> of this API. Both take <code>Range</code>. Like a presigned S3 URL it cannot be revoked, only expire; on disk it also stops working as soon as the file is moved to the trash or quarantined.</li>
+<li><code>Range: bytes=start-end</code> (one range; <code>bytes=100-</code>, <code>bytes=-100</code>) → <code>206</code> + <code>Content-Range</code>; outside → <code>416 files.range_not_satisfiable</code> with <code>Content-Range: bytes */&lt;size&gt;</code>. <code>If-Range: &lt;etag&gt;</code> gets the whole file if it changed. Several ranges → whole file.</li>
+<li><code>GET /api/v1/files/{id}/download-url</code>: an address valid a few minutes (<code>AUTOXIDE_FILES_DOWNLOAD_LINK_SECONDS</code>) without sign-in, for a browser, <code>&lt;img&gt;</code> or player. S3/R2: a signed bucket URL; disk: <code>GET /api/v1/files/{id}/download?token=…</code>. Both take <code>Range</code>. Cannot be revoked, only expire; on disk it also dies when the file is trashed or quarantined.</li>
 </ul>
 <!-- example: download-range -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/files/$FILE/content" -H "Authorization: Bearer $TOKEN" -H 'Range: bytes=0-4'
@@ -282,46 +266,45 @@
 <pre><code class="language-bash">curl -sS "$API$DOWNLOAD"
 # expect: 200
 </code></pre>
-<h2 id="sharing-with-a-public-link"><a class="header" href="#sharing-with-a-public-link">Sharing with a public link</a></h2>
-<p>Someone with <code>files.share</code> who may see a file can share it with a link that needs no sign-in. The link must end (<code>expires_at</code>, at most <code>AUTOXIDE_FILES_SHARE_LINK_MAX_DAYS</code> days away, 30 by default) and may allow only so many downloads (<code>max_downloads</code>; then every request counts as a whole download and <code>Range</code> is ignored):</p>
+<h2 id="public-share-links"><a class="header" href="#public-share-links">Public share links</a></h2>
+<p>Needs <code>files.share</code> and access to the file. <code>expires_at</code> is required (at most <code>AUTOXIDE_FILES_SHARE_LINK_MAX_DAYS</code> away); <code>max_downloads</code> optional (then each request counts as a whole download and <code>Range</code> is ignored).</p>
 <pre><code class="language-bash">curl -sS "$API/api/v1/files/$FILE/share-links" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
   --json '{"expires_at":"2026-12-31T00:00:00Z","max_downloads":5}'
 </code></pre>
-<p>The answer (<code>201</code>) holds the link in <code>url</code> — <code>/api/v1/files/shared/&lt;token&gt;</code> — <strong>once</strong>: the server keeps only a hash of the token. Anyone with it downloads the file with a plain <code>GET</code>. <code>GET /api/v1/files/{id}/share-links</code> lists a file’s links with their <code>status</code> (<code>active</code>, <code>expired</code>, <code>used_up</code>, <code>revoked</code>) and <code>downloads</code>; <code>DELETE /api/v1/files/{id}/share-links/{link_id}</code> revokes one at once. Moving the file to the trash, or a virus found in it, revokes all its links (restoring the file does not bring them back). Creating, revoking and every download are recorded in the audit log. A dead link answers <code>410</code> (<code>files.share_link_revoked</code>, <code>files.share_link_expired</code>, <code>files.share_link_used_up</code>); an unknown one <code>404 files.share_link_not_found</code>.</p>
+<ul>
+<li>The <code>url</code> (<code>/api/v1/files/shared/&lt;token&gt;</code>) is shown <strong>once</strong> (only a hash is kept); anyone with it downloads by plain <code>GET</code>.</li>
+<li><code>GET /api/v1/files/{id}/share-links</code> lists links with <code>status</code> and <code>downloads</code>; <code>DELETE …/share-links/{link_id}</code> revokes at once. Trashing the file or a virus found revokes all its links (restore does not bring them back). Create, revoke and each download are audited.</li>
+<li>Dead link → <code>410</code> (<code>files.share_link_revoked</code> / <code>_expired</code> / <code>_used_up</code>); unknown → <code>404 files.share_link_not_found</code>.</li>
+</ul>
 <h2 id="thumbnails"><a class="header" href="#thumbnails">Thumbnails</a></h2>
-<p>Once an image (JPEG, PNG, WebP, still GIF) can be downloaded, the server makes thumbnails in the background, in the sizes of <code>AUTOXIDE_FILES_THUMBNAIL_SIZES</code> (longest side <code>256</code> and <code>1024</code> by default; <code>off</code> turns them off): never larger than the image, JPEG (WebP when the image has transparency). <code>GET /api/v1/files/{id}/variants</code> lists those made; <code>GET /api/v1/files/{id}/content?variant=256</code> (and <code>download-url?variant=256</code>) downloads one. Images that cannot be read, are larger than <code>AUTOXIDE_FILES_THUMBNAIL_MAX_PIXELS</code> or are animated get none; the file itself is not affected. Thumbnails count against the storage quota (a tenant without room left gets none) and go away with the file.</p>
+<p>Made in the background for downloadable JPEG, PNG, WebP and still GIF images, sizes from <code>AUTOXIDE_FILES_THUMBNAIL_SIZES</code> (<code>off</code> disables); never larger than the image; JPEG, or WebP with transparency. <code>GET /api/v1/files/{id}/variants</code> lists them; <code>content?variant=256</code> / <code>download-url?variant=256</code> fetch one (<code>404 files.variant_not_found</code> if absent). Unreadable, animated or over <code>AUTOXIDE_FILES_THUMBNAIL_MAX_PIXELS</code> images get none. Thumbnails count against the quota (none when it is full) and go with the file.</p>
 <h2 id="errors"><a class="header" href="#errors">Errors</a></h2>
 <div class="table-wrapper">
 <table>
 <thead>
-<tr><th>Status</th><th><code>code</code></th><th>What to do</th></tr>
+<tr><th>Status</th><th><code>code</code></th><th>Do</th></tr>
 </thead>
 <tbody>
-<tr><td>403</td><td><code>files.upload_link_invalid</code>, <code>files.upload_link_expired</code></td><td>Get fresh addresses: <code>GET /api/v1/files/uploads/{id}/parts</code></td></tr>
-<tr><td>409</td><td><code>files.upload_incomplete</code></td><td>Send the missing part(s), then complete again</td></tr>
+<tr><td>403</td><td><code>files.upload_link_invalid</code>, <code>files.upload_link_expired</code></td><td>Fresh addresses: <code>GET /api/v1/files/uploads/{id}/parts</code></td></tr>
+<tr><td>403</td><td><code>files.download_link_invalid</code>, <code>files.download_link_expired</code></td><td>Fresh address: <code>GET /api/v1/files/{id}/download-url</code></td></tr>
+<tr><td>409</td><td><code>files.upload_incomplete</code></td><td>Send the missing part(s), complete again</td></tr>
 <tr><td>409</td><td><code>files.upload_expired</code>, <code>files.upload_failed</code></td><td>Start a new upload</td></tr>
-<tr><td>409</td><td><code>files.upload_completing</code>, <code>files.upload_completed</code></td><td>Nothing to send: poll the upload, or use its file</td></tr>
-<tr><td>413</td><td><code>files.part_too_large</code></td><td>The part is larger than this server takes: check <code>part_size</code></td></tr>
-<tr><td>415</td><td><code>files.type_not_allowed</code></td><td>The real type is not accepted here</td></tr>
-<tr><td>422</td><td><code>files.part_mismatch</code></td><td>Send that part again with the right bytes</td></tr>
-<tr><td>422</td><td><code>files.upload_mismatch</code>, <code>files.type_mismatch</code></td><td>The upload failed: start again with the right file and type</td></tr>
-<tr><td>403</td><td><code>files.download_link_invalid</code>, <code>files.download_link_expired</code></td><td>Get a fresh address: <code>GET /api/v1/files/{id}/download-url</code></td></tr>
-<tr><td>404</td><td><code>files.variant_not_found</code></td><td>No thumbnail of that size (yet): see <code>GET /api/v1/files/{id}/variants</code></td></tr>
-<tr><td>404</td><td><code>files.share_link_not_found</code></td><td>The share link is wrong</td></tr>
-<tr><td>410</td><td><code>files.share_link_revoked</code>, <code>files.share_link_expired</code>, <code>files.share_link_used_up</code></td><td>Ask whoever shared the file for a new link</td></tr>
-<tr><td>416</td><td><code>files.range_not_satisfiable</code></td><td>Ask for a range inside the file (<code>Content-Range</code> gives its size)</td></tr>
+<tr><td>409</td><td><code>files.upload_completing</code>, <code>files.upload_completed</code></td><td>Poll the upload, or use its file</td></tr>
+<tr><td>413</td><td><code>files.part_too_large</code></td><td>Check <code>part_size</code></td></tr>
+<tr><td>415 / 422</td><td><code>files.type_not_allowed</code>, <code>files.upload_mismatch</code>, <code>files.type_mismatch</code></td><td>Start again with the right file and type</td></tr>
+<tr><td>422</td><td><code>files.part_mismatch</code></td><td>Resend that part</td></tr>
 </tbody>
 </table>
 </div>
-<h2 id="for-ai-agents-mcp"><a class="header" href="#for-ai-agents-mcp">For AI agents (MCP)</a></h2>
-<p>The tools <code>files.start_upload</code>, <code>files.list_upload_parts</code>, <code>files.complete_upload</code>, <code>files.get_upload</code> and <code>files.cancel_upload</code> do the same with the same permissions; file bytes never travel through MCP. The agent sends the bytes to the <code>target</code> itself (an HTTP <code>PUT</code>), then calls <code>files.complete_upload</code>. <code>files.get_download_url</code> gives a download address for a file of any size (or a thumbnail, <code>variant</code>); <code>files.create_share_link</code>, <code>files.list_share_links</code> and <code>files.revoke_share_link</code> manage share links; <code>files.list_file_variants</code> lists thumbnails.</p>
-<h2 id="set-up-the-bucket-s3-r2"><a class="header" href="#set-up-the-bucket-s3-r2">Set up the bucket (S3, R2)</a></h2>
+<h2 id="mcp"><a class="header" href="#mcp">MCP</a></h2>
+<p>Tools <code>files.start_upload</code>, <code>files.list_upload_parts</code>, <code>files.complete_upload</code>, <code>files.get_upload</code>, <code>files.cancel_upload</code>, <code>files.get_download_url</code>, share-link and variant tools mirror REST with the same permissions. Bytes never travel through MCP: the agent <code>PUT</code>s them to <code>target</code> itself.</p>
+<h2 id="bucket-setup-s3-r2"><a class="header" href="#bucket-setup-s3-r2">Bucket setup (S3, R2)</a></h2>
 <ul>
-<li><strong>CORS</strong>, for browsers: allow <code>PUT</code> from your website’s origin with the headers <code>content-type</code> and <code>x-amz-checksum-sha256</code> — see “Uploads straight to S3” in <a href="../DEPLOY.html"><code>docs/DEPLOY.md</code></a>.</li>
-<li><strong>Lifecycle</strong>: add a rule that aborts incomplete multipart uploads after a day. The server aborts the ones it knows about, but a server that dies between starting a multipart upload and recording it leaves one behind.</li>
-<li>Cloudflare R2 works like S3 (<code>AWS_ENDPOINT_URL=https://&lt;account&gt;.r2.cloudflarestorage.com</code>). Parts carry no checksum header, because R2 does not take one per part; the server checks every part’s size and reads the whole file back anyway.</li>
+<li><strong>CORS</strong> for browsers: allow <code>PUT</code> from your origin with headers <code>content-type</code> and <code>x-amz-checksum-sha256</code> — <a href="../OPERATIONS.html#uploads-straight-to-s3">uploads straight to S3</a>.</li>
+<li><strong>Lifecycle</strong>: abort incomplete multipart uploads after a day (a server dying between starting and recording one leaves it behind).</li>
+<li>R2 = S3 with <code>AWS_ENDPOINT_URL=https://&lt;account&gt;.r2.cloudflarestorage.com</code>; parts carry no checksum header (R2 takes none per part), sizes are still checked and the whole file read back.</li>
 </ul>
-<h2 id="with-the-sdk"><a class="header" href="#with-the-sdk">With the SDK</a></h2>
+<h2 id="typescript-parts-included"><a class="header" href="#typescript-parts-included">TypeScript (parts included)</a></h2>
 <pre><code class="language-ts">import { createClient } from "@autoxide/sdk";
 
 const API = "https://api.example.com";
@@ -359,7 +342,7 @@ const done = await api.post("/api/v1/files/uploads/{id}/complete", { path: { id:
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                             </a>
 
-                            <a rel="next prefetch" href="../../docs/guides/first-module.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                            <a rel="next prefetch" href="../../docs/guides/mail.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                             </a>
 
@@ -373,7 +356,7 @@ const done = await api.post("/api/v1/files/uploads/{id}/complete", { path: { id:
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                     </a>
 
-                    <a rel="next prefetch" href="../../docs/guides/first-module.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                    <a rel="next prefetch" href="../../docs/guides/mail.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                     </a>
             </nav>
@@ -402,7 +385,7 @@ const done = await api.post("/api/v1/files/uploads/{id}/complete", { path: { id:
         <script src="../../book-609e4cb8.js"></script>
 
         <!-- Custom JS scripts -->
-        <script src="../../version-switcher-8d728334.js"></script>
+        <script src="../../version-switcher-aa4af6ac.js"></script>
 
 
 

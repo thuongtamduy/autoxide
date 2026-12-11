@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Feature flags: rolling out a new feature step by step - Autoxide documentation v0.0.1</title>
+        <title>Feature flags - Autoxide documentation v0.0.2</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-47965880.js";
+            window.path_to_searchindex_js = "../../searchindex-4e7d6989.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-443f97ea.js"></script>
+        <script src="../../toc-3c5f93d5.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.1</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.2</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -177,95 +177,72 @@
 
                 <div id="mdbook-content" class="content">
                     <main>
-                        <h1 id="feature-flags-rolling-out-a-new-feature-step-by-step"><a class="header" href="#feature-flags-rolling-out-a-new-feature-step-by-step">Feature flags: rolling out a new feature step by step</a></h1>
-<p>A feature flag turns a new feature on for a few tenants, or for a share of users, before everyone gets it. When the
-feature has proven itself, the flag goes away and the feature stays (or the feature goes away with it). Flags are
-<strong>experiments</strong>, temporary by design. What a tenant has <strong>bought</strong> is a plan feature (<a href="plans.html">plans</a>): a flag
-never unlocks what the plan withholds, and a plan never reads a flag.</p>
-<p>Vietnamese: <a href="feature-flags.vi.html"><code>feature-flags.vi.md</code></a>.</p>
-<h2 id="how-a-flag-is-decided"><a class="header" href="#how-a-flag-is-decided">How a flag is decided</a></h2>
-<p>Each flag is declared by a module with a key (<code>&lt;module&gt;.&lt;name&gt;</code>, e.g. <code>notes.stats</code>), a description and a default.
-For a given user, the first rule that applies wins:</p>
+                        <h1 id="feature-flags"><a class="header" href="#feature-flags">Feature flags</a></h1>
+<p>Read when: rolling a new feature out to some tenants or a share of users, or checking a flag in a module.</p>
+<p>Flags are temporary experiments. What a tenant has <strong>bought</strong> is a plan feature (<a href="plans.html">plans</a>): a flag never
+unlocks what the plan withholds, and a plan never reads a flag.</p>
+<h2 id="rules"><a class="header" href="#rules">Rules</a></h2>
+<ul>
+<li>A module declares each flag: key <code>&lt;module&gt;.&lt;name&gt;</code>, description, default.</li>
+<li>For a user, the first rule that applies wins:
 <ol>
-<li><strong>The tenant’s override.</strong> The tenant’s administrators turned the flag on (or off) for every user of their
-tenant.</li>
-<li><strong>The rollout percentage.</strong> Platform staff set a share of users, 0 to 100. A stable hash of the flag key and the
-user id puts each user in one of 100 buckets: the same user always gets the same answer, and raising the
-percentage never turns the flag off for anyone it was on for. A check made for a tenant with no user (a
-background job) uses the tenant id instead, so the share is a share of tenants.</li>
-<li><strong>The platform-wide default</strong> set by platform staff, else the <strong>declared default</strong>.</li>
+<li>the <strong>tenant’s override</strong> (on or off for every user of the tenant);</li>
+<li>the <strong>rollout percentage</strong> (0–100): a stable hash of key + user id picks one of 100 buckets, so a user always
+gets the same answer and raising the percentage never turns it off for anyone. Without a user (a background
+job) the tenant id is hashed: a share of tenants;</li>
+<li>the <strong>platform-wide default</strong>, else the declared default.</li>
 </ol>
-<p>Changes take effect at once on the server that made them, on other servers within
-<code>AUTOXIDE_TENANCY_CACHE_SECONDS</code>. Every change is recorded as an event (<code>kernel.feature_flag_changed</code>,
-<code>kernel.tenant_feature_flag_changed</code>) that the audit log keeps.</p>
+</li>
+<li>Changes apply at once on the server that made them, on others within <code>AUTOXIDE_TENANCY_CACHE_SECONDS</code>. Events
+<code>kernel.feature_flag_changed</code> / <code>kernel.tenant_feature_flag_changed</code> go to the audit log.</li>
+<li>The server checks the flag on every call; hiding a feature in the interface is cosmetic.</li>
+</ul>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Who</th><th>Endpoint</th><th>Permission</th></tr>
+</thead>
+<tbody>
+<tr><td>Any signed-in user: own flags (<code>{"key","enabled"}</code>, paged)</td><td><code>GET /api/v1/me/feature-flags</code></td><td>—</td></tr>
+<tr><td>Tenant: every flag with default, platform state, <code>tenant_override</code></td><td><code>GET /api/v1/kernel/flags</code></td><td><code>kernel.flags.read</code></td></tr>
+<tr><td>Tenant: set / remove the override</td><td><code>PUT</code> / <code>DELETE /api/v1/kernel/flags/{key}/tenant</code></td><td><code>kernel.flags.manage</code> at the tenant’s root unit (a branch-only grant gets <code>403 org_out_of_scope</code>)</td></tr>
+<tr><td>Platform staff: <code>enabled</code>, <code>rollout_percent</code> (both replace what is stored; <code>null</code> clears)</td><td><code>PUT /api/v1/kernel/flags/{key}</code></td><td><code>kernel.flags.rollout</code>, platform tenant only (others get <code>403 tenant_platform_only</code>)</td></tr>
+</tbody>
+</table>
+</div>
+<p>An undeclared key answers <code>404 feature_flag_not_found</code>. MCP tools: <code>kernel.list_feature_flags</code>,
+<code>kernel.set_tenant_feature_flag</code>, <code>kernel.remove_tenant_feature_flag</code>, <code>kernel.set_feature_flag_rollout</code>,
+<code>kernel.list_my_feature_flags</code>.</p>
+<h2 id="example"><a class="header" href="#example">Example</a></h2>
 <!-- example: sign-in -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/auth/login" \
   --json '{"email":"admin@example.com","password":"correct horse battery staple"}'
 # save: TOKEN=.data.access_token
 </code></pre>
-<h2 id="show-or-hide-a-feature-in-your-app"><a class="header" href="#show-or-hide-a-feature-in-your-app">Show or hide a feature in your app</a></h2>
-<p>Any signed-in user reads their own flags. Hide what is off; the server checks the flag again on every call, so
-hiding is only for the interface.</p>
 <!-- example: my-flags -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/me/feature-flags" -H "Authorization: Bearer $TOKEN"
 </code></pre>
-<p>Each item is <code>{"key": "notes.stats", "enabled": true}</code>; the list is paged like every list (<code>limit</code>, <code>cursor</code>).</p>
-<h2 id="see-the-flags-of-your-tenant"><a class="header" href="#see-the-flags-of-your-tenant">See the flags of your tenant</a></h2>
-<p><code>kernel.flags.read</code> lists every declared flag with its description, the declared default, the platform-wide
-state (<code>enabled</code>, <code>rollout_percent</code>) and your tenant’s override (<code>tenant_override</code>, <code>null</code> when none):</p>
 <!-- example: list-flags -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/kernel/flags" -H "Authorization: Bearer $TOKEN"
 </code></pre>
-<h2 id="turn-a-flag-on-or-off-for-your-tenant"><a class="header" href="#turn-a-flag-on-or-off-for-your-tenant">Turn a flag on or off for your tenant</a></h2>
-<p>With <code>kernel.flags.manage</code> at your tenant’s root unit, turn a flag on (or off) for every user of your tenant. A
-grant held only in a branch, or under a branch fence, gets 403 <code>org_out_of_scope</code>: the override changes the whole
-tenant. The override wins over the platform-wide rollout; remove it to follow the rollout again:</p>
+<p>With a module that declares <code>notes.stats</code>:</p>
 <pre><code class="language-bash">curl -sS -X PUT "$API/api/v1/kernel/flags/notes.stats/tenant" \
   -H "Authorization: Bearer $TOKEN" --json '{"enabled":true}'
-curl -sS -X DELETE "$API/api/v1/kernel/flags/notes.stats/tenant" -H "Authorization: Bearer $TOKEN"
-</code></pre>
-<p>An override only ever changes your own tenant. A flag no installed module declares answers <code>404</code>
-<code>feature_flag_not_found</code>.</p>
-<h2 id="roll-out-to-a-share-of-users-platform-staff"><a class="header" href="#roll-out-to-a-share-of-users-platform-staff">Roll out to a share of users (platform staff)</a></h2>
-<p>An account of the platform tenant with <code>kernel.flags.rollout</code> sets the platform-wide state. Start small, then
-raise the percentage; set <code>enabled</code> to change the default for everyone. Both fields replace what is stored, and
-<code>null</code> clears:</p>
-<pre><code class="language-bash">curl -sS -X PUT "$API/api/v1/kernel/flags/notes.stats" \
-  -H "Authorization: Bearer $TOKEN" --json '{"rollout_percent":10}'
 curl -sS -X PUT "$API/api/v1/kernel/flags/notes.stats" \
-  -H "Authorization: Bearer $TOKEN" --json '{"enabled":true,"rollout_percent":null}'
+  -H "Authorization: Bearer $TOKEN" --json '{"rollout_percent":10}'
 </code></pre>
-<p>An administrator of another tenant gets <code>403</code> <code>tenant_platform_only</code>, even with the permission.</p>
-<p>The same operations are MCP tools: <code>kernel.list_feature_flags</code>, <code>kernel.set_tenant_feature_flag</code>,
-<code>kernel.remove_tenant_feature_flag</code>, <code>kernel.set_feature_flag_rollout</code> and <code>kernel.list_my_feature_flags</code>.</p>
-<h2 id="declare-and-check-a-flag-in-a-module-for-developers"><a class="header" href="#declare-and-check-a-flag-in-a-module-for-developers">Declare and check a flag in a module (for developers)</a></h2>
-<p>Declare the flag in the manifest, take the handle in <code>start</code>, and ask in the service. The sample module <code>notes</code>
-does exactly this for its experimental endpoint <code>GET /api/v1/notes/{id}/stats</code> (<code>modules/notes/src/service.rs</code>):</p>
-<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
-</span><span class="boring">fn main() {
-</span>use autoxide_kernel::unstable::flags::{FeatureFlags, Flag};
-
-pub(crate) const NOTE_STATS: Flag = Flag::new(
-    "notes.stats",
-    "Experimental: word and character counts of a note at `GET /api/v1/notes/{id}/stats`.",
-);
-
-// In `manifest`:  .flags([NOTE_STATS])
-// In `start`:     let flags: FeatureFlags = context.kernel()?;
-
-// In the service: on for this caller, or 404 `feature_flag_off` as if the endpoint did not exist.
-flags.require(&amp;NOTE_STATS, principal).await?;
-// Or branch on it:
-if flags.enabled(&amp;NOTE_STATS, principal).await? { /* new behaviour */ }
-<span class="boring">}</span></code></pre>
+<h2 id="in-a-module"><a class="header" href="#in-a-module">In a module</a></h2>
+<p>Reference: <code>NOTE_STATS</code> in <code>modules/notes/src/service.rs</code> (types in <code>autoxide_kernel::unstable::flags</code>): declare with
+<code>.flags([…])</code> in <code>manifest</code>, take <code>FeatureFlags</code> with <code>context.kernel()?</code> in <code>start</code>, then in the service
+<code>flags.require(&amp;FLAG, principal).await?</code> (off → <code>404 feature_flag_off</code>, as if the endpoint did not exist) or
+<code>flags.enabled(&amp;FLAG, principal).await?</code>.</p>
 <ul>
-<li><code>Flag::new</code> is off unless turned on; <code>.on_by_default()</code> makes it on unless turned off (retiring a feature).</li>
-<li>Pass a <code>&amp;Principal</code> to roll out by user, or a <code>&amp;TenantContext</code> (a job, an event handler) to roll out by tenant.</li>
-<li>Asking about a flag no module declares is an error, so a typo fails a test instead of answering “off”. A key that
-is not <code>&lt;module&gt;.&lt;name&gt;</code> of the declaring module, or one declared twice, stops the server at startup.</li>
-<li>The answer comes from an in-memory cache: checking a flag on a hot path costs no query once warm.</li>
-<li>Remove the flag when the experiment is over: delete the declaration and the checks. Stored states of a flag no
-module declares any more are ignored.</li>
+<li><code>Flag::new</code> is off by default; <code>.on_by_default()</code> for retiring a feature.</li>
+<li>Pass <code>&amp;Principal</code> to roll out by user, <code>&amp;TenantContext</code> (jobs, event handlers) by tenant.</li>
+<li>An undeclared key is an error (a typo fails a test). A key not <code>&lt;module&gt;.&lt;name&gt;</code> of the declaring module, or
+declared twice, stops the server at startup.</li>
+<li>Answers come from an in-memory cache: no query on a hot path once warm.</li>
+<li>When the experiment ends, delete the declaration and the checks; stored states of undeclared flags are ignored.</li>
 </ul>
 
                     </main>
@@ -319,7 +296,7 @@ module declares any more are ignored.</li>
         <script src="../../book-609e4cb8.js"></script>
 
         <!-- Custom JS scripts -->
-        <script src="../../version-switcher-8d728334.js"></script>
+        <script src="../../version-switcher-aa4af6ac.js"></script>
 
 
 

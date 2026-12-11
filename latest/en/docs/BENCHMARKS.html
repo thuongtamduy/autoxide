@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Benchmarks - Autoxide documentation v0.0.1</title>
+        <title>Benchmarks - Autoxide documentation v0.0.2</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-47965880.js";
+            window.path_to_searchindex_js = "../searchindex-4e7d6989.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-443f97ea.js"></script>
+        <script src="../toc-3c5f93d5.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.1</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.2</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -178,11 +178,9 @@
                 <div id="mdbook-content" class="content">
                     <main>
                         <h1 id="benchmarks"><a class="header" href="#benchmarks">Benchmarks</a></h1>
-<p><strong>English</strong> · <a href="BENCHMARKS.vi.html">Tiếng Việt</a></p>
-<p>How fast the core is, how it is measured, and what the measurements found. Every number here comes from a release
-build on a <strong>shared 4-vCPU cloud machine</strong> with the load generator on the same machine and PostgreSQL 16 (untuned) on
-the same machine too. Absolute numbers depend on the machine: use them to compare <strong>before and after</strong> a change on the
-same machine, never across machines. Older measurements live in the git history of this file.</p>
+<p>All numbers: release build, <strong>shared 4-vCPU cloud machine</strong>, load generator and PostgreSQL 16 (untuned) on the same
+machine. Use them to compare before / after a change on one machine, never across machines. Older numbers: git history
+of this file.</p>
 <h2 id="tools"><a class="header" href="#tools">Tools</a></h2>
 <div class="table-wrapper">
 <table>
@@ -190,39 +188,49 @@ same machine, never across machines. Older measurements live in the git history 
 <tr><th>Tool</th><th>Measures</th><th>Command</th></tr>
 </thead>
 <tbody>
-<tr><td>Core benchmark</td><td>One request through every kernel HTTP layer → handler → service → database, in process, with the sample module <code>notes</code></td><td><code>cargo bench -p autoxide-notes</code> (add <code>TEST_DATABASE_URL=postgres://…</code> for PostgreSQL)</td></tr>
-<tr><td>Load test</td><td>The real server: release binary, <code>autoxide serve</code>, real TCP, real sign-in (access token, API key), background workers running, <code>oha</code> as load generator</td><td><code>scripts/loadtest.sh</code> (SQLite) · <code>LOADTEST_DATABASE_URL=postgres://…/empty_db scripts/loadtest.sh</code></td></tr>
-<tr><td>SQL statements per request</td><td>Statements each hot path runs, from <code>pg_stat_statements</code>, with lists at 5 and 50 rows to expose N+1</td><td><code>LOADTEST_ONLY=queries LOADTEST_DATABASE_URL=postgres://…/empty_db scripts/loadtest.sh</code></td></tr>
-<tr><td>Weekly CI load test</td><td>p95 of five hot paths compared with <code>docs/quality/load-baseline.json</code></td><td><code>.github/workflows/load.yml</code> (<code>LOADTEST_ONLY=hot</code>)</td></tr>
+<tr><td>Core benchmark</td><td>One in-process request through every kernel HTTP layer → handler → service → database (module <code>notes</code>)</td><td><code>cargo bench -p autoxide-notes</code> (+ <code>TEST_DATABASE_URL=postgres://…</code>)</td></tr>
+<tr><td>Load test</td><td>Real server: release binary, TCP, real sign-in (token, API key), workers running, <code>oha</code></td><td><code>scripts/loadtest.sh</code> · PostgreSQL: <code>LOADTEST_DATABASE_URL=postgres://…/empty_db</code></td></tr>
+<tr><td>SQL statements per request</td><td>Statements per hot path from <code>pg_stat_statements</code>; lists at 5 and 50 rows (N+1)</td><td><code>LOADTEST_ONLY=queries</code> + <code>LOADTEST_DATABASE_URL</code></td></tr>
+<tr><td>Weekly CI load test</td><td>p95 of five hot paths vs <code>docs/quality/load-baseline.json</code></td><td><code>.github/workflows/load.yml</code> (<code>LOADTEST_ONLY=hot</code>)</td></tr>
 <tr><td>Kernel micro benchmarks</td><td>Currency codes, permission checks, cursors, email checks, UUIDv7 (divan)</td><td><code>cargo bench -p autoxide-kernel --bench hot_paths</code></td></tr>
-<tr><td>Event delivery on the real server</td><td>Events produced by 10 s of <code>PATCH /auth/users/{id}</code> against the time until <code>audit</code> (which receives every event) has recorded them all</td><td><code>LOADTEST_ONLY=events scripts/loadtest.sh</code> (add <code>LOADTEST_DATABASE_URL</code> for PostgreSQL)</td></tr>
-<tr><td>Event dispatcher, job queue</td><td>The kernel’s own delivery and job loop with handlers that do nothing (manual, <code>#[ignore]</code>)</td><td><code>cargo test --release -p autoxide-kernel --test integration do_toc_do_ -- --ignored --nocapture</code></td></tr>
+<tr><td>Event delivery, real server</td><td>Time for <code>audit</code> to record every event of 10 s of <code>PATCH /auth/users/{id}</code></td><td><code>LOADTEST_ONLY=events scripts/loadtest.sh</code></td></tr>
+<tr><td>Event dispatcher, job queue</td><td>Kernel delivery / job loop with no-op handlers (<code>#[ignore]</code>)</td><td><code>cargo test --release -p autoxide-kernel --test integration do_toc_do_ -- --ignored --nocapture</code></td></tr>
+<tr><td>List full-text search</td><td>50,000 rows, page of 20, median of 5</td><td><code>cargo test --release -p autoxide-kernel --test integration do_tim_toan_van_50k -- --ignored --nocapture</code></td></tr>
 </tbody>
 </table>
 </div>
-<p><code>scripts/loadtest.sh</code> needs <code>oha</code> (<code>cargo install oha --locked</code>), <code>curl</code> and <code>python3</code>. Write paths that need an
-<code>Idempotency-Key</code> go through <code>scripts/load-write.py</code> (a different key per request, which <code>oha</code> cannot do). Other modes:
-<code>LOADTEST_ONLY=hot</code> (the CI set), <code>LOADTEST_SOAK=15m</code> (mixed load, memory / open files / connections every 30 s, leak
-verdict), <code>LOADTEST_TENANCY=multi</code> (100 shared + 10 dedicated tenants), <code>LOADTEST_ONLY=idempotency</code> (the same write
-with and without <code>Idempotency-Key</code>), <code>LOADTEST_ONLY=api_key</code> with
-<code>LOADTEST_RATE_LIMIT_STORE</code>, <code>LOADTEST_DATASET=small|full</code> (realistic data from <code>scripts/bench-seed.sh</code>),
-<code>LOADTEST_BINARY=&lt;path&gt;</code> (measure an existing binary), <code>LOADTEST_ONLY=events</code> (event delivery rate). <code>LOADTEST_ONLY=queries</code> needs
-<code>shared_preload_libraries = 'pg_stat_statements'</code> on the PostgreSQL server; it restarts the server with
-<code>AUTOXIDE_PROCESS_ROLE=api</code> so background work does not mix into the counts.</p>
-<p><strong>Comparing two versions:</strong> build both, copy the old binary aside, then run the two binaries alternately (at least two
-rounds each, a new empty database each round). One round on a shared machine drifts by up to ~15%.</p>
-<p><strong>When to run again:</strong> before and after any change to a hot path (kernel HTTP layers, authentication, <code>Find::page</code>,
-outbox, job queue, idempotency, how connections or transactions open). Slower by more than ~20% in p50 or throughput
-(over several rounds): find out why before committing.</p>
-<h2 id="current-numbers--09122026"><a class="header" href="#current-numbers--09122026">Current numbers — 09/12/2026</a></h2>
-<h3 id="load-test-64-connections-10-s-each"><a class="header" href="#load-test-64-connections-10-s-each">Load test, 64 connections, 10 s each</a></h3>
-<p><code>scripts/loadtest.sh</code> with <code>LOADTEST_RAMP=64</code>, <code>develop</code> at <code>6493c494</code>. Data: 120 users, 60 organization units, 60
-webhook endpoints, 60 inbox notifications, the audit log they produced. CPU ms/req is server CPU time (user + system)
-per request — less sensitive to the load generator than requests per second.</p>
+<p><code>scripts/loadtest.sh</code> needs <code>oha</code> (<code>cargo install oha --locked</code>), <code>curl</code>, <code>python3</code>; keyed writes go through
+<code>scripts/load-write.py</code> (one <code>Idempotency-Key</code> per request). Other <code>LOADTEST_*</code> modes:</p>
 <div class="table-wrapper">
 <table>
 <thead>
-<tr><th>Path</th><th style="text-align: right">SQLite req/s</th><th style="text-align: right">p50 / p95 ms</th><th style="text-align: right">CPU ms/req</th><th style="text-align: right">PostgreSQL req/s</th><th style="text-align: right">p50 / p95 ms</th><th style="text-align: right">CPU ms/req</th></tr>
+<tr><th>Variable</th><th>Effect</th></tr>
+</thead>
+<tbody>
+<tr><td><code>LOADTEST_ONLY=hot</code></td><td>The CI set</td></tr>
+<tr><td><code>LOADTEST_ONLY=idempotency</code></td><td>Same write with and without <code>Idempotency-Key</code></td></tr>
+<tr><td><code>LOADTEST_ONLY=api_key</code> + <code>LOADTEST_RATE_LIMIT_STORE</code></td><td>Rate limit store cost</td></tr>
+<tr><td><code>LOADTEST_ONLY=queries</code></td><td>Needs <code>shared_preload_libraries = 'pg_stat_statements'</code>; restarts the server with <code>AUTOXIDE_PROCESS_ROLE=api</code></td></tr>
+<tr><td><code>LOADTEST_SOAK=15m</code></td><td>Mixed load; memory / open files / connections every 30 s, leak verdict</td></tr>
+<tr><td><code>LOADTEST_TENANCY=multi</code></td><td>100 shared + 10 dedicated tenants</td></tr>
+<tr><td><code>LOADTEST_DATASET=small|full</code></td><td>Realistic data from <code>scripts/bench-seed.sh</code></td></tr>
+<tr><td><code>LOADTEST_BINARY=&lt;path&gt;</code></td><td>Measure an existing binary</td></tr>
+<tr><td><code>LOADTEST_RAMP=64</code></td><td>Connections</td></tr>
+</tbody>
+</table>
+</div>
+<p><strong>Comparing two versions:</strong> run both binaries alternately, ≥ 2 rounds each, a new empty database each round (one round
+drifts up to ~15%). <strong>Run again</strong> before / after changing a hot path (HTTP layers, authentication, <code>Find::page</code>, outbox,
+job queue, idempotency, connection / transaction opening); &gt; ~20% slower in p50 or throughput over several rounds: find
+out why before committing.</p>
+<h2 id="current-numbers-09122026"><a class="header" href="#current-numbers-09122026">Current numbers (09/12/2026)</a></h2>
+<h3 id="load-test-64-connections-10-s"><a class="header" href="#load-test-64-connections-10-s">Load test, 64 connections, 10 s</a></h3>
+<p><code>develop</code> at <code>6493c494</code>. Data: 120 users, 60 units, 60 webhook endpoints, 60 inbox notifications, their audit log.
+CPU = server user + system time per request.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Path</th><th style="text-align: right">SQLite req/s</th><th style="text-align: right">p50 / p95 ms</th><th style="text-align: right">CPU ms</th><th style="text-align: right">PostgreSQL req/s</th><th style="text-align: right">p50 / p95 ms</th><th style="text-align: right">CPU ms</th></tr>
 </thead>
 <tbody>
 <tr><td><code>GET /health/ready</code></td><td style="text-align: right">22 345</td><td style="text-align: right">2.9 / 3.6</td><td style="text-align: right">0.11</td><td style="text-align: right">22 292</td><td style="text-align: right">2.8 / 3.9</td><td style="text-align: right">0.11</td></tr>
@@ -231,24 +239,23 @@ per request — less sensitive to the load generator than requests per second.</
 <tr><td><code>GET /auth/users?limit=50</code></td><td style="text-align: right">1 842</td><td style="text-align: right">34.8 / 39.8</td><td style="text-align: right">1.89</td><td style="text-align: right">2 197</td><td style="text-align: right">29.0 / 37.3</td><td style="text-align: right">1.06</td></tr>
 <tr><td><code>GET /audit?limit=50</code></td><td style="text-align: right">2 066</td><td style="text-align: right">30.7 / 36.2</td><td style="text-align: right">1.72</td><td style="text-align: right">2 546</td><td style="text-align: right">24.6 / 33.3</td><td style="text-align: right">0.99</td></tr>
 <tr><td><code>GET /organizations/units?limit=50</code></td><td style="text-align: right">2 750</td><td style="text-align: right">23.0 / 27.2</td><td style="text-align: right">1.29</td><td style="text-align: right">2 538</td><td style="text-align: right">24.8 / 32.7</td><td style="text-align: right">0.93</td></tr>
-<tr><td><code>GET /webhooks?limit=50</code></td><td style="text-align: right"><strong>481</strong></td><td style="text-align: right">119 / 204</td><td style="text-align: right"><strong>6.80</strong></td><td style="text-align: right"><strong>980</strong></td><td style="text-align: right">64.1 / 80.6</td><td style="text-align: right">1.63</td></tr>
+<tr><td><code>GET /webhooks?limit=50</code></td><td style="text-align: right">481</td><td style="text-align: right">119 / 204</td><td style="text-align: right">6.80</td><td style="text-align: right">980</td><td style="text-align: right">64.1 / 80.6</td><td style="text-align: right">1.63</td></tr>
 <tr><td><code>GET /notifications/me/inbox?limit=50</code></td><td style="text-align: right">4 996</td><td style="text-align: right">12.6 / 16.7</td><td style="text-align: right">0.71</td><td style="text-align: right">3 402</td><td style="text-align: right">18.5 / 25.1</td><td style="text-align: right">0.70</td></tr>
 <tr><td>GraphQL <code>auth_list_users(first: 50)</code></td><td style="text-align: right">1 653</td><td style="text-align: right">38.1 / 46.4</td><td style="text-align: right">2.18</td><td style="text-align: right">1 276</td><td style="text-align: right">50.0 / 60.5</td><td style="text-align: right">1.93</td></tr>
 <tr><td><code>GET /files/{id}/content</code> (16 KiB)</td><td style="text-align: right">6 518</td><td style="text-align: right">9.7 / 14.5</td><td style="text-align: right">0.54</td><td style="text-align: right">3 203</td><td style="text-align: right">19.6 / 25.6</td><td style="text-align: right">0.74</td></tr>
 <tr><td>MCP <code>tools/call auth.whoami</code></td><td style="text-align: right">5 038</td><td style="text-align: right">12.5 / 17.2</td><td style="text-align: right">0.72</td><td style="text-align: right">2 694</td><td style="text-align: right">23.6 / 31.1</td><td style="text-align: right">0.85</td></tr>
 <tr><td><code>PATCH /auth/users/{id}</code> (write + event)</td><td style="text-align: right">1 430</td><td style="text-align: right">43.4 / 59.7</td><td style="text-align: right">1.34</td><td style="text-align: right">1 086</td><td style="text-align: right">54.2 / 88.9</td><td style="text-align: right">1.22</td></tr>
-<tr><td><code>POST /organizations/units</code> (<code>Idempotency-Key</code>, write + event)</td><td style="text-align: right"><strong>489</strong></td><td style="text-align: right">130 / 153</td><td style="text-align: right">2.48</td><td style="text-align: right"><strong>355</strong></td><td style="text-align: right">178 / 250</td><td style="text-align: right">2.28</td></tr>
-<tr><td><code>POST /files</code> (4 KiB, <code>Idempotency-Key</code>)</td><td style="text-align: right">787</td><td style="text-align: right">74.3 / 105</td><td style="text-align: right">2.00</td><td style="text-align: right">1 122</td><td style="text-align: right">53.6 / 80.3</td><td style="text-align: right">1.51</td></tr>
-<tr><td><code>POST /auth/login</code> (Argon2id, 16 connections)</td><td style="text-align: right">119</td><td style="text-align: right">144 / 187</td><td style="text-align: right">30.1</td><td style="text-align: right">131</td><td style="text-align: right">164 / 229</td><td style="text-align: right">22.3</td></tr>
+<tr><td><code>POST /organizations/units</code> (key, write + event)</td><td style="text-align: right">489</td><td style="text-align: right">130 / 153</td><td style="text-align: right">2.48</td><td style="text-align: right">355</td><td style="text-align: right">178 / 250</td><td style="text-align: right">2.28</td></tr>
+<tr><td><code>POST /files</code> (4 KiB, key)</td><td style="text-align: right">787</td><td style="text-align: right">74.3 / 105</td><td style="text-align: right">2.00</td><td style="text-align: right">1 122</td><td style="text-align: right">53.6 / 80.3</td><td style="text-align: right">1.51</td></tr>
+<tr><td><code>POST /auth/login</code> (Argon2id, 16 conn.)</td><td style="text-align: right">119</td><td style="text-align: right">144 / 187</td><td style="text-align: right">30.1</td><td style="text-align: right">131</td><td style="text-align: right">164 / 229</td><td style="text-align: right">22.3</td></tr>
 </tbody>
 </table>
 </div>
-<p>Sign-in is slow on purpose (Argon2id); with 16 connections hammering one email, login throttling answers part of the
-requests with 429 (9% SQLite, 34% PostgreSQL) — the throttle working, not an error. No other request failed, the
-server stayed ready and logged no <code>ERROR</code> line.</p>
+<p>Login: 9% (SQLite) / 34% (PostgreSQL) answered 429 by login throttling (one email hammered) — expected. No other
+failure, no <code>ERROR</code> log line.</p>
 <h3 id="sql-statements-per-request-postgresql"><a class="header" href="#sql-statements-per-request-postgresql">SQL statements per request (PostgreSQL)</a></h3>
-<p><code>LOADTEST_ONLY=queries</code>, 20 sequential requests per path; <code>BEGIN</code> / <code>COMMIT</code> not counted. “Log” is the request-log row,
-written later in batches. Every list runs the same number of statements at 5 and at 50 rows: <strong>no N+1</strong>.</p>
+<p>20 sequential requests per path; <code>BEGIN</code> / <code>COMMIT</code> not counted; “Log” = request-log row, written later in batches.
+Lists run the same count at 5 and 50 rows: <strong>no N+1</strong>.</p>
 <div class="table-wrapper">
 <table>
 <thead>
@@ -258,36 +265,34 @@ written later in batches. Every list runs the same number of statements at 5 and
 <tr><td><code>POST /auth/login</code></td><td style="text-align: right">15</td><td style="text-align: right">0</td></tr>
 <tr><td><code>POST /auth/refresh</code></td><td style="text-align: right">5</td><td style="text-align: right">0</td></tr>
 <tr><td><code>GET /auth/me</code> (access token)</td><td style="text-align: right">3</td><td style="text-align: right">1</td></tr>
-<tr><td><code>GET /auth/me</code> (API key)</td><td style="text-align: right">4 (5 before 10/12/2026)</td><td style="text-align: right">1</td></tr>
-<tr><td><code>GET /auth/users</code>, <code>/organizations/units</code> (5 or 50 rows)</td><td style="text-align: right">3</td><td style="text-align: right">1</td></tr>
-<tr><td><code>GET /webhooks</code> (5 or 50 rows)</td><td style="text-align: right">4</td><td style="text-align: right">1</td></tr>
-<tr><td><code>GET /notifications/me/inbox</code>, <code>/audit</code> (5 or 50 rows)</td><td style="text-align: right">2</td><td style="text-align: right">1</td></tr>
+<tr><td><code>GET /auth/me</code> (API key)</td><td style="text-align: right">4</td><td style="text-align: right">1</td></tr>
+<tr><td><code>GET /auth/users</code>, <code>/organizations/units</code></td><td style="text-align: right">3</td><td style="text-align: right">1</td></tr>
+<tr><td><code>GET /webhooks</code></td><td style="text-align: right">4</td><td style="text-align: right">1</td></tr>
+<tr><td><code>GET /notifications/me/inbox</code>, <code>/audit</code></td><td style="text-align: right">2</td><td style="text-align: right">1</td></tr>
 <tr><td><code>POST /organizations/units</code> with <code>Idempotency-Key</code></td><td style="text-align: right">16</td><td style="text-align: right">1</td></tr>
-<tr><td>the same, sent again with the same key (replay)</td><td style="text-align: right">3</td><td style="text-align: right">1</td></tr>
+<tr><td>same key replayed</td><td style="text-align: right">3</td><td style="text-align: right">1</td></tr>
 <tr><td><code>PATCH /auth/users/{id}</code> (write + event)</td><td style="text-align: right">8</td><td style="text-align: right">1</td></tr>
 <tr><td>MCP <code>tools/call</code> (<code>auth.whoami</code>, <code>auth.list_users</code> 50 rows)</td><td style="text-align: right">3</td><td style="text-align: right">1</td></tr>
-<tr><td>GraphQL <code>auth_list_users</code> (5 or 50 rows)</td><td style="text-align: right">4</td><td style="text-align: right">1</td></tr>
+<tr><td>GraphQL <code>auth_list_users</code></td><td style="text-align: right">4</td><td style="text-align: right">1</td></tr>
 </tbody>
 </table>
 </div>
-<h3 id="core-benchmark-cargo-bench--p-autoxide-notes-2-000-operations-each"><a class="header" href="#core-benchmark-cargo-bench--p-autoxide-notes-2-000-operations-each">Core benchmark (<code>cargo bench -p autoxide-notes</code>), 2 000 operations each</a></h3>
+<h3 id="core-benchmark-cargo-bench--p-autoxide-notes-2-000-operations"><a class="header" href="#core-benchmark-cargo-bench--p-autoxide-notes-2-000-operations">Core benchmark (<code>cargo bench -p autoxide-notes</code>), 2 000 operations</a></h3>
 <div class="table-wrapper">
 <table>
 <thead>
 <tr><th>Operation</th><th style="text-align: right">SQLite ops/s</th><th style="text-align: right">p50 / p95 ms</th><th style="text-align: right">PostgreSQL ops/s</th><th style="text-align: right">p50 / p95 ms</th></tr>
 </thead>
 <tbody>
-<tr><td>write (create note + event)</td><td style="text-align: right">1 077</td><td style="text-align: right">0.77 / 1.16</td><td style="text-align: right">838</td><td style="text-align: right">1.13 / 1.60</td></tr>
-<tr><td>read (note by id)</td><td style="text-align: right">5 016</td><td style="text-align: right">0.19 / 0.23</td><td style="text-align: right">2 316</td><td style="text-align: right">0.42 / 0.58</td></tr>
+<tr><td>write (note + event)</td><td style="text-align: right">1 077</td><td style="text-align: right">0.77 / 1.16</td><td style="text-align: right">838</td><td style="text-align: right">1.13 / 1.60</td></tr>
+<tr><td>read by id</td><td style="text-align: right">5 016</td><td style="text-align: right">0.19 / 0.23</td><td style="text-align: right">2 316</td><td style="text-align: right">0.42 / 0.58</td></tr>
 <tr><td>list (page of 50)</td><td style="text-align: right">489</td><td style="text-align: right">1.91 / 2.83</td><td style="text-align: right">563</td><td style="text-align: right">1.62 / 2.59</td></tr>
 <tr><td>concurrent write (16 tasks)</td><td style="text-align: right">1 035</td><td style="text-align: right">14.0 / 21.6</td><td style="text-align: right">1 939</td><td style="text-align: right">7.8 / 11.9</td></tr>
 </tbody>
 </table>
 </div>
-<p>SQLite has one writer, so concurrent writes queue (throughput does not grow with tasks); PostgreSQL writes concurrently
-about twice as fast — the reason a production server with many writers should use PostgreSQL (<code>docs/STACK.md</code>). The list
-is slower than in earlier measurements because of record sharing; it is about three times faster after the fix (see
-“Fixes of 09/12/2026”).</p>
+<p>SQLite has one writer, so concurrent writes queue; PostgreSQL writes concurrently ~2× faster (why many writers need
+PostgreSQL, <code>docs/STACK.md</code>). The list was measured before the shareable-list fix below (~3× faster after).</p>
 <h3 id="background-work"><a class="header" href="#background-work">Background work</a></h3>
 <div class="table-wrapper">
 <table>
@@ -295,117 +300,17 @@ is slower than in earlier measurements because of record sharing; it is about th
 <tr><th>What</th><th style="text-align: right">SQLite</th><th style="text-align: right">PostgreSQL</th></tr>
 </thead>
 <tbody>
-<tr><td>Event dispatcher alone (two subscribers that do nothing)</td><td style="text-align: right">4 925 events/s</td><td style="text-align: right">2 037 events/s</td></tr>
-<tr><td>Job queue alone (handler does nothing, 4 at a time)</td><td style="text-align: right">3 037 jobs/s</td><td style="text-align: right">1 946 jobs/s</td></tr>
-<tr><td>Real server: events delivered after 10 s of <code>PATCH /auth/users</code></td><td style="text-align: right">~380 events/s</td><td style="text-align: right">~390 events/s</td></tr>
-<tr><td>Idle server: statements per second, CPU</td><td style="text-align: right">2 per s</td><td style="text-align: right">2 per s, ~0.15% of one core</td></tr>
+<tr><td>Event dispatcher alone (2 no-op subscribers)</td><td style="text-align: right">4 925 events/s</td><td style="text-align: right">2 037 events/s</td></tr>
+<tr><td>Job queue alone (no-op, 4 at a time)</td><td style="text-align: right">3 037 jobs/s</td><td style="text-align: right">1 946 jobs/s</td></tr>
+<tr><td>Real server, events delivered after 10 s of <code>PATCH /auth/users</code></td><td style="text-align: right">~380 events/s</td><td style="text-align: right">~390 events/s</td></tr>
+<tr><td>Idle server</td><td style="text-align: right">2 statements/s</td><td style="text-align: right">2 statements/s, ~0.15% of one core</td></tr>
 </tbody>
 </table>
 </div>
-<p>During a 10 s write burst (1 225 events/s on SQLite, 826 on PostgreSQL) almost no event is delivered; the backlog
-drains afterwards in 20–32 s. The kernel dispatcher alone is 5–12 times faster than that: the time goes to the
-subscribers — the <code>audit</code> one, fixed in “Fixes of 09/12/2026”; what remains is in “Open findings”.</p>
-<h2 id="fixes-of-09122026--before--after"><a class="header" href="#fixes-of-09122026--before--after">Fixes of 09/12/2026 — before / after</a></h2>
-<p>Open findings 2–5 below, fixed on branch <code>claude/sua-cho-cham</code> and measured with the tools above: the two release binaries
-(<code>develop</code> at <code>3e5c3764</code> and the fix) run alternately, a new empty database each round, same machine. Results of every
-list and query are unchanged (tests on both databases).</p>
-<div class="table-wrapper">
-<table>
-<thead>
-<tr><th>What changed</th><th>Measure</th><th style="text-align: right">SQLite before → after</th><th style="text-align: right">PostgreSQL before → after</th></tr>
-</thead>
-<tbody>
-<tr><td><code>audit</code> writes an event with one statement fewer (insert <code>ON CONFLICT DO NOTHING</code> instead of an “already recorded?” query); the “account deleted?” lookup is <code>SELECT 1 … LIMIT 1</code> (<code>db</code> <code>exists()</code>) through a new index <code>(tenant_id, subject, action)</code></td><td>events delivered per second, <code>LOADTEST_ONLY=events</code>, 2 rounds</td><td style="text-align: right">282–310 → <strong>501–554</strong></td><td style="text-align: right">212–224 → 233–242</td></tr>
-<tr><td><code>webhooks</code>: index <code>(tenant_id, endpoint_id, created_at)</code> for each endpoint’s latest delivery</td><td><code>GET /webhooks?limit=50</code>, 64 connections: req/s · CPU ms/req</td><td style="text-align: right">341–411 → <strong>609–743</strong> · 9.5–8.0 → 4.8–5.6</td><td style="text-align: right">1 423–1 501 → 1 591 · 1.03–1.09 → 1.07</td></tr>
-<tr><td>A page of a shareable list (<code>scope_on</code>) runs “own records” through its index and “shared with me” from the list of shares through the primary key, then merges (<code>Cond::either</code>, <code>db/split.rs</code>)</td><td><code>cargo bench -p autoxide-notes</code>, list (page of 50, ~2 000 notes), 2 rounds: ops/s · p50</td><td style="text-align: right">346–352 → <strong>996–1 056</strong> · 2.7 → 0.9 ms</td><td style="text-align: right">433–883 → <strong>970–1 172</strong> · 1.1–2.2 → 0.8–1.0 ms</td></tr>
-<tr><td><code>OrgTree::insert</code> locks the root and reads the parent in one statement</td><td><code>POST /organizations/units</code>: statements (<code>LOADTEST_ONLY=queries</code>)</td><td style="text-align: right">—</td><td style="text-align: right">16.1 → 15.1 (<code>kernel_org_units</code> read 5 → 4 times)</td></tr>
-<tr><td>(10/12/2026) After <code>OrgTree::lock</code> the module checks the target with <code>require_write_at_unlocked</code>: every command that changes the tree or a writable flag locks the root first, so it already waits for this transaction; the shared re-lock of the root added a statement and nothing else</td><td><code>POST /organizations/units</code> (tenant-wide admin): statements, <code>modules/organizations/src/tests/statements.rs</code></td><td style="text-align: right">11 → <strong>10</strong> (<code>kernel_org_units</code> read 4 → 3 times)</td><td style="text-align: right">11 → <strong>10</strong></td></tr>
-<tr><td>(10/12/2026) An API key and its permissions are read in one statement (<code>LEFT JOIN</code>)</td><td><code>GET /auth/me</code> with an API key: statements, <code>modules/auth/src/me_statements_tests.rs</code></td><td style="text-align: right">5 → <strong>4</strong> (access token: 3)</td><td style="text-align: right">5 → <strong>4</strong></td></tr>
-</tbody>
-</table>
-</div>
-<p>The PostgreSQL <code>GET /webhooks</code> “after” has one round only: the machine restarted during the second, and the machine it
-came back on was about half as fast, so that round is not comparable. Other paths of the load test (<code>GET /audit</code>,
-<code>GET /organizations/units</code>, <code>PATCH /auth/users</code>, <code>POST /organizations/units</code>) stayed within round-to-round noise. Query
-plans checked with <code>EXPLAIN</code> on both databases: the deletion lookup uses <code>audit_entry_subject_action_idx</code>, the latest-delivery
-query reads only <code>webhooks_delivery_endpoint_created_idx</code> (PostgreSQL: index-only scan instead of a sequential scan, 2.0 →
-1.1 ms at 4 000 deliveries), the shareable-notes page has no step that reads every visible note (asserted by
-<code>modules/notes/src/share_plan_tests.rs</code> on SQLite).</p>
-<h2 id="open-findings"><a class="header" href="#open-findings">Open findings</a></h2>
-<p>Measured on 09/12/2026, ordered by impact. Each one names where the fix belongs.</p>
-<ol>
-<li>
-<p><strong><code>Idempotency-Key</code> still costs about a quarter of write throughput on SQLite</strong> (was nearly half). Each keyed
-command claims its key and saves its result in write transactions of their own. Since 09/12/2026 the <code>idempotency</code>
-store batches these writes: concurrent requests of a tenant share one transaction, with up to 4 batches in flight
-(group commit, <code>modules/idempotency/src/batch.rs</code>). <code>LOADTEST_ONLY=idempotency</code>, 64 connections, old and new binary
-run alternately on the same machine:</p>
-<div class="table-wrapper">
-<table>
-<thead>
-<tr><th>Path</th><th style="text-align: right">Before (req/s, CPU ms/req)</th><th style="text-align: right">After (req/s, CPU ms/req)</th></tr>
-</thead>
-<tbody>
-<tr><td>SQLite <code>PATCH /auth/users/{id}</code> without key</td><td style="text-align: right">1 290–1 430, 1.27–1.40</td><td style="text-align: right">(same)</td></tr>
-<tr><td>SQLite <code>PATCH /auth/users/{id}</code> with key</td><td style="text-align: right">802–839, 1.76–1.86</td><td style="text-align: right">1 007–1 099, 1.37–1.50</td></tr>
-<tr><td>SQLite <code>POST /organizations/units</code> (key)</td><td style="text-align: right">452–473, 2.56–2.67</td><td style="text-align: right">549–588, 2.01–2.14</td></tr>
-<tr><td>PostgreSQL <code>PATCH /auth/users/{id}</code> without key</td><td style="text-align: right">1 120–1 210, 1.03–1.11</td><td style="text-align: right">(same)</td></tr>
-<tr><td>PostgreSQL <code>PATCH /auth/users/{id}</code> with key</td><td style="text-align: right">828–998, 1.28–1.52</td><td style="text-align: right">982–1 121, 1.05–1.19</td></tr>
-<tr><td>PostgreSQL <code>POST /organizations/units</code> (key)</td><td style="text-align: right">477–504, 1.79–2.14</td><td style="text-align: right">442–605, 1.27–1.43</td></tr>
-</tbody>
-</table>
-</div>
-<p>PostgreSQL throughput is noisy on this shared machine; its server CPU per keyed request fell by about a quarter.
-The statements per request are the same; only <code>BEGIN</code> / <code>COMMIT</code> pairs are shared. What remains: two extra
-statements (claim, save) on the single SQLite writer. Further fix direction: let the store write the result in the
-command’s own transaction (needs a hook in the kernel’s write handle).</p>
-</li>
-<li>
-<p><strong>Event delivery still lags behind writes on PostgreSQL</strong> (233–242 events/s against 870–1 000 produced; SQLite
-501–554 against ~1 100). The <code>audit</code> subscriber is no longer the cost (fixed above: per event it locks the chain head,
-looks up an account deletion only for account events, inserts, moves the head — each under 0.1 ms on PostgreSQL). During
-the drain, 9.4 s of ~12 s of database time went to the kernel dispatcher’s claim
-<code>UPDATE &lt;module&gt;_events SET claimed_until … WHERE id = …</code> (1.2 ms mean, one event at a time). Fix direction (kernel event
-dispatcher): claim a batch of events per subscriber in one statement; then batching in the subscriber.</p>
-</li>
-<li>
-<p><strong><code>GET /webhooks</code> still reads the index entries of every delivery of the page’s endpoints</strong> (fixed above for the rows
-themselves: an index-only scan, no delivery body read). The cost still grows with delivery history, which is kept 30
-days. Fix direction if it matters: one “latest” lookup per endpoint (<code>MAX(created_at)</code> per endpoint is an index seek on
-both databases) or a <code>last_delivery_id</code> kept on the endpoint.</p>
-</li>
-<li>
-<p><strong>Smaller:</strong> GraphQL costs ~0.9 ms more CPU than the
-same REST list on PostgreSQL (the inner call authenticates again, by design); sign-in runs 15 statements, six of them for
-the two throttle counters — negligible next to Argon2id.</p>
-</li>
-</ol>
-<p>Checked and fine: no N+1 on any list; list queries use an index (tables in the test data are small, so PostgreSQL
-sometimes prefers a sequential scan — only <code>webhooks_delivery</code> is large, see finding 3); idle server polls 2
-statements per second; the kernel dispatcher and job queue are not the bottleneck.</p>
-<h2 id="earlier-findings-still-in-force"><a class="header" href="#earlier-findings-still-in-force">Earlier findings still in force</a></h2>
-<ul>
-<li><strong><code>TCP_NODELAY</code></strong> (11/11/2026): without it a response split in two segments waited ~40 ms on Nagle + delayed ACK; file
-download 1 419 → 5 455 req/s.</li>
-<li><strong>One query for the caller’s permissions</strong> (11/11, 16/11/2026): <code>GET /auth/me</code> went from 7 to 3 statements.</li>
-<li><strong>jemalloc</strong> in the <code>autoxide</code> binary (02/12/2026): <code>auth/me</code> 2 175 → 4 519 req/s on SQLite, 1 983 → 3 698 on
-PostgreSQL; glibc’s allocator contends between tokio threads. With <code>background_threads</code>, idle RSS 246 → 171 MB.</li>
-<li><strong>Ping a pooled connection only after 30 s idle</strong> (02/12/2026): +23% on a PostgreSQL list.</li>
-<li><strong>Request log sampling</strong> (<code>AUTOXIDE_REQUEST_LOG_READS=auto</code>, 02/12/2026): reads are not logged on SQLite, where every
-row waits for the one writer — <code>auth/me</code> 4 298 → 4 798 req/s.</li>
-<li><strong>Soak</strong> (12/11/2026, 15 min mixed load): no memory, file or connection leak on either database, 100% success.</li>
-<li><strong>Rate limit store</strong> (18/11/2026): <code>memory</code> costs nothing measurable; <code>database</code> costs 1–11% req/s and up to +22%
-p95 when one key bursts, so <code>memory</code> stays the default.</li>
-<li><strong>Response compression</strong> (19/11/2026): level 1 shrinks JSON 4–5 times with no measurable cost; <code>openapi.json</code> (3 MB)
-is compressed per request (9–11 ms), acceptable behind <code>Cache-Control: max-age=300</code>.</li>
-<li><strong>Release profile</strong> (20/11/2026): <code>strip</code> + <code>lto = "thin"</code> + <code>codegen-units = 1</code>: binary 377 → 198 MB, 1–16% faster
-than the default profile.</li>
-<li><strong>sccache</strong> for the CI test build (21/11/2026): 37% faster on a warm cache; slower for clippy, so not used there.</li>
-</ul>
-<h2 id="full-text-search-in-lists-searchtextsearch--09122026"><a class="header" href="#full-text-search-in-lists-searchtextsearch--09122026">Full-text search in lists (<code>search::TextSearch</code>) — 09/12/2026</a></h2>
-<p>Measured with <code>crates/kernel/tests/integration/text_search.rs::do_tim_toan_van_50k</code> (<code>cargo test --release -p autoxide-kernel --test integration do_tim_toan_van_50k -- --ignored --nocapture</code>, add <code>TEST_DATABASE_URL</code> for
-Postgres): 50,000 rows in one tenant, page of 20, median of 5 runs, release build, 4 vCPU cloud machine, PostgreSQL 16
-on the same machine. “Baseline” is the same “has the words” condition without tiers.</p>
+<p>During a write burst (1 225 events/s SQLite, 826 PostgreSQL) almost nothing is delivered; the backlog drains in
+20–32 s afterwards. The cost is in subscribers, not the dispatcher (see open finding 2).</p>
+<h3 id="list-full-text-search-searchtextsearch"><a class="header" href="#list-full-text-search-searchtextsearch">List full-text search (<code>search::TextSearch</code>)</a></h3>
+<p>50,000 rows in one tenant. Baseline = same “has the words” condition without tiers.</p>
 <div class="table-wrapper">
 <table>
 <thead>
@@ -421,12 +326,68 @@ on the same machine. “Baseline” is the same “has the words” condition wi
 </table>
 </div>
 <ul>
-<li>SQLite: rare or absent words are ~10× faster (FTS5 table instead of scanning the tenant); common words pay ~0.5 ms
-for the sampling query that picks the path and for the tiers, still under 2 ms.</li>
-<li>Postgres: the planner chooses between the GIN index and the primary key on the short word-key column. Two
-formulations were dropped because they broke estimates: the kernel’s <code>(column || '')</code> trick (lost column statistics,
-8–15 ms) and AND-ing each word into the phrase tier (7 ms).</li>
+<li>SQLite: rare / absent words ~10× faster (FTS5 instead of scanning the tenant); common words pay ~0.5 ms for the
+path-choosing sample and tiers, still &lt; 2 ms.</li>
+<li>Postgres: planner picks GIN or the primary key on the short word-key column. Dropped: <code>(column || '')</code> (lost
+statistics, 8–15 ms) and AND-ing each word into the phrase tier (7 ms).</li>
 </ul>
+<h2 id="fixes-of-0910122026-before--after"><a class="header" href="#fixes-of-0910122026-before--after">Fixes of 09–10/12/2026 (before → after)</a></h2>
+<p>Old and new binary alternated on the same machine, new database each round; results unchanged (tests on both databases).</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Change</th><th>Measure</th><th style="text-align: right">SQLite</th><th style="text-align: right">PostgreSQL</th></tr>
+</thead>
+<tbody>
+<tr><td><code>audit</code>: insert <code>ON CONFLICT DO NOTHING</code> instead of a lookup; “account deleted?” as <code>exists()</code> on new index <code>(tenant_id, subject, action)</code></td><td>events/s, <code>LOADTEST_ONLY=events</code></td><td style="text-align: right">282–310 → 501–554</td><td style="text-align: right">212–224 → 233–242</td></tr>
+<tr><td><code>webhooks</code>: index <code>(tenant_id, endpoint_id, created_at)</code> for each endpoint’s latest delivery</td><td><code>GET /webhooks?limit=50</code>: req/s · CPU ms</td><td style="text-align: right">341–411 → 609–743 · 9.5–8.0 → 4.8–5.6</td><td style="text-align: right">1 423–1 501 → 1 591 · 1.03–1.09 → 1.07 (1 round)</td></tr>
+<tr><td>Shareable list (<code>scope_on</code>): own records by index + shared by primary key, merged (<code>Cond::either</code>, <code>db/split.rs</code>)</td><td>notes list, ~2 000 notes: ops/s · p50</td><td style="text-align: right">346–352 → 996–1 056 · 2.7 → 0.9 ms</td><td style="text-align: right">433–883 → 970–1 172 · 1.1–2.2 → 0.8–1.0 ms</td></tr>
+<tr><td><code>OrgTree::insert</code> locks root and reads parent in one statement</td><td><code>POST /organizations/units</code> statements</td><td style="text-align: right">—</td><td style="text-align: right">16.1 → 15.1</td></tr>
+<tr><td><code>require_write_at_unlocked</code> after <code>OrgTree::lock</code> (no shared re-lock)</td><td>same, <code>modules/organizations/src/tests/statements.rs</code></td><td style="text-align: right">11 → 10</td><td style="text-align: right">11 → 10</td></tr>
+<tr><td>API key and its permissions in one <code>LEFT JOIN</code></td><td><code>GET /auth/me</code> (API key) statements, <code>modules/auth/src/me_statements_tests.rs</code></td><td style="text-align: right">5 → 4</td><td style="text-align: right">5 → 4</td></tr>
+<tr><td><code>idempotency</code> group commit: a tenant’s concurrent claims / saves share a transaction, ≤ 4 batches in flight (<code>modules/idempotency/src/batch.rs</code>)</td><td><code>PATCH /auth/users/{id}</code> with key: req/s · CPU ms</td><td style="text-align: right">802–839 → 1 007–1 099 · 1.76–1.86 → 1.37–1.50</td><td style="text-align: right">828–998 → 982–1 121 · 1.28–1.52 → 1.05–1.19</td></tr>
+<tr><td>(same)</td><td><code>POST /organizations/units</code> (key)</td><td style="text-align: right">452–473 → 549–588 · 2.56–2.67 → 2.01–2.14</td><td style="text-align: right">477–504 → 442–605 · 1.79–2.14 → 1.27–1.43</td></tr>
+</tbody>
+</table>
+</div>
+<p>Plans checked with <code>EXPLAIN</code> on both databases: deletion lookup uses <code>audit_entry_subject_action_idx</code>; latest delivery
+reads only <code>webhooks_delivery_endpoint_created_idx</code> (PostgreSQL index-only scan, 2.0 → 1.1 ms at 4 000 deliveries);
+the shareable-notes page never reads every visible note (asserted on SQLite by <code>modules/notes/src/share_plan_tests.rs</code>).</p>
+<h2 id="open-findings-by-impact"><a class="header" href="#open-findings-by-impact">Open findings (by impact)</a></h2>
+<ol>
+<li><strong><code>Idempotency-Key</code> costs ~¼ of write throughput on SQLite</strong> (without key: 1 290–1 430 req/s): two extra
+statements (claim, save) on the single writer. Fix: write the result in the command’s own transaction (needs a
+kernel write-handle hook).</li>
+<li><strong>Event delivery lags writes on PostgreSQL</strong> (233–242 events/s vs 870–1 000 produced; SQLite 501–554 vs ~1 100).
+9.4 s of ~12 s database time during the drain is the dispatcher’s one-event-at-a-time claim
+<code>UPDATE &lt;module&gt;_events SET claimed_until …</code> (1.2 ms). Fix: claim a batch per subscriber in one statement.</li>
+<li><strong><code>GET /webhooks</code> reads index entries of every delivery of the page’s endpoints</strong> (30 days kept). Fix if needed:
+<code>MAX(created_at)</code> per endpoint, or <code>last_delivery_id</code> on the endpoint.</li>
+<li>Minor: GraphQL +0.9 ms CPU vs REST on PostgreSQL (inner call authenticates again, by design); login runs 15
+statements, 6 for throttle counters (negligible next to Argon2id).</li>
+</ol>
+<p>Checked and fine: no N+1; list queries indexed (small test tables may get sequential scans on PostgreSQL); idle polling
+2 statements/s; dispatcher and job queue are not the bottleneck.</p>
+<h2 id="earlier-findings-still-in-force"><a class="header" href="#earlier-findings-still-in-force">Earlier findings still in force</a></h2>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Date</th><th>Finding</th><th>Effect</th></tr>
+</thead>
+<tbody>
+<tr><td>11/11/2026</td><td><code>TCP_NODELAY</code> (Nagle + delayed ACK added ~40 ms)</td><td>file download 1 419 → 5 455 req/s</td></tr>
+<tr><td>11–16/11/2026</td><td>One query for the caller’s permissions</td><td><code>GET /auth/me</code> 7 → 3 statements</td></tr>
+<tr><td>02/12/2026</td><td>jemalloc in the <code>autoxide</code> binary (glibc allocator contends between tokio threads)</td><td><code>auth/me</code> SQLite 2 175 → 4 519, PostgreSQL 1 983 → 3 698 req/s; idle RSS 246 → 171 MB with <code>background_threads</code></td></tr>
+<tr><td>02/12/2026</td><td>Ping a pooled connection only after 30 s idle</td><td>+23% on a PostgreSQL list</td></tr>
+<tr><td>02/12/2026</td><td><code>AUTOXIDE_REQUEST_LOG_READS=auto</code>: reads not logged on SQLite</td><td><code>auth/me</code> 4 298 → 4 798 req/s</td></tr>
+<tr><td>12/11/2026</td><td>15 min soak, mixed load</td><td>no memory / file / connection leak, 100% success, both databases</td></tr>
+<tr><td>18/11/2026</td><td>Rate limit store <code>database</code> vs <code>memory</code></td><td>−1–11% req/s, up to +22% p95 on a bursting key; <code>memory</code> stays default</td></tr>
+<tr><td>19/11/2026</td><td>Compression level 1</td><td>JSON 4–5× smaller, no measurable cost; <code>openapi.json</code> (3 MB) 9–11 ms per request, behind <code>Cache-Control: max-age=300</code></td></tr>
+<tr><td>20/11/2026</td><td>Release profile <code>strip</code> + <code>lto = "thin"</code> + <code>codegen-units = 1</code></td><td>binary 377 → 198 MB, 1–16% faster</td></tr>
+<tr><td>21/11/2026</td><td>sccache for the CI test build</td><td>37% faster warm; not used for clippy (slower)</td></tr>
+</tbody>
+</table>
+</div>
 
                     </main>
 
@@ -436,7 +397,7 @@ formulations were dropped because they broke estimates: the kernel’s <code>(co
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                             </a>
 
-                            <a rel="next prefetch" href="../docs/BUILD-FROM-SOURCE.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                            <a rel="next prefetch" href="../docs/CAPACITY.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                             </a>
 
@@ -450,7 +411,7 @@ formulations were dropped because they broke estimates: the kernel’s <code>(co
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                     </a>
 
-                    <a rel="next prefetch" href="../docs/BUILD-FROM-SOURCE.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                    <a rel="next prefetch" href="../docs/CAPACITY.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                     </a>
             </nav>
@@ -479,7 +440,7 @@ formulations were dropped because they broke estimates: the kernel’s <code>(co
         <script src="../book-609e4cb8.js"></script>
 
         <!-- Custom JS scripts -->
-        <script src="../version-switcher-8d728334.js"></script>
+        <script src="../version-switcher-aa4af6ac.js"></script>
 
 
 

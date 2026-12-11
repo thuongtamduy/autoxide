@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Notifications - Autoxide documentation v0.0.1</title>
+        <title>Notifications - Autoxide documentation v0.0.2</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-47965880.js";
+            window.path_to_searchindex_js = "../searchindex-4e7d6989.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-443f97ea.js"></script>
+        <script src="../toc-3c5f93d5.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.1</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.2</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -178,50 +178,38 @@
                 <div id="mdbook-content" class="content">
                     <main>
                         <h1 id="notifications"><a class="header" href="#notifications">Notifications</a></h1>
-<p><a href="NOTIFICATIONS.vi.html">Tiếng Việt</a></p>
-<p>The <code>notifications</code> module sends <strong>security and transactional</strong> notifications to people over <strong>email,
-SMS, web push, mobile push and an in-app inbox</strong>. Modules declare the kinds of notification
-they send; people choose which ones they get. Platform staff can send a notice to the admins of every
-tenant. It sends no advertising: there is no marketing category, no consent ledger and no unsubscribe
-link. A module of yours that sends advertising needs its own consent records and must follow the law on
-advertising messages (in Vietnam, Decree 91/2020/ND-CP).</p>
+<p>The <code>notifications</code> module sends <strong>security and transactional</strong> notifications over email, SMS, web push, mobile push
+and an in-app inbox. Modules declare kinds; people choose which they get; platform staff can notify the admins of
+every tenant. Per-endpoint contract (paths under <code>/api/v1/notifications</code>, permissions, templates, branding): OpenAPI;
+MCP tools: <a href="guides/mcp.html"><code>guides/mcp.md</code></a>.</p>
+<p><strong>No advertising</strong>: no marketing category, consent ledger or unsubscribe link. A module of yours that advertises needs
+its own consent records and must follow the law on advertising messages (in Vietnam, Decree 91/2020/ND-CP).</p>
 <h2 id="kinds-and-categories"><a class="header" href="#kinds-and-categories">Kinds and categories</a></h2>
-<p>Every notification has a <strong>kind</strong> declared by a module, e.g. <code>notifications.platform_notice</code> or, in a module of yours, <code>notes.note_shared</code>. A kind has:</p>
-<div class="table-wrapper">
-<table>
-<thead>
-<tr><th>Field</th><th>Meaning</th></tr>
-</thead>
-<tbody>
-<tr><td>category</td><td><code>security</code> (sign-in, password: always sent, cannot be turned off) or <code>transactional</code> (caused by something the person did: on unless they turn it off)</td></tr>
-<tr><td>channels</td><td>where it may go: <code>email</code>, <code>sms</code>, <code>web_push</code>, <code>in_app</code>, <code>mobile_push</code></td></tr>
-<tr><td>default texts</td><td>title, body and a short text (SMS, push) in English, with <code>{name}</code> places; the Vietnamese translation lives in the declaring module’s <code>locales/vi.json</code></td></tr>
-</tbody>
-</table>
-</div>
-<p><code>GET /api/v1/notifications/kinds</code> lists every kind (any signed-in user), so an interface can build a
-preferences page.</p>
+<p>A <strong>kind</strong> (<code>notifications.platform_notice</code>, or in your module <code>notes.note_shared</code>) has:</p>
+<ul>
+<li><strong>category</strong>: <code>security</code> (sign-in, password: always sent, cannot be turned off) or <code>transactional</code> (caused by
+something the person did: on unless turned off);</li>
+<li><strong>channels</strong> it may use: <code>email</code>, <code>sms</code>, <code>web_push</code>, <code>in_app</code>, <code>mobile_push</code>;</li>
+<li><strong>default texts</strong>: title, body, short text (SMS, push) in English with <code>{name}</code> places; Vietnamese in the declaring
+module’s <code>locales/vi.json</code>.</li>
+</ul>
 <h2 id="how-a-notification-is-sent"><a class="header" href="#how-a-notification-is-sent">How a notification is sent</a></h2>
 <ol>
-<li>A module calls <code>Notifier::notify</code> (from an event handler or a job, never inside its own write
-transaction) with the kind, the recipient (a user, an email, a phone number, or every admin of the
-tenant), the values for the text, an optional link and a <strong>required</strong> <code>dedupe_key</code>.</li>
-<li>The module picks the channels: the kind’s channels, minus those the person turned off (security
-ignores preferences), minus those without an address (email of the account, phone number, push
-subscriptions), minus those turned off on this server (no provider, see below). Each recipient gets at most
-<code>AUTOXIDE_NOTIFICATIONS_PER_RECIPIENT_PER_HOUR</code> (20) transactional notifications per hour.</li>
-<li>One message per channel is written to the send log with a delivery job, in one transaction. The
-same <code>dedupe_key</code> again returns the same messages and sends nothing new — retry safely.</li>
-<li>The delivery job reads the message again, renders the text (tenant text, else translation, else English) and hands it
-to the provider. Temporary errors are retried with backoff, up to 10 runs; permanent ones, and a temporary
-error on the last run, mark the message <code>failed</code> with an <code>error_code</code>. <code>POST /messages/{id}/retry</code> sends a
-failed message again (e.g. after the provider account was fixed).</li>
-<li>A person’s <strong>quiet hours</strong> and <strong>email digest</strong> (below) can hold a transactional message back: a held
-SMS or push message waits until the quiet hours end (<code>deliver_after</code> in the send log); a held email is
-<code>batched</code> until the next summary email. Security notifications are never held.</li>
+<li>A module calls <code>Notifier::notify</code> (from an event handler or job, never inside its own write transaction) with kind,
+recipient (user, email, phone number, or every tenant admin), text values, optional link and a <strong>required</strong>
+<code>dedupe_key</code>.</li>
+<li>Channels = the kind’s, minus those the person turned off (security ignores preferences), minus those without an
+address (account email, phone, push subscriptions), minus those with no provider on the server. Each recipient gets
+at most <code>AUTOXIDE_NOTIFICATIONS_PER_RECIPIENT_PER_HOUR</code> (20) transactional notifications per hour.</li>
+<li>One message per channel goes to the send log with a delivery job, in one transaction. The same <code>dedupe_key</code> returns
+the same messages and sends nothing new: retry safely.</li>
+<li>The job re-reads the message, renders it (tenant template, else translation, else English) and hands it to the
+provider. Temporary errors retry with backoff, up to 10 runs; permanent errors (and a temporary one on the last run)
+mark it <code>failed</code> with an <code>error_code</code>; <code>POST /messages/{id}/retry</code> sends it again.</li>
+<li><a href="#quiet-hours-and-email-digest">Quiet hours and digest</a> may hold a transactional message; security never.</li>
 </ol>
-<p>Skipped channels are listed in the result (<code>skipped</code>) and in the send log with a reason:
-<code>preference_off</code>, <code>no_address</code>, <code>channel_disabled</code>, <code>throttled</code>.</p>
+<p>Skipped channels appear in the result (<code>skipped</code>) and the send log with a reason: <code>preference_off</code>, <code>no_address</code>,
+<code>channel_disabled</code>, <code>throttled</code>.</p>
 <h2 id="channels-and-providers"><a class="header" href="#channels-and-providers">Channels and providers</a></h2>
 <div class="table-wrapper">
 <table>
@@ -231,98 +219,53 @@ SMS or push message waits until the quiet hours end (<code>deliver_after</code> 
 <tbody>
 <tr><td><code>email</code></td><td><code>Mailer</code> (module <code>mail</code>)</td><td>the account’s email, or the email given</td></tr>
 <tr><td><code>sms</code></td><td><code>SmsSender</code></td><td>the phone number given</td></tr>
-<tr><td><code>web_push</code></td><td><code>WebPushSender</code></td><td>the browsers the user registered (<code>POST /me/push-subscriptions</code>)</td></tr>
-<tr><td><code>mobile_push</code></td><td><code>MobilePushSender</code></td><td>the devices the user registered (<code>POST /me/device-tokens</code>)</td></tr>
+<tr><td><code>web_push</code></td><td><code>WebPushSender</code></td><td>browsers registered with <code>POST /me/push-subscriptions</code> (key: <code>GET /public/web-push-key</code>)</td></tr>
+<tr><td><code>mobile_push</code></td><td><code>MobilePushSender</code></td><td>FCM / APNs tokens registered with <code>POST /me/device-tokens</code> (<code>platform</code>, <code>token</code>, <code>app_id</code>)</td></tr>
 <tr><td><code>in_app</code></td><td>built in</td><td>the user’s inbox (<code>GET /me/inbox</code>)</td></tr>
 </tbody>
 </table>
 </div>
-<p>SMS, web push and mobile push providers are modules of your own that implement the kernel trait
-and need the provider’s keys; the core ships none (tests use fakes). Email needs a <code>Mailer</code>, which the
-<code>mail</code> module provides. <strong>A channel with no provider on the server is turned off:</strong> no module provides
-its trait (<code>Mailer</code>, <code>SmsSender</code>, <code>WebPushSender</code>, <code>MobilePushSender</code>), so its message is recorded as
-<code>skipped</code> with the reason <code>channel_disabled</code> and listed in the <code>skipped</code> of the result. This is not an
-error and is never retried; the other channels of the notification are sent as usual.
-Push secrets (the browser’s <code>auth</code> key, device tokens) are stored encrypted. When a push service says a
-subscription or token is gone, it is removed.</p>
-<p>Mobile push: the app registers its FCM / APNs token with <code>POST /me/device-tokens</code>
-(<code>{"platform": "android", "token": "…", "app_id": "com.example.shop"}</code>; registering the same token again
-updates it), lists the person’s devices with <code>GET /me/device-tokens</code> (the token is never returned) and
-removes one with <code>DELETE /me/device-tokens/{id}</code>. Mobile push follows the same rules as web push:
-preferences per kind. A token the provider reports as gone or
-rejects is removed at once; a token that fails 10 times in a row is removed too. A provider module
-implements the kernel trait <code>MobilePushSender</code>; Firebase Cloud Messaging and Apple Push Notification
-service connectors need the provider’s keys and are not part of the core.</p>
+<ul>
+<li>SMS and push providers are your own modules implementing the trait with the provider’s keys (FCM / APNs connectors
+are not in the core; tests use fakes). <strong>No provider → channel off</strong>: its message is <code>skipped</code> with
+<code>channel_disabled</code>, not an error, never retried; other channels go as usual.</li>
+<li>Push secrets (browser <code>auth</code> key, device tokens) are stored encrypted; tokens are never returned. A subscription or
+token the push service reports gone (or rejects) is removed at once; a device token failing 10 times in a row too.</li>
+</ul>
 <h2 id="for-people-inbox-and-preferences"><a class="header" href="#for-people-inbox-and-preferences">For people: inbox and preferences</a></h2>
 <ul>
-<li><code>GET /me/inbox</code> (page, newest first), <code>GET /me/inbox/unread-count</code>, <code>POST /me/inbox/{id}/read</code>,
-<code>POST /me/inbox/read-all</code>. Filters: <code>state</code> (<code>inbox</code> by default: not done; <code>done</code>, <code>saved</code>, <code>all</code>),
-<code>unread=true</code>, <code>kind</code>, <code>category</code>, <code>reason</code>.</li>
-<li>Every notification says <strong>why</strong> you received it (<code>reason</code>): <code>security</code>, <code>activity</code> (something you did or
-asked for), <code>assigned</code>, <code>mentioned</code>, <code>subscribed</code> (something you subscribed to), <code>role</code> (sent to every
-administrator) or <code>manual</code> (sent by hand). A module sets it with <code>Notification::reason</code>; otherwise it
-follows from the category and the recipient.</li>
-<li><code>PATCH /me/inbox/{id}</code> with <code>{"done": true}</code> marks a notification done (also read): it leaves the main
-inbox and the unread count, and is deleted 90 days later. <code>{"saved": true}</code> keeps it until you unsave it,
-past every retention time. <code>{"done": false}</code> brings it back. <code>{"read": false}</code> marks it unread again,
-<code>{"read": true}</code> read.</li>
-<li><strong>Real time</strong>: an app keeps its inbox and unread count current without polling by opening the event stream
-(<a href="guides/realtime-events.html"><code>guides/realtime-events.md</code></a>) with <code>names=notifications.*</code>.
-<code>notifications.inbox_received</code> comes when a notification arrives in your inbox (<code>id</code>, <code>kind</code>, <code>category</code>,
-<code>reason</code>: read the title and text with <code>GET /me/inbox</code>); <code>notifications.inbox_updated</code> when you mark one read,
-unread, done or saved (<code>id</code>, <code>read</code>, <code>done</code>, <code>saved</code>), from any device; <code>notifications.inbox_all_read</code> after
-<code>POST /me/inbox/read-all</code> (<code>changed</code>). They reach only you, need no permission, and are neither audited nor sent to
-webhooks. After a dropped connection, reconnecting with <code>Last-Event-ID</code> sends what you missed in the last 7 days;
-past that you get <code>event: reset</code> and reload the inbox. Calling again with the same state sends nothing.</li>
-<li>Which channels each kind of notification uses is the preferences below.</li>
-<li><code>GET /me/preferences</code> lists every kind with each channel on or off; <code>PUT /me/preferences</code> takes
-<code>{"items": [{"target": "category:transactional", "channel": "email", "enabled": false}]}</code>. A target is
-<code>kind:&lt;key&gt;</code> or <code>category:&lt;name&gt;</code>; a kind setting wins over its category. Turning a security
-notification off answers <code>notifications.preference_locked</code>.</li>
-<li><code>GET /public/web-push-key</code> gives the key for <code>PushManager.subscribe</code>.</li>
+<li><strong>Inbox</strong> (<code>/me/inbox</code>): filters <code>state</code> (<code>inbox</code> = not done, default; <code>done</code>, <code>saved</code>, <code>all</code>), <code>unread=true</code>,
+<code>kind</code>, <code>category</code>, <code>reason</code>. <code>PATCH /me/inbox/{id}</code>: <code>{"done": true}</code> marks done (and read): leaves the inbox and
+unread count, deleted 90 days later; <code>{"saved": true}</code> keeps it past every retention until unsaved; <code>done: false</code>
+brings it back; <code>read: true/false</code>.</li>
+<li><strong><code>reason</code></strong> (why you got it): <code>security</code>, <code>activity</code> (you did or asked for it), <code>assigned</code>, <code>mentioned</code>,
+<code>subscribed</code>, <code>role</code> (sent to every admin), <code>manual</code>. Set by <code>Notification::reason</code>, else derived from category and
+recipient.</li>
+<li><strong>Real time</strong> without polling: event stream (<a href="guides/realtime-events.html"><code>guides/realtime-events.md</code></a>) with
+<code>names=notifications.*</code>: <code>notifications.inbox_received</code> (<code>id</code>, <code>kind</code>, <code>category</code>, <code>reason</code>; read the text via
+<code>GET /me/inbox</code>), <code>notifications.inbox_updated</code> (<code>id</code>, <code>read</code>, <code>done</code>, <code>saved</code>, from any device),
+<code>notifications.inbox_all_read</code> (<code>changed</code>). Only to you, no permission needed, not audited, not sent to webhooks.</li>
+<li><strong>Preferences</strong>: <code>PUT /me/preferences</code> <code>{"items": [{"target": "category:transactional", "channel": "email", "enabled": false}]}</code>; target <code>kind:&lt;key&gt;</code> or <code>category:&lt;name&gt;</code>, a kind setting beats its category; turning off a
+security kind → <code>notifications.preference_locked</code>.</li>
 </ul>
 <h3 id="quiet-hours-and-email-digest"><a class="header" href="#quiet-hours-and-email-digest">Quiet hours and email digest</a></h3>
-<p><code>GET /me/delivery-settings</code> and <code>PUT /me/delivery-settings</code> (any signed-in user, for themselves):</p>
-<pre><code class="language-json">{"quiet_start": "22:00", "quiet_end": "07:00", "time_zone": "Asia/Ho_Chi_Minh", "digest": "daily"}
-</code></pre>
+<p><code>PUT /me/delivery-settings</code> (replaces every field; omitted → default):
+<code>{"quiet_start": "22:00", "quiet_end": "07:00", "time_zone": "Asia/Ho_Chi_Minh", "digest": "daily"}</code></p>
 <ul>
-<li><strong>Quiet hours</strong> (<code>quiet_start</code>, <code>quiet_end</code>, <code>HH:MM</code>; the end may be earlier than the start to span
-midnight): transactional SMS, web push and mobile push sent during them wait until they end. Email and the
-inbox do not interrupt, so they are not held.</li>
-<li><strong>Digest</strong> (<code>off</code>, <code>hourly</code>, <code>daily</code>): transactional emails are held and sent as one summary email of kind
-<code>notifications.digest</code>: at the start of the next hour, or at 08:00 every day. The inbox still gets each
-notification at once. Tenants can write their own template for the summary (variables <code>count</code>, <code>items</code>);
-turning off the email of <code>notifications.digest</code> in the preferences drops held emails (<code>preference_off</code>).</li>
-<li><code>time_zone</code> (IANA) is the zone of these hours; without it, the time zone of the account, else UTC.</li>
-<li><code>PUT</code> replaces every field (a field left out goes back to its default). Security notifications are never
-held.</li>
+<li><strong>Quiet hours</strong> (<code>HH:MM</code>, end may be before start to span midnight): transactional SMS, web push and mobile push wait
+until they end (<code>deliver_after</code> in the send log). Email and inbox are not held.</li>
+<li><strong>Digest</strong> (<code>off</code>, <code>hourly</code>, <code>daily</code>): transactional emails are held (<code>batched</code>) and sent as one email of kind
+<code>notifications.digest</code> at the next hour or 08:00 daily; the inbox still gets each at once. Tenants may template it
+(variables <code>count</code>, <code>items</code>); turning off email for <code>notifications.digest</code> drops held emails (<code>preference_off</code>).</li>
+<li><code>time_zone</code> (IANA): default the account’s, else UTC. Security notifications are never held.</li>
 </ul>
 <h2 id="for-admins"><a class="header" href="#for-admins">For admins</a></h2>
-<div class="table-wrapper">
-<table>
-<thead>
-<tr><th>Endpoint</th><th>Permission</th></tr>
-</thead>
-<tbody>
-<tr><td><code>POST /messages</code> — send a notification</td><td><code>notifications.send</code></td></tr>
-<tr><td><code>GET /messages</code>, <code>GET /messages/{id}</code> — the send log</td><td><code>notifications.messages.read</code></td></tr>
-<tr><td><code>POST /messages/{id}/retry</code> — send a <code>failed</code> message again</td><td><code>notifications.send</code></td></tr>
-<tr><td><code>POST /platform-notices</code> — a notice to the admins of every tenant (platform staff)</td><td><code>notifications.platform_notices.send</code></td></tr>
-</tbody>
-</table>
-</div>
-<p>A platform notice goes in the background, 50 tenants at a time, to the inbox and email of every active
-admin; running it again never sends twice. <code>category</code> is <code>transactional</code> (admins may turn it off) or
-<code>security</code>.</p>
-<p>MCP tools: <code>notifications.list_kinds</code>, <code>notifications.send_notification</code>, <code>notifications.list_messages</code>,
-<code>notifications.retry_message</code>, <code>notifications.list_my_inbox</code>, <code>notifications.mark_inbox_read</code>,
-<code>notifications.update_inbox_item</code>, <code>notifications.get_my_delivery_settings</code>,
-<code>notifications.set_my_delivery_settings</code>, <code>notifications.list_my_devices</code>,
-<code>notifications.get_template_schema</code>,
-<code>notifications.preview_template</code>, <code>notifications.update_template_draft</code>.</p>
+<p><code>POST /messages</code> (<code>notifications.send</code>), send log <code>GET /messages[/{id}]</code> (<code>notifications.messages.read</code>),
+<code>POST /messages/{id}/retry</code> (<code>notifications.send</code>). <code>POST /platform-notices</code> (<code>notifications.platform_notices.send</code>,
+platform staff): to the inbox and email of every active admin of every tenant, in the background 50 tenants at a time,
+never twice; <code>category</code> <code>transactional</code> (admins may turn it off) or <code>security</code>.</p>
 <h2 id="built-in-notifications"><a class="header" href="#built-in-notifications">Built-in notifications</a></h2>
-<p>The module listens to events of the other official modules and sends these by itself, in the tenant of the event
-only. An event delivered twice never sends a second notification.</p>
+<p>Sent on events of the official modules, in the event’s tenant only; an event delivered twice never notifies twice.</p>
 <div class="table-wrapper">
 <table>
 <thead>
@@ -338,47 +281,30 @@ only. An event delivered twice never sends a second notification.</p>
 </tbody>
 </table>
 </div>
-<p>All but <code>job_finished</code> are in the <code>security</code> category: they cannot be turned off, are not limited per hour and
-are never held by quiet hours, so a legal deadline or an access request is not missed. The password mail carries no
-token or password. “Every admin” means the active users holding the <code>admin</code> role (every permission), so they hold
-the <code>privacy.*</code> and <code>auth.support_access.approve</code> permissions; a person who holds only those permissions, without
-being an admin, does not get them yet.</p>
-<p>These kinds, <code>notifications.digest</code> and <code>notifications.platform_security_notice</code> are sent by the server only:
-<code>POST /messages</code> and the MCP tool refuse them (422, error <code>automatic</code> on <code>kind</code>), so a person allowed to send
-notifications cannot fake a “your password was changed” email with a link of their own.</p>
+<ul>
+<li>All but <code>job_finished</code> are <code>security</code>: never turned off, limited per hour or held, so a legal deadline or access
+request is not missed. The password mail carries no token or password.</li>
+<li>“Every admin” = active users holding the <code>admin</code> role; a person holding only the <code>privacy.*</code> or
+<code>auth.support_access.approve</code> permissions without being admin does not get them yet.</li>
+<li>These kinds, <code>notifications.digest</code> and <code>notifications.platform_security_notice</code> are server-only: <code>POST /messages</code>
+and the MCP tool refuse them (422, error <code>automatic</code> on <code>kind</code>), so nobody can fake a “password changed” email with
+their own link.</li>
+</ul>
 <h2 id="templates-written-by-the-tenant"><a class="header" href="#templates-written-by-the-tenant">Templates written by the tenant</a></h2>
-<p>A tenant can write its own template for each kind, channel and language, in the syntax of the shared
-template engine: <code>{{ code }}</code>, <code>{% if link %}…{% endif %}</code>, <code>{% for line in lines %}…{% endfor %}</code>, filters
-<code>money</code>, <code>number</code>, <code>date</code>. Templates are untrusted data: no files, no network, limits on size, steps and
-output (<code>template.limit_exceeded</code>), and every value put into HTML is escaped.</p>
-<div class="table-wrapper">
-<table>
-<thead>
-<tr><th>Endpoint (under <code>/templates/{kind}/{channel}/{locale}</code>)</th><th>Permission</th></tr>
-</thead>
-<tbody>
-<tr><td><code>GET /kinds/{kind}/schema</code> — the variables a template may use (required ones marked) and sample data</td><td>signed in</td></tr>
-<tr><td><code>GET</code> / <code>PUT</code> / <code>DELETE …/draft</code> — the draft; saving checks syntax, unknown variables and required variables, every problem at once with line and column</td><td>read: <code>notifications.templates.read</code>; write: <code>notifications.templates.manage</code></td></tr>
-<tr><td><code>POST …/publish</code> — the draft becomes a new version (never changed afterwards) and is used from the next notification on</td><td><code>notifications.templates.manage</code></td></tr>
-<tr><td><code>GET …/versions</code> — the last 20 versions, <code>live</code> marks the one in use; <code>POST …/rollback {"version": 1}</code> uses an older one again; <code>DELETE …/published</code> stops using the template</td><td>read / <code>notifications.templates.manage</code></td></tr>
-<tr><td><code>POST …/preview {"source": "draft", "data": {…}}</code> — render with the sample data or your values (only variables of the kind); nothing is sent</td><td><code>notifications.templates.read</code></td></tr>
-<tr><td><code>POST …/test-send</code> — send to yourself only: your verified email (<code>email</code>) or your inbox (<code>in_app</code>); 10 per hour</td><td><code>notifications.templates.manage</code></td></tr>
-<tr><td><code>GET</code> / <code>PUT /branding</code> — name, logo (https), colors, footer of HTML emails</td><td>read / <code>notifications.branding.manage</code></td></tr>
-</tbody>
-</table>
-</div>
-<p>Fields: <code>subject</code> (email subject, push and inbox title), <code>body_text</code> (plain text: email text part, inbox),
-<code>body_html</code> (email only; omitted → made from <code>body_text</code>), <code>short</code> (SMS, push).</p>
-<p>Every email has an HTML part in a branded MJML layout (rendered with <code>mrml</code>, made for Outlook, Gmail and
-phones) and a plain-text part. The footer shows the branding footer. Text used when sending: the published template in use, else the default text in the person’s
-language. A published
-template that fails with real data falls back to the default text; the message is still sent and marked
-<code>error_code = template_fallback</code>.</p>
-<p>A module declares the variables of a kind with <code>.variables(&amp;[Variable::required("link", "…")])</code> and sample
-data with <code>.sample(r#"{"link": "https://…"}"#)</code>; without them, the <code>{name}</code> places of the default text and
-<code>link</code> are allowed.</p>
+<p>Per kind, channel and language (<code>/templates/{kind}/{channel}/{locale}</code>: draft, publish, versions, rollback, preview,
+test-send; <code>/branding</code>), in the shared template engine’s syntax (<code>{{ code }}</code>, <code>{% if %}</code>, <code>{% for %}</code>, filters
+<code>money</code>, <code>number</code>, <code>date</code>).</p>
+<ul>
+<li>Templates are untrusted: no files, no network, limits on size, steps and output (<code>template.limit_exceeded</code>), every
+value in HTML escaped.</li>
+<li>Fields: <code>subject</code> (email subject, push and inbox title), <code>body_text</code> (email text part, inbox), <code>body_html</code> (email
+only; omitted → built from <code>body_text</code>), <code>short</code> (SMS, push).</li>
+<li>Every email has an HTML part in a branded MJML layout (rendered with <code>mrml</code>; branding footer) and a plain-text part.
+Text used: the published template, else the default in the person’s language. A published template failing on real
+data falls back to the default text; the message is still sent, marked <code>error_code = template_fallback</code>.</li>
+</ul>
 <h2 id="declaring-a-kind-in-a-module"><a class="header" href="#declaring-a-kind-in-a-module">Declaring a kind in a module</a></h2>
-<p>A module of yours starts after <code>notifications</code> (the official modules start first), so it can take <code>dyn Notifier</code>:</p>
+<p>Your module starts after <code>notifications</code>, so it can take <code>dyn Notifier</code>:</p>
 <pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
 </span><span class="boring">fn main() {
 </span>use autoxide_notifications::api::{Category, Channel, Notification, NotificationKind, NotificationTemplate, Notifier, Recipient};
@@ -386,46 +312,40 @@ data with <code>.sample(r#"{"link": "https://…"}"#)</code>; without them, the 
 const SHARED: NotificationKind = NotificationKind::new(
     Category::Transactional,
     &amp;[Channel::Email, Channel::InApp],
-    NotificationTemplate::new(
-        "notes.note_shared",
-        "A note was shared with you",
-        "{name} shared the note {title} with you.",
-        "Note {title} shared",
-    ),
+    NotificationTemplate::new("notes.note_shared", "A note was shared with you",
+        "{name} shared the note {title} with you.", "Note {title} shared"),
 );
 
-// In Module::start:
+// Module::start:
 let notifier = context.require::&lt;dyn Notifier&gt;().ok();
-if let Some(notifier) = &amp;notifier {
-    notifier.declare(SHARED)?;
-}
+if let Some(notifier) = &amp;notifier { notifier.declare(SHARED)?; }
 
-// In an event handler or a job:
-let notification = Notification::new(SHARED.key(), Recipient::User(user_id), json!({"name": name, "title": title}), event.id.to_string())
-    .link(format!("/notes/{id}"));
-// Optional: why the person gets it (default: from the category and the recipient).
-// let notification = notification.reason(Reason::Assigned);
+// Event handler or job (optional `.reason(Reason::Assigned)`):
+let notification = Notification::new(SHARED.key(), Recipient::User(user_id),
+    json!({"name": name, "title": title}), event.id.to_string()).link(format!("/notes/{id}"));
 notifier.notify(tenant_id, notification).await?;
 <span class="boring">}</span></code></pre>
-<p>Add <code>notes.note_shared.title</code>, <code>.body</code> and <code>.short</code> to the module’s <code>locales/vi.json</code>
-(<code>cargo xtask check</code> asks for them).</p>
-<h2 id="settings"><a class="header" href="#settings">Settings</a></h2>
+<ul>
+<li>Add <code>notes.note_shared.title</code>, <code>.body</code>, <code>.short</code> to <code>locales/vi.json</code> (<code>cargo xtask check</code> asks for them).</li>
+<li>Template variables: <code>.variables(&amp;[Variable::required("link", "…")])</code>, sample data <code>.sample(r#"{"link": "…"}"#)</code>;
+without them the default text’s <code>{name}</code> places and <code>link</code> are allowed.</li>
+</ul>
+<h2 id="settings-and-retention"><a class="header" href="#settings-and-retention">Settings and retention</a></h2>
 <div class="table-wrapper">
 <table>
 <thead>
 <tr><th>Variable</th><th>Default</th><th>Meaning</th></tr>
 </thead>
 <tbody>
-<tr><td><code>AUTOXIDE_NOTIFICATIONS_RETENTION_DAYS</code></td><td>90</td><td>days the address and values of a message are kept in the send log</td></tr>
+<tr><td><code>AUTOXIDE_NOTIFICATIONS_RETENTION_DAYS</code></td><td>90</td><td>days a message’s address and values stay in the send log</td></tr>
 <tr><td><code>AUTOXIDE_NOTIFICATIONS_INBOX_RETENTION_DAYS</code></td><td>180</td><td>days a notification stays in the inbox</td></tr>
 <tr><td><code>AUTOXIDE_NOTIFICATIONS_PER_RECIPIENT_PER_HOUR</code></td><td>20</td><td>transactional notifications per recipient per hour</td></tr>
 </tbody>
 </table>
 </div>
-<p>A daily job (<code>notifications.purge</code>) applies the retention times and deletes notifications marked done more
-than 90 days ago; saved notifications are kept. A person’s inbox, preferences, delivery settings, devices and
-send log are part of their personal data export; when their account is deleted they are removed (the send log
-keeps the rows without address or values).</p>
+<p>Daily job <code>notifications.purge</code> applies these and deletes notifications marked done over 90 days ago; saved ones stay.
+Inbox, preferences, delivery settings, devices and send log are in the person’s data export; on account deletion they
+are removed (send-log rows stay without address or values).</p>
 
                     </main>
 
@@ -435,7 +355,7 @@ keeps the rows without address or values).</p>
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                             </a>
 
-                            <a rel="next prefetch" href="../docs/OPENSSF.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                            <a rel="next prefetch" href="../docs/OPERATIONS.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                             </a>
 
@@ -449,7 +369,7 @@ keeps the rows without address or values).</p>
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                     </a>
 
-                    <a rel="next prefetch" href="../docs/OPENSSF.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                    <a rel="next prefetch" href="../docs/OPERATIONS.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                     </a>
             </nav>
@@ -478,7 +398,7 @@ keeps the rows without address or values).</p>
         <script src="../book-609e4cb8.js"></script>
 
         <!-- Custom JS scripts -->
-        <script src="../version-switcher-8d728334.js"></script>
+        <script src="../version-switcher-aa4af6ac.js"></script>
 
 
 
