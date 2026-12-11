@@ -8,7 +8,65 @@ release may contain breaking changes, which are always listed under **Changed** 
 
 ## [Unreleased]
 
+## [0.0.3] - 2026-12-11
+
+This release also includes every change of [0.0.2], which was never published.
+
+### Changed
+
+- Module `webhooks`: deliveries are isolated per endpoint. At most `AUTOXIDE_WEBHOOKS_ENDPOINT_CONCURRENCY` (default 2)
+  deliveries to one endpoint run at once; after 3 failed attempts in a row an endpoint backs off (5 s doubling up to
+  5 min) and its other deliveries wait in the queue without using an attempt or a worker. A slow or hanging receiver no
+  longer delays deliveries to other endpoints. A delivery still waiting when its retry window is over (about two hours
+  plus 15 minutes) fails without being sent.
+- Module `auth`: OIDC sign-in and linking bind the browser by default: `POST …/start` returns a `browser_secret` that
+  the callback must send back. Send `"bind_browser": false` to opt out.
+- The `notes` example module's events now declare a payload schema and carry only the note's `id` and `org_id` (no title or body); the activity line no longer names the note.
+- Module `privacy`: a consent counts only while the purpose is on and the consent was given to a notice version not
+  replaced by one that requires consent again. A new notice version requires consent again by default
+  (`reconsent`, `false` only for wording fixes); `has_consent`, `effective` and `reconsent_required` in consent
+  answers (REST and MCP) follow the same rule. Changing a purpose's key ends its consents. On upgrade, consents to a
+  notice version older than the one in use stop counting: ask those people again.
+
+### Fixed
+
+- A migration step `Plan::alter_table` that SQLite cannot run (`Alter::modify_column`, or several operations in one `Alter`) now fails with a clear error (`kernel.migration_alter_unsupported`, `kernel.migration_alter_operations`) before the first step of that migration runs, instead of panicking. An `Alter` with no operation fails with `kernel.migration_alter_empty` on both databases.
+- Module `files`: `GET /api/v1/files` (and the `list_files` tool) lists every file of the tenant for callers with `files.manage`, optionally narrowed with `owner_id`; other callers still see their own files. A share link with a download limit no longer loses a download when the file cannot be opened.
+- Module `organizations`: unarchiving a unit reads the latest committed state before holding quota, and concurrent unarchive requests no longer give back the slot the winner holds; the unit-type "in use" message now states the real rule.
+- Module `idempotency`: the cleanup job removes expired keys in bounded batches, one short transaction each.
+- The job worker and the event dispatcher keep working for every other placement when one placement's own
+  database cannot be opened or fails a query: that placement is skipped and retried after a wait (5 seconds,
+  doubling up to 5 minutes), logged once per try and counted in `kernel_placement_failures_total`. Errors of
+  the control database still stop the round as before.
+- Archived units: asking for a status other than `active` on an archived unit, or doing so without permission, now fails with the usual error (`organizations.invalid_transition`, permission) instead of being masked by `limit_exceeded` when the unit quota is full.
+
+### Security
+
+- Once `AUTOXIDE_SECRET_KEY` is set, `autoxide secrets reseal` and `autoxide keys rotate-kek` remove the root key the
+  server generated earlier in the database, after checking that no stored value or key store file still needs it;
+  otherwise they name where it is still needed and keep it (`secrets reseal` re-encrypts through each module's
+  `reseal_secrets` task). `autoxide doctor` warns while it stays. After the removal, running without
+  `AUTOXIDE_SECRET_KEY` fails every use of the key with `kernel.secret_key_required` (and `doctor` reports it) instead
+  of generating a new key; provider webhook URLs made with the removed key must be copied again.
+- Old root keys (`AUTOXIDE_SECRET_KEY_PREVIOUS`, and the generated key until removed) keep verifying anti-spam form
+  tokens and provider webhook URLs made before a rotation; new values are always signed with the current key.
+  `SecretKey::verification_keys` and `verification_keys_for` give modules the same fallback.
+- Module `auth`: consecutive wrong second-factor codes (TOTP or recovery code) are counted per account in the
+  database, across sign-in, re-authentication, turning two-step sign-in off and new recovery codes. After 5 in a row,
+  codes are not checked for 5 minutes, doubling with each further wrong code up to a day (429 `auth.mfa_locked`,
+  event `auth.mfa_locked`); a right code resets the count, and an administrator resetting two-step sign-in clears it.
+- Module `auth`: changing a password applies only if the password checked is still the stored one, and a password
+  reset uses its token in the same transaction that writes the new password, so a concurrent change and reset never
+  both apply.
+- Module `auth`: changing a password (in every mode), resetting it and disabling an account revoke every pending
+  password-reset, sign-in link, re-authentication and email-verification token, open MFA sign-in step, unfinished
+  passkey ceremony and unused view-as consent code of the account.
+- Module `auth`: sessions, API keys, OAuth tokens, SCIM tokens, delegations and support grants are checked against
+  the latest committed data, so a revocation takes effect on the next request even with a lagging read replica.
+
 ## [0.0.2] - 2026-12-11
+
+Not published: the release workflow failed at signing during an outage of the public Sigstore log; these changes ship in 0.0.3.
 
 ### Added
 
@@ -408,6 +466,7 @@ release may contain breaking changes, which are always listed under **Changed** 
 - Module `files`: `HEAD` on a file's content and on a download address answers with the headers only, without
   reading the content from storage.
 
-[Unreleased]: https://github.com/thuongtamduy/autoxide/compare/v0.0.2...HEAD
+[Unreleased]: https://github.com/thuongtamduy/autoxide/compare/v0.0.3...HEAD
+[0.0.3]: https://github.com/thuongtamduy/autoxide/compare/v0.0.2...v0.0.3
 [0.0.2]: https://github.com/thuongtamduy/autoxide/compare/v0.0.1...v0.0.2
 [0.0.1]: https://github.com/thuongtamduy/autoxide/releases/tag/v0.0.1
