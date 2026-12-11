@@ -30,7 +30,8 @@ pub(crate) struct EndpointRow {
     pub owner_credential: Option<Uuid>,
     /// Bản chụp quyền (JSON `PrincipalSnapshot`) lúc đó: endpoint không bao giờ nhận hơn những gì họ thấy lúc ấy.
     pub owner_limit: Option<String>,
-    /// Vì sao máy chủ tự tắt endpoint (`owner_unavailable`, `permission_lost`, `credential_revoked`);
+    /// Vì sao máy chủ tự tắt endpoint (`owner_unavailable`, `permission_lost`, `credential_revoked` — credential bị thu
+    /// hồi hay không còn dùng được: gói bỏ API key, key dạng cũ `axk_`);
     /// `None`: người tắt.
     pub paused_reason: Option<String>,
     /// Secret cũ (đã mã hoá) còn ký kèm sau một lần xoay có thời gian chồng; `None`: không có.

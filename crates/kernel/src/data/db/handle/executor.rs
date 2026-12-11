@@ -3,7 +3,7 @@
 
 use sea_orm::{ConnectionTrait, DbBackend, DbErr, ExecResult, QueryResult, Statement};
 
-use super::{Access, Connection, Handle as _, Inner, Read, Tx};
+use super::{Access, Connection, Handle as _, Inner, Latest, Read, Tx};
 
 /// What a kernel function that reads or writes alongside a module accepts (`Outbox::record`, `SyncLog`,
 /// `Principal::require_at`, `OneTimeTokens`…): a handle of `db` ([`TenantTx`], [`TenantRead`]…), so the kernel's
@@ -175,9 +175,18 @@ impl Executor for Via<'_> {
 }
 
 impl<A: Access> sealed_executor::Sealed for Read<'_, A> {}
+impl<A: Access> sealed_executor::Sealed for Latest<'_, A> {}
 impl<A: Access> sealed_executor::Sealed for Tx<A> {}
 
 impl<A: Access> Executor for Read<'_, A> {
+    fn executor(&self) -> Connection<'_> {
+        self.connection()
+    }
+}
+
+// `Latest` như `Read`: hàm kernel chỉ đọc (cây tổ chức, phạm vi của bên gọi) chạy được trên bản vừa commit; hàm kernel
+// ghi qua nó bị database từ chối (kết nối chỉ đọc), như với `Read`.
+impl<A: Access> Executor for Latest<'_, A> {
     fn executor(&self) -> Connection<'_> {
         self.connection()
     }

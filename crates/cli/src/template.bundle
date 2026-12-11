@@ -353,6 +353,17 @@ tokio.workspace = true
 [lints]
 workspace = true
 
+file: bookmarks/ERRORS.md 637
+# Error codes of `bookmarks`
+
+The `type` of every `bookmarks.…` problem links to the row of its `code` here (`Manifest::error_docs` in
+`src/lib.rs`). Branch on `code`, never on the text; the message is in the language of `Accept-Language`.
+
+| Code | Status | Meaning | What to do |
+| ---- | ------ | ------- | ---------- |
+| <a id="bookmarks.bookmark_not_found"></a>`bookmarks.bookmark_not_found` | 404 | You have no bookmark with this id. | List your bookmarks again to find the right id. |
+| <a id="bookmarks.url_taken"></a>`bookmarks.url_taken` | 409 | You already keep this link. | Use the bookmark you have, or change its link. |
+
 file: bookmarks/locales/vi.json 780
 {
   "bookmarks.bookmark_not_found": "Bạn không có bookmark `{id}`.",
@@ -660,7 +671,7 @@ async fn delete_bookmark(
     Ok(NoContent)
 }
 
-file: bookmarks/src/lib.rs 4685
+file: bookmarks/src/lib.rs 5197
 //! Module `bookmarks`: links a user keeps. An example of a module that lives outside the
 //! Autoxide repository and still uses every part of the module contract: settings, migrations,
 //! permissions, events, an event subscription, a scheduled job, REST routes in the OpenAPI
@@ -710,6 +721,10 @@ struct BookmarksModule {
 // The module contract: `manifest` declares everything known before the server starts (the kernel
 // may build it more than once, so it stays cheap), `start` builds the service and registers what
 // needs it (routes, MCP tools, the event subscription, the job, the trait for other modules).
+/// The page that documents the module's error codes (`ERRORS.md`, one anchor per code).
+const ERROR_DOCS: &str =
+    "https://github.com/thuongtamduy/autoxide/blob/main/examples/external-module/bookmarks/ERRORS.md";
+
 impl Module for BookmarksModule {
     fn manifest(&self) -> Manifest {
         // The name is the prefix of everything the module owns: tables (`bookmarks_…`), routes
@@ -726,6 +741,10 @@ impl Module for BookmarksModule {
             .events(events::all())
             // `include_str!` puts the file into the binary at compile time: nothing to ship next to it.
             .translation("vi", include_str!("../locales/vi.json"))
+            // Where the module's error codes are documented: the `type` of a `bookmarks.…` problem
+            // becomes `<this page>#<code>`, so agents and people can open the explanation. Point it at
+            // your own page (one anchor per code).
+            .error_docs(ERROR_DOCS)
             .schedules([retention::schedule()])
             // The reasons to reach every tenant's data, each named where it is used.
             .cross_tenant([retention::SWEEP])
@@ -1148,7 +1167,7 @@ fn snapshot(bookmark: &Bookmark) -> BookmarkSnapshot {
     BookmarkSnapshot { url: bookmark.url.clone(), title: bookmark.title.clone() }
 }
 
-file: bookmarks/src/tests.rs 14089
+file: bookmarks/src/tests.rs 14262
 //! Tests of the module, on the database `TEST_DATABASE_URL` selects: unset is SQLite, a
 //! `postgres://…` URL is PostgreSQL. Run them on both — `../check.sh` does.
 //!
@@ -1256,6 +1275,8 @@ async fn rest_and_mcp_share_one_service() {
         let (status, problem) = create(&app, "ada", "https://www.rust-lang.org/", "Again").await;
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(problem["code"], "bookmarks.url_taken");
+        // `type` points at the module's own error page (`Manifest::error_docs`).
+        assert_eq!(problem["type"], format!("{}#bookmarks.url_taken", crate::ERROR_DOCS));
         assert_eq!(problem["detail"], "Bạn đã lưu liên kết `https://www.rust-lang.org/` rồi.");
         let again = json!({"url": "https://www.rust-lang.org/", "title": "Again"});
         let taken = ada.call_tool(tool("bookmarks.create_bookmark", again)).await.unwrap();

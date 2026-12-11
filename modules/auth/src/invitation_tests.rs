@@ -518,3 +518,102 @@ fn ten_hien_thi_khong_bao_gio_la_email() {
     assert_eq!(display_name(Some(""), "grace@example.com"), "grace");
     assert_eq!(display_name(None, "grace@example.com"), "grace");
 }
+
+/// Nhận lời mời chạy đồng thời với việc gỡ quyền người mời (`set_memberships` của người mời): hai bên lấy khoá theo thứ
+/// tự chung (dòng người dùng, role toàn quyền), nên không deadlock và mỗi lượt ra một trong hai kết quả hợp lệ — nhận
+/// trước khi gỡ (tài khoản có role), hay bị từ chối vì người mời mất quyền (không tạo tài khoản). Cả hai database.
+#[tokio::test]
+async fn nhan_loi_moi_dong_thoi_voi_go_quyen_nguoi_moi() {
+    TestDatabase::run(async |test| {
+        let services = services(test).await;
+        let tenant = &services.tenant;
+        let reader = role(&services, &["auth.users.read"]).await;
+        let input = RoleInput {
+            denies: Vec::new(),
+            requires_mfa: false,
+            name: "inviter".to_owned(),
+            description: String::new(),
+            permissions: vec!["auth.invitations.manage".to_owned(), "auth.users.read".to_owned()],
+            grants: Vec::new(),
+        };
+        let inviter_role = services.roles.create(tenant, Actor::system(), input).await.unwrap();
+        let input =
+            NewUser { email: "hr@example.com".to_owned(), name: "HR".to_owned(), password: None };
+        let hr = services.users.create(tenant, Actor::system(), input).await.unwrap();
+        let root = autoxide_kernel::tenancy::root_of(tenant.id()).as_uuid();
+        let boss = admin(&services).await;
+        let invitations = invitations(&services);
+        for index in 0..4 {
+            services
+                .roles
+                .set_memberships(tenant, &boss, hr.id, vec![(root, vec![inviter_role.id])])
+                .await
+                .unwrap();
+            let actor = services.roles.principal(tenant, hr.id).await.unwrap();
+            let email = format!("race{index}@example.com");
+            invitations
+                .create(tenant, Some(&actor), invite(&email, reader), Language::En)
+                .await
+                .unwrap();
+            let token = deliver(&services, &invitations).await;
+            let (accepted, removed) = tokio::join!(
+                invitations.accept(Some(tenant), &token, None, None, Accepter::default()),
+                services.roles.set_memberships(tenant, &boss, hr.id, Vec::new()),
+            );
+            removed.unwrap();
+            let created = services.users.find_by_email(tenant, &email).await.unwrap();
+            match accepted {
+                Ok(accepted) => {
+                    let principal =
+                        services.roles.principal(tenant, accepted.user_id).await.unwrap();
+                    assert!(principal.allows("auth.users.read"));
+                }
+                Err(error) => {
+                    assert_eq!(error.code(), "auth.invitation_invalid", "{error:?}");
+                    assert_eq!(error.reason(), Some("inviter_not_allowed"), "{error:?}");
+                    assert!(created.is_none(), "từ chối thì không tạo tài khoản");
+                }
+            }
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// Tài khoản có sẵn nhận lời mời đồng thời với quản trị đổi membership của chính tài khoản đó: cả hai khoá dòng người
+/// dùng trước rồi role toàn quyền, nên nối đuôi nhau, không deadlock; cả hai thành công. Cả hai database.
+#[tokio::test]
+async fn nhan_loi_moi_dong_thoi_voi_doi_membership_nguoi_nhan() {
+    TestDatabase::run(async |test| {
+        let services = services(test).await;
+        let tenant = &services.tenant;
+        let reader = role(&services, &["auth.users.read"]).await;
+        let boss = admin(&services).await;
+        let invitations = invitations(&services);
+        for index in 0..4 {
+            let email = format!("dan{index}@example.com");
+            let input = NewUser { email: email.clone(), name: "Dan".to_owned(), password: None };
+            let dan = services.users.create(tenant, Actor::system(), input).await.unwrap();
+            invitations
+                .create(tenant, Some(&boss), invite(&email, reader), Language::En)
+                .await
+                .unwrap();
+            let token = deliver(&services, &invitations).await;
+            let me = Principal::new(dan.id, []).in_tenant(tenant.id());
+            let (accepted, changed) = tokio::join!(
+                invitations.accept(
+                    Some(tenant),
+                    &token,
+                    None,
+                    None,
+                    Accepter { principal: Some(&me), ..Default::default() },
+                ),
+                services.roles.set_memberships(tenant, &boss, dan.id, Vec::new()),
+            );
+            accepted.unwrap();
+            changed.unwrap();
+        }
+    })
+    .await
+    .unwrap();
+}

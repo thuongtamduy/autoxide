@@ -1,5 +1,5 @@
-//! The kernel module's one migration: every table of the kernel in its current shape, the placement `main` (the
-//! control database) and the default tenant.
+//! The kernel module's migrations: the first creates every table of the kernel, the placement `main` (the control
+//! database) and the default tenant; later ones change that shape.
 //!
 //! Tables live next to each other by plane: [`control`] (describe the tenants and their databases, data only in the
 //! control database) and [`tenant`] (tenant level, on every database of data). The helper tables (`kernel_events`,
@@ -10,7 +10,7 @@ mod tenant;
 
 use crate::db::{MigrationDb, SqlQueries as _};
 use crate::error::Error;
-use crate::migration::{DataStep, HelperTable, Migration, Plan};
+use crate::migration::{Alter, DataStep, HelperTable, Migration, Plan, schema};
 use crate::tenancy::{DEFAULT_TENANT, MAIN_PLACEMENT};
 use crate::time::Timestamp;
 
@@ -43,6 +43,33 @@ impl Migration for CreateKernel {
         crate::migration::drop_helper_tables(plan, NAME, HELPERS);
         tenant::drop(plan);
         control::drop(plan);
+    }
+}
+
+/// Adds the tenant lease (`crate::tenancy::lease`) to `kernel_tenants`: who provisions or reseeds the tenant now and
+/// until when, by the clock of the control database.
+pub(crate) struct AddTenantLease;
+
+impl Migration for AddTenantLease {
+    fn name(&self) -> &'static str {
+        "m0002_tenant_lease"
+    }
+
+    fn up(&self, plan: &mut Plan) {
+        // SQLite đổi mỗi câu một cột: mỗi cột một `Alter`.
+        plan.alter_table(
+            Alter::table("kernel_tenants").add_column(schema::uuid_null("lease_holder")),
+        );
+        // Mili giây kể từ 1970 (UTC) theo đồng hồ database điều khiển: so sánh ngay trong câu lệnh, cùng một kiểu số
+        // nguyên trên cả hai database.
+        plan.alter_table(
+            Alter::table("kernel_tenants").add_column(schema::big_integer_null("lease_until")),
+        );
+    }
+
+    fn down(&self, plan: &mut Plan) {
+        plan.alter_table(Alter::table("kernel_tenants").drop_column("lease_until"));
+        plan.alter_table(Alter::table("kernel_tenants").drop_column("lease_holder"));
     }
 }
 
