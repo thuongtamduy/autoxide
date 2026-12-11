@@ -140,7 +140,7 @@ async fn list_notes(
     principal: Principal,
     Query(query): Query<PageQuery>,
 ) -> Result<Page<NoteResponse>, Error> {
-    principal.require(&NOTES_READ)?;
+    principal.may_attempt(&NOTES_READ)?;
     let page = service.list(&tenant, &principal, &PageRequest::try_from(query)?).await?;
     Ok(page.map(NoteResponse::from))
 }
@@ -168,7 +168,7 @@ async fn list_note_changes(
     principal: Principal,
     Query(query): Query<ChangesQuery>,
 ) -> Result<Page<SyncChange<NoteResponse>>, Error> {
-    principal.require(&NOTES_READ)?;
+    principal.may_attempt(&NOTES_READ)?;
     let page = service.changes(&tenant, &principal, &query).await?;
     Ok(page.map(|change| change.map(NoteResponse::from)))
 }
@@ -195,7 +195,7 @@ async fn create_note(
     principal: Principal,
     ValidJson(input): ValidJson<CreateNoteRequest>,
 ) -> Result<Created<NoteResponse>, Error> {
-    principal.require(&NOTES_WRITE)?;
+    principal.may_attempt(&NOTES_WRITE)?;
     let note = service.create(&tenant, &principal, input.into()).await?;
     Ok(Created::new(format!("/notes/{}", note.id), note.into()))
 }
@@ -219,7 +219,7 @@ async fn get_note(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Tagged<NoteResponse>, Error> {
-    principal.require(&NOTES_READ)?;
+    principal.may_attempt(&NOTES_READ)?;
     let note = service.get(&tenant, &principal, id).await?;
     Ok(Tagged { version: note.updated_at, data: note.into() })
 }
@@ -245,7 +245,7 @@ async fn get_note_stats(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<NoteStatsResponse>, Error> {
-    principal.require(&NOTES_READ)?;
+    principal.may_attempt(&NOTES_READ)?;
     // `Box::pin`: future của `stats` lồng sâu (flag + truy vấn + phạm vi + quyền); không đóng hộp thì rustc 1.99 (MSRV)
     // vượt giới hạn đệ quy khi tính layout của handler này. Đóng hộp cắt chuỗi layout, khỏi nâng `recursion_limit`
     // (module người dùng tự viết gặp tương tự thì làm cùng cách).
@@ -290,7 +290,7 @@ async fn update_note(
     if_match: IfMatch,
     ValidJson(input): ValidJson<UpdateNoteRequest>,
 ) -> Result<Tagged<NoteResponse>, Error> {
-    principal.require(&NOTES_WRITE)?;
+    principal.may_attempt(&NOTES_WRITE)?;
     let changes = NoteChanges { title: input.title, body: input.body };
     let expected = if_match.expected()?;
     let note = service.update(&tenant, &principal, id, changes, expected).await?;
@@ -319,7 +319,7 @@ async fn delete_note(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<NoContent, Error> {
-    principal.require(&NOTES_WRITE)?;
+    principal.may_attempt(&NOTES_WRITE)?;
     service.delete(&tenant, &principal, id).await?;
     Ok(NoContent)
 }
@@ -345,7 +345,7 @@ async fn list_trashed_notes(
     principal: Principal,
     Query(query): Query<PageQuery>,
 ) -> Result<Page<TrashedNoteResponse>, Error> {
-    principal.require(&NOTES_READ)?;
+    principal.may_attempt(&NOTES_READ)?;
     let page = service.list_trash(&tenant, &principal, &PageRequest::try_from(query)?).await?;
     Ok(trashed_page(&service, page))
 }
@@ -372,7 +372,7 @@ async fn restore_note(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Tagged<NoteResponse>, Error> {
-    principal.require(&NOTES_WRITE)?;
+    principal.may_attempt(&NOTES_WRITE)?;
     let note = service.restore(&tenant, &principal, id).await?;
     Ok(Tagged { version: note.updated_at, data: note.into() })
 }
@@ -400,7 +400,7 @@ async fn purge_note(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<NoContent, Error> {
-    principal.require(&NOTES_WRITE)?;
+    principal.may_attempt(&NOTES_WRITE)?;
     service.purge(&tenant, &principal, id).await?;
     Ok(NoContent)
 }

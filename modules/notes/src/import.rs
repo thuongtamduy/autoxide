@@ -40,7 +40,7 @@ const COLUMNS: [ImportColumn; 3] = [
 pub(crate) const NOTES_IMPORT: Importer = Importer::new(
     "notes.notes",
     "Notes, one per row: a title, a body, and optionally the organization unit (`org_id`).",
-    NOTES_WRITE,
+    NOTES_WRITE.permission(),
     &COLUMNS,
 );
 

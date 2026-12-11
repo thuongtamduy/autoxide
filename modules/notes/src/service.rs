@@ -106,8 +106,12 @@ pub(crate) struct NoteStats {
 }
 
 /// Ghi chú đồng bộ được với app ngoại tuyến: danh sách ở `/api/v1/notes`.
-pub(crate) const NOTES_SYNC: SyncResource =
-    SyncResource::new("notes", "", NOTES_READ, "Your notes, in your scope of `notes.read`.");
+pub(crate) const NOTES_SYNC: SyncResource = SyncResource::new(
+    "notes",
+    "",
+    NOTES_READ.permission(),
+    "Your notes, in your scope of `notes.read`.",
+);
 
 /// Hạn mức số ghi chú của một khách. Mẫu cho module khác: khai trong `Manifest::limits`,
 /// giữ chỗ trước transaction, xác nhận khi xong, trả lại khi lỗi hay khi xoá.
@@ -649,11 +653,11 @@ impl Notes for NoteService {
 /// Đích kiểm quyền của ghi chú: nút và người sở hữu.
 fn target(tenant: &TenantContext, note: &Note) -> OrgTarget {
     let org = note.org_id.map_or(root_of(tenant.id()), OrgId::from_uuid);
-    OrgTarget::new(org, Some(note.owner_id))
+    OrgTarget::owned(org, Some(note.owner_id))
 }
 
 pub(crate) fn at(org: OrgId, owner: Uuid) -> OrgTarget {
-    OrgTarget::new(org, Some(owner))
+    OrgTarget::owned(org, Some(owner))
 }
 
 /// Sửa / xoá ghi chú: cần `notes.write` phủ ghi chú (không phủ mà đọc được thì 403, đọc cũng

@@ -254,7 +254,7 @@ async fn list_event_types(
     language: autoxide_kernel::i18n::Language,
     Query(page): Query<NaturalOrderPageQuery>,
 ) -> Result<Page<EventTypeResponse>, Error> {
-    principal.require(&WEBHOOKS_MANAGE)?;
+    principal.may_attempt(&WEBHOOKS_MANAGE)?;
     let page = PageRequest::try_from(page)?;
     // Sổ event do các module khai trong code, không nằm trong database: `page_of` theo tên (duy nhất).
     // Event chỉ tới người nhận (`EventInfo::to_recipient`) không bao giờ đi webhook: không liệt kê.
@@ -320,7 +320,7 @@ fn event_example(
     principal: &Principal,
     name: String,
 ) -> Result<EventExampleResponse, Error> {
-    principal.require(&WEBHOOKS_MANAGE)?;
+    principal.may_attempt(&WEBHOOKS_MANAGE)?;
     match service.event_example(tenant, &name)? {
         Some(body) => Ok(EventExampleResponse { name, body }),
         None => Err(Error::not_found(
@@ -355,7 +355,7 @@ async fn list_endpoints(
     Query(filter): Query<EndpointFilter>,
     Query(query): Query<PageQuery>,
 ) -> Result<Page<EndpointResponse>, Error> {
-    principal.require(&WEBHOOKS_MANAGE)?;
+    principal.may_attempt(&WEBHOOKS_MANAGE)?;
     endpoint_page(&service, &tenant, &principal, filter.status, &PageRequest::try_from(query)?)
         .await
 }

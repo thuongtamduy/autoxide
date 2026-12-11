@@ -108,7 +108,7 @@ impl WebhookService {
         id: Uuid,
         page: &PageRequest,
     ) -> Result<Page<Delivery>, Error> {
-        principal.require(&WEBHOOKS_MANAGE)?;
+        principal.may_attempt(&WEBHOOKS_MANAGE)?;
         self.get(tenant, principal, id).await?;
         tenant
             .db()
@@ -129,7 +129,7 @@ impl WebhookService {
         endpoint_id: Option<Uuid>,
         page: &PageRequest,
     ) -> Result<Page<Delivery>, Error> {
-        principal.require(&WEBHOOKS_MANAGE)?;
+        principal.may_attempt(&WEBHOOKS_MANAGE)?;
         let read = tenant.db().read();
         // Bảng endpoint nhỏ: lấy ID trong phạm vi rồi lọc lần gửi theo đó (lần gửi không mang nút).
         let endpoints: Vec<(Uuid,)> = read
@@ -167,7 +167,7 @@ impl WebhookService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<Delivery, Error> {
-        principal.require(&WEBHOOKS_MANAGE)?;
+        principal.may_attempt(&WEBHOOKS_MANAGE)?;
         let read = tenant.db().read();
         let row = read
             .find::<DeliveryRow>()
@@ -194,7 +194,7 @@ impl WebhookService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<Delivery, Error> {
-        principal.require(&WEBHOOKS_MANAGE)?;
+        principal.may_attempt(&WEBHOOKS_MANAGE)?;
         // Người không quản lý endpoint của lần gửi không làm cạn lượt của người khác: kiểm phạm vi trước khi đếm
         // (kiểm lại trong transaction). Lần gửi không có thì 404 như ngoài phạm vi.
         let endpoint_id = tenant
@@ -300,7 +300,7 @@ impl WebhookService {
         id: Uuid,
         since: Timestamp,
     ) -> Result<Recovered, Error> {
-        principal.require(&WEBHOOKS_MANAGE)?;
+        principal.may_attempt(&WEBHOOKS_MANAGE)?;
         if since > now() {
             return Err(Error::validation(vec![FieldError::new(
                 "since",
@@ -392,7 +392,7 @@ impl WebhookService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<Delivery, Error> {
-        principal.require(&WEBHOOKS_MANAGE)?;
+        principal.may_attempt(&WEBHOOKS_MANAGE)?;
         let url = self.check_manages(tenant, principal, id).await?;
         throttle(tenant, "test", &url, TESTS_PER_MINUTE, std::time::Duration::from_secs(60))
             .await?;

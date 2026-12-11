@@ -40,7 +40,7 @@ pub(crate) fn node(tenant: &TenantContext, org: Option<Uuid>) -> OrgId {
 
 /// Đích kiểm quyền cho endpoint ở nút `org`.
 pub(crate) fn target(tenant: &TenantContext, org: Option<Uuid>) -> OrgTarget {
-    OrgTarget::new(node(tenant, org), None)
+    OrgTarget::unowned(node(tenant, org))
 }
 
 /// Endpoint ở nút `org` có phải endpoint của một nhánh (không phải của cả khách) không.
@@ -203,16 +203,15 @@ impl Owners {
             Err(reason) => return Ok(Verdict::Pause(reason)),
         };
         // Chủ vẫn quản lý được chính endpoint (ở nút của nó).
-        if owner.check(&read, &WEBHOOKS_MANAGE, OrgTarget::new(org, None)).await? != Decision::Allow
-        {
+        if owner.check(&read, &WEBHOOKS_MANAGE, OrgTarget::unowned(org)).await? != Decision::Allow {
             return Ok(Verdict::Pause(PERMISSION_LOST));
         }
         // Và được thấy event ở nút nơi nó xảy ra: `webhooks.manage` ở đó (nút con có thể ngoài độ sâu của họ), cộng
         // `stream_permission` của event nếu có. Thiếu hẳn permission (mọi nút): tạm dừng; chỉ ngoài phạm vi: bỏ qua.
-        let mut needed = vec![WEBHOOKS_MANAGE];
+        let mut needed = vec![WEBHOOKS_MANAGE.permission()];
         needed.extend(self.stream.get(event.name.as_str()).copied());
         for permission in &needed {
-            match owner.check(&read, permission, OrgTarget::new(event_org, None)).await? {
+            match owner.check(&read, permission, OrgTarget::unowned(event_org)).await? {
                 Decision::Allow => {}
                 Decision::Missing => return Ok(Verdict::Pause(PERMISSION_LOST)),
                 _ => return Ok(Verdict::Skip),
@@ -221,8 +220,7 @@ impl Owners {
         // Payload mang dữ liệu cá nhân: chủ thiếu quyền đọc không che (ở nút của event) thì chỉ bỏ qua event đó — mọi
         // event khác vẫn giao, endpoint không dừng.
         if let Some(personal) = self.personal.get(event.name.as_str())
-            && owner.check(&read, personal, OrgTarget::new(event_org, None)).await?
-                != Decision::Allow
+            && owner.check(&read, personal, OrgTarget::unowned(event_org)).await? != Decision::Allow
         {
             return Ok(Verdict::Skip);
         }
@@ -249,7 +247,7 @@ impl Owners {
             let Ok(owner) = self.owner(tenant, endpoint).await? else {
                 return Ok(Verdict::Skip);
             };
-            let root = OrgTarget::new(root_of(tenant.id()), None);
+            let root = OrgTarget::unowned(root_of(tenant.id()));
             if owner.check(&tenant.db().read(), personal, root).await? != Decision::Allow {
                 return Ok(Verdict::Skip);
             }
