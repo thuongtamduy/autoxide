@@ -3,6 +3,7 @@
 //! hiệu lực ở chính lần chạy đó, cả gỡ MFA khi role đòi MFA. Bản đọc của app bị đóng băng (`freeze_reads`) như bản sao
 //! ngừng sao chép; chạy trên cả SQLite và Postgres.
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::unstable::access::Authenticator;
 use autoxide_testkit::TestDatabase;
 
@@ -10,6 +11,7 @@ use crate::api::{Accounts, NewAccount};
 use crate::http::test_support::{PASSWORD, app};
 use crate::mfa::entity::TotpRow;
 use crate::role::entity::UserRoleRow;
+use crate::user::entity::UserRow;
 
 #[tokio::test]
 async fn viec_chay_nen_thay_khoa_va_go_role_ngay_ca_khi_ban_doc_tre() {
@@ -79,9 +81,10 @@ async fn viec_chay_nen_thay_khoa_va_go_role_ngay_ca_khi_ban_doc_tre() {
         write.delete::<UserRoleRow>().filter(UserRoleRow::USER_ID.eq(bob.id)).exec().await.unwrap();
         write.delete::<TotpRow>().filter(TotpRow::USER_ID.eq(cara.id)).exec().await.unwrap();
         write.commit().await.unwrap();
-        // Bản đọc đúng là trễ: đường nóng của request (`read()`) còn thấy Ada đang hoạt động.
-        let (stale, _) = services.roles.user_principal(&tenant, ada.id).await.unwrap().unwrap();
-        assert!(stale.is_active(), "bản đọc phải còn là bản trước khi khoá");
+        // Bản đọc đúng là trễ: `read()` còn thấy Ada đang hoạt động.
+        let read = tenant.db().read();
+        let stale = read.find::<UserRow>().filter(UserRow::ID.eq(ada.id)).one().await.unwrap();
+        assert!(stale.unwrap().disabled_at.is_none(), "bản đọc phải còn là bản trước khi khoá");
 
         assert!(
             authenticator.principal_of(&tenant, ada.id).await.unwrap().is_none(),

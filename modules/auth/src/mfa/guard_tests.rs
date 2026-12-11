@@ -124,8 +124,8 @@ async fn het_khoa_chi_them_mot_lan_roi_khoa_gap_doi_dung_thi_ve_khong() {
         let locked = mfa.check_second_factor(tenant, ada, "000000", true).await.unwrap_err();
         let wait = locked.retry_after().unwrap();
         assert!((590..=600).contains(&wait), "{wait}");
-        // Event chỉ lúc bắt đầu khoá, không mỗi lần khoá dài thêm.
-        assert_eq!(locked_events(&services).await, 1);
+        // Mỗi lần khoá một event (bắt đầu, rồi dài thêm).
+        assert_eq!(locked_events(&services).await, 2);
 
         lock_expires(&services).await;
         assert!(mfa.check_second_factor(tenant, ada, &codes[0], true).await.unwrap());

@@ -274,7 +274,10 @@ impl UserService {
             update = update.filter(UserRow::PASSWORD_HASH.is_null());
         }
         if let Some(current) = current {
-            update = update.filter(UserRow::PASSWORD_HASH.eq(Some(current.to_owned())));
+            // Tự đổi: tài khoản bị khoá sau lúc kiểm mật khẩu thì không đổi (mở khoá lại không mang mật khẩu mới đó).
+            update = update
+                .filter(UserRow::PASSWORD_HASH.eq(Some(current.to_owned())))
+                .filter(UserRow::DISABLED_AT.is_null());
         }
         if update.exec().await? == 0 {
             return Ok(false);

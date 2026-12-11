@@ -202,3 +202,95 @@ async fn doi_va_dat_lai_mat_khau_dong_thoi_nhat_quan() {
     .await
     .unwrap();
 }
+
+/// Mật khẩu cũ không xác nhận lại được ngay sau khi đổi, dù bản đọc trễ còn giữ hash cũ.
+#[tokio::test]
+async fn mat_khau_cu_khong_xac_nhan_lai_duoc_du_ban_doc_tre() {
+    TestDatabase::run(async |test| {
+        let services = crate::testing::services(test).await;
+        let tenant = &services.tenant;
+        let user = ada(&services).await;
+        test.freeze_reads(&services.database).await.unwrap();
+        services
+            .sessions
+            .change_password(tenant, user, PASSWORD, CHANGED.to_owned(), false, None)
+            .await
+            .unwrap();
+        let proof = crate::reauth::Proof::Password(PASSWORD.to_owned());
+        let language = autoxide_kernel::i18n::Language::En;
+        let refused = services.reauth.issue(tenant, user, proof, language).await.err().unwrap();
+        assert_eq!(refused.code(), "auth.wrong_password");
+    })
+    .await
+    .unwrap();
+}
+
+/// Tài khoản bị khoá giữa lúc kiểm mật khẩu hiện tại và lúc ghi: mật khẩu không đổi (mở khoá lại vẫn là mật khẩu cũ).
+#[tokio::test]
+async fn tai_khoan_vua_khoa_thi_khong_tu_doi_mat_khau() {
+    TestDatabase::run(async |test| {
+        let services = crate::testing::services(test).await;
+        let tenant = &services.tenant;
+        let user = ada(&services).await;
+        let (_, checked) = services.sessions.check_password(tenant, user, PASSWORD).await.unwrap();
+        let disable = UserChanges { disabled: Some(true), ..UserChanges::default() };
+        services.users.update(tenant, Actor::system(), user, disable, None).await.unwrap();
+        let mode = crate::user::PasswordWrite::Change;
+        let refused = services
+            .users
+            .write_password_if(
+                tenant,
+                Actor::user(user),
+                user,
+                "new_password",
+                CHANGED.to_owned(),
+                mode,
+                Some(&checked),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(refused.code(), "auth.wrong_password");
+        let enable = UserChanges { disabled: Some(false), ..UserChanges::default() };
+        services.users.update(tenant, Actor::system(), user, enable, None).await.unwrap();
+        services.sessions.check_password(tenant, user, PASSWORD).await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+/// Đặt lại mật khẩu đua với khoá tài khoản (cả hai ghi dòng người dùng và token): không bên nào gặp lỗi database
+/// (thứ tự khoá chung — không deadlock trên Postgres); khoá trước thì token hết dùng được.
+#[tokio::test]
+async fn dat_lai_mat_khau_dong_thoi_voi_khoa_tai_khoan() {
+    TestDatabase::run(async |test| {
+        let services = Arc::new(crate::testing::services(test).await);
+        let tenant = services.tenant.clone();
+        let user = ada(&services).await;
+        for round in 0..8 {
+            let token = issue(&tenant, "password_reset", user).await;
+            let confirm = {
+                let (services, token) = (services.clone(), token.clone());
+                tokio::spawn(async move {
+                    let new = format!("{RESET} {round}");
+                    services.resets.confirm(Some(&services.tenant), &token, new).await
+                })
+            };
+            let lock = {
+                let services = services.clone();
+                tokio::spawn(async move {
+                    let disable = UserChanges { disabled: Some(true), ..UserChanges::default() };
+                    let tenant = &services.tenant;
+                    services.users.update(tenant, Actor::system(), user, disable, None).await
+                })
+            };
+            if let Err(error) = confirm.await.unwrap() {
+                assert_eq!(error.code(), "auth.invalid_reset_token", "round {round}: {error:?}");
+            }
+            lock.await.unwrap().unwrap();
+            let enable = UserChanges { disabled: Some(false), ..UserChanges::default() };
+            services.users.update(&tenant, Actor::system(), user, enable, None).await.unwrap();
+        }
+    })
+    .await
+    .unwrap();
+}

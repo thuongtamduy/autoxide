@@ -674,7 +674,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Trần lần sai lớp thứ hai theo tài khoản** (`mfa/guard.rs`, cột `failed_attempts` / `locked_until` của `auth_totp`):
   mọi đường kiểm mã (đăng nhập, xác nhận lại, tắt TOTP, sinh lại recovery code) chung một bộ đếm, đếm trước khi kiểm dưới
   khoá dòng; 5 lần sai liền thì ngừng kiểm 5 phút, mỗi lần sai sau gấp đôi tới 24 giờ (429 `auth.mfa_locked`, event
-  `auth.mfa_locked` lúc bắt đầu khoá); đúng thì về 0; quản trị viên xoá MFA thì hết khoá.
+  `auth.mfa_locked` mỗi lần khoá); đúng thì về 0; quản trị viên xoá MFA thì hết khoá.
   Vì: giới hạn theo cửa sổ / theo lượt đăng nhập bị lách bằng lượt mới hay xen kẽ đường.
   Giới hạn: người biết mật khẩu khoá được MFA của chủ tới 24 giờ; đặt lại mật khẩu không gỡ khoá (không thì hộp thư mở
   thêm lượt đoán). Chưa gửi mail báo chủ tài khoản: module khác nghe event.

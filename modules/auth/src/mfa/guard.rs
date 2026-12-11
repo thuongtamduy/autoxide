@@ -72,7 +72,7 @@ pub(super) async fn claim(tenant: &TenantContext, user_id: Uuid) -> Result<Optio
     Ok(Some(Claim { id: row.id, failures, locked_until }))
 }
 
-/// Kết thúc lượt `claim`: đúng thì xoá bộ đếm; sai thì giữ (đã đếm), và lần sai vừa bắt đầu khoá thì ghi event
+/// Kết thúc lượt `claim`: đúng thì xoá bộ đếm; sai thì giữ (đã đếm), và lần sai dẫn tới khoá thì ghi event
 /// [`events::MfaLocked`] để chủ tài khoản / quản trị viên được báo.
 pub(super) async fn settle(
     tenant: &TenantContext,
@@ -92,7 +92,9 @@ pub(super) async fn settle(
             .await?;
         return transaction.commit().await;
     }
-    let Some(locked_until) = claim.locked_until.filter(|_| claim.failures == FREE_ATTEMPTS) else {
+    // Mỗi lần khoá (bắt đầu hay dài thêm) một event: lượt đầu lỗi giữa chừng thì lần sau vẫn báo. Sau vài lần, tối đa
+    // khoảng một event mỗi ngày.
+    let Some(locked_until) = claim.locked_until else {
         return Ok(());
     };
     tracing::warn!(user_id = %user_id, failures = claim.failures, "second-factor checks paused");

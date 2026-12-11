@@ -212,6 +212,12 @@ impl PasswordResets {
         // mật khẩu commit trước thì đã thu hồi token này (dùng không được); commit sau thì nó so mật khẩu vừa kiểm
         // với bản đang lưu và thua — không lần nào đè lên lần kia bằng điều đã cũ.
         let transaction = tenant.db().begin_write().await?;
+        // Khoá dòng người dùng TRƯỚC dòng token, cùng thứ tự với đổi mật khẩu / khoá tài khoản (ghi người dùng rồi thu
+        // hồi token) và link đăng nhập: ngược thứ tự thì deadlock trên Postgres.
+        let peeked = tokens().peek(&transaction, tenant, PURPOSE, token).await?;
+        if let Some(user_id) = peeked.and_then(|token| token.subject.parse::<Uuid>().ok()) {
+            crate::user::lock_row_in(&transaction, user_id).await?;
+        }
         let consumed = tokens().consume(&transaction, tenant, PURPOSE, token).await?;
         let Some(user_id) = consumed.and_then(|consumed| consumed.subject.parse::<Uuid>().ok())
         else {
