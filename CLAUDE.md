@@ -30,8 +30,7 @@ công khai không giữ lộ trình, danh sách việc hay báo cáo rà soát n
 - **Mục tiêu** (chủ dự án, 09/12/2026): core + 11 module nền (`auth`, `organizations`, `address`, `audit`,
   `idempotency`, `webhooks`, `files`, `mail`, `notifications`, `privacy`, `notes` là module mẫu) hoàn chỉnh từ cơ bản
   đến nâng cao. Không module nghiệp vụ hay bộ nối nhà cung cấp trong repo; danh sách module đóng
-  (`crates/app/src/modules.rs`), thêm module cần chủ dự án giao; module nghiệp vụ cũ ở nhánh
-  `claude/archive-modules-2026-12-09`.
+  (`crates/app/src/modules.rs`), thêm module cần chủ dự án giao.
 - Module nghiệp vụ do người dùng tự viết (repo riêng hay `modules/`); không định hướng module theo một sản phẩm.
 - **Phạm vi:** làm việc được giao; không dựng thứ ở bảng "Chưa làm, đã cân nhắc" của `docs/STACK.md` (microservice,
   MySQL, MongoDB) khi chủ dự án chưa mở.

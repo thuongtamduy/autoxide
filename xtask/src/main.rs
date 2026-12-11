@@ -79,6 +79,7 @@ mod migration_legacy;
 mod migration_releases;
 mod migration_safety;
 mod migration_schema;
+mod osv_ignores;
 mod permission_first;
 mod publish;
 mod regen;
@@ -464,6 +465,7 @@ fn check() -> ExitCode {
         }
         violations.extend(scoped.violations);
         violations.extend(toolchain::check(&workspace.root)?);
+        violations.extend(osv_ignores::check(&workspace.root)?);
         // Khuôn nhúng của `cargo autoxide new` khớp `examples/external-module` (rẻ: chỉ đọc file).
         if regen::template_bundle(&workspace.root, true)? {
             violations.push(boundaries::Violation {

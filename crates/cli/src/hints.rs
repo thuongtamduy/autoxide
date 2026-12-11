@@ -169,6 +169,10 @@ const FIXES: &[(&str, &str)] = &[
         "Set `[package.metadata.autoxide] module` in Cargo.toml to the name the module gives `Manifest::new`.",
     ),
     (
+        "osv-ignores",
+        "Make the advisory ids in osv-scanner.toml (`[[IgnoredVulns]]`) and the `ignore` list in deny.toml identical: add or remove the entry in both files.",
+    ),
+    (
         "permission-first",
         "Call `principal.require(&PERMISSION)?` (or the same check the service runs first) before parsing the page request, so a caller without the permission gets 403, not 422; if the order is intended, add `// permission-first: <reason>` above the `fn`.",
     ),
