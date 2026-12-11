@@ -2,7 +2,8 @@
 
 One line per guide: read it when. New here: [Getting started](../GETTING-STARTED.md).
 
-`curl` examples run as tests against every build. `--json` needs curl 7.82+ (older: `-H 'Content-Type:
+`curl` examples run as tests against every build; `$API` is the server's base address (for example
+`http://127.0.0.1:8080`). `--json` needs curl 7.82+ (older: `-H 'Content-Type:
 application/json' -H 'Accept: application/json' -d '…'`). Without `uuidgen`, use `$(cat /proc/sys/kernel/random/uuid)`;
 an empty `Idempotency-Key` answers `idempotency_key_required`. TypeScript examples use [`sdk/typescript`](../../sdk/typescript/).
 
