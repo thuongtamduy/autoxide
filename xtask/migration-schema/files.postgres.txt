@@ -128,3 +128,26 @@
     UNIQUE index (auto) (tenant_id, id)
     UNIQUE index files_variants_size_idx (tenant_id, file_id, size)
     index files_variants_file_idx (tenant_id, file_id, size, id)
+
+## m0002_tenant_list_index
+~ table files_file
+    column tenant_id uuid NOT NULL
+    column id uuid NOT NULL
+    column owner_id uuid NOT NULL
+    column name character varying(255) NOT NULL
+    column content_type character varying(255) NOT NULL
+    column size bigint NOT NULL
+    column sha256 character varying(64) NOT NULL
+    column created_at timestamp with time zone NOT NULL
+    column scan_status character varying(16) NOT NULL
+    column scan_threat character varying(255) NULL
+    column scanned_at timestamp with time zone NULL
+    column scan_id uuid NULL
+    column deleted_at timestamp with time zone NULL
+    column deleted_by uuid NULL
+    UNIQUE index (auto) (id)
+    index files_file_owner_idx (tenant_id, owner_id, id)
+    index files_file_scan_idx (tenant_id, scan_status, id)
+    index files_file_scan_sweep_idx (scan_status, scan_id)
+    index files_file_tenant_idx (tenant_id, id)
+    index files_file_trash_idx (tenant_id, owner_id, id, deleted_at)

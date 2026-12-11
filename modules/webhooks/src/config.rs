@@ -35,6 +35,14 @@ pub(crate) const KEEP_ATTEMPTS_DAYS: Setting = Setting::new(
 )
 .with_default("30");
 
+pub(crate) const ENDPOINT_CONCURRENCY: Setting = Setting::new(
+    "AUTOXIDE_WEBHOOKS_ENDPOINT_CONCURRENCY",
+    "How many deliveries to one webhook endpoint may be in flight at once, over all worker processes (1 to 64). \
+     Keep it below `AUTOXIDE_JOBS_CONCURRENCY`, so a slow receiver never holds every worker slot of the module; \
+     deliveries over the limit wait in the queue without using an attempt.",
+)
+.with_default("2");
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct WebhooksConfig {
     pub allow_http: bool,
@@ -42,6 +50,8 @@ pub(crate) struct WebhooksConfig {
     pub timeout: Duration,
     /// Số ngày giữ lịch sử từng lần thử.
     pub keep_attempts_days: i64,
+    /// Số lần gửi tối đa cùng lúc tới một endpoint (`load`).
+    pub endpoint_concurrency: i32,
 }
 
 impl Default for WebhooksConfig {
@@ -51,6 +61,7 @@ impl Default for WebhooksConfig {
             allow_private_networks: false,
             timeout: Duration::from_secs(10),
             keep_attempts_days: crate::delivery::KEEP_DELIVERIES_DAYS,
+            endpoint_concurrency: 2,
         }
     }
 }
@@ -63,7 +74,10 @@ impl WebhooksConfig {
         let keep = reader.get_with(&KEEP_ATTEMPTS_DAYS, |raw| {
             parse_in_range(raw, 1i64, crate::delivery::KEEP_DELIVERIES_DAYS)
         });
+        let endpoint_concurrency =
+            reader.get_with(&ENDPOINT_CONCURRENCY, |raw| parse_in_range(raw, 1i32, 64));
         Ok(WebhooksConfig {
+            endpoint_concurrency: endpoint_concurrency?,
             allow_http: allow_http?,
             allow_private_networks: allow_private_networks?,
             timeout: Duration::from_secs(timeout?),
@@ -97,6 +111,10 @@ mod tests {
             7
         );
         assert!(read(&[("AUTOXIDE_WEBHOOKS_KEEP_ATTEMPTS_DAYS", "31")]).is_err());
+        assert_eq!(config.endpoint_concurrency, 2);
+        let one = read(&[("AUTOXIDE_WEBHOOKS_ENDPOINT_CONCURRENCY", "1")]).unwrap();
+        assert_eq!(one.endpoint_concurrency, 1);
+        assert!(read(&[("AUTOXIDE_WEBHOOKS_ENDPOINT_CONCURRENCY", "0")]).is_err());
         let error = read(&[("AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS", "0")]).unwrap_err();
         assert!(error.contains("AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS"), "{error}");
     }

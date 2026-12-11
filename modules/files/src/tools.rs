@@ -31,6 +31,30 @@ pub(crate) struct FileId {
     pub(crate) id: Uuid,
 }
 
+/// Paging and filter of `list_files`.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ListFilesInput {
+    /// Maximum number of items to return, 1 to 200. Defaults to 50.
+    #[schema(minimum = 1, maximum = 200)]
+    limit: Option<u32>,
+    /// Where to continue: the `next_cursor` of the previous page. Omit for the first page.
+    cursor: Option<String>,
+    /// `desc` (newest first, the default) or `asc` (oldest first).
+    order: Option<String>,
+    /// `true` to also get `pagination.total` (the number of matching items) on the first page.
+    count: Option<bool>,
+    /// Only the files uploaded by this user. Anyone may pass their own id; another user's id needs `files.manage`.
+    owner_id: Option<Uuid>,
+}
+
+impl ListFilesInput {
+    fn paging(&self) -> PageInput {
+        PageInput::new(self.limit, self.cursor.clone(), self.order.clone())
+            .with_count(self.count.unwrap_or(false))
+    }
+}
+
 /// A file (or one of its thumbnails) to download.
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
@@ -56,16 +80,21 @@ pub(crate) fn all(service: &Arc<FileService>) -> Vec<Tool> {
     vec![
         Tool::new(
             "list_files",
-            "List the files you uploaded, newest first; follow `pagination.next_cursor` for more.",
-            move |tenant: TenantContext, principal: Principal, input: PageInput| {
+            "List files, newest first; follow `pagination.next_cursor` for more. Your own files; with \
+             `files.manage`, every file of the tenant, and `owner_id` narrows them to one uploader (another \
+             user's id needs `files.manage`).",
+            move |tenant: TenantContext, principal: Principal, input: ListFilesInput| {
                 let service = list.clone();
                 async move {
-                    let page = service.list(&tenant, &principal, &input.page()?).await?;
+                    let owner_id = input.owner_id;
+                    let page = input.paging().page()?;
+                    let page = service.list(&tenant, &principal, owner_id, &page).await?;
                     Ok::<Page<FileResponse>, Error>(page.map(FileResponse::from))
                 }
             },
         )
         .requires(FILES_UPLOAD)
+        .or_requires(FILES_MANAGE)
         .read_only(),
         Tool::new(
             "get_file",

@@ -11,10 +11,16 @@ texts. A request or breach keeps the version in force on the day it was received
 
 1. Staff (`privacy.purposes.manage`) declare each **purpose** (`POST /purposes`): stable `key` (`marketing.email`),
    name, and the **notice** the person reads — data processed, purpose, controller, the person's rights (Law 91/2025,
-   Article 9). New text = new immutable **version** (`POST /purposes/{id}/notices`).
+   Article 9). New text = new immutable **version** (`POST /purposes/{id}/notices`). By default a new version
+   requires consent again (`reconsent: true`): consents to earlier versions stop counting, since the person did not
+   know the new content (Article 9, clause 2). `reconsent: false` is for wording fixes only, refused when the version
+   adds data kinds, adds sensitive data, or the notice in use came from a merged tenant.
 2. A person answers for themselves: `PUT /me/consents/{purpose_id}` with `granted` and the `notice_version` read.
    Consent must name the version in use (else `409 privacy.notice_outdated`); withdrawing always works. Silence is never
-   consent: no answer = `false`.
+   consent: no answer = `false`. A consent **counts** (`effective: true`) only while it is the latest answer, the
+   purpose is on, its notice in use was published by this tenant (not `inherited`), and it was given to version
+   `consent_from_version` of the purpose or later; `reconsent_required: true` marks a consent to a replaced notice.
+   Changing a purpose's `key` also ends every consent to it: publish a new notice version, then ask again.
 3. Every answer is appended to an unchangeable history (`GET /me/consents/history`), the proof the controller must keep
    (Decree 356/2025, Article 6). Staff record paper / phone answers with `privacy.consents.record` (`channel`,
    `evidence`) and read anyone's with `privacy.consents.read`.
@@ -24,6 +30,8 @@ texts. A request or breach keeps the version in force on the day it was received
    let consents = context.require::<dyn autoxide_privacy::api::Consents>()?;
    if consents.has_consent(&tenant, user_id, "marketing.email").await? { /* send */ }
    ```
+
+   `has_consent` answers exactly `effective` above.
 
    Ongoing processing subscribes to `privacy.consent_recorded` and stops when
    `autoxide_privacy::api::withdrawal(&event)` returns the person and purpose.

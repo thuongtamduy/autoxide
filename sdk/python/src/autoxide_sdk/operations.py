@@ -3209,18 +3209,20 @@ class Operations:
     def files_list_files(
         self,
         *,
+        owner_id: str | None = None,
         limit: int | None = None,
         cursor: str | None = None,
         order: Literal["asc", "desc"] | None = None,
         count: bool | None = None,
     ) -> Page_FileResponse:
-        """`GET /api/v1/files`: List your files.
+        """`GET /api/v1/files`: List files.
 
-        Requires `files.upload`. Newest first unless `order=asc`.
+        Requires `files.upload` or `files.manage`. Your own files; with `files.manage`, every file of the tenant, and
+        `owner_id` narrows them to one uploader. Newest first unless `order=asc`.
         """
         return cast(
             'Page_FileResponse',
-            self._call('get', '/api/v1/files', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+            self._call('get', '/api/v1/files', query={'owner_id': owner_id, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
     def files_list_quarantined_files(
@@ -6613,7 +6615,9 @@ class Operations:
     ) -> Page_ConsentStateResponse:
         """`GET /api/v1/privacy/me/consents`: List your answers to each purpose.
 
-        One item per purpose you answered: whether you consent now. Any signed-in user, for themselves.
+        One item per purpose you answered: your latest answer and whether it counts now (`effective`); a consent to a
+        notice replaced by a change that requires consent again shows `reconsent_required`. Any signed-in user, for
+        themselves.
         """
         return cast(
             'Page_ConsentStateResponse',
@@ -6758,8 +6762,9 @@ class Operations:
     ) -> PurposeResponse:
         """`POST /api/v1/privacy/purposes/{id}/notices`: Publish a new version of the notice of a purpose.
 
-        Requires `privacy.purposes.manage` for the whole tenant. Earlier consents keep the version the person read; new
-        consents must be given to the new version.
+        Requires `privacy.purposes.manage` for the whole tenant. New consents must be given to the new version. Unless
+        `reconsent` is `false`, consents to earlier versions stop counting (`has_consent` is `false`, `effective: false`)
+        until the person consents again.
         """
         return cast(
             'PurposeResponse',

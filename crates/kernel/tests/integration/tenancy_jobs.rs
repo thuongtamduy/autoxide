@@ -190,6 +190,51 @@ async fn prepare(modules: &Modules, database: &Database, name: &str) {
     database.write().execute(&insert).await.unwrap();
 }
 
+/// Ghi placement `name` (sẵn sàng, URL `url` đã niêm phong như `Placements::add` ghi) vào database điều khiển.
+async fn add_placement(control: &Database, test: &TestDatabase, name: &str, url: &str) {
+    let now = Timestamp::now();
+    let id = Uuid::now_v7();
+    // URL lưu đã niêm phong như `Placements::add` ghi: chữ trơn bị từ chối.
+    let url = autoxide_kernel::secret::SecretKey::new(control.clone(), None)
+        .sealer()
+        .await
+        .unwrap()
+        .seal(
+            autoxide_kernel::unstable::tenancy::NO_TENANT,
+            autoxide_kernel::unstable::tenancy::PLACEMENT_URL,
+            &id.to_string(),
+            url.as_bytes(),
+        )
+        .unwrap();
+    let insert = Query::insert()
+        .into_table(Alias::new("kernel_placements"))
+        .columns(
+            [
+                "id",
+                "name",
+                "kind",
+                "backend",
+                "url_sealed",
+                "schema_state",
+                "created_at",
+                "updated_at",
+            ]
+            .map(Alias::new),
+        )
+        .values_panic([
+            id.into(),
+            name.into(),
+            "dedicated".into(),
+            format!("{:?}", test.backend()).to_lowercase().into(),
+            url.into(),
+            "ready".into(),
+            now.into(),
+            now.into(),
+        ])
+        .to_owned();
+    control.write().execute(&insert).await.unwrap();
+}
+
 /// Database điều khiển + (nếu `placement`) một placement riêng; chế độ `multi`.
 async fn setup(test: &TestDatabase, schedules: Vec<Schedule>, placement: bool) -> Setup {
     let recorder = Arc::new(Recorder::default());
@@ -200,47 +245,7 @@ async fn setup(test: &TestDatabase, schedules: Vec<Schedule>, placement: bool) -
         let url = test.extra_database().await.unwrap();
         let (other, _) = connect(&url).await;
         prepare(&modules, &other, "p1").await;
-        let now = Timestamp::now();
-        let id = Uuid::now_v7();
-        // URL lưu đã niêm phong như `Placements::add` ghi: chữ trơn bị từ chối.
-        let url = autoxide_kernel::secret::SecretKey::new(control.clone(), None)
-            .sealer()
-            .await
-            .unwrap()
-            .seal(
-                autoxide_kernel::unstable::tenancy::NO_TENANT,
-                autoxide_kernel::unstable::tenancy::PLACEMENT_URL,
-                &id.to_string(),
-                url.as_bytes(),
-            )
-            .unwrap();
-        let insert = Query::insert()
-            .into_table(Alias::new("kernel_placements"))
-            .columns(
-                [
-                    "id",
-                    "name",
-                    "kind",
-                    "backend",
-                    "url_sealed",
-                    "schema_state",
-                    "created_at",
-                    "updated_at",
-                ]
-                .map(Alias::new),
-            )
-            .values_panic([
-                id.into(),
-                "p1".into(),
-                "dedicated".into(),
-                format!("{:?}", test.backend()).to_lowercase().into(),
-                url.into(),
-                "ready".into(),
-                now.into(),
-                now.into(),
-            ])
-            .to_owned();
-        control.write().execute(&insert).await.unwrap();
+        add_placement(&control, test, "p1", &url).await;
     }
     let registry = autoxide_kernel::host::tenancy::registry(
         control.clone(),
@@ -599,6 +604,87 @@ async fn event_dead_letter_qua_han_bi_don() {
             .map(|row| row.try_get("", "event_id").unwrap())
             .collect();
         assert_eq!(left, [recent]);
+    })
+    .await
+    .unwrap();
+}
+
+/// Ghi một event và một job cho mỗi khách trong `tenants`.
+async fn work_for(setup: &Setup, tenants: &[&TenantContext]) {
+    for tenant in tenants {
+        let transaction = tenant.db().begin_write().await.unwrap();
+        let event = Made { title: tenant.slug().to_owned() };
+        setup.outbox.record(&transaction, tenant, Actor::system(), None, &event).await.unwrap();
+        let job = Send { to: tenant.slug().to_owned() };
+        JobQueue::new("reports")
+            .enqueue(&transaction, tenant, &job, EnqueueOptions::default())
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+    }
+}
+
+/// Placement `broken` hỏng (xếp tên trước `p1`): worker và bộ phát vẫn làm việc của database chính và `p1`, lượt sau
+/// bỏ qua placement hỏng (đang chờ thử lại) thay vì dừng cả lượt.
+async fn broken_placement_skipped(test: &TestDatabase, broken_url: &str) {
+    let setup = setup(test, Vec::new(), true).await;
+    add_placement(&setup.control, test, "broken", broken_url).await;
+    let near = tenant(&setup, "near", None).await;
+    let far = tenant(&setup, "far", Some("p1")).await;
+    work_for(&setup, &[&near, &far]).await;
+
+    let dispatcher = setup.modules.dispatcher().unwrap();
+    assert_eq!(dispatcher.run_once().await.unwrap(), 2);
+    assert_eq!(dispatcher.run_once().await.unwrap(), 0);
+    let mut events = setup.recorder.events.lock().unwrap().clone();
+    events.sort();
+    let mut expected = vec![(near.id(), "near".to_owned()), (far.id(), "far".to_owned())];
+    expected.sort();
+    assert_eq!(events, expected);
+
+    let worker = setup.modules.worker(4).unwrap();
+    assert_eq!(worker.run_once().await.unwrap(), 2 + KERNEL_JOBS);
+    let mut runs: Vec<_> = setup
+        .recorder
+        .runs
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(tenant, _, _)| tenant.is_some())
+        .cloned()
+        .collect();
+    runs.sort();
+    let mut expected = vec![
+        (Some(near.id()), "main".to_owned(), "near".to_owned()),
+        (Some(far.id()), "p1".to_owned(), "far".to_owned()),
+    ];
+    expected.sort();
+    assert_eq!(runs, expected);
+    // Lượt sau: placement hỏng đang chờ thử lại, không làm lượt lỗi.
+    assert_eq!(worker.run_once().await.unwrap(), 0);
+}
+
+#[tokio::test]
+async fn placement_khong_mo_duoc_khong_chan_khach_khac() {
+    TestDatabase::run(async |test| {
+        // Database không mở được: SQLite trong thư mục không tạo được, Postgres ở cổng không ai nghe.
+        let url = if format!("{:?}", test.backend()).to_lowercase().contains("sqlite") {
+            "sqlite:///dev/null/autoxide-broken.db?mode=rwc"
+        } else {
+            "postgres://postgres:none@127.0.0.1:1/autoxide_broken"
+        };
+        broken_placement_skipped(test, url).await;
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn placement_mo_duoc_nhung_hong_khong_chan_khach_khac() {
+    TestDatabase::run(async |test| {
+        // Mở được nhưng không có bảng nào (database hỏng, khôi phục sai): mọi câu hỏi trên đó lỗi.
+        let url = test.extra_database().await.unwrap();
+        broken_placement_skipped(test, &url).await;
     })
     .await
     .unwrap();

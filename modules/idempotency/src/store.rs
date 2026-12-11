@@ -4,6 +4,7 @@
 //! transaction ghi. Câu SQL và điều kiện rào nằm ở `batch.rs`. Key thuộc khách của request: mọi truy vấn qua
 //! `tenant.db()`, handle tự lọc theo khách.
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{JobContext, JobHandler, Schedule};
 use autoxide_kernel::tenancy::TenantContext;
@@ -94,19 +95,52 @@ fn stored(row: Row) -> Result<StoredResponse, Error> {
     Ok(StoredResponse::new(status, headers, row.body.unwrap_or_default()))
 }
 
+/// Số key xoá trong một transaction của job dọn: transaction ghi ngắn, không giữ khoá ghi (SQLite chỉ có một bên ghi)
+/// lâu khi tồn đọng nhiều key hết hạn.
+const CLEANUP_BATCH: u64 = 1000;
+
 /// Job dọn key đã hết hạn: chạy theo lịch trên từng database, dọn key của mọi khách trên đó
-/// (index `_sweep_idx`).
+/// (index `_sweep_idx`), từng lô `CLEANUP_BATCH` key, mỗi lô một transaction, lặp tới hết.
 pub(crate) struct Cleanup;
 
 #[autoxide_kernel::async_trait]
 impl JobHandler for Cleanup {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let transaction =
-            job.sweep_all_tenants(&crate::cross_tenant::CLEANUP)?.begin_write().await?;
-        let removed = transaction.delete::<Row>().filter(Row::EXPIRES_AT.lt(now())).exec().await?;
-        transaction.commit().await?;
+        let removed = remove_expired(job, now(), CLEANUP_BATCH).await?;
         tracing::info!(removed, "expired idempotency keys removed");
         Ok(())
+    }
+}
+
+/// Xoá key hết hạn trước `cutoff`, mỗi lô tối đa `batch` key; trả tổng số đã xoá. `cutoff` cố định cho cả lượt: key
+/// hết hạn dần trong lúc dọn thì để lượt sau, nên vòng lặp luôn dừng.
+async fn remove_expired(job: &JobContext, cutoff: Timestamp, batch: u64) -> Result<u64, Error> {
+    let mut removed = 0;
+    loop {
+        let transaction =
+            job.sweep_all_tenants(&crate::cross_tenant::CLEANUP)?.begin_write().await?;
+        // Chọn ID của một lô theo index `_sweep_idx` (không kéo thân response), rồi xoá đúng các dòng đó.
+        let ids: Vec<Uuid> = transaction
+            .find::<Row>()
+            .filter(Row::EXPIRES_AT.lt(cutoff))
+            .select((Row::ID,))
+            .order_asc(Row::EXPIRES_AT)
+            .limit(batch)
+            .all()
+            .await?
+            .into_iter()
+            .map(|(id,)| id)
+            .collect();
+        if ids.is_empty() {
+            transaction.rollback().await?;
+            return Ok(removed);
+        }
+        let full = ids.len() as u64 >= batch;
+        removed += transaction.delete::<Row>().filter(Row::ID.is_in(ids)).exec().await?;
+        transaction.commit().await?;
+        if !full {
+            return Ok(removed);
+        }
     }
 }
 
@@ -118,3 +152,7 @@ fn now() -> Timestamp {
 #[cfg(test)]
 #[path = "store_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "cleanup_tests.rs"]
+mod cleanup_tests;

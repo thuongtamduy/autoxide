@@ -103,7 +103,7 @@ impl autoxide_kernel::unstable::entitlement::UsageCounter for UnitCounter {
     async fn count(&self, tenant: &TenantContext) -> Result<i64, Error> {
         tenant
             .db()
-            .read()
+            .read_latest()
             .find::<UnitRow>()
             .filter(UnitRow::PARENT_ID.is_not_null())
             .filter(UnitRow::STATUS.ne(UnitStatus::Archived.as_str().to_owned()))
@@ -118,7 +118,7 @@ impl autoxide_kernel::unstable::entitlement::UsageCounter for UnitCounter {
         // Một câu `GROUP BY` theo loại, không tải từng nút.
         let counts: Vec<(String, i64)> = tenant
             .db()
-            .read()
+            .read_latest()
             .find::<UnitRow>()
             .filter(UnitRow::PARENT_ID.is_not_null())
             .filter(UnitRow::STATUS.ne(UnitStatus::Archived.as_str().to_owned()))

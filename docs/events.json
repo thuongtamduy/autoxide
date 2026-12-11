@@ -10747,6 +10747,11 @@
                   "active": {
                     "type": "boolean"
                   },
+                  "consent_from_version": {
+                    "description": "Lowest notice version a consent still counts for. When it rises, consents to older versions stopped counting:\nstop processing for them until the person consents again.",
+                    "format": "int32",
+                    "type": "integer"
+                  },
                   "id": {
                     "format": "uuid",
                     "type": "string"
@@ -10770,6 +10775,7 @@
                   "key",
                   "name",
                   "version",
+                  "consent_from_version",
                   "active"
                 ],
                 "type": "object"
@@ -10780,6 +10786,11 @@
                   "active": {
                     "type": "boolean"
                   },
+                  "consent_from_version": {
+                    "description": "Lowest notice version a consent still counts for. When it rises, consents to older versions stopped counting:\nstop processing for them until the person consents again.",
+                    "format": "int32",
+                    "type": "integer"
+                  },
                   "id": {
                     "format": "uuid",
                     "type": "string"
@@ -10803,6 +10814,7 @@
                   "key",
                   "name",
                   "version",
+                  "consent_from_version",
                   "active"
                 ],
                 "type": "object"
@@ -10823,7 +10835,7 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "A processing purpose changed, or a new version of its notice was published.",
+      "description": "A processing purpose changed, or a new version of its notice was published. Consents stop counting when `after.active` is `false` or `after.consent_from_version` rose above the version they were given to (a notice requiring consent again, or a key change).",
       "module": "privacy",
       "name": "privacy.purpose_updated",
       "payload": {
@@ -10837,6 +10849,11 @@
                   "active": {
                     "type": "boolean"
                   },
+                  "consent_from_version": {
+                    "description": "Lowest notice version a consent still counts for. When it rises, consents to older versions stopped counting:\nstop processing for them until the person consents again.",
+                    "format": "int32",
+                    "type": "integer"
+                  },
                   "id": {
                     "format": "uuid",
                     "type": "string"
@@ -10860,6 +10877,7 @@
                   "key",
                   "name",
                   "version",
+                  "consent_from_version",
                   "active"
                 ],
                 "type": "object"
@@ -10870,6 +10888,11 @@
                   "active": {
                     "type": "boolean"
                   },
+                  "consent_from_version": {
+                    "description": "Lowest notice version a consent still counts for. When it rises, consents to older versions stopped counting:\nstop processing for them until the person consents again.",
+                    "format": "int32",
+                    "type": "integer"
+                  },
                   "id": {
                     "format": "uuid",
                     "type": "string"
@@ -10893,6 +10916,7 @@
                   "key",
                   "name",
                   "version",
+                  "consent_from_version",
                   "active"
                 ],
                 "type": "object"

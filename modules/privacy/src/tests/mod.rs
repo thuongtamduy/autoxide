@@ -3,6 +3,7 @@
 
 mod breaches;
 mod consent;
+mod reconsent;
 mod requests;
 
 use autoxide_kernel::access::{Grant, Principal, Scope};
