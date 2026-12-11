@@ -4,6 +4,7 @@
 
 mod breaches;
 mod consent;
+mod dossiers;
 mod requests;
 
 use std::sync::Arc;
@@ -20,6 +21,7 @@ use crate::service::{PrivacyService, split_kinds};
 
 pub(crate) use breaches::BreachRequest;
 pub(crate) use consent::ConsentRequest;
+pub(crate) use dossiers::{DossierExport, DossierRequest, DossierResponse};
 pub(crate) use requests::SubmitRequest;
 
 pub(crate) fn routes(service: Arc<PrivacyService>) -> Routes {
@@ -51,7 +53,15 @@ pub(crate) fn routes(service: Arc<PrivacyService>) -> Routes {
         breaches::list_breaches,
         breaches::get_breach,
         breaches::update_breach,
-        breaches::record_breach_notification
+        breaches::record_breach_notification,
+        dossiers::create_privacy_dossier,
+        dossiers::list_privacy_dossiers,
+        dossiers::get_privacy_dossier,
+        dossiers::update_privacy_dossier,
+        dossiers::finalize_privacy_dossier,
+        dossiers::record_privacy_dossier_submission,
+        dossiers::revise_privacy_dossier,
+        dossiers::export_privacy_dossier
     ]
     .with_state(service)
 }

@@ -343,5 +343,5 @@ Files stay where they are. To move them to S3 too: back up, set the S3 settings,
 - [ ] SMTP configured (password reset, email verification)
 - [ ] Backups scheduled and copied to another machine; a restore tried once
 - [ ] `/health/ready` and the [alerts](OPERATIONS.md#monitoring) watched
-- [ ] `incident.alert_emails` set for the 72-hour breach reminders
+- [ ] A breach process in place: the report is due 72 hours after detection ([RUNBOOK](RUNBOOK.md#personal-data-breaches))
 - [ ] `autoxide doctor` passes

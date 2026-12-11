@@ -1789,6 +1789,70 @@ export type Data_DeliveryResponse = {
 };
 
 /** Envelope of a single result. */
+export type Data_DossierExport = {
+  /**
+   * A dossier version laid out for filing or archiving: every item in the order of the legal form, with its legal
+   * name and basis.
+   */
+  data: {
+    /** The legal basis of the dossier (Vietnamese citation). */
+    basis: string;
+    exported_at: string;
+    finalized_at?: string | null;
+    id: string;
+    items: ExportItem[];
+    kind: string;
+    /** Keys of required items not filled in; empty once the dossier can be completed. */
+    missing: string[];
+    /** The dossier as the legal text names it (Vietnamese). */
+    name: string;
+    /** Who must make it, when it is updated and where it is filed (Vietnamese). */
+    obligations: string;
+    /** `effective_from` of the rules the items follow. */
+    rule_version: string;
+    series_id: string;
+    /** The legal texts of those rules. */
+    sources: string[];
+    status: string;
+    submission_reference?: string | null;
+    submitted_at?: string | null;
+    title: string;
+    version: number;
+  };
+};
+
+/** Envelope of a single result. */
+export type Data_DossierResponse = {
+  /** One version of a dossier. */
+  data: {
+    /** Items by key (see `GET /api/v1/privacy/rules`, `dossiers`). */
+    content: Record<string, unknown>;
+    created_at: string;
+    created_by?: string | null;
+    finalized_at?: string | null;
+    id: string;
+    kind: string;
+    /**
+     * `effective_from` of the rules whose items this version follows: those in force when it was completed, or
+     * when the draft was started.
+     */
+    rule_version: string;
+    /** Id of version 1; shared by every version of the dossier. */
+    series_id: string;
+    /** `draft` (editable), `final` (completed, no longer changes) or `submitted` (filed with the authority). */
+    status: string;
+    submission_reference?: string | null;
+    submitted_at?: string | null;
+    /** The newer version that replaced this one, once that one is completed. */
+    superseded_by?: string | null;
+    title: string;
+    updated_at: string;
+    /** Starts at 1; updating a completed dossier drafts the next version. */
+    version: number;
+  };
+};
+
+/** Envelope of a single result. */
 export type Data_DownloadUrlResponse = {
   /** An address to download a file from without signing in, for a short time. */
   data: {
@@ -4026,6 +4090,127 @@ export type DeliveryResponse = {
   status: string;
 };
 
+/**
+ * A dossier version laid out for filing or archiving: every item in the order of the legal form, with its legal
+ * name and basis.
+ */
+export type DossierExport = {
+  /** The legal basis of the dossier (Vietnamese citation). */
+  basis: string;
+  exported_at: string;
+  finalized_at?: string | null;
+  id: string;
+  items: ExportItem[];
+  kind: string;
+  /** Keys of required items not filled in; empty once the dossier can be completed. */
+  missing: string[];
+  /** The dossier as the legal text names it (Vietnamese). */
+  name: string;
+  /** Who must make it, when it is updated and where it is filed (Vietnamese). */
+  obligations: string;
+  /** `effective_from` of the rules the items follow. */
+  rule_version: string;
+  series_id: string;
+  /** The legal texts of those rules. */
+  sources: string[];
+  status: string;
+  submission_reference?: string | null;
+  submitted_at?: string | null;
+  title: string;
+  version: number;
+};
+
+/** One item a dossier must (or may) contain. */
+export type DossierField = {
+  /** The legal basis (Vietnamese citation). */
+  basis: string;
+  /** What to write, in English. */
+  description: string;
+  /** Key of the item in `content`, e.g. `purposes`. */
+  key: string;
+  /** The item as the legal text names it (Vietnamese). */
+  label: string;
+  /** `true`: a list of lines; `false`: one text. */
+  list: boolean;
+  /**
+   * Where `prefill: true` takes a first draft of it from: `purposes` (the tenant's declared purposes),
+   * `data_kinds` (kinds of personal data in the purposes' notices and the processors register), `sensitive_data`,
+   * `recipients` (the processors register), `processors_abroad`, `destination_countries` (processors outside
+   * Vietnam), `retention` (the retention periods of every module); `null`: written by hand.
+   */
+  prefill?: string | null;
+  /** `true`: the dossier cannot be completed (`final`) without it. */
+  required: boolean;
+};
+
+/** A new dossier. */
+export type DossierRequest = {
+  /** Items by key: a text, or a list of text lines, as `GET /api/v1/privacy/rules` lists them for `kind` (`dossiers`). */
+  content?: Record<string, unknown>;
+  /**
+   * `processing_activities` (register of processing activities), `processing_impact` (processing impact
+   * assessment) or `transfer_impact` (impact assessment of transferring personal data abroad).
+   */
+  kind: string;
+  /**
+   * `true`: fill the items that have a `prefill` source and are not in `content` from what the server already
+   * knows (declared purposes, the processors register, retention periods). Review before completing.
+   */
+  prefill?: boolean;
+  /** 1 to 200 characters, e.g. the processing activity it covers. */
+  title: string;
+};
+
+/** One version of a dossier. */
+export type DossierResponse = {
+  /** Items by key (see `GET /api/v1/privacy/rules`, `dossiers`). */
+  content: Record<string, unknown>;
+  created_at: string;
+  created_by?: string | null;
+  finalized_at?: string | null;
+  id: string;
+  kind: string;
+  /**
+   * `effective_from` of the rules whose items this version follows: those in force when it was completed, or
+   * when the draft was started.
+   */
+  rule_version: string;
+  /** Id of version 1; shared by every version of the dossier. */
+  series_id: string;
+  /** `draft` (editable), `final` (completed, no longer changes) or `submitted` (filed with the authority). */
+  status: string;
+  submission_reference?: string | null;
+  submitted_at?: string | null;
+  /** The newer version that replaced this one, once that one is completed. */
+  superseded_by?: string | null;
+  title: string;
+  updated_at: string;
+  /** Starts at 1; updating a completed dossier drafts the next version. */
+  version: number;
+};
+
+/** What one kind of dossier must contain and when it is made, updated and filed. */
+export type DossierRule = {
+  /** The legal basis (Vietnamese citation). */
+  basis: string;
+  /** The items, in the order of the legal form. */
+  fields: DossierField[];
+  /** The dossier as the legal text names it (Vietnamese). */
+  name: string;
+  /** Who must make it, when, when it is updated and where it is filed (Vietnamese, from the legal text). */
+  obligations: string;
+  /** Days, from the start of the processing or transfer, to file it with the authority; `null`: kept, not filed. */
+  submit_within_days?: number | null;
+};
+
+/** The filing of a completed dossier with the personal data protection authority. */
+export type DossierSubmissionRequest = {
+  /** The receipt or file number the authority gave, up to 200 characters. */
+  reference?: string | null;
+  /** When it was filed; default now. Not before the dossier was completed, not in the future. */
+  submitted_at?: string | null;
+};
+
 /** An address to download a file from without signing in, for a short time. */
 export type DownloadUrlResponse = {
   /** The URL stops working at this time; ask for a fresh one. */
@@ -4139,6 +4324,18 @@ export type EventTypeResponse = {
    * an experimental module whose payload has no contract yet.
    */
   payload_schema?: unknown;
+};
+
+/** One item of an exported dossier, in the order of the legal form. */
+export type ExportItem = {
+  /** The legal basis (Vietnamese citation). */
+  basis: string;
+  key: string;
+  /** The item as the legal text names it (Vietnamese). */
+  label: string;
+  required: boolean;
+  /** The text, or the list of lines; `null` when not filled in. */
+  value: unknown;
 };
 
 /** The one extension the law allows. */
@@ -6400,6 +6597,38 @@ export type Page_DeliveryResponse = {
 };
 
 /** One page of a list. */
+export type Page_DossierResponse = {
+  /** The items of this page, in the requested order. */
+  data: {
+    /** Items by key (see `GET /api/v1/privacy/rules`, `dossiers`). */
+    content: Record<string, unknown>;
+    created_at: string;
+    created_by?: string | null;
+    finalized_at?: string | null;
+    id: string;
+    kind: string;
+    /**
+     * `effective_from` of the rules whose items this version follows: those in force when it was completed, or
+     * when the draft was started.
+     */
+    rule_version: string;
+    /** Id of version 1; shared by every version of the dossier. */
+    series_id: string;
+    /** `draft` (editable), `final` (completed, no longer changes) or `submitted` (filed with the authority). */
+    status: string;
+    submission_reference?: string | null;
+    submitted_at?: string | null;
+    /** The newer version that replaced this one, once that one is completed. */
+    superseded_by?: string | null;
+    title: string;
+    updated_at: string;
+    /** Starts at 1; updating a completed dossier drafts the next version. */
+    version: number;
+  }[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
 export type Page_EmergencyAccountResponse = {
   /** The items of this page, in the requested order. */
   data: {
@@ -7480,6 +7709,10 @@ export type Page_RuleVersion = {
   /** The items of this page, in the requested order. */
   data: {
     breach: BreachRule;
+    /** What each dossier kind (`processing_activities`, `processing_impact`, `transfer_impact`) must contain. */
+    dossiers: {
+      [key: string]: DossierRule;
+    };
     /** First day (Vietnam time, `YYYY-MM-DD`) this version applies to. */
     effective_from: string;
     reminders: Reminders;
@@ -9038,6 +9271,10 @@ export type RotateSecretRequest = {
 /** One version of the rules, in force from `effective_from`. */
 export type RuleVersion = {
   breach: BreachRule;
+  /** What each dossier kind (`processing_activities`, `processing_impact`, `transfer_impact`) must contain. */
+  dossiers: {
+    [key: string]: DossierRule;
+  };
   /** First day (Vietnam time, `YYYY-MM-DD`) this version applies to. */
   effective_from: string;
   reminders: Reminders;
@@ -10142,6 +10379,16 @@ export type UpdateBreachBody = {
   title?: string | null;
 };
 
+/** Changes to a draft; omitted fields stay as they are. */
+export type UpdateDossierBody = {
+  /**
+   * Items to change by key: a value replaces the item, `null` (or an empty text or list) removes it; items not
+   * named stay. A draft follows the rules in force: its `rule_version` moves to them on each edit.
+   */
+  content?: Record<string, unknown> | null;
+  title?: string | null;
+};
+
 /** Changes to an end-user account. Omitted fields stay as they are. */
 export type UpdateEndUserRequest = {
   /** `true` disables the account and signs it out everywhere; `false` enables it. */
@@ -10220,6 +10467,11 @@ export type UpdateUnitRequest = {
   code?: string | null;
   /** New name, 1 to 200 characters. */
   name?: string | null;
+  /**
+   * New unit type (its code, see `GET /api/v1/organizations/unit-types`); not `tenant`, and not for the root.
+   * Counts against the new type's limit (`organizations.units.<type>`) and frees a slot of the old one.
+   */
+  unit_type?: string | null;
 };
 
 /** Changes to a unit type; omitted fields stay as they are. */
@@ -15571,7 +15823,7 @@ export interface paths {
         default: Problem;
       };
     };
-    /** Rename an organization unit or change its code. */
+    /** Rename an organization unit, change its code or its unit type. */
     patch: {
       parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       requestBody: UpdateUnitRequest;
@@ -15744,6 +15996,124 @@ export interface paths {
       requestBody: BreachNotificationRequest;
       responses: {
         200: Data_BreachResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/privacy/dossiers": {
+    /** List the dossiers, every version. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean; kind?: string; status?: string; series_id?: string }; };
+      responses: {
+        200: Page_DossierResponse;
+        401: Problem;
+        403: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Start a dossier: the processing register or an impact assessment. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
+      requestBody: DossierRequest;
+      responses: {
+        201: Data_DossierResponse;
+        401: Problem;
+        403: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/privacy/dossiers/{id}": {
+    /** Get one dossier version. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      responses: {
+        200: Data_DossierResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Edit a draft dossier. */
+    patch: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      requestBody: UpdateDossierBody;
+      responses: {
+        200: Data_DossierResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/privacy/dossiers/{id}/export": {
+    /** Export a dossier version for filing or archiving. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      responses: {
+        200: Data_DossierExport;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/privacy/dossiers/{id}/finalize": {
+    /** Complete a draft dossier. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
+      responses: {
+        200: Data_DossierResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/privacy/dossiers/{id}/revisions": {
+    /** Draft the next version of a completed dossier. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
+      responses: {
+        201: Data_DossierResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/privacy/dossiers/{id}/submission": {
+    /** Record that a completed dossier was filed with the authority. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
+      requestBody: DossierSubmissionRequest;
+      responses: {
+        200: Data_DossierResponse;
         401: Problem;
         403: Problem;
         404: Problem;

@@ -504,6 +504,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="organizations.move_widens_access"></a>`organizations.move_widens_access` | [403](#status-403) | Moving this unit there would give you `{permission}` on it, which you do not have now. Ask someone who already has that permission on the unit, or on the whole tenant, to move it. |
 | <a id="organizations.setting_invalid"></a>`organizations.setting_invalid` | [422](#status-422) | The value of `{key}` is invalid: {reason} |
 | <a id="organizations.setting_unknown"></a>`organizations.setting_unknown` | [404](#status-404) | There is no setting `{key}`; see `GET /api/v1/organizations/settings`. |
+| <a id="organizations.unit_changed"></a>`organizations.unit_changed` | [409](#status-409) | The unit `{id}` changed while your request ran (another request archived, reactivated or retyped it). Get it again and retry. |
 | <a id="organizations.unit_code_taken"></a>`organizations.unit_code_taken` | [409](#status-409) | The code `{code}` is already used by another unit. Choose another code. |
 | <a id="organizations.unit_not_found"></a>`organizations.unit_not_found` | [404](#status-404) | There is no organization unit `{id}`. |
 | <a id="organizations.unit_type_in_use"></a>`organizations.unit_type_in_use` | [409](#status-409) | The unit type `{code}` is used by {count} units, so it cannot be deleted; a type that units use stays in place. |
@@ -520,6 +521,13 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="privacy.breach_not_found"></a>`privacy.breach_not_found` | [404](#status-404) | There is no breach record `{id}`. |
 | <a id="privacy.breach_notification_overdue"></a>`privacy.breach_notification_overdue` | [409](#status-409) | The subjects of breach `{id}` were due to be notified already; record that notification first. |
 | <a id="privacy.breach_notification_pending"></a>`privacy.breach_notification_pending` | [409](#status-409) | Breach `{id}` cannot be closed before the authority (and the subjects, when required) are notified. |
+| <a id="privacy.dossier_already_submitted"></a>`privacy.dossier_already_submitted` | [409](#status-409) | The filing of dossier `{id}` is already recorded; it cannot be overwritten. |
+| <a id="privacy.dossier_draft_exists"></a>`privacy.dossier_draft_exists` | [409](#status-409) | Dossier `{id}` already has a draft (`{draft}`); edit or complete that one. |
+| <a id="privacy.dossier_not_draft"></a>`privacy.dossier_not_draft` | [409](#status-409) | Dossier `{id}` is completed and cannot change; start a new version (`POST /privacy/dossiers/{id}/revisions`). |
+| <a id="privacy.dossier_not_filed"></a>`privacy.dossier_not_filed` | [409](#status-409) | Dossier `{id}` is a kind that is kept, not filed with the authority (`submit_within_days` is `null`). |
+| <a id="privacy.dossier_not_final"></a>`privacy.dossier_not_final` | [409](#status-409) | Dossier `{id}` is a draft; complete it (`POST /privacy/dossiers/{id}/finalize`) before recording that it was filed. |
+| <a id="privacy.dossier_not_found"></a>`privacy.dossier_not_found` | [404](#status-404) | There is no dossier `{id}`. |
+| <a id="privacy.dossier_superseded"></a>`privacy.dossier_superseded` | [409](#status-409) | Dossier version `{id}` was replaced by a newer version; work on the latest one. |
 | <a id="privacy.notice_of_other_controller"></a>`privacy.notice_of_other_controller` | [409](#status-409) | The notice of `{key}` was published by another tenant that was merged into this one. Publish your own notice version before asking for consent. |
 | <a id="privacy.notice_outdated"></a>`privacy.notice_outdated` | [409](#status-409) | The notice of `{key}` is now version {version}. Show it to the person and send that version. |
 | <a id="privacy.notice_required"></a>`privacy.notice_required` | [409](#status-409) | The key of `{key}` changed after its notice was published. Publish a new notice version before asking for consent. |

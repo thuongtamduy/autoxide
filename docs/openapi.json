@@ -4750,6 +4750,235 @@
         ],
         "type": "object"
       },
+      "Data_DossierExport": {
+        "description": "Envelope of a single result.",
+        "properties": {
+          "data": {
+            "description": "A dossier version laid out for filing or archiving: every item in the order of the legal form, with its legal\nname and basis.",
+            "properties": {
+              "basis": {
+                "description": "The legal basis of the dossier (Vietnamese citation).",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "exported_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "finalized_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "items": {
+                "items": {
+                  "$ref": "#/components/schemas/ExportItem"
+                },
+                "type": "array"
+              },
+              "kind": {
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "missing": {
+                "description": "Keys of required items not filled in; empty once the dossier can be completed.",
+                "items": {
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "type": "array"
+              },
+              "name": {
+                "description": "The dossier as the legal text names it (Vietnamese).",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "obligations": {
+                "description": "Who must make it, when it is updated and where it is filed (Vietnamese).",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "rule_version": {
+                "description": "`effective_from` of the rules the items follow.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "series_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "sources": {
+                "description": "The legal texts of those rules.",
+                "items": {
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "type": "array"
+              },
+              "status": {
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "submission_reference": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
+              },
+              "submitted_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "title": {
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "version": {
+                "format": "int32",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "series_id",
+              "version",
+              "kind",
+              "name",
+              "title",
+              "status",
+              "obligations",
+              "basis",
+              "rule_version",
+              "sources",
+              "items",
+              "missing",
+              "exported_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "Data_DossierResponse": {
+        "description": "Envelope of a single result.",
+        "properties": {
+          "data": {
+            "description": "One version of a dossier.",
+            "properties": {
+              "content": {
+                "description": "Items by key (see `GET /api/v1/privacy/rules`, `dossiers`).",
+                "type": "object"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "created_by": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "finalized_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "rule_version": {
+                "description": "`effective_from` of the rules whose items this version follows: those in force when it was completed, or\nwhen the draft was started.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "series_id": {
+                "description": "Id of version 1; shared by every version of the dossier.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "status": {
+                "description": "`draft` (editable), `final` (completed, no longer changes) or `submitted` (filed with the authority).",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "submission_reference": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
+              },
+              "submitted_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "superseded_by": {
+                "description": "The newer version that replaced this one, once that one is completed.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "title": {
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "version": {
+                "description": "Starts at 1; updating a completed dossier drafts the next version.",
+                "format": "int32",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "series_id",
+              "version",
+              "kind",
+              "title",
+              "status",
+              "content",
+              "rule_version",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
       "Data_DownloadUrlResponse": {
         "description": "Envelope of a single result.",
         "properties": {
@@ -11175,6 +11404,366 @@
         ],
         "type": "object"
       },
+      "DossierExport": {
+        "description": "A dossier version laid out for filing or archiving: every item in the order of the legal form, with its legal\nname and basis.",
+        "properties": {
+          "basis": {
+            "description": "The legal basis of the dossier (Vietnamese citation).",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "exported_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "finalized_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ExportItem"
+            },
+            "type": "array"
+          },
+          "kind": {
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "missing": {
+            "description": "Keys of required items not filled in; empty once the dossier can be completed.",
+            "items": {
+              "type": "string",
+              "x-autoxide-untrusted": true
+            },
+            "type": "array"
+          },
+          "name": {
+            "description": "The dossier as the legal text names it (Vietnamese).",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "obligations": {
+            "description": "Who must make it, when it is updated and where it is filed (Vietnamese).",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "rule_version": {
+            "description": "`effective_from` of the rules the items follow.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "series_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "sources": {
+            "description": "The legal texts of those rules.",
+            "items": {
+              "type": "string",
+              "x-autoxide-untrusted": true
+            },
+            "type": "array"
+          },
+          "status": {
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "submission_reference": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "submitted_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "version": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "series_id",
+          "version",
+          "kind",
+          "name",
+          "title",
+          "status",
+          "obligations",
+          "basis",
+          "rule_version",
+          "sources",
+          "items",
+          "missing",
+          "exported_at"
+        ],
+        "type": "object"
+      },
+      "DossierField": {
+        "additionalProperties": false,
+        "description": "One item a dossier must (or may) contain.",
+        "properties": {
+          "basis": {
+            "description": "The legal basis (Vietnamese citation).",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "description": {
+            "description": "What to write, in English.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "key": {
+            "description": "Key of the item in `content`, e.g. `purposes`.",
+            "example": "purposes",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "label": {
+            "description": "The item as the legal text names it (Vietnamese).",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "list": {
+            "description": "`true`: a list of lines; `false`: one text.",
+            "type": "boolean"
+          },
+          "prefill": {
+            "description": "Where `prefill: true` takes a first draft of it from: `purposes` (the tenant's declared purposes),\n`data_kinds` (kinds of personal data in the purposes' notices and the processors register), `sensitive_data`,\n`recipients` (the processors register), `processors_abroad`, `destination_countries` (processors outside\nVietnam), `retention` (the retention periods of every module); `null`: written by hand.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "required": {
+            "description": "`true`: the dossier cannot be completed (`final`) without it.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "description",
+          "required",
+          "list",
+          "basis"
+        ],
+        "type": "object"
+      },
+      "DossierRequest": {
+        "additionalProperties": false,
+        "description": "A new dossier.",
+        "properties": {
+          "content": {
+            "description": "Items by key: a text, or a list of text lines, as `GET /api/v1/privacy/rules` lists them for `kind` (`dossiers`).",
+            "type": "object"
+          },
+          "kind": {
+            "description": "`processing_activities` (register of processing activities), `processing_impact` (processing impact\nassessment) or `transfer_impact` (impact assessment of transferring personal data abroad).",
+            "example": "processing_impact",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "prefill": {
+            "description": "`true`: fill the items that have a `prefill` source and are not in `content` from what the server already\nknows (declared purposes, the processors register, retention periods). Review before completing.",
+            "type": "boolean"
+          },
+          "title": {
+            "description": "1 to 200 characters, e.g. the processing activity it covers.",
+            "example": "Customer accounts and orders",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "kind",
+          "title"
+        ],
+        "type": "object"
+      },
+      "DossierResponse": {
+        "description": "One version of a dossier.",
+        "properties": {
+          "content": {
+            "description": "Items by key (see `GET /api/v1/privacy/rules`, `dossiers`).",
+            "type": "object"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "created_by": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "finalized_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "rule_version": {
+            "description": "`effective_from` of the rules whose items this version follows: those in force when it was completed, or\nwhen the draft was started.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "series_id": {
+            "description": "Id of version 1; shared by every version of the dossier.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "status": {
+            "description": "`draft` (editable), `final` (completed, no longer changes) or `submitted` (filed with the authority).",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "submission_reference": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "submitted_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "superseded_by": {
+            "description": "The newer version that replaced this one, once that one is completed.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "version": {
+            "description": "Starts at 1; updating a completed dossier drafts the next version.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "series_id",
+          "version",
+          "kind",
+          "title",
+          "status",
+          "content",
+          "rule_version",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "DossierRule": {
+        "additionalProperties": false,
+        "description": "What one kind of dossier must contain and when it is made, updated and filed.",
+        "properties": {
+          "basis": {
+            "description": "The legal basis (Vietnamese citation).",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "fields": {
+            "description": "The items, in the order of the legal form.",
+            "items": {
+              "$ref": "#/components/schemas/DossierField"
+            },
+            "type": "array"
+          },
+          "name": {
+            "description": "The dossier as the legal text names it (Vietnamese).",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "obligations": {
+            "description": "Who must make it, when, when it is updated and where it is filed (Vietnamese, from the legal text).",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "submit_within_days": {
+            "description": "Days, from the start of the processing or transfer, to file it with the authority; `null`: kept, not filed.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "obligations",
+          "fields",
+          "basis"
+        ],
+        "type": "object"
+      },
+      "DossierSubmissionRequest": {
+        "additionalProperties": false,
+        "description": "The filing of a completed dossier with the personal data protection authority.",
+        "properties": {
+          "reference": {
+            "description": "The receipt or file number the authority gave, up to 200 characters.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "submitted_at": {
+            "description": "When it was filed; default now. Not before the dossier was completed, not in the future.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "DownloadUrlResponse": {
         "description": "An address to download a file from without signing in, for a short time.",
         "properties": {
@@ -11490,6 +12079,39 @@
         "required": [
           "name",
           "description"
+        ],
+        "type": "object"
+      },
+      "ExportItem": {
+        "description": "One item of an exported dossier, in the order of the legal form.",
+        "properties": {
+          "basis": {
+            "description": "The legal basis (Vietnamese citation).",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "key": {
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "label": {
+            "description": "The item as the legal text names it (Vietnamese).",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "value": {
+            "description": "The text, or the list of lines; `null` when not filled in."
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "required",
+          "basis",
+          "value"
         ],
         "type": "object"
       },
@@ -18090,6 +18712,121 @@
         ],
         "type": "object"
       },
+      "Page_DossierResponse": {
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "description": "One version of a dossier.",
+              "properties": {
+                "content": {
+                  "description": "Items by key (see `GET /api/v1/privacy/rules`, `dossiers`).",
+                  "type": "object"
+                },
+                "created_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "created_by": {
+                  "format": "uuid",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "finalized_at": {
+                  "format": "date-time",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "id": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "rule_version": {
+                  "description": "`effective_from` of the rules whose items this version follows: those in force when it was completed, or\nwhen the draft was started.",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "series_id": {
+                  "description": "Id of version 1; shared by every version of the dossier.",
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "status": {
+                  "description": "`draft` (editable), `final` (completed, no longer changes) or `submitted` (filed with the authority).",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "submission_reference": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                },
+                "submitted_at": {
+                  "format": "date-time",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "superseded_by": {
+                  "description": "The newer version that replaced this one, once that one is completed.",
+                  "format": "uuid",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "title": {
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "updated_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "version": {
+                  "description": "Starts at 1; updating a completed dossier drafts the next version.",
+                  "format": "int32",
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "id",
+                "series_id",
+                "version",
+                "kind",
+                "title",
+                "status",
+                "content",
+                "rule_version",
+                "created_at",
+                "updated_at"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
       "Page_EmergencyAccountResponse": {
         "description": "One page of a list.",
         "properties": {
@@ -21608,6 +22345,16 @@
                 "breach": {
                   "$ref": "#/components/schemas/BreachRule"
                 },
+                "dossiers": {
+                  "additionalProperties": {
+                    "$ref": "#/components/schemas/DossierRule"
+                  },
+                  "description": "What each dossier kind (`processing_activities`, `processing_impact`, `transfer_impact`) must contain.",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
                 "effective_from": {
                   "description": "First day (Vietnam time, `YYYY-MM-DD`) this version applies to.",
                   "example": "2026-01-01",
@@ -21641,7 +22388,8 @@
                 "sources",
                 "requests",
                 "breach",
-                "reminders"
+                "reminders",
+                "dossiers"
               ],
               "type": "object"
             },
@@ -25953,6 +26701,16 @@
           "breach": {
             "$ref": "#/components/schemas/BreachRule"
           },
+          "dossiers": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DossierRule"
+            },
+            "description": "What each dossier kind (`processing_activities`, `processing_impact`, `transfer_impact`) must contain.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
           "effective_from": {
             "description": "First day (Vietnam time, `YYYY-MM-DD`) this version applies to.",
             "example": "2026-01-01",
@@ -25986,7 +26744,8 @@
           "sources",
           "requests",
           "breach",
-          "reminders"
+          "reminders",
+          "dossiers"
         ],
         "type": "object"
       },
@@ -28984,6 +29743,27 @@
         },
         "type": "object"
       },
+      "UpdateDossierBody": {
+        "additionalProperties": false,
+        "description": "Changes to a draft; omitted fields stay as they are.",
+        "properties": {
+          "content": {
+            "description": "Items to change by key: a value replaces the item, `null` (or an empty text or list) removes it; items not\nnamed stay. A draft follows the rules in force: its `rule_version` moves to them on each edit.",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          }
+        },
+        "type": "object"
+      },
       "UpdateEndUserRequest": {
         "additionalProperties": false,
         "description": "Changes to an end-user account. Omitted fields stay as they are.",
@@ -29199,6 +29979,14 @@
           },
           "name": {
             "description": "New name, 1 to 200 characters.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "unit_type": {
+            "description": "New unit type (its code, see `GET /api/v1/organizations/unit-types`); not `tenant`, and not for the root.\nCounts against the new type's limit (`organizations.units.<type>`) and frees a slot of the old one.",
             "type": [
               "string",
               "null"
@@ -70845,7 +71633,7 @@
         ]
       },
       "patch": {
-        "description": "Requires `organizations.units.write` covering the unit; the unit and every unit above it must\nbe active.",
+        "description": "Requires `organizations.units.write` covering the unit; the unit and every unit above it must\nbe active. A new `unit_type` must exist in the tenant; the root keeps type `tenant`. The unit then\ncounts against the new type's limit instead of the old one's (the general unit limit does not change).",
         "operationId": "organizations_update_unit",
         "parameters": [
           {
@@ -70943,7 +71731,7 @@
                 }
               }
             },
-            "description": "Missing permission `organizations.units.write` (`permission_denied`), or the unit is not active (`org_frozen`)."
+            "description": "Missing permission `organizations.units.write` (`permission_denied`), the unit is not active (`org_frozen`), or the plan allows no more units of the new type (`limit_exceeded`)."
           },
           "404": {
             "content": {
@@ -70953,7 +71741,7 @@
                 }
               }
             },
-            "description": "No such unit in your scope; code `organizations.unit_not_found`."
+            "description": "No such unit in your scope (`organizations.unit_not_found`), or no such unit type (`organizations.unit_type_not_found`)."
           },
           "409": {
             "content": {
@@ -70963,7 +71751,7 @@
                 }
               }
             },
-            "description": "Another unit has this code; code `organizations.unit_code_taken`."
+            "description": "Another unit has this code (`organizations.unit_code_taken`), the root's type cannot change (`org_root_immutable`), or the unit changed while the request ran (`organizations.unit_changed`: get it again and retry)."
           },
           "412": {
             "content": {
@@ -70983,7 +71771,7 @@
                 }
               }
             },
-            "description": "A value is invalid; see `errors`."
+            "description": "A value is invalid (`unit_type` `tenant` is reserved for the root); see `errors`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -71000,7 +71788,7 @@
             "apiKey": []
           }
         ],
-        "summary": "Rename an organization unit or change its code.",
+        "summary": "Rename an organization unit, change its code or its unit type.",
         "tags": [
           "organizations"
         ],
@@ -72449,6 +73237,981 @@
         ],
         "x-permissions": [
           "privacy.breaches.manage"
+        ]
+      }
+    },
+    "/api/v1/privacy/dossiers": {
+      "get": {
+        "description": "Requires `privacy.dossiers.read` for the whole tenant. Newest first unless `order=asc`. A completed version gets\n`superseded_by` once a newer version of the same dossier is completed.",
+        "operationId": "privacy_list_privacy_dossiers",
+        "parameters": [
+          {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "example": 50,
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page. Treat the value as opaque.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "default": "desc",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.",
+            "example": true,
+            "in": "query",
+            "name": "count",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "`processing_activities`, `processing_impact` or `transfer_impact`.",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "`draft`, `final` or `submitted`.",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only the versions of this dossier (the id of its version 1).",
+            "in": "query",
+            "name": "series_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_DossierResponse"
+                }
+              }
+            },
+            "description": "One page of dossier versions."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `privacy.dossiers.read` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`kind`, `status` or a paging parameter is invalid; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "List the dossiers, every version.",
+        "tags": [
+          "privacy"
+        ],
+        "x-permissions": [
+          "privacy.dossiers.read"
+        ]
+      },
+      "post": {
+        "description": "Creates version 1 as a draft. The items each kind must contain come from the rules in force\n(`GET /api/v1/privacy/rules`, `dossiers`); `prefill: true` drafts some from what the server knows. Requires\n`privacy.dossiers.manage` for the whole tenant.",
+        "operationId": "privacy_create_privacy_dossier",
+        "parameters": [
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DossierRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_DossierResponse"
+                }
+              }
+            },
+            "description": "The draft.",
+            "headers": {
+              "Location": {
+                "description": "Where the new record is, e.g. `/api/v1/auth/users/<id>`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `privacy.dossiers.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`kind`, `title` or an item of `content` is invalid; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Start a dossier: the processing register or an impact assessment.",
+        "tags": [
+          "privacy"
+        ],
+        "x-permissions": [
+          "privacy.dossiers.manage"
+        ]
+      }
+    },
+    "/api/v1/privacy/dossiers/{id}": {
+      "get": {
+        "description": "Requires `privacy.dossiers.read` for the whole tenant.",
+        "operationId": "privacy_get_privacy_dossier",
+        "parameters": [
+          {
+            "description": "Id of the dossier version.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_DossierResponse"
+                }
+              }
+            },
+            "description": "The dossier version."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `privacy.dossiers.read` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No dossier with this id; code `privacy.dossier_not_found`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Get one dossier version.",
+        "tags": [
+          "privacy"
+        ],
+        "x-permissions": [
+          "privacy.dossiers.read"
+        ]
+      },
+      "patch": {
+        "description": "Requires `privacy.dossiers.manage` for the whole tenant. Only a draft changes; a completed version is updated by\ndrafting the next one (`POST /api/v1/privacy/dossiers/{id}/revisions`).",
+        "operationId": "privacy_update_privacy_dossier",
+        "parameters": [
+          {
+            "description": "Id of the draft.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateDossierBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_DossierResponse"
+                }
+              }
+            },
+            "description": "The draft after the change."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `privacy.dossiers.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No dossier with this id; code `privacy.dossier_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not a draft; code `privacy.dossier_not_draft`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`title` or an item of `content` is invalid; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Edit a draft dossier.",
+        "tags": [
+          "privacy"
+        ],
+        "x-permissions": [
+          "privacy.dossiers.manage"
+        ]
+      }
+    },
+    "/api/v1/privacy/dossiers/{id}/export": {
+      "get": {
+        "description": "Every item in the order of the legal form, with its legal name, basis and value, and the required items still\nmissing. Requires `privacy.dossiers.read` for the whole tenant.",
+        "operationId": "privacy_export_privacy_dossier",
+        "parameters": [
+          {
+            "description": "Id of the dossier version.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_DossierExport"
+                }
+              }
+            },
+            "description": "The dossier laid out item by item."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `privacy.dossiers.read` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No dossier with this id; code `privacy.dossier_not_found`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Export a dossier version for filing or archiving.",
+        "tags": [
+          "privacy"
+        ],
+        "x-permissions": [
+          "privacy.dossiers.read"
+        ]
+      }
+    },
+    "/api/v1/privacy/dossiers/{id}/finalize": {
+      "post": {
+        "description": "Checks every required item of the rules in force today is filled in, then the version no longer changes\n(`final`); the previous version of the dossier gets `superseded_by`. Requires `privacy.dossiers.manage` for the\nwhole tenant.",
+        "operationId": "privacy_finalize_privacy_dossier",
+        "parameters": [
+          {
+            "description": "Id of the draft.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_DossierResponse"
+                }
+              }
+            },
+            "description": "The completed version."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `privacy.dossiers.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No dossier with this id; code `privacy.dossier_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not a draft; code `privacy.dossier_not_draft`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Required items are missing (`required`) or an item is not in the rules in force (`unknown`); see `errors`, one per item."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Complete a draft dossier.",
+        "tags": [
+          "privacy"
+        ],
+        "x-permissions": [
+          "privacy.dossiers.manage"
+        ]
+      }
+    },
+    "/api/v1/privacy/dossiers/{id}/revisions": {
+      "post": {
+        "description": "Copies the content of the latest version into a new draft (`version + 1`), to update the dossier when the\nprocessing changes. Requires `privacy.dossiers.manage` for the whole tenant.",
+        "operationId": "privacy_revise_privacy_dossier",
+        "parameters": [
+          {
+            "description": "Id of the latest version.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_DossierResponse"
+                }
+              }
+            },
+            "description": "The new draft.",
+            "headers": {
+              "Location": {
+                "description": "Where the new record is, e.g. `/api/v1/auth/users/<id>`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `privacy.dossiers.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No dossier with this id; code `privacy.dossier_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A draft already exists (`privacy.dossier_draft_exists`), or this version was replaced (`privacy.dossier_superseded`)."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Draft the next version of a completed dossier.",
+        "tags": [
+          "privacy"
+        ],
+        "x-permissions": [
+          "privacy.dossiers.manage"
+        ]
+      }
+    },
+    "/api/v1/privacy/dossiers/{id}/submission": {
+      "post": {
+        "description": "The server never files anything itself: file it (the authority's portal or on paper), then record when and the\nreceipt number. Requires `privacy.dossiers.manage` for the whole tenant.",
+        "operationId": "privacy_record_privacy_dossier_submission",
+        "parameters": [
+          {
+            "description": "Id of the completed version.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DossierSubmissionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_DossierResponse"
+                }
+              }
+            },
+            "description": "The version, now `submitted`."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `privacy.dossiers.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No dossier with this id; code `privacy.dossier_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Still a draft (`privacy.dossier_not_final`), already recorded (`privacy.dossier_already_submitted`), replaced by a newer version (`privacy.dossier_superseded`), or a kind that is kept, not filed (`privacy.dossier_not_filed`)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`submitted_at` or `reference` is invalid; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Record that a completed dossier was filed with the authority.",
+        "tags": [
+          "privacy"
+        ],
+        "x-permissions": [
+          "privacy.dossiers.manage"
         ]
       }
     },

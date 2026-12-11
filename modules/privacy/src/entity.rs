@@ -174,3 +174,33 @@ pub(crate) struct Breach {
     pub updated_at: Timestamp,
     pub closed_at: Option<Timestamp>,
 }
+
+/// Một PHIÊN BẢN của một hồ sơ theo luật (sổ hoạt động xử lý, đánh giá tác động xử lý, đánh giá tác động chuyển dữ
+/// liệu ra nước ngoài). Các phiên bản của một hồ sơ chung `series_id`.
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "privacy_dossier", scope = tenant)]
+pub(crate) struct Dossier {
+    #[record(primary_key)]
+    pub id: Uuid,
+    pub tenant_id: TenantKey,
+    /// ID của bản 1.
+    pub series_id: Uuid,
+    pub version: i32,
+    /// `processing_activities`, `processing_impact`, `transfer_impact`.
+    pub kind: String,
+    pub title: String,
+    /// `draft`, `final` (đã lập), `submitted` (đã nộp).
+    pub status: String,
+    /// JSON: khoá trường → chuỗi hay danh sách chuỗi.
+    pub content: String,
+    /// Ngày hiệu lực của bộ nội dung bắt buộc đã dùng (`rules/vn.json`).
+    pub rule_version: String,
+    /// Bản mới hơn thay bản này.
+    pub superseded_by: Option<Uuid>,
+    pub finalized_at: Option<Timestamp>,
+    pub submitted_at: Option<Timestamp>,
+    pub submission_reference: Option<String>,
+    pub created_by: Option<Uuid>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
