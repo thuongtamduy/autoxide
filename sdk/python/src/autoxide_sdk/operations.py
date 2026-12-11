@@ -3426,8 +3426,10 @@ class Operations:
         Relay connections (`first` / `after`). Each field runs the REST endpoint with your credentials (send them as
         for REST): the same permissions, tenant, rate limits (one request per root field), idempotency
         (`idempotency_key`) and agent approval (`approval`). A failed field is `null` with an error whose
-        `extensions.code` is the REST `code`. At most 20 root fields, depth 10, complexity 1000, a 64 KiB body;
-        no batching, no subscriptions. The schema is at `docs/schema.graphql`, or ask for it (introspection).
+        `extensions.code` is the REST `code`. A root field's REST `ETag` comes back in `extensions.etags` (keyed by
+        alias or name): send it as `if_match`. At most 20 root fields, depth 10, complexity 1000, a 64 KiB body;
+        no batching, no subscriptions (`AUTOXIDE_GRAPHQL_*` settings). The schema is at `docs/schema.graphql`, or ask
+        for it (introspection).
         """
         return cast(
             'GraphqlResponse',
