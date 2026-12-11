@@ -1031,3 +1031,26 @@ async fn doi_order_giua_chung_la_422_o_ca_rest_lan_mcp() {
     .await
     .unwrap();
 }
+
+// Đường dẫn dài hơn cột `summary` (600 ký tự): yêu cầu vẫn ghi được trên cả hai database, summary bị cắt.
+#[tokio::test]
+async fn duong_dan_dai_hon_cot_summary_van_ghi_duoc() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .user("owner", 1, &["kernel.domains.manage"])
+            .principal("robot", agent_with(1, 10, &["kernel.domains.manage"]))
+            .build()
+            .await
+            .unwrap();
+        let path = format!("/api/v1/kernel/domains/{}", "a".repeat(900));
+        let asked = app.delete(&path).token("robot").send().await.unwrap();
+        assert_eq!(asked.status_code(), StatusCode::ACCEPTED, "{}", asked.json());
+        let summary = asked.json()["data"]["summary"].as_str().unwrap().to_owned();
+        assert_eq!(summary.chars().count(), 600);
+        assert!(summary.starts_with("DELETE /api/v1/kernel/domains/aaa"));
+        let again = app.delete(&path).token("robot").send().await.unwrap();
+        assert_eq!(again.json()["data"]["id"], asked.json()["data"]["id"]);
+    })
+    .await
+    .unwrap();
+}
