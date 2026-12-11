@@ -465,4 +465,3 @@ Not verified (nothing builds twice and compares), so do not rely on byte-for-byt
   from the latest `vX.Y.Z` tag, runs the full gate on both databases, and ships `X.Y.Z+1` with only that fix. A patch
   release never has new features, new required settings or contract changes, so it is safe on its own.
 - Database compatibility between versions (upgrade-from version, manual steps) is in each release's changelog.
-- Release process: [`docs/RELEASING.md`](RELEASING.md) (Vietnamese).

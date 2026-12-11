@@ -26,6 +26,8 @@ pub(super) struct Slots {
     held: Mutex<BTreeMap<(String, String), bool>>,
     /// `<việc> <khoá mức> <mã>` theo thứ tự gọi.
     calls: Mutex<Vec<String>>,
+    /// Lời gọi kế tiếp có dạng `<việc> <khoá mức> ` (vd `release organizations.units `) lỗi một lần.
+    fail: Mutex<Option<String>>,
     /// Lần `release` chỗ chung kế tiếp báo `reached` rồi chờ `go`.
     pause: Mutex<Option<(Arc<Notify>, Arc<Notify>)>>,
 }
@@ -41,6 +43,7 @@ impl Slots {
             max,
             held: Mutex::new(BTreeMap::new()),
             calls: Mutex::new(Vec::new()),
+            fail: Mutex::new(None),
             pause: Mutex::new(None),
         })
     }
@@ -65,6 +68,23 @@ impl Slots {
         self.calls.lock().unwrap().iter().filter(|call| call.contains(unit)).count()
     }
 
+    /// Lời gọi kế tiếp bắt đầu bằng `prefix` lỗi (giả nhà cung cấp hỏng một lần).
+    pub(super) fn fail_next(&self, prefix: &str) {
+        *self.fail.lock().unwrap() = Some(prefix.to_owned());
+    }
+
+    /// Ghi lời gọi; lời gọi khớp `fail_next` thì lỗi.
+    fn record(&self, call: String) -> Result<(), Error> {
+        let mut fail = self.fail.lock().unwrap();
+        let failing = fail.as_ref().is_some_and(|prefix| call.starts_with(prefix.as_str()));
+        self.calls.lock().unwrap().push(call);
+        if failing {
+            *fail = None;
+            return Err(Error::internal("entitlements provider is down"));
+        }
+        Ok(())
+    }
+
     /// Tạm dừng lần trả chỗ chung kế tiếp: trả (`reached`, `go`).
     fn pause_next_release(&self) -> (Arc<Notify>, Arc<Notify>) {
         let pair = (Arc::new(Notify::new()), Arc::new(Notify::new()));
@@ -73,7 +93,7 @@ impl Slots {
     }
 
     fn reserve_key(&self, key: String, reference: &str) -> Result<(), Error> {
-        self.calls.lock().unwrap().push(format!("reserve {key} {reference}"));
+        self.record(format!("reserve {key} {reference}"))?;
         let mut held = self.held.lock().unwrap();
         let slot = (key.clone(), reference.to_owned());
         if held.contains_key(&slot) {
@@ -90,7 +110,7 @@ impl Slots {
     }
 
     fn confirm_key(&self, key: String, reference: &str) -> Result<(), Error> {
-        self.calls.lock().unwrap().push(format!("confirm {key} {reference}"));
+        self.record(format!("confirm {key} {reference}"))?;
         match self.held.lock().unwrap().get_mut(&(key.clone(), reference.to_owned())) {
             Some(confirmed) => {
                 *confirmed = true;
@@ -100,9 +120,10 @@ impl Slots {
         }
     }
 
-    fn release_key(&self, key: String, reference: &str) {
-        self.calls.lock().unwrap().push(format!("release {key} {reference}"));
+    fn release_key(&self, key: String, reference: &str) -> Result<(), Error> {
+        self.record(format!("release {key} {reference}"))?;
         self.held.lock().unwrap().remove(&(key, reference.to_owned()));
+        Ok(())
     }
 }
 
@@ -132,8 +153,7 @@ impl Entitlements for Slots {
             reached.notify_one();
             go.notified().await;
         }
-        self.release_key(limit.key().to_owned(), reference);
-        Ok(())
+        self.release_key(limit.key().to_owned(), reference)
     }
 
     async fn reserve_part(
@@ -164,8 +184,7 @@ impl Entitlements for Slots {
         part: &str,
         reference: &str,
     ) -> Result<(), Error> {
-        self.release_key(limit.part_key(part), reference);
-        Ok(())
+        self.release_key(limit.part_key(part), reference)
     }
 
     async fn record_usage(&self, _: TenantId, _: &Limit, _: i64, _: &str) -> Result<(), Error> {
@@ -466,6 +485,37 @@ async fn khong_co_quyen_doi_trang_thai_khong_cham_han_muc() {
         assert_eq!(slots.calls_about(&unit), before, "{:?}", slots.calls.lock().unwrap());
         let (_, now) = call(&app, "GET", &format!("/units/{unit}"), "admin", None).await;
         assert_eq!(now["data"]["status"], "archived");
+    })
+    .await
+    .unwrap();
+}
+
+/// Nhà cung cấp hạn mức hỏng ở lời gọi chỗ CHUNG: lời gọi chỗ THEO LOẠI đi sau vẫn chạy (không bị bỏ vì dừng ở lỗi
+/// đầu), lệnh đã ghi vẫn trả thành công. Chỗ chung lệch do job đối soát sửa.
+#[tokio::test]
+async fn loi_cho_chung_khong_bo_cho_theo_loai() {
+    TestDatabase::run(async |test| {
+        let slots = Slots::new(10, &[("kiosk", 1)]);
+        let (app, root) = app_with(test, &slots).await;
+        let store = format!("{GENERAL}.store");
+        // Tạo: xác nhận chỗ chung lỗi → chỗ loại vẫn được xác nhận.
+        slots.fail_next(&format!("confirm {GENERAL} "));
+        let unit = id(&new_unit(&app, &root, "One", StatusCode::CREATED).await);
+        let confirmed_part =
+            slots.held.lock().unwrap().iter().any(|((key, reference), confirmed)| {
+                *key == store && reference.contains(&unit) && *confirmed
+            });
+        assert!(confirmed_part, "{:?}", slots.held.lock().unwrap());
+        // Lưu trữ: trả chỗ chung lỗi → chỗ loại vẫn được trả.
+        slots.fail_next(&format!("release {GENERAL} "));
+        assert_eq!(set_status(&app, &unit, "archived").await.0, StatusCode::OK);
+        assert!(slots.references(&store).is_empty(), "{:?}", slots.held.lock().unwrap());
+        assert_eq!(slots.references(GENERAL).len(), 1, "chỗ chung lệch, chờ đối soát");
+        // Hết chỗ loại `kiosk` mà trả lại chỗ chung cũng lỗi: người gọi vẫn nhận `limit_exceeded`.
+        new_unit_of(&app, &root, "kiosk", "Two", StatusCode::CREATED).await;
+        slots.fail_next(&format!("release {GENERAL} "));
+        let refused = new_unit_of(&app, &root, "kiosk", "Three", StatusCode::FORBIDDEN).await;
+        assert_eq!(refused["code"], "limit_exceeded", "{refused}");
     })
     .await
     .unwrap();
