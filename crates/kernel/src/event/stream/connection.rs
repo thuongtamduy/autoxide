@@ -212,8 +212,7 @@ impl Connection {
         let names = self.names();
         let recipient = self.filter.recipient();
         let tenant = self.filter.tenant;
-        let window =
-            Window { tenant: Some(tenant), names: &names, from, until: None, after, recipient };
+        let window = Window { tenant: Some(tenant), names: &names, from, after, recipient };
         let mut cursor = None;
         let mut theirs = 0;
         let mut scanned = 0;

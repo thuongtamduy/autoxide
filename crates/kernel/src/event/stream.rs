@@ -59,12 +59,13 @@ const BACKFILL_MAX: usize = 10_000;
 const LAG_BACKFILL_MAX: usize = 1_000;
 /// Each query fetches at most this many rows of a table (repeating until exhausted).
 const PAGE: u64 = 500;
-/// The shared poll stops reading one database in a round after the batch that reaches this many events (so at most
+/// The shared poll stops reading one database in a round after the batch that reaches this many new events (so at most
 /// this plus one batch); a larger burst is read over the next rounds (run at once, without waiting for the poll interval), so memory does not grow with the burst.
 const POLL_MAX: usize = 10_000;
-/// Most event IDs the shared poll remembers per database to skip events broadcast already (those it may read again
-/// within [`GRACE`]). Past it the oldest are forgotten: at worst a few events are broadcast twice (delivery is at least
-/// once), memory does not grow with a burst.
+/// Most event IDs the shared poll remembers per database to skip events broadcast already (those it may read again:
+/// IDs from [`GRACE`] before the previous round's start). Only when more events than this have IDs within one `GRACE`
+/// are the oldest forgotten, and those are broadcast again if read again (delivery is at least once); memory does not
+/// grow with a burst.
 const SEEN_MAX: usize = 50_000;
 /// Most event IDs one connection remembers to skip events sent already (backfill and live broadcast overlap); past it
 /// the oldest are forgotten, as with [`SEEN_MAX`].
@@ -141,8 +142,10 @@ struct Source {
 struct Position {
     /// Start time of the previous round (`None`: never polled); a new read starts from it minus `GRACE`.
     since: Option<Timestamp>,
-    /// The previous round stopped at [`POLL_MAX`]: the next one carries on after this ID.
-    cursor: Option<Uuid>,
+    /// Highest event ID read so far (`None`: none yet). New events are those above it; the IDs below are only read
+    /// again from `since` minus `GRACE` (late commits), so how long rounds take never makes one read again what is
+    /// further back.
+    high: Option<Uuid>,
 }
 
 #[derive(Default)]

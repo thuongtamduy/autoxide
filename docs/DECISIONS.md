@@ -351,6 +351,12 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Giới hạn: mỗi lần xét lại tính một lượt vào giới hạn theo API key; khung đã giao cho socket không lấy lại được.
 - **Hạn mức mỗi máy chủ** (phiên và API key của một người đếm riêng, nhân sự và người dùng cuối đếm riêng); không trần
   theo IP.
+- **Hỏi vòng chung nhớ "đã đọc tới ID nào"** (`Position::high`), không chỉ dựa tập ID đã phát: event mới là ID trên
+  mốc, mỗi lượt chỉ đọc lại từ `GRACE` trước lượt trước (event commit muộn), bỏ ID có trong `seen`; mốc dọn `seen`
+  trùng đúng sàn đọc lại. Trần `POLL_MAX` mỗi lượt, `SEEN_MAX` ID mỗi database.
+  Vì: con trỏ dừng ở trần mà sàn tính theo đồng hồ thì máy chậm (lượt cách nhau > `GRACE`) đọc lại cả đợt đã quên.
+  Giới hạn: hơn `SEEN_MAX` (50000) event có ID trong một `GRACE` (~10000 event/s) thì ID cũ nhất bị quên, có thể gửi
+  lại (giao ít nhất một lần, client bỏ trùng theo `id`); chọn trùng thay vì bỏ sót event commit muộn.
 
 ### Job queue
 - **Job trong database** (không Redis), bảng `<module>_jobs`, đưa vào bằng `JobQueue::enqueue` trong transaction của

@@ -132,7 +132,6 @@ async fn doc_theo_lo_du_va_dung_thu_tu() {
             tenant: Some(tenant.id().as_uuid()),
             names: &names,
             from: Timestamp::now() - SignedDuration::from_mins(1),
-            until: None,
             after: None,
             recipient: None,
         };
@@ -242,7 +241,6 @@ async fn nguoi_nhan_phai_khop_cot_va_payload() {
                 tenant: Some(tenant.id().as_uuid()),
                 names: &names,
                 from: Timestamp::now() - SignedDuration::from_mins(1),
-                until: None,
                 after: None,
                 recipient,
             };
@@ -278,18 +276,62 @@ async fn event_commit_muon_giua_dot_lon_toi_o_luot_ke() {
     TestDatabase::run(async |test| {
         let (tenant, hub) = setup(test).await;
         let _source = hub.attach(&tenant);
-        assert!(!hub.poll_once().await.unwrap());
+        // Đồng hồ giả: lượt hỏi vòng cách nhau 1 giây dù chèn dữ liệu trên máy chậm lâu bao nhiêu.
+        let start = Timestamp::now();
+        assert!(!hub.poll_at(start).await.unwrap());
         let broadcast = |id| lock(&hub.0.sources).values().any(|source| source.seen.contains(&id));
         // ID của event muộn có trước cả đợt (ghi trước), nhưng commit sau lượt đầu.
         let late = burst(1);
         let late_id = late[0].1;
         insert(&tenant, burst(3 * POLL_MAX)).await;
-        assert!(hub.poll_once().await.unwrap(), "the first round stops at the cap");
+        let first = start + SignedDuration::from_secs(1);
+        assert!(hub.poll_at(first).await.unwrap(), "the first round stops at the cap");
         insert(&tenant, late).await;
         assert!(!broadcast(late_id));
         // Bộ phát chỉ giữ 4096 event gần nhất: xem ID đã phát ở danh sách `seen` của hub.
-        assert!(hub.poll_once().await.unwrap(), "the burst is not read through yet");
+        let second = first + SignedDuration::from_secs(1);
+        assert!(hub.poll_at(second).await.unwrap(), "the burst is not read through yet");
         assert!(broadcast(late_id), "the late event comes in the next round");
+    })
+    .await
+    .unwrap();
+}
+
+// Máy chậm: các lượt hỏi vòng cách nhau lâu hơn `GRACE` trong lúc đọc lại một đợt lớn hơn `POLL_MAX` (đồng hồ giả, không
+// ngủ). Mỗi event phát đúng một lần; lượt sau không phát lại gì; event mới vẫn tới.
+#[tokio::test]
+async fn hoi_vong_cham_khong_phat_trung() {
+    TestDatabase::run(async |test| {
+        let (tenant, hub) = setup(test).await;
+        let _source = hub.attach(&tenant);
+        let mut receiver = hub.0.sender.subscribe();
+        let start = Timestamp::now();
+        assert!(!hub.poll_at(start).await.unwrap());
+        let total = 3 * POLL_MAX + 1_500;
+        let rows = burst(total);
+        let last = rows.last().unwrap().1;
+        insert(&tenant, rows).await;
+        // Giây giữa hai lượt: lượt chậm (7 giây, hơn `GRACE`) khi đợt còn dở - cả khi lượt còn chạm trần lúc mốc đã đọc
+        // nằm dưới sàn `GRACE` - rồi lượt nhanh đọc lại khoảng `GRACE`, rồi lượt chậm sau khi đọc hết.
+        let mut at = start;
+        let mut sent = 0;
+        for step in [1, 7, 7, 7, 1, 2, 2, 6, 1, 6, 1] {
+            at = at + SignedDuration::from_secs(step);
+            hub.poll_at(at).await.unwrap();
+            sent += drain(&mut receiver).0;
+            assert!(lock(&hub.0.sources).values().all(|source| source.seen.len() <= SEEN_MAX));
+        }
+        assert_eq!(sent, total);
+        assert!(lock(&hub.0.sources).values().all(|source| source.position.high == Some(last)));
+        // Event mới sau đợt vẫn tới, đúng một lần.
+        let after = burst(1);
+        let id = after[0].1;
+        insert(&tenant, after).await;
+        at = at + SignedDuration::from_secs(1);
+        while hub.poll_at(at).await.unwrap() {}
+        at = at + SignedDuration::from_secs(6);
+        while hub.poll_at(at).await.unwrap() {}
+        assert_eq!(drain(&mut receiver).1, [id]);
     })
     .await
     .unwrap();

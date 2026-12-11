@@ -12,13 +12,21 @@ pub(super) struct Window<'a> {
     pub names: &'a [&'static str],
     /// Events whose ID is from this time on.
     pub from: Timestamp,
-    /// Only events up to this ID (`None`: no upper bound).
-    pub until: Option<Uuid>,
     /// Leave out this event (the one the client already has).
     pub after: Option<Uuid>,
     /// Events declared `to_recipient` only when addressed to this person - filtered in SQL by the indexed
     /// `recipient_user_id` column, so a backfill never reads the other inboxes of the tenant.
     pub recipient: Option<Uuid>,
+}
+
+/// What one round of the shared poll did on one database.
+struct Round {
+    /// Events broadcast.
+    sent: usize,
+    /// Highest event ID read so far (`None`: none yet).
+    high: Option<Uuid>,
+    /// Stopped at [`POLL_MAX`]: events are left to read.
+    more: bool,
 }
 
 /// One batch of a read: at most [`PAGE`] events of each module's table, in ID order.
@@ -45,11 +53,16 @@ impl StreamHub {
     /// to read (a burst larger than [`POLL_MAX`]) - poll again at once.
     ///
     /// Reads in batches (keyset on the ID, never all of a burst in memory) and stops one database after the batch that
-    /// reaches [`POLL_MAX`]; the next call carries on from there, so nothing is lost and no `reset` is needed. A call
-    /// that carries on first reads again the stretch the previous call passed within `GRACE` of its start (the
-    /// events committed late since), so a late event comes within about one round even in a long burst. A database
-    /// that cannot be read is skipped for this call (logged); the others are still read.
+    /// reaches [`POLL_MAX`] new events; the next call carries on after the highest ID read, so nothing is lost and no
+    /// `reset` is needed. Each call also reads again the IDs from `GRACE` before the previous call's start up to that
+    /// highest ID (the events committed late since), skipping those broadcast already. A database that cannot be read
+    /// is skipped for this call (logged); the others are still read.
     pub(crate) async fn poll_once(&self) -> Result<bool, Error> {
+        self.poll_at(Timestamp::now()).await
+    }
+
+    /// [`Self::poll_once`] with the round's start time given (tests simulate slow rounds with later times).
+    pub(super) async fn poll_at(&self, started: Timestamp) -> Result<bool, Error> {
         let targets: Vec<(PlacementId, Database, Position)> = {
             let mut sources = lock(&self.0.sources);
             sources.retain(|_, source| source.listeners > 0);
@@ -61,18 +74,20 @@ impl StreamHub {
         let mut sent = 0;
         let mut more = false;
         for (placement, database, position) in targets {
-            let started = Timestamp::now();
             match self.poll_source(placement, &database, position, started).await {
-                Ok((count, cursor)) => {
-                    sent += count;
-                    more |= cursor.is_some();
+                Ok(round) => {
+                    sent += round.sent;
+                    more |= round.more;
                     let mut sources = lock(&self.0.sources);
                     let Some(source) = sources.get_mut(&placement) else { continue };
-                    source.position = Position { since: Some(started), cursor };
-                    // ID lượt sau còn có thể đọc lại: từ lúc bắt đầu lượt này lùi `GRACE`.
+                    source.position = Position { since: Some(started), high: round.high };
+                    // Lượt sau chỉ đọc lại ID từ `started - GRACE` trở lên (phần trên `high` là event chưa phát): ID nhỏ
+                    // hơn không bao giờ bị đọc lại, quên được. Sàn đọc lại và mốc dọn là CÙNG một giá trị - lệch nhau là
+                    // phát trùng (đọc lại ID đã quên) hay giữ thừa.
                     source.seen = source.seen.split_off(&lowest_id_at(started - grace()));
-                    // Trần cứng: đợt ghi dày tới mức vượt trần thì bỏ ID cũ nhất - cùng lắm gửi lại vài event (giao
-                    // "ít nhất một lần"; client bỏ trùng theo `id`), không để bộ nhớ phình theo đợt.
+                    // Trần cứng: hơn `SEEN_MAX` event có ID trong một khoảng `GRACE` thì bỏ ID cũ nhất - event bị quên mà
+                    // lượt sau đọc lại thì gửi lại (giao "ít nhất một lần"; client bỏ trùng theo `id`), bộ nhớ không
+                    // phình theo đợt.
                     forget_oldest(&mut source.seen, SEEN_MAX);
                 }
                 // Giữ nguyên vị trí: lượt sau đọc lại từ đó.
@@ -91,59 +106,50 @@ impl StreamHub {
         Ok(more)
     }
 
-    /// One round of the shared poll on one database: the number of events broadcast, and where the next round carries
-    /// on (`None`: everything was read).
+    /// One round of the shared poll on one database.
+    ///
+    /// Reads, in ID order, from `GRACE` before the previous round's start (from just after `position.high` when that
+    /// is earlier: a burst not read through yet) and broadcasts what was not broadcast yet. The IDs up to
+    /// `position.high` are only read again (late commits); the cap [`POLL_MAX`] counts the new ones above it.
     async fn poll_source(
         &self,
         placement: PlacementId,
         database: &Database,
         position: Position,
         started: Timestamp,
-    ) -> Result<(usize, Option<Uuid>), Error> {
+    ) -> Result<Round, Error> {
         let names = self.all_names();
         let since = position.since.unwrap_or(started);
-        let mut sent = 0;
-        // Lượt trước dừng giữa chừng: đọc lại quãng con trỏ đã vượt trong vòng `GRACE` trước lúc lượt trước bắt đầu -
-        // event commit muộn (ID sớm hơn lúc commit tối đa `GRACE`) nằm đó. Con trỏ còn xa phía sau thì quãng rỗng.
-        if let Some(cursor) = position.cursor {
-            let window = Window {
-                tenant: None,
-                names: &names,
-                from: since - grace(),
-                until: Some(cursor),
-                after: None,
-                recipient: None,
-            };
-            let mut at = None;
-            loop {
-                let batch = self.read_batch(database, &window, at).await?;
-                sent += self.broadcast(placement, batch.events);
-                match batch.next {
-                    Some(next) => at = Some(next),
-                    None => break,
-                }
-            }
-        }
         let window = Window {
             tenant: None,
             names: &names,
             from: since - grace(),
-            until: None,
             after: None,
             recipient: None,
         };
-        let mut cursor = position.cursor;
-        let mut read = 0;
+        // `high` là mốc "đã đọc tới đâu" (không phụ thuộc đồng hồ), nên lượt chậm hay nhanh đều không đọc lại phần đã
+        // vượt ngoài khoảng `GRACE`. Mốc còn dưới sàn (đợt dài chưa đọc hết): đọc tiếp ngay sau nó, không bỏ sót.
+        let mut cursor = position.high.filter(|high| *high < lowest_id_at(window.from));
+        let mut round = Round { sent: 0, high: position.high, more: false };
+        let mut new = 0;
         loop {
             let batch = self.read_batch(database, &window, cursor).await?;
-            read += batch.events.len();
-            sent += self.broadcast(placement, batch.events);
+            new += batch
+                .events
+                .iter()
+                .filter(|event| position.high.is_none_or(|high| event.id > high))
+                .count();
+            if let Some(last) = batch.events.last() {
+                round.high = Some(round.high.map_or(last.id, |high| Ord::max(high, last.id)));
+            }
+            round.sent += self.broadcast(placement, batch.events);
             match batch.next {
-                None => return Ok((sent, None)),
+                None => return Ok(round),
                 Some(next) => cursor = Some(next),
             }
-            if read >= POLL_MAX {
-                return Ok((sent, cursor));
+            if new >= POLL_MAX {
+                round.more = true;
+                return Ok(round);
             }
         }
     }
@@ -190,9 +196,6 @@ impl StreamHub {
                 Some(cursor) => select.and_where(Expr::col(Alias::new("id")).gt(cursor)),
                 None => select.and_where(Expr::col(Alias::new("id")).gte(floor)),
             };
-            if let Some(until) = window.until {
-                select.and_where(Expr::col(Alias::new("id")).lte(until));
-            }
             if let Some(after) = window.after {
                 select.and_where(Expr::col(Alias::new("id")).ne(after));
             }
