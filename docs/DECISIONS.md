@@ -1428,6 +1428,8 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
   updates); bỏ qua `p256` ≥ 0.14 tới khi `webauthn_rp` nâng theo (chủ dự án).
 - **Link tài liệu** kiểm bằng luật `doc-links` (`xtask/src/doc_links.rs`, tự viết), không gọi mạng để gate không đỏ vì
   trang ngoài chập chờn.
+- **Dấu xung đột merge** (`<<<<<<< `, `>>>>>>> ` sót trong file văn bản git theo dõi) kiểm bằng luật `conflict-markers`
+  (`xtask/src/conflict_markers.rs`), chạy trong `cargo xtask check`.
 - **Chỉ chạy khi repo công khai** (`if: !github.event.repository.private`), vì runner repo riêng tư tính phí.
 
 ### Phát hành
