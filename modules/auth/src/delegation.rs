@@ -338,7 +338,13 @@ impl DelegationService {
         let limit = page.limit() as usize;
         more |= found.len() > limit;
         found.truncate(limit);
-        let next_cursor = more.then(|| found.last().map(|row| row.id.to_string())).flatten();
+        let next_cursor = more
+            .then(|| {
+                found.last().map(|row| {
+                    autoxide_kernel::unstable::pagination::id_cursor(row.id, page.order())
+                })
+            })
+            .flatten();
         Ok(Page {
             data: found,
             pagination: Pagination::new(page.limit(), next_cursor).with_total(total),

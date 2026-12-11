@@ -108,7 +108,7 @@ Needs the person's own signed-in session; an API key or OAuth token gets `403 au
 
 ### Commands that wait for a person
 
-When an agent (API key of kind `agent`, or an OAuth client) calls a command marked `x-approval: "agent"` in OpenAPI (deletes, money, irreversible: any `DELETE`, replacing a role, moving or erasing a tenant), REST answers `202` with an approval request and the tool answers `approval_required`. A person holding one of the command's permissions (for a permission-free command: the agent's owner), in their own session, calls `POST /api/v1/kernel/approvals/{id}/approve` or `/reject`. Then the agent resends the identical request with the same `Idempotency-Key` and `Autoxide-Approval: <id>`. An agent never approves its own requests. Revoking a credential and editing the caller's own small data do not wait.
+When an agent (API key of kind `agent`, or an OAuth client) calls a command marked `x-approval: "agent"` in OpenAPI (deletes, money, irreversible: any `DELETE`, replacing a role, moving or erasing a tenant), REST answers `202` with an approval request and the tool answers `approval_required`. A person holding one of the command's permissions (for a permission-free command: the agent's owner), in their own session, calls `POST /api/v1/kernel/approvals/{id}/approve` or `/reject`. Sending the identical command again while it waits answers `202` with the same request (never a second one). After approval the agent resends the identical request with the same `Idempotency-Key` and `Autoxide-Approval: <id>`. An agent never approves its own requests. Revoking a credential and editing the caller's own small data do not wait.
 
 ### Resources and prompts
 

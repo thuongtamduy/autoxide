@@ -62,6 +62,7 @@ pub fn page_of<T, K: AsRef<str>>(
             column: KEY.to_owned(),
             value: SortValue::Text(key.as_ref().to_owned()),
             id: Uuid::nil(),
+            order: request.order,
         }
         .encode()
     });
@@ -125,7 +126,7 @@ mod tests {
 
     #[test]
     fn con_tro_la_bi_tu_choi_va_mac_dinh_tang_dan() {
-        let id_cursor = Some(Uuid::now_v7().to_string());
+        let id_cursor = Some(crate::pagination::id_cursor(Uuid::now_v7(), Order::Asc));
         let error = page_of(vec!["a"], |item| *item, &request("2", id_cursor, None));
         assert!(error.is_err());
         assert_eq!(request("2", None, None).order(), Order::Asc);

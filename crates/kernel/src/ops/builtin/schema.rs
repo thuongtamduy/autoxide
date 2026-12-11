@@ -10,7 +10,7 @@ mod tenant;
 
 use crate::db::{MigrationDb, SqlQueries as _};
 use crate::error::Error;
-use crate::migration::{Alter, DataStep, HelperTable, Migration, Plan, schema};
+use crate::migration::{Alter, DataStep, HelperTable, Index, Migration, Plan, schema};
 use crate::tenancy::{DEFAULT_TENANT, MAIN_PLACEMENT};
 use crate::time::Timestamp;
 
@@ -70,6 +70,31 @@ impl Migration for AddTenantLease {
     fn down(&self, plan: &mut Plan) {
         plan.alter_table(Alter::table("kernel_tenants").drop_column("lease_until"));
         plan.alter_table(Alter::table("kernel_tenants").drop_column("lease_holder"));
+    }
+}
+
+/// One waiting approval request per command and credential: two parallel requests for the same command (an agent
+/// retrying) record one request, not two. Only rows of an agent's command (`kind IS NULL`) that still wait.
+pub(crate) struct ApprovalPendingUnique;
+
+impl Migration for ApprovalPendingUnique {
+    fn name(&self) -> &'static str {
+        "m0003_approval_pending_unique"
+    }
+
+    fn up(&self, plan: &mut Plan) {
+        plan.create_index(
+            Index::unique("kernel_approval_requests_pending_command_idx")
+                .on(
+                    "kernel_approval_requests",
+                    ["tenant_id", "requested_by", "api_key_id", "body_hash"],
+                )
+                .filter("\"status\" = 'pending' AND \"kind\" IS NULL"),
+        );
+    }
+
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_index("kernel_approval_requests_pending_command_idx", "kernel_approval_requests");
     }
 }
 

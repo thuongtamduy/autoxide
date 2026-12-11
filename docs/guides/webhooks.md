@@ -8,8 +8,10 @@ Read when: pushing events to another system's `https://` endpoint, building the 
   `webhooks.manage`; creating, re-pointing and replacing the secret also need a recent sign-in (REST only, not MCP).
 - **Events:** `GET /api/v1/webhooks/events` lists names with payload JSON Schema; subscribe to names or `*`.
   `GET /api/v1/webhooks/events/{name}/example` returns a body exactly as a receiver gets it.
-- **Create:** `POST /api/v1/webhooks` answers the `secret` (`whsec_…`) **once**. Private / local addresses are refused
-  unless `AUTOXIDE_WEBHOOKS_ALLOW_PRIVATE_NETWORKS=true`. Optional `headers` (≤ 10, stored encrypted, only
+- **Create:** `POST /api/v1/webhooks` answers the `secret` (`whsec_…`) **once**. Only `https://` URLs to public
+  addresses are accepted. For a local trial, set both `AUTOXIDE_WEBHOOKS_ALLOW_HTTP=true` (accepts `http://`) and
+  `AUTOXIDE_WEBHOOKS_ALLOW_PRIVATE_NETWORKS=true` (accepts loopback / private addresses such as
+  `http://127.0.0.1:9000/hook`); keep both off in production. Optional `headers` (≤ 10, stored encrypted, only
   `header_names` shown; `PATCH` replaces them all, `{}` removes); server headers (`webhook-*`, `content-type`,
   `user-agent`, `traceparent`, `autoxide-*`…) cannot be overridden.
 - **Receiver:** verify `webhook-id`, `webhook-timestamp`, `webhook-signature` with a Standard Webhooks library before
@@ -53,7 +55,7 @@ curl -sS "$API/api/v1/webhooks/events?limit=5" -H "Authorization: Bearer $TOKEN"
 
 <!-- example: create-endpoint -->
 ```bash
-curl -sS "$API/api/v1/webhooks" -H "Authorization: Bearer $TOKEN" \
+curl -sS "$API/api/v1/webhooks" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
   --json '{"url":"https://example.com/hooks/autoxide","description":"CRM sync","events":["auth.user_created"]}'
 # expect: 201
 # save: ENDPOINT=.data.id
@@ -61,7 +63,7 @@ curl -sS "$API/api/v1/webhooks" -H "Authorization: Bearer $TOKEN" \
 
 <!-- example: send-test -->
 ```bash
-curl -sS -X POST "$API/api/v1/webhooks/$ENDPOINT/test" -H "Authorization: Bearer $TOKEN"
+curl -sS -X POST "$API/api/v1/webhooks/$ENDPOINT/test" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)"
 # expect: 202
 # save: DELIVERY=.data.id
 ```
@@ -73,14 +75,14 @@ curl -sS "$API/api/v1/webhooks/deliveries/$DELIVERY/attempts" -H "Authorization:
 
 <!-- example: recover -->
 ```bash
-curl -sS "$API/api/v1/webhooks/$ENDPOINT/recover" -H "Authorization: Bearer $TOKEN" \
+curl -sS "$API/api/v1/webhooks/$ENDPOINT/recover" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
   --json '{"since":"2026-12-01T00:00:00Z"}'
 # expect: 202
 ```
 
 <!-- example: rotate-secret -->
 ```bash
-curl -sS "$API/api/v1/webhooks/$ENDPOINT/secret" -H "Authorization: Bearer $TOKEN" \
+curl -sS "$API/api/v1/webhooks/$ENDPOINT/secret" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
   --json '{"keep_previous_hours":24}'
 ```
 
