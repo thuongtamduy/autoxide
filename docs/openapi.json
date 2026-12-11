@@ -4909,7 +4909,7 @@
                 "x-autoxide-untrusted": true
               },
               "rule_version": {
-                "description": "`effective_from` of the rules whose items this version follows: those in force when it was completed, or\nwhen the draft was started.",
+                "description": "`effective_from` of the rules whose items this version follows: for a completed version, those in force when it\nwas completed; for a draft, those in force at its last change (a draft always moves to the rules in force when\nit is edited or completed).",
                 "type": "string",
                 "x-autoxide-untrusted": true
               },
@@ -11634,7 +11634,7 @@
             "x-autoxide-untrusted": true
           },
           "rule_version": {
-            "description": "`effective_from` of the rules whose items this version follows: those in force when it was completed, or\nwhen the draft was started.",
+            "description": "`effective_from` of the rules whose items this version follows: for a completed version, those in force when it\nwas completed; for a draft, those in force at its last change (a draft always moves to the rules in force when\nit is edited or completed).",
             "type": "string",
             "x-autoxide-untrusted": true
           },
@@ -18751,7 +18751,7 @@
                   "x-autoxide-untrusted": true
                 },
                 "rule_version": {
-                  "description": "`effective_from` of the rules whose items this version follows: those in force when it was completed, or\nwhen the draft was started.",
+                  "description": "`effective_from` of the rules whose items this version follows: for a completed version, those in force when it\nwas completed; for a draft, those in force at its last change (a draft always moves to the rules in force when\nit is edited or completed).",
                   "type": "string",
                   "x-autoxide-untrusted": true
                 },

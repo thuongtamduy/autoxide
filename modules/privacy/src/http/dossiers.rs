@@ -106,8 +106,9 @@ pub(crate) struct DossierResponse {
     /// Items by key (see `GET /api/v1/privacy/rules`, `dossiers`).
     #[schema(value_type = Object)]
     pub content: Value,
-    /// `effective_from` of the rules whose items this version follows: those in force when it was completed, or
-    /// when the draft was started.
+    /// `effective_from` of the rules whose items this version follows: for a completed version, those in force when it
+    /// was completed; for a draft, those in force at its last change (a draft always moves to the rules in force when
+    /// it is edited or completed).
     pub rule_version: String,
     /// The newer version that replaced this one, once that one is completed.
     pub superseded_by: Option<Uuid>,
@@ -119,10 +120,13 @@ pub(crate) struct DossierResponse {
     pub updated_at: Timestamp,
 }
 
-impl From<Dossier> for DossierResponse {
-    fn from(dossier: Dossier) -> Self {
-        let content = serde_json::from_str(&dossier.content).unwrap_or(Value::Null);
-        DossierResponse {
+// Nội dung đọc qua đúng MỘT chỗ (`parse_content`): hỏng thì lỗi nội bộ, như service — không trả `null` lặng lẽ.
+impl TryFrom<Dossier> for DossierResponse {
+    type Error = Error;
+
+    fn try_from(dossier: Dossier) -> Result<Self, Error> {
+        let content = Value::Object(crate::dossiers::parse_content(&dossier)?);
+        Ok(DossierResponse {
             id: dossier.id,
             series_id: dossier.series_id,
             version: dossier.version,
@@ -138,8 +142,15 @@ impl From<Dossier> for DossierResponse {
             created_by: dossier.created_by,
             created_at: dossier.created_at,
             updated_at: dossier.updated_at,
-        }
+        })
     }
+}
+
+/// Một trang hồ sơ thành trang trả về (REST và MCP).
+pub(crate) fn responses(page: Page<Dossier>) -> Result<Page<DossierResponse>, Error> {
+    let Page { data, pagination } = page;
+    let data = data.into_iter().map(DossierResponse::try_from).collect::<Result<Vec<_>, _>>()?;
+    Ok(Page { data, pagination })
 }
 
 /// A dossier version laid out for filing or archiving: every item in the order of the legal form, with its legal
@@ -222,7 +233,7 @@ pub(super) async fn create_dossier(
 ) -> Result<Created<DossierResponse>, Error> {
     principal.require(&DOSSIERS_MANAGE)?;
     let dossier = service.create_dossier(&tenant, &principal, input.into()).await?;
-    Ok(Created::new(format!("/privacy/dossiers/{}", dossier.id), dossier.into()))
+    Ok(Created::new(format!("/privacy/dossiers/{}", dossier.id), dossier.try_into()?))
 }
 
 /// List the dossiers, every version.
@@ -252,7 +263,7 @@ pub(super) async fn list_dossiers(
     let filter =
         DossierFilter { kind: filter.kind, status: filter.status, series_id: filter.series_id };
     let page = service.list_dossiers(&tenant, &principal, filter, &request).await?;
-    Ok(page.map(DossierResponse::from))
+    responses(page)
 }
 
 /// Get one dossier version.
@@ -277,7 +288,7 @@ pub(super) async fn get_dossier(
 ) -> Result<Data<DossierResponse>, Error> {
     principal.require(&DOSSIERS_READ)?;
     let dossier = service.get_dossier(&tenant, &principal, id).await?;
-    Ok(Data { data: dossier.into() })
+    Ok(Data { data: dossier.try_into()? })
 }
 
 /// Edit a draft dossier.
@@ -307,7 +318,7 @@ pub(super) async fn update_dossier(
 ) -> Result<Data<DossierResponse>, Error> {
     principal.require(&DOSSIERS_MANAGE)?;
     let dossier = service.update_dossier(&tenant, &principal, id, input.into()).await?;
-    Ok(Data { data: dossier.into() })
+    Ok(Data { data: dossier.try_into()? })
 }
 
 /// Complete a draft dossier.
@@ -337,7 +348,7 @@ pub(super) async fn finalize_dossier(
 ) -> Result<Data<DossierResponse>, Error> {
     principal.require(&DOSSIERS_MANAGE)?;
     let dossier = service.finalize_dossier(&tenant, &principal, id).await?;
-    Ok(Data { data: dossier.into() })
+    Ok(Data { data: dossier.try_into()? })
 }
 
 /// Record that a completed dossier was filed with the authority.
@@ -371,7 +382,7 @@ pub(super) async fn record_dossier_submission(
     let dossier = service
         .record_dossier_submission(&tenant, &principal, id, input.submitted_at, input.reference)
         .await?;
-    Ok(Data { data: dossier.into() })
+    Ok(Data { data: dossier.try_into()? })
 }
 
 /// Draft the next version of a completed dossier.
@@ -398,7 +409,7 @@ pub(super) async fn revise_dossier(
 ) -> Result<Created<DossierResponse>, Error> {
     principal.require(&DOSSIERS_MANAGE)?;
     let dossier = service.revise_dossier(&tenant, &principal, id).await?;
-    Ok(Created::new(format!("/privacy/dossiers/{}", dossier.id), dossier.into()))
+    Ok(Created::new(format!("/privacy/dossiers/{}", dossier.id), dossier.try_into()?))
 }
 
 /// Export a dossier version for filing or archiving.

@@ -353,7 +353,7 @@ fn dossier_tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
                     };
                     let page = paging(input.limit, input.cursor, input.order, input.count)?;
                     let page = service.list_dossiers(&tenant, &principal, filter, &page).await?;
-                    Ok::<Page<DossierResponse>, Error>(page.map(DossierResponse::from))
+                    crate::http::dossier_responses(page)
                 }
             },
         )
@@ -381,7 +381,7 @@ fn dossier_tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
                 let service = create.clone();
                 async move {
                     let dossier = service.create_dossier(&tenant, &principal, input.into()).await?;
-                    Ok::<_, Error>(DossierResponse::from(dossier))
+                    DossierResponse::try_from(dossier)
                 }
             },
         )
@@ -395,7 +395,7 @@ fn dossier_tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
                     let changes = DossierChanges { title: input.title, content: input.content };
                     let dossier =
                         service.update_dossier(&tenant, &principal, input.id, changes).await?;
-                    Ok::<_, Error>(DossierResponse::from(dossier))
+                    DossierResponse::try_from(dossier)
                 }
             },
         )
@@ -407,7 +407,7 @@ fn dossier_tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
                 let service = finalize.clone();
                 async move {
                     let dossier = service.finalize_dossier(&tenant, &principal, input.id).await?;
-                    Ok::<_, Error>(DossierResponse::from(dossier))
+                    DossierResponse::try_from(dossier)
                 }
             },
         )
@@ -429,7 +429,7 @@ fn dossier_tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
                             input.reference,
                         )
                         .await?;
-                    Ok::<_, Error>(DossierResponse::from(dossier))
+                    DossierResponse::try_from(dossier)
                 }
             },
         )
@@ -442,7 +442,7 @@ fn dossier_tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
                 let service = revise.clone();
                 async move {
                     let dossier = service.revise_dossier(&tenant, &principal, input.id).await?;
-                    Ok::<_, Error>(DossierResponse::from(dossier))
+                    DossierResponse::try_from(dossier)
                 }
             },
         )
