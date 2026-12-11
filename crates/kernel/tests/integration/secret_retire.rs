@@ -482,6 +482,11 @@ async fn quet_ca_placement_va_tu_choi_khi_dang_chuyen_khach() {
             ])
             .to_owned();
         connection.execute(&requested).await.unwrap();
+        // Đã lập kế hoạch (dòng sắp đi giữa các database): chặn.
+        execute(app.database(), "UPDATE kernel_relocations SET state = 'planned'").await;
+        let error = key.retire_stored_key(registry, None).await.unwrap_err();
+        assert_eq!(error.code(), "kernel.stored_root_key_busy");
+        execute(app.database(), "UPDATE kernel_relocations SET state = 'requested'").await;
         assert!(key.retire_stored_key(registry, None).await.unwrap());
     })
     .await
