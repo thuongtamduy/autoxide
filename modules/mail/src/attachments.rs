@@ -14,7 +14,7 @@
 //!   không đọc được thì `application/octet-stream`.
 
 use autoxide_files::api::{FileInfo, Files};
-use autoxide_kernel::access::{Principal, PrincipalSnapshot};
+use autoxide_kernel::access::{AccessPath, Principal, PrincipalSnapshot};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::module::Later;
 use autoxide_kernel::tenancy::TenantContext;
@@ -81,7 +81,10 @@ impl Attachments {
     ) -> Result<Option<Principal>, Error> {
         let limit = snapshot.restore();
         // Bản chụp của khách khác (hay đi vào từ khách khác: uỷ quyền, hỗ trợ) không đọc file của khách này.
-        if limit.tenant_id() != tenant.id() || limit.operator_from().is_some() {
+        if limit.tenant_id() != tenant.id()
+            || limit.operator_from().is_some()
+            || matches!(limit.access(), AccessPath::Delegation(_) | AccessPath::Support(_))
+        {
             return Ok(None);
         }
         // Không có bộ xác thực thì không kiểm lại được quyền hiện tại: đóng (như webhooks), không tin bản chụp.

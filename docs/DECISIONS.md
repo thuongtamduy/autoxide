@@ -1138,7 +1138,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   địa chỉ, và bcc chỉ nằm trong job của chính nó. Sandbox (kernel `GuardedMailer`) giữ CẢ thư khi một người nhận bất kỳ
   không được phép; hộp thư giả chỉ đếm bcc.
   Các bản chung một `Message-ID`; bản cc / bcc không mang `List-Unsubscribe*` (dựng cho `to`). Khoá chống trùng của
-  bản cc / bcc là `mail:{key}:{băm địa chỉ}` (không theo vai hay tên hiển thị; khoá dài thì băm, ≤ 200 ký tự).
+  bản cc / bcc là `mail:{key}:{băm địa chỉ}` (không theo tên hiển thị hay chuyển cc ↔ bcc; khoá dài thì băm, ≤ 200
+  ký tự); bản `to` giữ `mail:{key}`.
   Địa chỉ phải là địa chỉ thường theo `autoxide_kernel::unstable::email::is_valid` sau khi `lettre` đọc (không local
   part trong nháy): lớp sandbox và sổ dội tách địa chỉ theo cùng luật — hai lớp hiểu khác nhau là đường lách sandbox.
   Giới hạn: n người nhận = n lần gửi SMTP (pool của `lettre` dùng lại kết nối), và mỗi bản đọc lại đính kèm (tối đa

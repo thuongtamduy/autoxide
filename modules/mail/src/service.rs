@@ -255,8 +255,8 @@ fn mailbox_ok(raw: &str) -> bool {
 }
 
 /// Khoá chống trùng của job cho người nhận `address` (đã chuẩn hoá) của thư có khoá `key`: `to` giữ khoá cũ
-/// `mail:{key}`; người nhận khác thêm mã băm địa chỉ (không theo vai cc / bcc hay tên hiển thị: gửi lại cùng thư với
-/// cùng người nhận không gửi lần hai). Khoá dài thì băm cả khoá, để không vượt 200 ký tự của job queue.
+/// `mail:{key}`; người nhận khác thêm mã băm địa chỉ (không theo tên hiển thị, không đổi khi người đó chuyển giữa cc
+/// và bcc: gửi lại cùng thư không gửi lần hai; chuyển giữa `to` và cc / bcc thì là khoá khác). Khoá dài thì băm cả khoá, để không vượt 200 ký tự của job queue.
 fn unique_key(key: &str, role: Role, address: &str) -> String {
     use sha2::Digest as _;
     let short = |text: &str| -> String {
@@ -266,10 +266,12 @@ fn unique_key(key: &str, role: Role, address: &str) -> String {
             .map(|byte| format!("{byte:02x}"))
             .collect()
     };
-    let head = if key.len() > 150 { format!("#{}", short(key)) } else { key.to_owned() };
+    // `to` giữ đúng khoá cũ khi vừa (`mail:` + key ≤ 200): job cũ đang trong hàng vẫn chặn trùng được.
+    let head =
+        |limit: usize| if key.len() > limit { format!("#{}", short(key)) } else { key.to_owned() };
     match role {
-        Role::To => format!("mail:{head}"),
-        _ => format!("mail:{head}:{}", short(address)),
+        Role::To => format!("mail:{}", head(195)),
+        _ => format!("mail:{}:{}", head(150), short(address)),
     }
 }
 
