@@ -104,7 +104,7 @@ Sent on events of the official modules, in the event's tenant only; an event del
 - All but `job_finished` are `security`: never turned off, limited per hour or held, so a legal deadline or access
   request is not missed. The password mail carries no token or password.
 - "Every admin" = active users holding the `admin` role; a person holding only the `privacy.*` or
-  `auth.support_access.approve` permissions without being admin does not get them yet.
+  `auth.support_access.approve` permissions without being admin does not get them.
 - These kinds, `notifications.digest` and `notifications.platform_security_notice` are server-only: `POST /messages`
   and the MCP tool refuse them (422, error `automatic` on `kind`), so nobody can fake a "password changed" email with
   their own link.
