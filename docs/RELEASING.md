@@ -111,6 +111,18 @@ lấy ghi chú từ `CHANGELOG.md`.
    gh attestation verify /tmp/autoxide-vX.Y.Z/autoxide-X.Y.Z-x86_64-unknown-linux-gnu.tar.gz --owner <owner>
    ```
 
+   Trang Release phải có file `autoxide-X.Y.Z.intoto.jsonl` (provenance SLSA của mọi file tải về và `SHA256SUMS`; đây
+   là bundle Sigstore của `actions/attest`, workflow chỉ đổi tên). OpenSSF Scorecard (check Signed-Releases) chỉ cho
+   điểm tối đa khi mỗi bản có file `*.intoto.jsonl`. Kiểm bằng:
+
+   ```bash
+   gh release view vX.Y.Z --json assets --jq '.assets[].name' | grep '\.intoto\.jsonl$'
+   gh attestation verify /tmp/autoxide-vX.Y.Z/autoxide-X.Y.Z-x86_64-unknown-linux-gnu.tar.gz --owner <owner> \
+     --bundle /tmp/autoxide-vX.Y.Z/autoxide-X.Y.Z.intoto.jsonl
+   ```
+
+   `--bundle` kiểm offline bằng chính file đính kèm. Scorecard chỉ dò tên file, không kiểm chữ ký.
+
    Đỏ thì sửa nguyên nhân, chạy lại trên cùng tag (Actions → Release → Run workflow); không xoá tag. Lỗi ở code thì ra bản
    vá. Nền tảng native dựng hỏng thì bản vẫn ra, thiếu file đó. Thử workflow binary không cần tag: PR chạm
    `native-binaries.yml` tự chạy `native-dry-run.yml`.
