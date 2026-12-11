@@ -21,7 +21,9 @@ use crate::service::{PrivacyService, split_kinds};
 
 pub(crate) use breaches::BreachRequest;
 pub(crate) use consent::ConsentRequest;
-pub(crate) use dossiers::{DossierExport, DossierRequest, DossierResponse};
+pub(crate) use dossiers::{
+    DossierExport, DossierRequest, DossierResponse, responses as dossier_responses,
+};
 pub(crate) use requests::SubmitRequest;
 
 pub(crate) fn routes(service: Arc<PrivacyService>) -> Routes {

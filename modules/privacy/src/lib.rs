@@ -72,6 +72,7 @@ impl Module for PrivacyModule {
         .cross_tenant([reminders::REMIND_REASON])
         // Sổ sự cố có dữ liệu vị trí / sinh trắc học phải giữ tối thiểu 5 năm sau khi khắc phục xong (Nghị định
         // 356/2025 Điều 29 khoản 1 điểm c): giữ cả khi khách bị xoá hẳn.
+        // `privacy_dossier` cố ý KHÔNG giữ: văn bản không nêu thời hạn giữ hồ sơ sau khi thôi xử lý (docs/DECISIONS.md).
         .retained_tables(["privacy_breach"])
         // Tách / gộp khách (bảng của module không theo nút tổ chức — dữ liệu này của cả khách, tức bên kiểm soát):
         // - `privacy_purpose`, `privacy_notice`, `privacy_consent`, `privacy_request`, `privacy_breach`, `privacy_dossier`:

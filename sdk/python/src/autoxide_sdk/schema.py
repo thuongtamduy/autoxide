@@ -2690,8 +2690,9 @@ class DossierResponse(TypedDict):
 
     kind: str
 
-    #: `effective_from` of the rules whose items this version follows: those in force when it was completed, or
-    #: when the draft was started.
+    #: `effective_from` of the rules whose items this version follows: for a completed version, those in force when it
+    #: was completed; for a draft, those in force at its last change (a draft always moves to the rules in force when
+    #: it is edited or completed).
     rule_version: str
 
     #: Id of version 1; shared by every version of the dossier.

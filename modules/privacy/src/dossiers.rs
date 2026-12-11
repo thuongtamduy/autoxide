@@ -290,7 +290,7 @@ impl PrivacyService {
         let mut problems = Vec::new();
         let submitted_at = past_moment(&mut problems, "submitted_at", submitted_at, at);
         let reference = reference.map(|value| text(&mut problems, "reference", &value, 1, 200));
-        invalid(problems)?;
+        // Lỗi giá trị (kể cả ngày nộp trước lúc lập, cần đọc bản hồ sơ) báo cùng một lần, sau các lỗi trạng thái.
         let transaction = tenant.db().begin_write().await?;
         let before = locked(&transaction, id).await?;
         if self
@@ -326,12 +326,13 @@ impl PrivacyService {
             return Err(superseded(id));
         }
         if before.finalized_at.is_some_and(|finalized| submitted_at < finalized) {
-            return Err(Error::validation(vec![FieldError::new(
+            problems.push(FieldError::new(
                 "submitted_at",
                 "range",
                 "must not be before the dossier was completed (`finalized_at`)",
-            )]));
+            ));
         }
+        invalid(problems)?;
         let mut after = before.clone();
         after.status = SUBMITTED.to_owned();
         after.submitted_at = Some(submitted_at);

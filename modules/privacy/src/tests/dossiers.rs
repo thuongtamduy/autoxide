@@ -94,9 +94,14 @@ async fn ho_so_nhap_lap_nop_va_phien_ban_moi() {
 
         // Ghi đã nộp: không lùi trước lúc lập, không ghi đè.
         let uri = format!("/dossiers/{id}/submission");
-        let early = json!({"submitted_at": Timestamp::now() - Duration::from_days(2)});
-        let (status, _) = rest(&app, "POST", &uri, "dpo", Some(early)).await;
+        // Ngày nộp trước lúc lập và số tiếp nhận quá dài: báo cùng một lần.
+        let early = json!({
+            "submitted_at": Timestamp::now() - Duration::from_days(2),
+            "reference": "x".repeat(201),
+        });
+        let (status, problem) = rest(&app, "POST", &uri, "dpo", Some(early)).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(problem["errors"].as_array().unwrap().len(), 2, "{problem}");
         let (status, submitted) =
             rest(&app, "POST", &uri, "dpo", Some(json!({"reference": "A05-123"}))).await;
         assert_eq!(status, StatusCode::OK, "{submitted}");
@@ -229,6 +234,9 @@ async fn quyen_ho_so_o_nut_goc() {
                 ("POST", "/dossiers".to_owned(), Some(body.clone())),
                 ("PATCH", format!("/dossiers/{id}"), Some(json!({"title": "x"}))),
                 ("POST", format!("/dossiers/{id}/finalize"), None),
+                ("POST", format!("/dossiers/{id}/submission"), Some(json!({}))),
+                ("POST", format!("/dossiers/{id}/revisions"), None),
+                ("DELETE", format!("/dossiers/{id}"), None),
             ] {
                 let (status, problem) = rest(&app, method, &uri, who, body).await;
                 assert_eq!(
@@ -266,6 +274,7 @@ async fn ho_so_cach_ly_giua_khach() {
             ("GET", format!("/dossiers/{id}/export")),
             ("POST", format!("/dossiers/{id}/finalize")),
             ("POST", format!("/dossiers/{id}/revisions")),
+            ("DELETE", format!("/dossiers/{id}")),
         ] {
             let (status, _) = rest(&app, method, &uri, "dpo-two", None).await;
             assert_eq!(status, StatusCode::NOT_FOUND, "{method} {uri}");
@@ -274,6 +283,12 @@ async fn ho_so_cach_ly_giua_khach() {
             rest(&app, "PATCH", &format!("/dossiers/{id}"), "dpo-two", Some(json!({"title": "x"})))
                 .await;
         assert_eq!(status, StatusCode::NOT_FOUND);
+        let submission = format!("/dossiers/{id}/submission");
+        let (status, _) = rest(&app, "POST", &submission, "dpo-two", Some(json!({}))).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        // Khách của chính nó vẫn còn nguyên bản nháp.
+        let (status, _) = rest(&app, "GET", &format!("/dossiers/{id}"), "dpo-one", None).await;
+        assert_eq!(status, StatusCode::OK);
     })
     .await
     .unwrap();
@@ -395,6 +410,15 @@ async fn agent_goi_rest_phai_cho_duyet() {
                 .unwrap();
             assert_eq!(answer.status_code(), StatusCode::ACCEPTED, "{method} {uri}: {}", answer.text());
         }
+        // Tool MCP cùng việc: agent bị từ chối `approval_required`.
+        let agent = app.mcp("robot").await.unwrap();
+        for name in
+            ["privacy.finalize_dossier", "privacy.record_dossier_submission", "privacy.delete_dossier"]
+        {
+            let refused = agent.call_tool(tool(name, json!({"id": id}))).await.unwrap();
+            assert_eq!(refused.structured_content.unwrap()["code"], "approval_required", "{name}");
+        }
+        agent.cancel().await.unwrap();
         let (_, still) = rest(&app, "GET", &format!("/dossiers/{id}"), "dpo", None).await;
         assert_eq!(still["data"]["status"], "draft");
     })

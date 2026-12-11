@@ -1306,6 +1306,8 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   sẵn (mục đích của chính module, `DataProcessorRegistry`, `RetentionCatalog`). Phiên bản không sửa: bản đã lập / đã nộp
   giữ nguyên, cập nhật là lập bản mới; nháp luôn theo bộ quy định đang hiệu lực. Chỉ ghi việc đã nộp, không nộp tự
   động (không gọi mạng ra ngoài). Không tự nhắc hạn nộp 60 ngày / cập nhật 6 tháng: core không biết ngày bắt đầu xử lý.
+  Hồ sơ bị xoá cùng khách (không nằm trong `retained_tables`, khác sổ sự cố) là có chủ đích: văn bản không nêu thời hạn
+  giữ hồ sơ sau khi thôi xử lý — chỉ đòi "luôn có sẵn để kiểm tra" khi còn xử lý.
   Căn cứ (do AI rà 11/12/2026; đã đọc bản Công báo Luật 91/2025 và NĐ 356 kèm Phụ lục, bản Công báo NĐ 392/2026): Luật
   91/2025 Điều 20 (chuyển xuyên biên giới), 21 (đánh giá tác động xử lý: lập, nộp trong 60 ngày từ khi xử lý), 22 (cập
   nhật), 38 (doanh nghiệp nhỏ / khởi nghiệp được chọn không làm Điều 21–22 trong 5 năm, trừ dịch vụ xử lý dữ liệu, dữ
