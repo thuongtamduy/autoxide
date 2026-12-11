@@ -68,6 +68,34 @@ async fn doi_mat_khau_truoc_khi_mo_luot_cho_ma_thi_khong_mo() {
     .unwrap();
 }
 
+/// Như trên qua đường đăng nhập thật (`login_in`): bản sao đọc trễ (`freeze_reads`) còn giữ mật khẩu cũ nên bước kiểm mật
+/// khẩu qua, nhưng lượt chờ mã không mở (bước mở kiểm lại trong transaction).
+#[tokio::test]
+async fn dang_nhap_bang_mat_khau_vua_doi_khong_mo_luot_cho_ma() {
+    TestDatabase::run(async |test| {
+        let services = crate::testing::services(test).await;
+        let tenant = &services.tenant;
+        let (id, _) = ada_with_totp(&services).await;
+        test.freeze_reads(&services.database).await.unwrap();
+        services
+            .users
+            .write_password(
+                tenant,
+                Actor::user(id),
+                id,
+                "new_password",
+                "a long and unusual passphrase".to_owned(),
+                crate::user::PasswordWrite::Change,
+            )
+            .await
+            .unwrap();
+        let stale = services.sessions.login(tenant, "ada@example.com", PASSWORD, None).await;
+        assert_eq!(stale.err().unwrap().code(), "auth.invalid_credentials");
+    })
+    .await
+    .unwrap();
+}
+
 /// Lượt chờ mã mở trước khi tài khoản bị khoá không dùng được sau khi mở khoá lại.
 #[tokio::test]
 async fn khoa_roi_mo_khoa_thi_luot_cho_ma_cu_het() {

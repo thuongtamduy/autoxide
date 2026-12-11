@@ -5,7 +5,7 @@ blank_issues_enabled: false
 contact_links:
   - name: Question or help using Autoxide
     url: https://github.com/thuongtamduy/autoxide/discussions
-    about: Ask usage and design questions in GitHub Discussions, not in issues. See .github/SUPPORT.md first.
+    about: Ask usage and design questions in GitHub Discussions, not in issues. Include `autoxide doctor` output, version and database; never paste secrets.
   - name: Propose a larger change (RFC)
     url: https://github.com/thuongtamduy/autoxide/blob/main/.github/GOVERNANCE.md#proposing-a-change-the-rfc-process
     about: New core capabilities, convention changes and anything costly to undo start as an RFC pull request.

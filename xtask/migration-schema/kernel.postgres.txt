@@ -506,3 +506,27 @@
     column updated_at timestamp with time zone NOT NULL
     UNIQUE index (auto) (id)
     UNIQUE index (auto) (tenant_id, user_id, key)
+
+## m0002_tenant_lease
+~ table kernel_tenants
+    column id uuid NOT NULL
+    column slug character varying(63) NOT NULL
+    column name character varying(200) NOT NULL
+    column status character varying(16) NOT NULL
+    column parent_id uuid NULL
+    column placement_id uuid NOT NULL
+    column created_at timestamp with time zone NOT NULL
+    column updated_at timestamp with time zone NOT NULL
+    column read_only boolean NOT NULL DEFAULT false
+    column kind character varying(16) NOT NULL DEFAULT 'production'::character varying
+    column sandbox_of uuid NULL
+    column sandbox_expires_at timestamp with time zone NULL
+    column sandbox_options text NULL
+    column lease_holder uuid NULL
+    column lease_until bigint NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index kernel_tenants_slug_unique (slug)
+    index kernel_tenants_parent_idx (parent_id)
+    index kernel_tenants_placement_idx (placement_id)
+    index kernel_tenants_sandbox_expiry_idx (kind, sandbox_expires_at)
+    index kernel_tenants_sandbox_of_idx (sandbox_of)

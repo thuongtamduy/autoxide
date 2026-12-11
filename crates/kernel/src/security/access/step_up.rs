@@ -20,7 +20,7 @@ use crate::time::{Duration, Timestamp};
 
 /// The `acr` value (RFC 9470) of an authentication that used a second factor or a passkey.
 pub const ACR_MULTI_FACTOR: &str = "mfa";
-/// The `acr` value of an authentication with one factor (password, email link, phone code, external sign-in).
+/// The `acr` value of an authentication with one factor (password, email link, external sign-in).
 pub const ACR_SINGLE_FACTOR: &str = "pwd";
 
 /// Time of the session's most recent authentication and the window for sensitive actions.

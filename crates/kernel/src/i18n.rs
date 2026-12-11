@@ -99,11 +99,21 @@ pub const FIELD_PREFIX: &str = "field:";
 /// `text:<English sentence>`.
 pub const TEXT_PREFIX: &str = "text:";
 
-/// All translations of the program: the kernel and the modules.
+/// All translations of the program (the kernel and the modules), and where each module documents its error codes
+/// (the `type` of a problem, [`Manifest::error_docs`](crate::module::Manifest::error_docs)).
 #[derive(Debug, Clone, Default)]
 pub struct Translations {
     // `Arc`: dựng một lần lúc khởi động, mọi request dùng chung.
     vi: Arc<HashMap<String, String>>,
+    // Tên module → URL trang tài liệu lỗi của nó. Ở đây vì cùng là cách trình bày lỗi theo `code`, và mọi lớp dựng
+    // lại thân Problem (REST, GraphQL, lô đồng bộ) đã giữ sẵn `Translations`.
+    error_docs: Arc<HashMap<&'static str, &'static str>>,
+    // Tiêu đề (`title`) của Problem theo mã trạng thái HTTP: file riêng của kernel (`locales/vi.status.json`), vì
+    // khoá là mã trạng thái chứ không phải `code` lỗi hay câu mô tả trong source.
+    status_vi: Arc<HashMap<u16, String>>,
+    // Mã lỗi của kernel (kể cả mã có dấu chấm như `tenancy.…`, `template.…`): luôn trỏ danh mục của Autoxide, module
+    // trùng tên tiền tố cũng không đổi được `type` của chúng.
+    kernel_codes: Arc<std::collections::HashSet<String>>,
 }
 
 impl Translations {
@@ -115,6 +125,7 @@ impl Translations {
     ) -> Result<Self, Vec<String>> {
         let mut vi = HashMap::new();
         let mut problems = Vec::new();
+        let mut kernel_codes = std::collections::HashSet::new();
         let kernel = ("kernel", vec![("vi", include_str!("../locales/vi.json"))]);
         for (module, files) in std::iter::once(kernel).chain(modules) {
             for (language, json) in files {
@@ -157,11 +168,24 @@ impl Translations {
                              (its codes start with `{module}.`)"
                         ));
                     }
+                    if module == "kernel" {
+                        kernel_codes.insert(code.clone());
+                    }
                     vi.insert(code, text);
                 }
             }
         }
-        if problems.is_empty() { Ok(Translations { vi: Arc::new(vi) }) } else { Err(problems) }
+        if problems.is_empty() {
+            let status_vi = status_titles().map_err(|problem| vec![problem])?;
+            Ok(Translations {
+                vi: Arc::new(vi),
+                error_docs: Arc::default(),
+                status_vi: Arc::new(status_vi),
+                kernel_codes: Arc::new(kernel_codes),
+            })
+        } else {
+            Err(problems)
+        }
     }
 
     /// The message of `error` in `language`. If there is no translation, or the translation uses a
@@ -237,6 +261,83 @@ impl Translations {
     pub fn has(&self, code: &str) -> bool {
         self.vi.contains_key(code)
     }
+
+    /// Adds where modules document their error codes: `(module name, page URL)`. A URL that is not an absolute
+    /// `http(s)` URL without a fragment is a startup error.
+    pub fn with_error_docs(
+        mut self,
+        docs: impl IntoIterator<Item = (&'static str, &'static str)>,
+    ) -> Result<Self, Vec<String>> {
+        let mut problems = Vec::new();
+        let mut known = HashMap::new();
+        for (module, page) in docs {
+            match url::Url::parse(page) {
+                Ok(url)
+                    if matches!(url.scheme(), "https" | "http")
+                        && url.fragment().is_none()
+                        && url.has_host() =>
+                {
+                    known.insert(module, page);
+                }
+                _ => problems.push(format!(
+                    "module `{module}`: error_docs `{page}` must be an absolute http(s) URL without `#`"
+                )),
+            }
+        }
+        self.error_docs = Arc::new(known);
+        if problems.is_empty() { Ok(self) } else { Err(problems) }
+    }
+
+    /// The `type` URI of a problem with `code`: `<page>#<code>` when the module that owns the code (`<module>.…`)
+    /// declared [`error_docs`](crate::module::Manifest::error_docs); otherwise the row of the code in Autoxide's
+    /// error catalog ([`problem_type`](crate::response::problem_type)).
+    pub fn problem_type(&self, code: &str) -> String {
+        match self.module_docs(code) {
+            Some(page) => format!("{page}#{code}"),
+            None => crate::response::problem_type(code),
+        }
+    }
+
+    /// The `title` of a problem with HTTP status `status` in `language`: the standard phrase (`Not Found`), translated
+    /// when a translation exists.
+    pub fn status_title(&self, status: u16, language: Language) -> String {
+        let english = || {
+            axum::http::StatusCode::from_u16(status)
+                .ok()
+                .and_then(|status| status.canonical_reason())
+                .unwrap_or("Error")
+                .to_owned()
+        };
+        match language {
+            Language::En => english(),
+            Language::Vi => self.status_vi.get(&status).cloned().unwrap_or_else(english),
+        }
+    }
+
+    /// The error page the module owning `code` declared, if any.
+    pub(crate) fn module_docs(&self, code: &str) -> Option<&'static str> {
+        let (module, _) = code.split_once('.')?;
+        if self.kernel_codes.contains(code) {
+            return None;
+        }
+        self.error_docs.get(module).copied()
+    }
+}
+
+/// The kernel's Vietnamese titles of HTTP statuses (`"404": "Không tìm thấy"`).
+fn status_titles() -> Result<HashMap<u16, String>, String> {
+    let entries: HashMap<String, String> =
+        serde_json::from_str(include_str!("../locales/vi.status.json"))
+            .map_err(|error| format!("kernel: locales/vi.status.json is not valid: {error}"))?;
+    entries
+        .into_iter()
+        .map(|(status, title)| match status.parse::<u16>() {
+            Ok(code) => Ok((code, title)),
+            Err(_) => {
+                Err(format!("kernel: locales/vi.status.json: `{status}` is not an HTTP status"))
+            }
+        })
+        .collect()
 }
 
 /// Fills every `{name}` of `template` with `params`; `None` if any placeholder has no value.
@@ -301,6 +402,57 @@ pub fn canonical_locale(raw: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Mọi trạng thái lỗi kernel trả (theo `ErrorKind` và lớp chuẩn hoá lỗi của thư viện) có `title` tiếng Việt.
+    #[test]
+    fn moi_trang_thai_loi_co_title_tieng_viet() {
+        let translations = Translations::new(Vec::new()).unwrap();
+        let statuses = [
+            400, 401, 402, 403, 404, 405, 406, 408, 409, 410, 411, 412, 413, 414, 415, 416, 422,
+            428, 429, 431, 451, 500, 501, 502, 503, 504,
+        ];
+        for status in statuses {
+            let english = translations.status_title(status, Language::En);
+            let vietnamese = translations.status_title(status, Language::Vi);
+            assert_ne!(english, vietnamese, "status {status} has no Vietnamese title");
+        }
+        assert_eq!(translations.status_title(404, Language::En), "Not Found");
+        assert_eq!(translations.status_title(404, Language::Vi), "Không tìm thấy");
+    }
+
+    #[test]
+    fn trang_loi_cua_module_va_url_sai() {
+        let translations = Translations::new(Vec::new())
+            .unwrap()
+            .with_error_docs([("shop", "https://shop.example/errors")])
+            .unwrap();
+        assert_eq!(
+            translations.problem_type("shop.cart_empty"),
+            "https://shop.example/errors#shop.cart_empty"
+        );
+        assert_eq!(
+            translations.problem_type("not_found"),
+            crate::response::problem_type("not_found")
+        );
+        assert_eq!(
+            translations.problem_type("shopping.x"),
+            crate::response::problem_type("shopping.x")
+        );
+        // Mã của kernel mang tiền tố trùng tên module: vẫn trỏ danh mục của Autoxide.
+        let tenancy = Translations::new(Vec::new())
+            .unwrap()
+            .with_error_docs([("tenancy", "https://tenancy.example/errors")])
+            .unwrap();
+        let kernel_code =
+            tenancy.kernel_codes.iter().find(|code| code.starts_with("tenancy.")).unwrap().clone();
+        assert_eq!(tenancy.problem_type(&kernel_code), crate::response::problem_type(&kernel_code));
+        for bad in
+            ["shop.example/errors", "ftp://shop.example/errors", "https://shop.example/errors#x"]
+        {
+            let problems = Translations::default().with_error_docs([("shop", bad)]).unwrap_err();
+            assert!(problems[0].contains("error_docs"), "{problems:?}");
+        }
+    }
 
     #[test]
     fn dien_mot_luot_khong_doc_lai_gia_tri() {

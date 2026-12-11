@@ -45,7 +45,7 @@ services:
       retries: 20
     restart: unless-stopped
 
-  # One-step upgrade (`autoxide upgrade`, docs/DEPLOY.md "Upgrading with one command"), then exit; the server only
+  # One-step upgrade (`autoxide upgrade`, docs/OPERATIONS.md "Upgrading with one command"), then exit; the server only
   # starts once this step is done. It checks the installed release can be upgraded, backs up a database with pending
   # migrations into the `backups` volume, migrates the main database and then every tenant database, checks again and
   # prints the way back. With nothing pending (an ordinary restart) it does nothing. If it fails the server does not

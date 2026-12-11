@@ -1,28 +1,19 @@
 # Autoxide TypeScript SDK
 
-A typed, dependency-free client for the Autoxide HTTP API. The types in `src/schema.ts` are generated
-from `docs/openapi.json` by `cargo xtask sdk`, so they always match the server of the same version.
+Typed, dependency-free client for the Autoxide HTTP API, shipped as TypeScript source (`.ts`) for projects that compile
+TypeScript (Vite, Next.js, `tsc`, Bun, Deno; TypeScript **5.0+**, checked at 5.0.4, 5.9.3, 6.0.3 and 7.0.2;
+`moduleResolution: "Bundler"` needs 5.0). `src/schema.ts` is generated from `docs/openapi.json` by `cargo xtask sdk`.
+Use the SDK version matching your server.
 
-Vietnamese: [`README.vi.md`](README.vi.md).
-
-## Getting it
-
-Once the project publishes packages, the SDK is on the npm registry as `@autoxide/sdk`:
+## Install
 
 ```sh
-npm install @autoxide/sdk
+npm install @autoxide/sdk@X.Y.Z   # on npm once the project publishes packages
 ```
 
-Use the version of the package that matches your server (`npm install @autoxide/sdk@X.Y.Z` for an X.Y.Z server).
-If your version is not on npm, either:
-
-- copy the `sdk/typescript/src` folder into your project, or
-- install the package attached to each release, e.g.
-  `npm install https://github.com/thuongtamduy/autoxide/releases/download/vX.Y.Z/autoxide-sdk-X.Y.Z.tgz`
-  (the same file that is published to npm).
-
-It is TypeScript source (`.ts`), for projects that compile TypeScript (Vite, Next.js, `tsc`, Bun, Deno).
-Use the SDK of the same version as your server.
+Version not on npm: copy `sdk/typescript/src` into your project, or install the package attached to the release
+(the same file as on npm):
+`npm install https://github.com/thuongtamduy/autoxide/releases/download/vX.Y.Z/autoxide-sdk-X.Y.Z.tgz`.
 
 ## Use
 
@@ -52,9 +43,10 @@ try {
 }
 ```
 
-- A `{"data": …}` answer gives the `data`; a page (`data` + `pagination`) stays whole.
-- A `GET` with `ifNoneMatch: etag` answers `{ notModified: true }` when nothing changed.
-- The `fetch` option wraps every call. A multi-tenant server needs `Autoxide-Tenant: <slug>` on every call, public routes too; set it once there:
+- `{"data": …}` returns `data`; a page (`data` + `pagination`) stays whole.
+- `token` may be a function returning a fresh access token per request.
+- The `fetch` option wraps every call. A multi-tenant server needs `Autoxide-Tenant: <slug>` on every call, public
+  routes too; set it there:
 
 ```ts
 const api = createClient({
@@ -67,11 +59,10 @@ const api = createClient({
   },
 });
 ```
-- `token` may be a function, to read a fresh access token for each request.
 
-### Headers and `ETag`: `requestWithHeaders` and `ifMatch`
+### Headers and `ETag`: `requestWithHeaders`, `ifMatch`, `ifNoneMatch`
 
-`requestWithHeaders` gives what `request` gives, plus the status and the headers:
+`requestWithHeaders` returns what `request` does plus status and headers:
 
 ```ts
 const { data: unit, etag, status, headers } = await api.requestWithHeaders("get", "/api/v1/organizations/units/{id}", {
@@ -82,9 +73,9 @@ const { data: unit, etag, status, headers } = await api.requestWithHeaders("get"
 await api.patch("/api/v1/organizations/units/{id}", { path: { id }, ifMatch: etag, body: { name: "New name" } });
 ```
 
-`data` can be `{ notModified: true }` only when you pass `ifNoneMatch`.
+A `GET` with `ifNoneMatch: etag` answers `{ notModified: true }` when nothing changed (only then).
 
-### Refreshing the access token by itself: `refresh`
+### Refreshing the access token: `refresh`
 
 ```ts
 let tokens = { access: "", refresh: "" };
@@ -99,29 +90,24 @@ const api = createClient({
 });
 ```
 
-When a request gets `401 auth.token_expired`, the client calls `refresh` and sends the request once more with
-the new token. Requests that fail at the same time wait for **one** call: a refresh token works once, and two
-refreshes with it end the session (`auth.refresh_token_reused`). If `refresh` throws, the request rejects with
-that error (sign the user in again). Other `401` codes are not refreshed.
+On `401 auth.token_expired` the client calls `refresh` and resends the request once. Concurrent failures wait for
+**one** call: a refresh token works once, and reusing it ends the session (`auth.refresh_token_reused`). If `refresh`
+throws, the request rejects with that error (sign the user in again). Other `401` codes are not refreshed.
 
-- `token` must be a function, as above: with a fixed string the client would resend the old token.
-- Call `/refresh` through a client without `refresh` (`auth` above): a client waiting for its own refresh never
-  finishes.
+- `token` must be a function (a fixed string would resend the old token).
+- Call `/refresh` through a client without `refresh` (`auth` above), or it waits for itself forever.
 - Store the new refresh token before `refresh` resolves. After a failed refresh the next expired request refreshes
-  again with the stored token; if the failure was a lost answer to a refresh the server did make, that token is
-  spent and the server answers `auth.refresh_token_reused`. Keep the tokens on a network error, `429` or `503`,
-  and sign the user in again on a `401` — the `api.ts` of
-  [`docs/guides/web-app.md`](../../docs/guides/web-app.md#11-the-whole-apits) does this, across tabs too.
+  again with the stored token; if the failure was a lost answer to a refresh the server did make, that token is spent
+  and the server answers `auth.refresh_token_reused`. Keep the tokens on a network error, `429` or `503`; sign the user
+  in again on a `401`. The `api.ts` of [`docs/guides/web-app.md`](../../docs/guides/web-app.md#the-whole-apits)
+  does this, across tabs too.
 
-Building a web app (CORS, storing tokens, several tabs, errors, uploads, a whole `api.ts`):
-[`docs/guides/web-app.md`](../../docs/guides/web-app.md). Task-by-task guides with `curl` and SDK examples:
-[`docs/guides/`](../../docs/guides/).
+Web apps (CORS, token storage, several tabs, errors, uploads): [`docs/guides/web-app.md`](../../docs/guides/web-app.md).
+Task guides: [`docs/guides/`](../../docs/guides/).
 
 ## For contributors
 
-`src/schema.ts` is generated: change the API, regenerate `docs/openapi.json`, then run `cargo xtask sdk`.
-The gate runs `cargo xtask sdk --check`; CI type-checks the SDK and the guide examples with
-`npm ci && npx tsc --noEmit` (TypeScript 7, the development version) and again with TypeScript 5.0.4, and runs the
-client's tests with `npm test` (`node --test`, Node 22.18 or newer, no extra package).
-
-Supported TypeScript for projects that import the SDK: **5.0 or newer** (checked at 5.0.4, 5.9.3, 6.0.3 and 7.0.2). `moduleResolution: "Bundler"` needs 5.0.
+`src/schema.ts` is generated: change the API, regenerate `docs/openapi.json`, run `cargo xtask sdk`. The gate runs
+`cargo xtask sdk --check`. CI type-checks the SDK and the guide examples with `npm ci && npx tsc --noEmit`
+(TypeScript 7, the development version) and with TypeScript 5.0.4, and runs `npm test` (`node --test`, Node 22.18+,
+no extra package).

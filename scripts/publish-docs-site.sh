@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Đăng website tài liệu của một bản phát hành lên nhánh `gh-pages`: thêm thư mục
-# /<tag>/ (en, vi), cập nhật /latest/ khi đây là bản chính thức cao nhất, ghi versions.json và trang chuyển hướng gốc.
+# /<tag>/en/, cập nhật /latest/ khi đây là bản chính thức cao nhất, ghi versions.json và trang chuyển hướng gốc.
 # Bản cũ giữ nguyên. Chạy bởi .github/workflows/docs-site.yml.
 #
 #   scripts/publish-docs-site.sh <tag> <built-dir> <site-dir>
 #
-# <built-dir> chứa <tag>/{en,vi} do build-docs-site.py dựng. <site-dir> là một bản checkout git CÓ quyền đẩy (workflow dùng
+# <built-dir> chứa <tag>/en do build-docs-site.py dựng. <site-dir> là một bản checkout git CÓ quyền đẩy (workflow dùng
 # actions/checkout với persist-credentials: không đưa token vào URL hay dòng lệnh): đang ở nhánh `gh-pages`, hoặc ở nhánh khác
 # khi `gh-pages` chưa có (lần đầu) — khi đó script tạo nhánh gh-pages rỗng (orphan). Đẩy bằng `git push origin`.
 set -euo pipefail
@@ -45,7 +45,7 @@ publish_once() {
 <meta charset="utf-8">
 <title>Autoxide documentation</title>
 <meta http-equiv="refresh" content="0; url=latest/en/">
-<p><a href="latest/en/">Autoxide documentation</a> · <a href="latest/vi/">Tài liệu tiếng Việt</a></p>
+<p><a href="latest/en/">Autoxide documentation</a></p>
 HTML
 
   git add -A || return 1

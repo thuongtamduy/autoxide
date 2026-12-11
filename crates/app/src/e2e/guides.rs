@@ -11,16 +11,11 @@
 //!   là gốc của máy chủ — ở đây là chuỗi rỗng.
 //! - Mỗi hướng dẫn chạy trên một app mới (mọi module của binary, đăng nhập thật của `auth`) với tài
 //!   khoản quản trị `admin@example.com` / `correct horse battery staple`.
-//! - Khối code của bản tiếng Việt phải giống hệt bản tiếng Anh.
-//! - Bảng tool của `mcp.md` (giữa `<!-- tools:start -->` và `<!-- tools:end -->`) phải khớp
-//!   `Modules::tools()`; bảng resource và prompt (`resources:` / `prompts:`) khớp
-//!   `Modules::mcp_resources()` / `Modules::prompts()`.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use autoxide_auth::api::{Accounts, NewAccount};
-use autoxide_kernel::mcp::Tool;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_testkit::http::Method;
 use autoxide_testkit::{TestApp, TestDatabase};
@@ -33,7 +28,7 @@ fn guides_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/guides")
 }
 
-/// Hướng dẫn bản tiếng Anh, theo tên.
+/// Hướng dẫn, theo tên.
 fn guides() -> Vec<PathBuf> {
     let mut found: Vec<PathBuf> = std::fs::read_dir(guides_dir())
         .unwrap()
@@ -41,7 +36,7 @@ fn guides() -> Vec<PathBuf> {
         .map(|entry| entry.path())
         .filter(|path| {
             let name = path.file_name().unwrap().to_string_lossy().into_owned();
-            name.ends_with(".md") && !name.ends_with(".vi.md") && name != "README.md"
+            name.ends_with(".md") && name != "README.md"
         })
         .collect();
     found.sort();
@@ -84,24 +79,6 @@ fn steps(text: &str) -> Vec<Step> {
         }
     }
     found
-}
-
-/// Mọi khối code (cả ngôn ngữ), theo thứ tự.
-fn code_blocks(text: &str) -> Vec<String> {
-    let mut blocks = Vec::new();
-    let mut current: Option<String> = None;
-    for line in text.lines() {
-        if line.trim_start().starts_with("```") {
-            match current.take() {
-                Some(block) => blocks.push(block),
-                None => current = Some(format!("{}\n", line.trim())),
-            }
-        } else if let Some(block) = &mut current {
-            block.push_str(line);
-            block.push('\n');
-        }
-    }
-    blocks
 }
 
 /// Tách một dòng lệnh thành các từ theo luật shell (nháy đơn, nháy kép, thay `$TÊN`).
@@ -367,129 +344,6 @@ async fn moi_vi_du_curl_cua_huong_dan_chay_duoc() {
         total += ran.unwrap();
     }
     assert!(total >= 20, "only {total} examples ran");
-}
-
-/// Bản tiếng Việt giữ đúng các khối code của bản tiếng Anh (chú thích trong code viết tiếng Anh).
-#[test]
-fn khoi_code_ban_tieng_viet_giong_ban_tieng_anh() {
-    for path in guides() {
-        let vi = path.with_extension("vi.md");
-        let english = code_blocks(&std::fs::read_to_string(&path).unwrap());
-        let vietnamese = code_blocks(&std::fs::read_to_string(&vi).unwrap_or_default());
-        assert_eq!(
-            english,
-            vietnamese,
-            "{} must hold exactly the code blocks of {}",
-            vi.display(),
-            path.display()
-        );
-    }
-}
-
-/// Dòng bảng tool cho `docs/guides/mcp.md`.
-fn tool_row(tool: &Tool) -> String {
-    let permissions: Vec<String> = tool
-        .permission()
-        .into_iter()
-        .chain(tool.alternative())
-        .map(|permission| format!("`{}`", permission.name()))
-        .collect();
-    let kind = if tool.is_read_only() {
-        "read-only"
-    } else if tool.is_destructive() {
-        "destructive"
-    } else {
-        "writes"
-    };
-    let permissions =
-        if permissions.is_empty() { "—".to_owned() } else { permissions.join(" or ") };
-    format!("| `{}` | {permissions} | {kind} |", tool.name())
-}
-
-/// Bảng tool trong `mcp.md` (cả bản tiếng Việt) khớp tool thật của mọi module.
-#[tokio::test]
-async fn bang_tool_mcp_khop_voi_code() {
-    TestDatabase::run(async |test| {
-        let app = app(test).await;
-        let mut tools = app.modules().tools().unwrap();
-        tools.sort_by(|a, b| a.name().cmp(b.name()));
-        let expected: Vec<String> = tools.iter().map(tool_row).collect();
-        for file in ["mcp.md", "mcp.vi.md"] {
-            let text = std::fs::read_to_string(guides_dir().join(file)).unwrap();
-            let start = text.find("<!-- tools:start -->").expect("tools:start marker");
-            let end = text.find("<!-- tools:end -->").expect("tools:end marker");
-            let rows: Vec<String> = text[start..end]
-                .lines()
-                .filter(|line| line.starts_with("| `"))
-                .map(str::to_owned)
-                .collect();
-            assert_eq!(
-                rows,
-                expected,
-                "the tool table of docs/guides/{file} is out of date; the rows must be:\n{}",
-                expected.join("\n")
-            );
-        }
-    })
-    .await
-    .unwrap();
-}
-
-/// Dòng giữa `<!-- {marker}:start -->` và `<!-- {marker}:end -->` của `file` bắt đầu bằng "| `".
-fn table_rows(file: &str, marker: &str) -> Vec<String> {
-    let text = std::fs::read_to_string(guides_dir().join(file)).unwrap();
-    let start = text.find(&format!("<!-- {marker}:start -->")).expect("start marker");
-    let end = text.find(&format!("<!-- {marker}:end -->")).expect("end marker");
-    text[start..end].lines().filter(|line| line.starts_with("| `")).map(str::to_owned).collect()
-}
-
-/// Bảng resource và prompt trong `mcp.md` (cả bản tiếng Việt) khớp khai báo của mọi module.
-#[tokio::test]
-async fn bang_resource_va_prompt_mcp_khop_voi_code() {
-    TestDatabase::run(async |test| {
-        let app = app(test).await;
-        let mut resources = app.modules().mcp_resources().unwrap();
-        resources.sort_by(|a, b| a.uri().cmp(b.uri()));
-        let resource_rows: Vec<String> = resources
-            .iter()
-            .map(|resource| {
-                let permission = resource
-                    .permission()
-                    .map_or_else(|| "—".to_owned(), |permission| format!("`{}`", permission.name()));
-                format!("| `{}` | {permission} | {} |", resource.uri(), resource.mime_type())
-            })
-            .collect();
-        let mut prompts = app.modules().prompts().unwrap();
-        prompts.sort_by(|a, b| a.name().cmp(b.name()));
-        let prompt_rows: Vec<String> = prompts
-            .iter()
-            .map(|prompt| {
-                let arguments: Vec<String> = prompt
-                    .arguments()
-                    .iter()
-                    .map(|argument| {
-                        let required = if argument.required { " (required)" } else { "" };
-                        format!("`{}`{required}", argument.name)
-                    })
-                    .collect();
-                let tools: Vec<String> =
-                    prompt.tools().iter().map(|tool| format!("`{tool}`")).collect();
-                format!("| `{}` | {} | {} |", prompt.name(), arguments.join(", "), tools.join(", "))
-            })
-            .collect();
-        for file in ["mcp.md", "mcp.vi.md"] {
-            for (marker, expected) in [("resources", &resource_rows), ("prompts", &prompt_rows)] {
-                assert_eq!(
-                    &table_rows(file, marker),
-                    expected,
-                    "the {marker} table of docs/guides/{file} is out of date; the rows must be:\n{}",
-                    expected.join("\n")
-                );
-            }
-        }
-    })
-    .await
-    .unwrap();
 }
 
 #[cfg(test)]

@@ -1,10 +1,9 @@
 # Receiving events in real time
 
-Vietnamese: [`realtime-events.vi.md`](realtime-events.vi.md). Examples use `curl` with `API` set to your server (`export API=https://api.example.com`), and the TypeScript SDK (`sdk/typescript`). They run as tests against every build, so they match the server of this version.
+Read when: a screen must update as things happen (`GET /api/v1/kernel/events/stream`, [Server-Sent Events](https://html.spec.whatwg.org/multipage/server-sent-events.html)).
 
-`GET /api/v1/kernel/events/stream` keeps a connection open and pushes events to you as they happen, as [Server-Sent Events](https://html.spec.whatwg.org/multipage/server-sent-events.html): an admin screen refreshes when a record changes, a work queue when a new item comes in. Only events a module **declares streamable** are sent, with the same permission as reading the record over REST — the stream never pushes raw table changes. Systems that must not miss anything while they are offline for longer than a week use webhooks instead.
-
-The server must set `AUTOXIDE_EVENTS_STREAM=true`; otherwise the endpoint answers `404 kernel.stream_disabled`.
+- Off unless the server sets `AUTOXIDE_EVENTS_STREAM=true`; otherwise `404 kernel.stream_disabled`.
+- Only events a module declares streamable, never raw table changes. A system that may be offline longer than the retention (7 days) uses [webhooks](webhooks.md).
 
 <!-- example: sign-in -->
 ```bash
@@ -13,9 +12,9 @@ curl -sS "$API/api/v1/auth/login" \
 # save: TOKEN=.data.access_token
 ```
 
-## Which events stream
+## Which events
 
-The module catalog lists each event with its `stream_permission`; events without it are not streamed. A module makes an event streamable when it declares it, with `EventInfo::new(…).streamable(<permission>)`. Events marked `stream_recipient` are meant for one person and need no permission (see [Who sees what](#who-sees-what)): the `notifications` module sends `notifications.inbox_received`, `notifications.inbox_updated` and `notifications.inbox_all_read` so an app shows a new notification or an unread count at once. Apart from these, the foundation modules shipped with the core declare no streamable event: the others you stream are those of your own modules (the examples below use `notes.note_created`, an event of the sample module `notes`).
+The module catalog lists each event's `stream_permission` (none: not streamed) or `stream_recipient`. Module side: `EventInfo::new(…).streamable(<permission>)`, `EventInfo::to_recipient()`. Of the foundation modules only `notifications` streams: `notifications.inbox_received`, `notifications.inbox_updated`, `notifications.inbox_all_read` (recipient events). Examples use `notes.note_created` of the sample module `notes`.
 
 <!-- example: streamable-events -->
 ```bash
@@ -24,7 +23,7 @@ curl -sS "$API/api/v1/kernel/modules/auth" -H "Authorization: Bearer $TOKEN"
 
 ## Open a stream
 
-Name the events in `names`, comma-separated: `module.event`, or `module.*` for every streamable event of a module that you may see. This server does not enable streaming, so here it answers `404`; with `AUTOXIDE_EVENTS_STREAM=true` it answers `200` and keeps the connection open (`curl -N` prints each event as it comes).
+`names`: comma-separated `module.event` or `module.*`. One stream per screen with every name it needs. `404` here (streaming off); on a server with it on, `200` and the connection stays open (`curl -N`).
 
 <!-- example: open-stream -->
 ```bash
@@ -33,37 +32,45 @@ curl -sS "$API/api/v1/kernel/events/stream?names=notes.note_created,notes.*" \
 # expect: 404
 ```
 
-Each event is one frame:
-
 ```text
 id: 0193f1c2-5a7e-7c3d-8e21-4b6f0a9d2c11
 event: notes.note_created
-data: {"id":"0193f1c2-5a7e-7c3d-8e21-4b6f0a9d2c11","name":"notes.note_created","occurred_at":"2026-11-18T09:30:00Z","subject":"notes.note:0193…","actor_kind":"user","payload":{"after":{…}}}
+data: {"id":"0193f1c2-…","name":"notes.note_created","occurred_at":"2026-11-18T09:30:00Z","subject":"notes.note:0193…","actor_kind":"user","payload":{"after":{…}}}
 ```
 
-A `: ping` comment comes every 15 seconds so proxies keep the connection open.
+A `: ping` comment every 15 s keeps proxies open. Nginx: the answer carries `X-Accel-Buffering: no`; other proxies must not buffer `text/event-stream`.
 
 ## Who sees what
 
-- Only events of your tenant.
-- For each event, the permission in `stream_permission`. Naming an event you may not see answers `403 permission_denied`; with `module.*` such events are left out.
-- With a permission narrower than the whole tenant (a role at one organization unit), you receive only the events you caused yourself: the stream does not match your unit against the event's.
-- Through an API key bound to an organization unit, you receive only events about a unit of that branch (events a module declares about a unit, `EventInfo::about_unit()`); events about the whole tenant or naming no unit are left out, whoever caused them. Your own `stream_recipient` events still reach the key.
-- Events marked `stream_recipient` (a module declares them with `EventInfo::to_recipient()`) reach only the person they are for, in their own tenant, without any permission: you receive your own and never anyone else's, whatever permissions you or they hold. They carry ids and states, not content: on `notifications.inbox_received`, read the notification with `GET /api/v1/notifications/me/inbox`. They are not written to the audit log and never go to webhooks.
+- Only your tenant's events, each needing its `stream_permission`. Naming an event you may not see → `403 permission_denied`; `module.*` silently leaves it out.
+- A permission narrower than the tenant (role at one unit): only events you caused yourself.
+- API key bound to a unit: only events about a unit of that branch (`EventInfo::about_unit()`); tenant-wide events are left out.
+- `stream_recipient` events reach only the person they are for, without permission, never anyone else. They carry ids and states, not content (read the inbox over REST), and never go to the audit log or webhooks.
 
 ## Reconnect without losing events
 
-Delivery is **at least once**. When the connection drops, reconnect with the `Last-Event-ID` header set to the last `id` you received — the browser's `EventSource` does this for you — or with `last_event_id=` in the query when you cannot set headers. You then receive what you missed, and possibly a few events again: skip ids you already have.
+Delivery is **at least once**: reconnect with `Last-Event-ID` (or `last_event_id=` in the query) = the last `id`; skip ids you already have. Any server behind a load balancer will do.
 
-Events are kept 7 days. When your last id is older, or is not an event of the named ones you may see, the stream sends `event: reset` first: reload your data over REST, then keep listening. Every 10 seconds (`AUTOXIDE_EVENTS_RECHECK_SECONDS`) the server checks your credentials and permissions again: when your token was revoked or your account locked, or you may receive none of the named events any more, it closes the stream without sending what was still waiting (reconnecting then answers 401 or 403); when your permissions narrowed, it stops sending what you may no longer see, including events already waiting for a slow client. When the server itself cannot check (database trouble), it keeps your last permissions through at most two failed checks in a row and closes the stream at the third. It also closes each stream after 30 minutes and when it shuts down; reconnect the same way. Several servers behind a load balancer are fine: every server reads events from the database, so you may reconnect to any of them.
+| The stream sends | Why | Do |
+| --- | --- | --- |
+| `event: reset` first | last id older than 7 days, or not one of the named events you may see | reload over REST, keep listening |
+| events, then `event: reset` | more than 10000 missed (1000 when you fell behind while connected) | same |
+| `event: closed`, `kernel.stream_slow_client` | read nothing for `AUTOXIDE_EVENTS_STREAM_SLOW_CLIENT_SECONDS` while events waited (max 256 waiting) | reconnect with last id; nothing lost |
+| closes | token revoked, account locked, no named event visible any more (rechecked every `AUTOXIDE_EVENTS_RECHECK_SECONDS`; reconnect then answers 401/403), third failed check in a row, after 30 min, shutdown | reconnect with last id |
+
+Narrowed permissions stop the events you may no longer see, also those already waiting.
 
 ## Limits
 
-Each server keeps at most `AUTOXIDE_EVENTS_STREAM_MAX_PER_USER` streams per person (default 5) for their sign-in sessions together, and as many again for all their API keys together; `AUTOXIDE_EVENTS_STREAM_MAX_PER_TENANT` streams of staff per tenant (200) and `AUTOXIDE_EVENTS_STREAM_MAX_END_USERS_PER_TENANT` of end users (100), counted apart so end users never take the streams staff need; and `AUTOXIDE_EVENTS_STREAM_MAX_CONNECTIONS` in all (1000), of which end users may take `AUTOXIDE_EVENTS_STREAM_END_USER_PERCENT` (60 %). More answer `429 kernel.stream_too_many`. Open one stream per screen with every event name it needs, not one per event. Behind Nginx, the response already carries `X-Accel-Buffering: no`; other proxies must not buffer `text/event-stream`.
+Beyond these → `429 kernel.stream_too_many`:
 
-## With the SDK
+- per person, per server: `AUTOXIDE_EVENTS_STREAM_MAX_PER_USER` for sign-in sessions, as many again for all their API keys;
+- per tenant: `AUTOXIDE_EVENTS_STREAM_MAX_PER_TENANT` (staff) and `AUTOXIDE_EVENTS_STREAM_MAX_END_USERS_PER_TENANT` (end users), counted apart;
+- per server: `AUTOXIDE_EVENTS_STREAM_MAX_CONNECTIONS`, of which end users take at most `AUTOXIDE_EVENTS_STREAM_END_USER_PERCENT`.
 
-`EventSource` cannot send an `Authorization` header, so read the stream with `fetch`:
+## Reading with `fetch`
+
+`EventSource` cannot send `Authorization`:
 
 ```ts
 const baseUrl = "https://api.example.com";

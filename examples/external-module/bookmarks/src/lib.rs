@@ -47,6 +47,10 @@ struct BookmarksModule {
 // The module contract: `manifest` declares everything known before the server starts (the kernel
 // may build it more than once, so it stays cheap), `start` builds the service and registers what
 // needs it (routes, MCP tools, the event subscription, the job, the trait for other modules).
+/// The page that documents the module's error codes (`ERRORS.md`, one anchor per code).
+const ERROR_DOCS: &str =
+    "https://github.com/thuongtamduy/autoxide/blob/main/examples/external-module/bookmarks/ERRORS.md";
+
 impl Module for BookmarksModule {
     fn manifest(&self) -> Manifest {
         // The name is the prefix of everything the module owns: tables (`bookmarks_…`), routes
@@ -63,6 +67,10 @@ impl Module for BookmarksModule {
             .events(events::all())
             // `include_str!` puts the file into the binary at compile time: nothing to ship next to it.
             .translation("vi", include_str!("../locales/vi.json"))
+            // Where the module's error codes are documented: the `type` of a `bookmarks.…` problem
+            // becomes `<this page>#<code>`, so agents and people can open the explanation. Point it at
+            // your own page (one anchor per code).
+            .error_docs(ERROR_DOCS)
             .schedules([retention::schedule()])
             // The reasons to reach every tenant's data, each named where it is used.
             .cross_tenant([retention::SWEEP])

@@ -132,6 +132,9 @@ impl Seeds {
 }
 
 /// The caller is platform-tenant staff, working inside the platform tenant itself.
+//
+// Kiểm khách, không chỉ permission: admin của khách nào cũng có mọi permission trong khách mình, nên permission một
+// mình không tách được nhân sự nền tảng khỏi admin khách.
 pub fn require_platform(principal: &Principal) -> Result<(), Error> {
     if principal.tenant_id() == DEFAULT_TENANT && principal.operator_from().is_none() {
         Ok(())
@@ -147,7 +150,6 @@ mod provision;
 mod provision_tests;
 mod rest;
 pub(crate) mod view;
-pub(crate) use provision::PROVISION_LEASE;
 use provision::PROVISION_RENEW;
 pub(crate) use rest::{routes, tools};
 use view::describe;
@@ -243,7 +245,7 @@ pub struct TenantAdmin {
     setup: Option<super::moves::MoveSetup>,
     /// Tenant keys: erasing a tenant destroys its key; `None` when not attached.
     data_keys: Option<crate::security::keys::DataKeys>,
-    /// How often a running provisioning renews its stamp ([`PROVISION_RENEW`]; shorter in tests).
+    /// How often a running provisioning renews its lease ([`PROVISION_RENEW`]; shorter in tests).
     provision_renew: std::time::Duration,
 }
 
@@ -535,8 +537,8 @@ impl TenantAdmin {
         // Đúng bản đã đọc (ghi trong điều kiện `UPDATE`): hai người sửa cùng lúc không đè nhau (`before` của event là
         // đúng bản bị ghi đè), và khách vừa bị gộp / xoá / bỏ dở giữa lúc đọc và lúc ghi không bị mở lại. So các trường
         // lệnh này đổi được cùng trạng thái (đổi placement, khách cha đi kèm trạng thái `moving` / `maintenance`), không
-        // so `updated_at`: lượt dựng làm mới lease chỉ đổi `updated_at` — một lần sửa tên lúc khách đang dựng không
-        // được thua nó. Có `If-Match` thì so cả `updated_at` (người gọi đòi đúng phiên bản đó).
+        // so `updated_at` (lệnh sửa tên không đua với lệnh khác chỉ đổi `updated_at`). Có `If-Match` thì so cả
+        // `updated_at` (người gọi đòi đúng phiên bản đó).
         let mut update = update
             .filter(TenantRow::ID.eq(id))
             .filter(TenantRow::STATUS.eq(row.status.clone()))

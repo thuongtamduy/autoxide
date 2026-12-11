@@ -1,88 +1,71 @@
 # Compatibility policy
 
-**English** · [Tiếng Việt](COMPATIBILITY.vi.md)
-
-This page says what you can rely on when you upgrade Autoxide, and what may change.
-
 ## Versions 0.x
 
-While the version is `0.x`, Autoxide is not yet stable: any release may change the HTTP API, the Rust contract,
-migrations that have not been released and settings, without notice in advance. Every change users can see is
-listed in [`CHANGELOG.md`](../CHANGELOG.md), breaks under **Changed** or **Removed** with what to do instead.
+While the version is `0.x`, any release may change the HTTP API, the Rust contract, unreleased migrations and
+settings without notice. Every user-visible change is in [`CHANGELOG.md`](../CHANGELOG.md); breaks go under
+**Changed** or **Removed** with what to do instead.
 
-The rules on the rest of this page are the promise from the first stable major version (`1.x`) on. The checks that
-enforce them (`cargo xtask api-diff`, `cargo xtask semver`, `migration-safety`) already run on every change: while
-the major version is `0` they only report a break (log, CI job summary); from a major version of `1` or more a break
-fails the gate.
+The rest of this page is the promise from the first stable major version (`1.x`) on. Its checks
+(`cargo xtask api-diff`, `cargo xtask semver`, `migration-safety`) already run on every change: with major version
+`0` they only report a break (log, CI job summary); from `1` on a break fails the gate.
 
 ## Semantic Versioning
 
-Autoxide uses [Semantic Versioning](https://semver.org): one version number for the server, the
-Rust crates and the TypeScript SDK.
+[Semantic Versioning](https://semver.org), one version number for the server, the Rust crates and the SDKs.
 
-| Release        | Example         | May contain                                                         |
-| -------------- | --------------- | ------------------------------------------------------------------- |
-| Patch          | `1.4.0 → 1.4.1` | Bug and security fixes. No new features, no new settings to set.    |
-| Minor          | `1.4.1 → 1.5.0` | New features, new endpoints, new settings, deprecations. No breaks. |
-| Major          | `1.9.3 → 2.0.0` | Breaking changes, each one listed with what to do instead.          |
+| Release | Example         | May contain                                                         |
+| ------- | --------------- | ------------------------------------------------------------------- |
+| Patch   | `1.4.0 → 1.4.1` | Bug and security fixes. No new features, no new settings to set.    |
+| Minor   | `1.4.1 → 1.5.0` | New features, endpoints, settings, deprecations. No breaks.         |
+| Major   | `1.9.3 → 2.0.0` | Breaking changes, each listed with what to do instead.              |
 
-A "break" is any change after which a client, an installation or a module that followed the
-documentation stops working without being changed.
+A **break** is any change after which a client, installation or module that followed the documentation stops working
+unchanged.
 
 ## At a glance
 
-The promise is deliberately narrow: what programs and installations talk to from the outside, plus a
-small Rust API for writing modules. Everything else may change in a minor release.
-
 | Tier | What | Promise |
 | ---- | ---- | ------- |
-| **Stable** | Of the core and the official modules: the REST API `/api/v1` and `docs/openapi.json` (with its extensions and the SDKs generated from it), error codes, MCP tools, events and webhooks, the command line (`docs/cli.json`), backup and export files, migrations that never break a running installation, the [stable settings](#configuration), and the [stable Rust API for modules](#rust-api-for-modules) | Semantic Versioning from `1.x`: breaks only in a major release |
-| **Experimental** | Experimental modules (none ships with the core today; see [`docs/MODULES.md`](MODULES.md)), operations, tools and events marked experimental, GraphQL | May change in a minor release; every change is in the changelog |
-| **Unstable** | The rest of the kernel and test kit (`autoxide_kernel::unstable::…`), the Rust `api` of every module, advanced settings | May change in a minor release; changes that users can see are in the changelog |
-| **Internal** | The `autoxide-host` crate, database tables, log lines, text for people | No promise |
+| **Stable** | Of the core and official modules ([`docs/MODULES.md`](MODULES.md)): REST `/api/v1` and `docs/openapi.json` (extensions, generated SDKs), error codes, MCP tools, events and webhooks, the CLI (`docs/cli.json`), backup and export files, migrations that never break a running installation, [stable settings](#configuration), the [stable Rust API for modules](#rust-api-for-modules) | Breaks only in a major release |
+| **Experimental** | Experimental modules (none ships with the core today), operations, tools and events marked experimental, GraphQL | May change in a minor release; every change in the changelog |
+| **Unstable** | The rest of the kernel and test kit (`autoxide_kernel::unstable::…`), the Rust `api` of every module, advanced settings | May change in a minor release; user-visible changes in the changelog |
+| **Internal** | `autoxide-host`, database tables, log lines, text for people | None |
 
 ## What is a stable contract
 
-Everything in this section belongs to the **core** and **official** modules
-([`docs/MODULES.md`](MODULES.md)). Experimental modules are excluded (see
-[What is not covered](#what-is-not-covered)).
+Applies to the **core** and **official** modules only.
 
 ### REST API and OpenAPI
 
-The contract is `docs/openapi.json`, served at `/api/v1/openapi.json`.
+Contract: `docs/openapi.json`, served at `/api/v1/openapi.json`.
 
-- Within `/api/v1` nothing breaks, in any release: no endpoint is removed or renamed, no required
-  input is added, no response field is removed or changes type, no status code changes meaning.
-- A change that would break clients is made as a **new endpoint**. The old one keeps working
-  exactly as before and is declared deprecated (`Manifest::deprecations`): the OpenAPI document marks
-  it `deprecated`, and its responses carry the `Deprecation`, `Sunset` and `Link` headers
-  (RFC 9745, RFC 8594) pointing to the replacement.
-- A deprecated endpoint is removed only after its **sunset date**, which is at least **six months**
-  after the release that deprecated it and never in a patch release.
-- Minor releases may **add**: endpoints, optional request fields, query parameters, response fields,
-  headers, and new values in enums of responses. Clients must ignore response fields they do not
-  know and treat an unknown enum value as "other".
-- A new `/api/v2` would only appear in a major release, and `/api/v1` would keep running alongside it
-  for at least one more major release.
-- `cargo xtask api-diff` checks every change against the last release in the gate, and fails on a
-  break (in `0.x` it only reports, see [Versions 0.x](#versions-0x)).
+- Within `/api/v1` nothing breaks in any release: no endpoint removed or renamed, no required input added, no response
+  field removed or retyped, no status code changes meaning.
+- A breaking change is a **new endpoint**. The old one keeps working unchanged and is deprecated
+  (`Manifest::deprecations`): marked `deprecated` in OpenAPI, responses carry `Deprecation`, `Sunset` and `Link`
+  headers (RFC 9745, RFC 8594) pointing to the replacement.
+- A deprecated endpoint is removed only after its **sunset date**: at least **six months** after the deprecating
+  release, never in a patch release.
+- Minor releases may **add** endpoints, optional request fields, query parameters, response fields, headers and new
+  response enum values. Clients must ignore unknown response fields and treat an unknown enum value as "other".
+- `/api/v2` would appear only in a major release; `/api/v1` keeps running alongside it for at least one more major
+  release.
+- `cargo xtask api-diff` checks every change against the last release.
 
 ### Error codes
 
-The `code` field of an error (`notes.title_taken`, `validation_failed`…) is a contract for programs.
+The `code` of an error (`notes.title_taken`, `validation_failed`…) is a contract.
 
-- A code is never renamed, and never reused with another meaning.
-- A request that failed with a given code fails with the same code after a minor release.
-- New codes may be added in a minor release, for new failures. Clients must handle codes they do
-  not know as the HTTP status says.
-- The `message` text, its translations and `errors[].detail` are for people and may change in any
-  release.
+- Never renamed, never reused with another meaning.
+- A request that failed with a code fails with the same code after a minor release.
+- New codes may come in a minor release, for new failures; clients handle unknown codes by HTTP status.
+- `message`, its translations and `errors[].detail` are for people and may change in any release.
 
 ### Configuration
 
-The **stable settings** below: their names, meaning and default values. They are what an installation
-needs (database, secrets, HTTP behind a proxy, mail, files, backups, logs and traces, tenancy, sign-in),
-and they are the ones the [deployment guide](DEPLOY.md) describes.
+Stable: the names, meaning and defaults of the settings below (what an installation needs; the ones
+[`docs/DEPLOY.md`](DEPLOY.md) describes).
 
 | Group | Stable settings |
 | ----- | --------------- |
@@ -98,145 +81,122 @@ and they are the ones the [deployment guide](DEPLOY.md) describes.
 | Tenancy | `AUTOXIDE_TENANCY_MODE`, `AUTOXIDE_TENANCY_SQLITE_DIR` |
 | Sign-in | `AUTOXIDE_AUTH_ACCESS_TOKEN_SECONDS`, `AUTOXIDE_AUTH_REFRESH_TOKEN_DAYS`, `AUTOXIDE_AUTH_SELF_REGISTRATION`, `AUTOXIDE_AUTH_PASSWORD_RESET_URL`, `AUTOXIDE_AUTH_EMAIL_VERIFICATION_URL`, `AUTOXIDE_AUTH_INVITATION_URL`, `AUTOXIDE_AUTH_TOTP_ISSUER`, `AUTOXIDE_AUTH_PASSKEY_RP_ID`, `AUTOXIDE_AUTH_PASSKEY_ORIGINS` |
 
-Every other variable in `.env.example` is an **advanced** setting: tuning limits and timeouts, optional
-features, the settings of each module. Advanced settings may be renamed, removed or get another default
-in a minor release; every such change is in the changelog, and a rename keeps the old name working with
-a warning when that is cheap. Moving a setting to the stable list is a recorded decision and is in the
-changelog.
+Stable settings:
 
-For the stable settings:
-
-- A setting is never removed or renamed in a minor release. When a name has to change, the new name
-  is added and the **old name keeps working**, with a warning in the startup log that names the new
-  one, for at least one minor release and at least six months; it goes away only in a major release.
-  `autoxide config` and `autoxide doctor` show the same warning, and `.env.example` lists the old
-  name next to the new one. When both names are set, the new name wins (and a different value under
-  the old name is reported). Warnings never print the value.
-- A default value that changes behaviour (for example a stricter limit) changes only in a major
-  release, unless it fixes a security problem; then the changelog says so under **Security**.
+- Never removed or renamed in a minor release. A rename adds the new name and the **old name keeps working**, with a
+  startup-log warning naming the new one, for at least one minor release and six months; it goes only in a major
+  release. `autoxide config` and `autoxide doctor` show the same warning; `.env.example` lists both names. When both
+  are set the new name wins (a different old value is reported). Warnings never print the value.
+- A default that changes behaviour (for example a stricter limit) changes only in a major release, unless it fixes a
+  security problem (then under **Security** in the changelog).
 - New settings always have a default, so an existing `.env` keeps working.
-- The same rules apply to `AUTOXIDE_MODULES`: a module never moves from official to experimental
-  (which would turn it off by default) within a major version.
+- `AUTOXIDE_MODULES` follows the same rules: a module never moves from official to experimental (off by default)
+  within a major version.
+
+Every other variable in `.env.example` is **advanced** (tuning, optional features, per-module settings): it may be
+renamed, removed or get another default in a minor release, always in the changelog; a rename keeps the old name
+with a warning when that is cheap. Promoting a setting to stable is a recorded decision, in the changelog.
 
 ### Database and migrations
 
-- A newer release always reads the data of an older one: start the new binary (or run
-  `autoxide migrate up`) and migrations bring the database forward. Upgrading from **any 1.x** to
-  any later 1.x works directly, without stopping at each minor release. The CI tests this upgrade
-  from the previous release on both SQLite and PostgreSQL.
-- A migration that was released is never edited; changes come as new migrations.
-- Every migration has a `down` step, so you can go back to the previous release: with the **new**
-  binary, run `autoxide migrate down <module> --steps <n>` for each migration it added (the changelog
-  and `autoxide migrate status` show which), then start the old binary. Take a backup first; going down may drop data that only the new release stores.
-- SQLite and PostgreSQL are both supported in every release. Support for a PostgreSQL major version
-  that its upstream project no longer maintains may end in a minor release, announced in the
-  changelog one minor release ahead.
-- The tables themselves are **not** a contract: they belong to their module and may change shape in
-  any release. Read and write data through the API, not with SQL.
+- A newer release always reads an older one's data: start the new binary (or `autoxide migrate up`). Any 1.x upgrades
+  directly to any later 1.x, no stop at each minor. CI tests the upgrade from the previous release on SQLite and
+  PostgreSQL.
+- A released migration is never edited; changes come as new migrations.
+- Every migration has a `down` step. To go back: back up first (going down may drop data only the new release
+  stores), run `autoxide migrate down <module> --steps <n>` with the **new** binary for each migration it added
+  (changelog and `autoxide migrate status` show which), then start the old binary.
+- SQLite and PostgreSQL are supported in every release. Support for a PostgreSQL major its upstream no longer
+  maintains may end in a minor release, announced in the changelog one minor release ahead.
+- Tables are **not** a contract: they belong to their module and may change in any release. Use the API, not SQL.
 
 ### MCP tools
 
-The tool list (`docs/mcp-tools.json`, served by the MCP endpoint) follows the REST rules: a tool keeps
-its name, accepts every input it accepted and returns every field it returned. A tool that has to
-change is replaced by a new tool and deprecated with a sunset date (`Deprecation::tool`), at least six
-months ahead. A tool never needs a broader permission than before.
+`docs/mcp-tools.json` (served by the MCP endpoint) follows the REST rules: a tool keeps its name, accepts every input
+it accepted and returns every field it returned. A tool that must change is replaced by a new one and the old one
+deprecated with a sunset date at least six months ahead (`Deprecation::tool`). A tool never needs a broader permission
+than before.
 
 ### Events and webhooks
 
-The contract is `docs/events.json`, printed by `autoxide events-manifest` and generated from what the modules
-declare (`Manifest::events`): every event's name, the module that publishes it, its scope (`unit`: the payload
-states `org_id`; `tenant`: it does not), the permission needed to receive it, whether its module is experimental,
-its deprecation, and the JSON Schema of its payload (`payload`, the `data.payload` of a webhook). Modules listen to events by name, and webhooks send the name in the `type` field.
+Contract: `docs/events.json` (`autoxide events-manifest`, generated from `Manifest::events`): per event its name,
+publishing module, scope (`unit`: payload states `org_id`; `tenant`: it does not), the permission to receive it,
+whether its module is experimental, its deprecation, and its payload JSON Schema (`payload` = a webhook's
+`data.payload`). Modules listen by name; webhooks send the name in `type`.
 
-- An event keeps its name and its scope. Its payload may gain **optional** fields in a minor release, but never
-  loses or retypes one, never makes one optional, and never gains a required one (events recorded before an
-  upgrade are still delivered after it, without the new field). Receivers must ignore fields they do not know.
-- An event that has to change (another name, a field removed or retyped, another scope) is published under a
-  **new name** with a version suffix (`notes.note_created_v2`), next to the old one. The old event is declared
-  deprecated in the module (`EventInfo::deprecated(since, successor)`) and keeps being published, with the same
-  payload, until the next major release. `docs/events.json` and `GET /api/v1/webhooks/events` show the deprecation
-  and the successor; subscribe to the successor.
-- The webhook request itself (the `webhooks` section of `docs/openapi.json`: the signed body with `type`,
-  `timestamp`, `sandbox`, `data`, and the `webhook-*` headers) follows the rules of a response: fields and headers
-  may be added, never removed, made optional or retyped.
-- `cargo xtask api-diff` compares `docs/events.json` and the `webhooks` section with the last release: a removed
-  event (deprecated or not), a changed scope, a payload change against the rule above, a removed payload schema, a
-  removed or retyped field of the webhook body, or a removed header is a break (in `0.x` it only
-  reports).
-- Every event of the kernel and of core and official modules has a payload schema. An event of an experimental
-  module may still have `payload: null` (no contract for its fields), and changes to an experimental event's payload
-  are only warnings.
+- An event keeps its name and scope. Its payload may gain **optional** fields in a minor release; never loses,
+  retypes or makes optional a field, never gains a required one (events recorded before an upgrade are delivered
+  after it without the new field). Receivers ignore unknown fields.
+- A breaking change (name, removed or retyped field, scope) is a **new name** with a version suffix
+  (`notes.note_created_v2`) next to the old one. The old one is deprecated (`EventInfo::deprecated(since, successor)`)
+  and keeps being published with the same payload until the next major release; `docs/events.json` and
+  `GET /api/v1/webhooks/events` show deprecation and successor.
+- The webhook request (`webhooks` section of `docs/openapi.json`: signed body with `type`, `timestamp`, `sandbox`,
+  `data`, and the `webhook-*` headers) follows response rules: fields and headers may be added, never removed, made
+  optional or retyped.
+- `cargo xtask api-diff` compares `docs/events.json` and the `webhooks` section with the last release: a removed event
+  (deprecated or not), changed scope, payload change against the rules above, removed payload schema, removed or
+  retyped webhook body field, or removed header is a break.
+- Every event of the kernel and of core and official modules has a payload schema. An experimental module's event may
+  have `payload: null`; changes to an experimental event's payload are only warnings.
 
 ### OpenAPI extensions
 
-Besides the schemas, programs rely on these extensions of an operation in `docs/openapi.json`, and `api-diff` checks
-them like the rest of the operation:
+Operation extensions in `docs/openapi.json` that programs rely on; `api-diff` checks them with the operation:
 
 | Extension | Meaning | Break |
 | --------- | ------- | ----- |
 | `x-public: true` | Callable without signing in | Removing it |
 | `x-end-users: true` | Callable by a signed-in end user | Removing it |
 | `x-approval` | An AI agent's call waits for a person's approval | Adding it |
-| `x-idempotency: "required"` | The `Idempotency-Key` header is required | Adding it |
+| `x-idempotency: "required"` | `Idempotency-Key` header required | Adding it |
 | `x-stability: "experimental"` | Not covered by this policy | Adding it to a stable operation |
-| `x-permissions` | The permissions that allow the call | Any change is reported for review |
-| `x-sunset` | The sunset date of a deprecated operation | — |
+| `x-permissions` | Permissions that allow the call | Any change is reported for review |
+| `x-sunset` | Sunset date of a deprecated operation | — |
 
-`x-data-class` and
-`x-autoxide-untrusted` label data for people and agents and are not a contract. Changes to an experimental
-operation, tool or event are reported as warnings only.
+`x-data-class` and `x-autoxide-untrusted` label data and are not a contract. Changes to an experimental operation,
+tool or event are warnings only.
 
 ### Command line
 
-The contract is `docs/cli.json`, printed by `autoxide cli-manifest` and generated from the command
-definitions themselves: every command and subcommand, every option and positional argument (its name,
-short form, aliases, position, whether it is required or takes a value, the values it accepts, its
-default and the environment variable it reads) and the exit codes with their meaning. The output of
-`--json` options is part of the contract too.
+Contract: `docs/cli.json` (`autoxide cli-manifest`, generated from the command definitions): commands, subcommands,
+options and positional arguments (name, short form, aliases, position, required, takes a value, accepted values,
+default, environment variable), exit codes, and the output of `--json` options.
 
-- Commands, options and exit codes follow the same rules as configuration: added in minor releases,
-  removed or changed only in a major release. A renamed option keeps its old name as an alias.
-- A minor release never adds a required argument to an existing command, never changes a default, the
-  position of an argument, or whether an option takes a value, and never stops accepting a value.
-- The exit codes are `0` (success), `1` (failed while running), `2` (invalid configuration or wrong
-  command line), plus `3` for `upgrade` (done except for some tenant databases) and `64` for `task`
-  (wrong task or argument). An exit code keeps its meaning.
-- Hidden commands and options, the `--help` text and any text printed for people may change.
-- `cargo xtask api-diff` compares `docs/cli.json` with the last release, as it does for the HTTP API
-  (in `0.x` it only reports breaks).
+- Same rules as configuration: added in minor releases, removed or changed only in a major. A renamed option keeps its
+  old name as an alias.
+- A minor release never adds a required argument, changes a default, an argument's position or whether an option takes
+  a value, or stops accepting a value.
+- Exit codes keep their meaning: `0` success, `1` failed while running, `2` invalid configuration or command line,
+  `3` for `upgrade` (done except some tenant databases), `64` for `task` (wrong task or argument).
+- Hidden commands and options, `--help` and other text for people may change.
+- `cargo xtask api-diff` compares `docs/cli.json` with the last release.
 
 ### Backup and export files
 
-Files that Autoxide writes for you to keep: the backup directory of `autoxide backup` (and the
-scheduled backup job) and the data export of a tenant (`exports/<id>.jsonl`, downloaded through
-`/api/v1/tenant/exports`).
+The backup directory of `autoxide backup` (and the scheduled backup job), and a tenant's data export
+(`exports/<id>.jsonl`, via `/api/v1/tenant/exports`).
 
-- **Every file says its format version.** A backup has `"format": N` in `backup.json`; an export
-  starts with the header line `{"format": "autoxide-tenant-export", "version": N, "tenant_id": …,
-  "created_at": …}`.
-- **A newer release reads every older file.** Any 1.x restores a backup made by any earlier 1.y
-  (the restore brings its data forward with the migrations, as an upgrade does). A release that meets a
-  backup with a format number newer than it knows stops before touching the target database and names
-  the release that wrote it.
-- The format number goes up only when an existing reader could not read the file any more. Adding a
-  field to `backup.json` or to the export header does not change it; readers ignore fields they do not
-  know.
-- The **layout** is the contract: `backup.json`, `database.sqlite` and `files/` in a backup; the header
-  and one `{"table": …, "row": {…}}` line per row in an export (ids as UUID text, moments as RFC 3339,
-  days as `YYYY-MM-DD`, bytes as base64). The **tables and columns** inside are not: they follow the
-  rules of [Database and migrations](#database-and-migrations).
-- The tests keep this promise: a small sample backup and a sample export of every format are kept in
-  the repository (`crates/app/fixtures/`, `crates/kernel/fixtures/`), never edited once released, and
-  every release must read them.
-- A backup can be restored only with the release it was made from or a newer one; going back to an
-  older release goes through `autoxide rollback`, not through an old backup.
+- **Every file states its format version:** `"format": N` in `backup.json`; an export starts with
+  `{"format": "autoxide-tenant-export", "version": N, "tenant_id": …, "created_at": …}`.
+- **A newer release reads every older file.** Any 1.x restores a backup of any earlier 1.y (migrations bring the data
+  forward). A release that meets a newer format number stops before touching the target database and names the
+  release that wrote it.
+- The format number goes up only when an existing reader could no longer read the file. New fields in `backup.json`
+  or the export header do not change it; readers ignore unknown fields.
+- The **layout** is the contract: `backup.json`, `database.sqlite` and `files/` in a backup; the header and one
+  `{"table": …, "row": {…}}` line per row in an export (ids as UUID text, moments RFC 3339, days `YYYY-MM-DD`, bytes
+  base64). Tables and columns inside follow [Database and migrations](#database-and-migrations).
+- Sample backups and exports of every format (`crates/app/fixtures/`, `crates/kernel/fixtures/`) are never edited once
+  released, and every release must read them.
+- A backup restores only on its own release or newer; going back to an older release uses `autoxide rollback`, not an
+  old backup.
 
 ### Rust API for modules
 
-For people who write modules in their own repository ([guide](guides/writing-a-module.md)), the
-contract is a **small** part of the public Rust API: what a module needs to declare itself, serve
-endpoints, store data and react to events. It is the API that `examples/external-module` uses, and no
-more:
+For modules in their own repository ([guide](MODULE_GUIDE.md#a-module-in-its-own-repository)) the contract is a **small** part of the
+public Rust API — what a module needs to declare itself, serve endpoints, store data and react to events; exactly
+what `examples/external-module` uses:
 
 | Path | Stable items |
 | ---- | ------------ |
@@ -258,75 +218,71 @@ more:
 | `autoxide_testkit` | `TestDatabase`, `TestApp`, the request builders, the fakes of stable contracts |
 | `autoxide` | `Autoxide` |
 
-Everything else public in `autoxide-kernel` and `autoxide-testkit` is **unstable**, and the Rust `api`
-of every module crate (core and official included) is not a contract: use a module through its REST API,
-MCP tools and events. Unstable items are moving under `autoxide_kernel::unstable::…` (see
-[Contract tiers](#contract-tiers-of-the-rust-api)); the table above is the promise, whatever path an item has
-today. The list is kept in [`xtask/stable-surface.txt`](../xtask/stable-surface.txt) and enforced by
-`cargo xtask stable-signatures`: a new `pub` item outside it fails the gate, and signatures are checked only for listed
-items; `cargo-semver-checks` compares `autoxide-kernel`, `autoxide-testkit` and `autoxide`.
+The table is the promise, whatever path an item has today. Everything else public in `autoxide-kernel` and
+`autoxide-testkit` is **unstable** (see [Contract tiers](#contract-tiers-of-the-rust-api)); the Rust `api` of every
+module crate (core and official included) is not a contract — use a module through its REST API, MCP tools and events.
+The list is [`xtask/stable-surface.txt`](../xtask/stable-surface.txt), enforced by `cargo xtask stable-signatures`: a
+new `pub` item outside it fails the gate; signatures are checked for listed items.
 
-Rules, as in [Cargo's SemVer guide](https://doc.rust-lang.org/cargo/reference/semver.html):
+Rules ([Cargo's SemVer guide](https://doc.rust-lang.org/cargo/reference/semver.html)):
 
-- A breaking change (removing or renaming a public item, changing a function signature, adding a
-  required trait method without a default, …) happens only in a **major** release.
-- Before it is removed, an item is marked `#[deprecated]` with a note naming the replacement, for at
-  least one minor release.
-- New features for modules arrive as new builder functions of `Manifest` or new registration functions
-  of `StartContext` (see [Declaring a module](MODULE_GUIDE.md#declaring-a-module)), so existing modules
-  compile unchanged.
-- `cargo-semver-checks` compares `autoxide-kernel`, `autoxide-testkit` and `autoxide` with the previous release
-  on every pull request that touches them and on every release pull request; a break in the listed paths
-  fails the check (in `0.x` it only reports; an item outside the list is outside the promise).
-- A new major version of a third-party library does **not** force a major release of Autoxide, and
-  does not force modules to change their code. Modules reach the database, HTTP, OpenAPI, input
-  checks, migrations and time through the kernel's own layers (`autoxide_kernel::db`, `http`,
-  `migration`, `time`…), and the stable public API of the kernel and the test kit carries no type of
-  the libraries under those layers (`sea-orm`, `sea-query`, `sqlx`, `axum`, `http`, `tower`, `utoipa`,
-  `validator`, `jiff`, `async-trait`). When one of them moves to a new major version, only the kernel
-  changes. Only the small set of *vocabulary* libraries (`serde`, `serde_json`, `uuid`, `tokio`,
-  `tracing`, `futures-core`, `bytes`) may appear in the contract; a new major version of one of those
-  (rare: `serde` 2) is the only library change that is a breaking change. The table is in
+- Breaking changes (removing or renaming a public item, changing a signature, adding a required trait method without a
+  default, …) only in a **major** release.
+- Before removal an item is `#[deprecated]`, naming the replacement, for at least one minor release.
+- New module features arrive as new `Manifest` builder functions or `StartContext` registration functions
+  ([Declaring a module](MODULE_GUIDE.md#declaring-a-module)), so existing modules compile unchanged.
+- `cargo-semver-checks` compares `autoxide-kernel`, `autoxide-testkit` and `autoxide` with the previous release on every
+  pull request touching them and every release pull request; a break in the listed paths fails it (an item outside the
+  list is outside the promise). It runs with default features, so the unstable tier is outside its report.
+- A new major version of a third-party library does **not** force a major Autoxide release or module changes. Modules
+  reach the database, HTTP, OpenAPI, input checks, migrations and time through kernel layers (`autoxide_kernel::db`,
+  `http`, `migration`, `time`…); the stable API carries no type of the wrapped libraries (`sea-orm`, `sea-query`,
+  `sqlx`, `axum`, `http`, `tower`, `utoipa`, `validator`, `jiff`, `async-trait`), so only the kernel changes. Only the
+  *vocabulary* libraries (`serde`, `serde_json`, `uuid`, `tokio`, `tracing`, `futures-core`, `bytes`) may appear; a new
+  major of one of those (rare: `serde` 2) is the only library change that breaks. Table:
   [`docs/MODULE_GUIDE.md`](MODULE_GUIDE.md#stability-of-the-module-contract).
-- `cargo xtask check` (and `cargo autoxide check` for a module in its own repository) stops a module from
-  depending directly on a library the kernel wraps, except the modules still listed as waiting to move
-  (`xtask/library-baseline.txt`, which only shrinks).
-- The minimum supported Rust version follows recent stable Rust (`rust-toolchain.toml`). Raising it
-  happens only in a minor release, never in a patch release, and is listed in the changelog.
+- `cargo xtask check` (and `cargo autoxide check` for an external module) stops a module from depending directly on a
+  wrapped library, except modules listed in `xtask/library-baseline.txt` (only shrinks).
+- MSRV raises: see [MSRV](#minimum-supported-rust-version-msrv).
 
 #### Contract tiers of the Rust API
 
-The public Rust API has three tiers. Only the first is covered by the rules above.
+Only the first tier is covered by the rules above.
 
 | Tier | Where | Promise |
 | ---- | ----- | ------- |
-| **Stable** | The items listed in [Rust API for modules](#rust-api-for-modules) | Semantic Versioning from `1.x`: breaks only in a major release, `#[deprecated]` for at least one minor release first |
-| **Unstable** | `autoxide_kernel::unstable::<module>`, behind the kernel Cargo feature `unstable` (off by default): every other public item of the kernel and the test kit | May change in any minor release; every change is in the changelog. A module that uses it turns the feature on, so it is plain what it relies on |
-| **Internal** | The `autoxide-host` crate: what only the `autoxide` binary uses (logging setup, the Prometheus exporter and `/metrics`, trace export, and `autoxide_host::{backup, config, module, transfer, migration, tenancy, http}`: backup and restore, the binary's log / trace configuration and generated `.env.example`, choosing the modules of a process, copying data between databases, the migration lock and rollback, managing placements and their migrations and upgrades, serving the HTTP app). The last seven are code the kernel itself also runs, kept in the kernel behind the Cargo feature `host` (`autoxide_kernel::host::…`) that only `autoxide-host` turns on (and the test kit, through the feature `testing`, for its own use) | None: modules may not depend on it or name `autoxide_kernel::host` (`cargo autoxide check`, rule `host-tier`) |
+| **Stable** | The items in [Rust API for modules](#rust-api-for-modules) | Breaks only in a major release, `#[deprecated]` for at least one minor release first |
+| **Unstable** | `autoxide_kernel::unstable::<module>`, behind the kernel Cargo feature `unstable` (off by default): every other public item of the kernel and test kit | May change in any minor release; every change in the changelog. A module using it turns the feature on, so its reliance is visible |
+| **Internal** | `autoxide-host`: what only the binary uses (logging setup, Prometheus exporter and `/metrics`, trace export, and `autoxide_host::{backup, config, module, transfer, migration, tenancy, http}`: backup and restore, the binary's log / trace configuration and generated `.env.example`, choosing a process's modules, copying data between databases, the migration lock and rollback, placements and their migrations and upgrades, serving the HTTP app). The last seven are kernel code behind the Cargo feature `host` (`autoxide_kernel::host::…`), turned on only by `autoxide-host` (and the test kit via `testing`, for its own use) | None: modules may not depend on it or name `autoxide_kernel::host` (`cargo autoxide check`, rule `host-tier`) |
 
-The unstable tier holds the contracts of provider connectors (`sms`, `push`), features whose shape is still
-settling (`sync`, the operations helpers `find`, `work`, `connections`, `approvals`)
-everything of multi-tenancy outside the stable list (`unstable::tenancy`: tenant administration and statuses, `DEFAULT_TENANT`, placements, `DatabaseRegistry`, splitting and merging (`Relocation`), organization-tree settings, `SiteLinks`, sandboxes, moves, domains, sites, link tokens), of the module contract (`unstable::module`: the registry `Modules`, client-configuration sections, `navigation`), of configuration (`unstable::config`: the kernel's own `Config`, `ConfigSource`, the configuration errors and value types such as `IpRange`),
-and `TenantDirectory` (the door to other tenants, see [Tenant isolation](#tenant-isolation-in-the-rust-api)), and the shared services whose shape is not settled: `accounts`, `mail`, `storage`, `provider`,
-`resource`, `entitlement`, `search`, `antispam`, `throttle`, `tokens`, `net`, `ip_hash`, `idempotency`, `upload`,
-`task`, `doctor` and the value helpers `template`, `email`,
-`phone`, `public_url` (each whole path moved, for example `autoxide_kernel::unstable::search`). Of `http`, `access` and `mcp` only the
-parts above are stable: `unstable::http` holds assembling the app (`build`, `Extras`, `AppRouter`, `lint`), cache and
-download headers, uploads, raw bodies and webhooks; `unstable::access` the permission catalog, the
-`Authenticator` a sign-in module publishes, OAuth access, step-up and sharing; `unstable::mcp`
-background tools and tool deprecations. Serving the app (`serve`, the health routes) is internal
-(`autoxide_host::http`). The data paths keep their stable part in
-place and moved the rest: hand-written SQL (`unstable::db::SqlQueries` gives every handle `sql(…)`; `Sql`,
-`FromRow`, `QUERY_TIMEOUT`), running migrations (`unstable::migration::Migrator` and its errors), the event catalog,
-dispatcher and stream hub (`unstable::event`), and the job worker, `JobRecord`, `runs` and `backlog`
-(`unstable::job`); the test-only handles are `autoxide_testkit::{all_tenants, control_plane}`. The
-stable list itself is [`xtask/stable-surface.txt`](../xtask/stable-surface.txt); every other public item outside it
-is moving to the unstable tier too (what is left is in `xtask/stable-surface-baseline.txt`, which only shrinks). Moving an item to
-the stable tier is a recorded decision. In a [`Manifest`](MODULE_GUIDE.md#declaring-a-module)
-the experimental concepts are declared through `Manifest::unstable`.
+The unstable tier holds:
 
-Using the unstable tier: turn the feature on for the kernel (and, for the fakes of experimental contracts such as
-`FakeSmsSender` or `FakeWebPushSender`, for the testkit too), then write the `unstable::` path:
+- provider connector contracts (`sms`, `push`); features still settling (`sync`, operations helpers `find`, `work`,
+  `connections`, `approvals`);
+- `unstable::tenancy`: multi-tenancy outside the stable list (tenant administration and statuses, `DEFAULT_TENANT`,
+  placements, `DatabaseRegistry`, splitting and merging (`Relocation`), organization-tree settings, `SiteLinks`,
+  sandboxes, moves, domains, sites, link tokens) and `TenantDirectory`
+  ([Tenant isolation](#tenant-isolation-in-the-rust-api));
+- `unstable::module` (registry `Modules`, client-configuration sections, `navigation`); `unstable::config` (the
+  kernel's `Config`, `ConfigSource`, configuration errors and value types such as `IpRange`);
+- shared services not yet settled, each whole path moved (e.g. `autoxide_kernel::unstable::search`): `accounts`,
+  `mail`, `storage`, `provider`, `resource`, `entitlement`, `search`, `antispam`, `throttle`, `tokens`, `net`,
+  `ip_hash`, `idempotency`, `upload`, `task`, `doctor`, and value helpers `template`, `email`, `phone`, `public_url`;
+- the non-stable parts of `http`, `access`, `mcp`: `unstable::http` (assembling the app: `build`, `Extras`,
+  `AppRouter`, `lint`; cache and download headers, uploads, raw bodies, webhooks), `unstable::access` (permission
+  catalog, the `Authenticator` a sign-in module publishes, OAuth access, step-up, sharing), `unstable::mcp`
+  (background tools, tool deprecations). Serving the app (`serve`, health routes) is internal (`autoxide_host::http`);
+- the non-stable parts of the data paths: hand-written SQL (`unstable::db::SqlQueries` gives every handle `sql(…)`;
+  `Sql`, `FromRow`, `QUERY_TIMEOUT`), running migrations (`unstable::migration::Migrator` and its errors), event
+  catalog, dispatcher and stream hub (`unstable::event`), job worker, `JobRecord`, `runs`, `backlog` (`unstable::job`).
+  Test-only handles: `autoxide_testkit::{all_tenants, control_plane}`.
+
+Other public items outside [`xtask/stable-surface.txt`](../xtask/stable-surface.txt) are moving to the unstable tier
+(remaining: `xtask/stable-surface-baseline.txt`, only shrinks). Promoting an item to stable is a recorded decision. A
+[`Manifest`](MODULE_GUIDE.md#declaring-a-module) declares experimental concepts through `Manifest::unstable`.
+
+Using it: turn the feature on for the kernel (and for the testkit, for fakes of experimental contracts such as
+`FakeSmsSender`, `FakeWebPushSender`), then write the `unstable::` path:
 
 ```toml
 [dependencies]
@@ -341,207 +297,175 @@ use autoxide_kernel::unstable::sms::SmsSender;
 use autoxide_kernel::unstable::tenancy::TenantDomains;
 ```
 
-Without the feature these paths do not exist, and the stable items that take or return experimental types
-(`Manifest::unstable`, the `StartContext` getters of experimental registries…) are not compiled either. Since
-0.22, `cargo semver-checks` runs with the default features, so the unstable tier is outside its report; `cargo
-xtask stable-signatures` checks that no stable item exposes an experimental type or a type of a library the kernel
-wraps (`crates/cli/wrapped-libraries.txt`) in the listed paths. The helpers of the benchmark data commands moved from
-`autoxide_kernel::bench_seed` to `autoxide_testkit::bench_seed`. The old paths are listed in the changelog under
-**Breaking (Rust)**.
+Without the feature these paths, and stable items that take or return experimental types (`Manifest::unstable`, the
+`StartContext` getters of experimental registries…), are not compiled. `cargo xtask stable-signatures` checks that no
+listed stable item exposes an experimental type or a wrapped-library type (`crates/cli/wrapped-libraries.txt`).
 
-The tier of a **module** (`official` / `experimental`, [`docs/MODULES.md`](MODULES.md)) is separate from the tier of
-the kernel API; the Rust `api` of a module crate is not part of the promise at all.
+A **module's** tier (`official` / `experimental`, [`docs/MODULES.md`](MODULES.md)) is separate from the kernel API
+tiers.
 
-Public enums and structs of the stable tier that are expected to grow are `#[non_exhaustive]` (build structs with
-their constructor, add a `_ =>` arm when matching enums); adding a variant or a field to them is not a break. Today
-this is done for the module contract (`Stability`, `SelectionError`, `InactiveModule`, `DormantModule`; `Manifest`
-has no public fields) and for some operations types; the rest of the stable tier is still to get it, with a check
-in `cargo xtask check`.
+Stable public enums and structs expected to grow are `#[non_exhaustive]` (build structs with their constructor, add a
+`_ =>` arm); adding a variant or field to them is not a break. Done today for the module contract (`Stability`,
+`SelectionError`, `InactiveModule`, `DormantModule`; `Manifest` has no public fields) and some operations types; the
+rest of the stable tier is still to get it, with a check in `cargo xtask check`.
 
 #### Tenant isolation in the Rust API
 
-A module reaches the data of the tenant it is handed through `tenant.db()`, and the control-plane tables it owns
-through `ControlPlane`. Anything wider goes through a door with its own name:
+A module reaches its handed tenant's data through `tenant.db()` and its own control-plane tables through
+`ControlPlane`. Anything wider is a named door:
 
-- sweeping every tenant of the control database: `ControlPlane::sweep_all_tenants`; of the database a job of the
-  whole database runs on: `JobContext::sweep_all_tenants` (refused for a job of one tenant). Both take a `CrossTenant`
-  reason the module declares (see below; for a job, the module of the job kind), each counted in
-  `kernel_all_tenant_queries{module}`;
-- a data upgrade rewrites the rows of every tenant by design, like a migration: `UpgradeContext::sweep_all_tenants`,
-  with a `CrossTenant` reason the upgrade's module declares (a test loads it with `UpgradeContext::declared_by`);
+- sweeping every tenant of the control database: `ControlPlane::sweep_all_tenants`; of the database a whole-database
+  job runs on: `JobContext::sweep_all_tenants` (refused for a one-tenant job). Both take a `CrossTenant` reason the
+  module declares (for a job, the job kind's module), counted in `kernel_all_tenant_queries{module}`;
+- a data upgrade rewrites every tenant's rows by design, like a migration: `UpgradeContext::sweep_all_tenants`, with a
+  `CrossTenant` reason of the upgrade's module (tests load it with `UpgradeContext::declared_by`);
 - opening another tenant, the platform tenant, every tenant, every database or every file store:
   `unstable::tenancy::TenantDirectory` (`open_other_tenant`, `platform_tenant`, `every_tenant`, `every_database`,
   `shared_file_store`, `every_file_store`), from `context.kernel::<TenantDirectory>()` or `DormantContext::tenants()`.
-  Each call takes a `CrossTenant` reason (`autoxide_kernel::tenancy::CrossTenant`, a key `<module>.<reason>` and a
-  sentence) that the module declares in `Manifest::cross_tenant`; a reason the module did not declare is refused when
-  the call runs, and every use is counted in `kernel_cross_tenant_access_total{module, kind}`.
 
-Building or changing a `TenantContext`, building a `JobContext` (`for_tenant`, `for_database`; they accept no
-reason until `declared_by(&manifest)` loads the job's own module manifest), and building a `TenantDirectory` by hand
-(`autoxide_testkit::tenant_directory`, `TestApp::tenant_directory`: it accepts only the reasons of the manifest given) is
-open only to the test kit (feature `testing`). Opening a database (`Database::connect`), its raw
-connections (`read`, `write`, `begin_write`, `begin_snapshot`, `database::statement`) and the database configuration
-(`DatabaseConfig::read`, `DatabaseUrl::expose`, `ConfigSource::load` / `get`, `unstable::config::Config::read`) are open
-only to the binary and the test kit (feature `host`), even when a module turns `unstable` on. A module that declares a
-`Setting` under a kernel name (`DATABASE_URL`) still reads it: that is deliberate, and outside what this promises. `cargo autoxide check` builds
-each module on its own (`cargo check --lib`), so a module that uses such an item fails even when a workspace turns the
-feature on for its tests.
+A `CrossTenant` reason (`autoxide_kernel::tenancy::CrossTenant`: key `<module>.<reason>` and a sentence) must be
+declared in `Manifest::cross_tenant`; an undeclared reason is refused at call time, and every use is counted in
+`kernel_cross_tenant_access_total{module, kind}`.
 
-Still open (the work is under way, and these lines go away when it is done): `unstable::tenancy::DatabaseRegistry`
-and `DormantContext::tenancy()` still hand out the whole tenant registry, `ControlPlane::all_tenants_in` and
-`JobContext::database` still reach a raw database (and `unstable::throttle::Throttle::purge` still accepts one),
-`ControlPlane::all_tenants`, `JobContext::all_tenants` and `UpgradeContext::all_tenants` still take a free-form reason
-rather than a declared `CrossTenant` (the `sweep_all_tenants` of each already do), and
-`unstable::tenancy::resolve_link_token` still takes the whole registry (`TenantDirectory::resolve_link_token` takes a
-declared reason). New code
-uses `TenantDirectory`; the rest is leaving the module-facing API.
+Only the test kit (feature `testing`) may build or change a `TenantContext`, build a `JobContext` (`for_tenant`,
+`for_database`; no reason accepted until `declared_by(&manifest)` loads the job's module manifest), or build a
+`TenantDirectory` by hand (`autoxide_testkit::tenant_directory`, `TestApp::tenant_directory`: only the given
+manifest's reasons). Only the binary and the test kit (feature `host`) may open a database (`Database::connect`), its
+raw connections (`read`, `write`, `begin_write`, `begin_snapshot`, `database::statement`) or the database
+configuration (`DatabaseConfig::read`, `DatabaseUrl::expose`, `ConfigSource::load` / `get`,
+`unstable::config::Config::read`), even with `unstable` on. A module declaring a `Setting` under a kernel name
+(`DATABASE_URL`) still reads it: deliberate, and outside this promise. `cargo autoxide check` builds each module alone
+(`cargo check --lib`), so using such an item fails even if a workspace turns the feature on for tests.
 
-**What this does not promise.** These rules keep a module from reaching another tenant's data by mistake, and make a
-deliberate cross-tenant access visible (a named call, a declared reason, a metric, a list reviewed with every change).
-They are not a sandbox: a module runs inside the server process with the server's permissions, so a module written to
-do harm can get around them (read the process environment, open its own connection). Run only modules you trust.
-Running untrusted code in isolation is not supported.
+**Still open** (removed from this list when done): `unstable::tenancy::DatabaseRegistry` and
+`DormantContext::tenancy()` hand out the whole tenant registry; `ControlPlane::all_tenants_in` and
+`JobContext::database` reach a raw database (`unstable::throttle::Throttle::purge` accepts one);
+`ControlPlane::all_tenants` and `JobContext::all_tenants` take a free-form reason, not a
+declared `CrossTenant` (their `sweep_all_tenants` already do); `unstable::tenancy::resolve_link_token` takes the whole
+registry (`TenantDirectory::resolve_link_token` takes a declared reason). New code uses `TenantDirectory`; the rest is
+leaving the module-facing API.
+
+**Not a sandbox.** These rules stop accidental cross-tenant access and make deliberate access visible (named call,
+declared reason, metric, list reviewed with every change). A module runs in the server process with its permissions,
+so a malicious module can bypass them (read the environment, open its own connection). Run only modules you trust;
+running untrusted code in isolation is not supported.
 
 ### TypeScript and Python SDKs
 
-The SDKs (`sdk/typescript`, `sdk/python`) are generated from `docs/openapi.json` and carry the same
-version. They follow the REST rules: a minor release adds methods and optional fields; a method or type
-disappears only in a major release. Deprecated endpoints stay in the SDKs until their sunset date. In the
-Python SDK, the names of the types made for nested objects (e.g. `ClientConfigResponseAuth`) are not stable: use the
-types named in `docs/openapi.json`, or none.
+`sdk/typescript` and `sdk/python` are generated from `docs/openapi.json`, carry the same version and follow the REST
+rules: minor releases add methods and optional fields; a method or type disappears only in a major release.
+Deprecated endpoints stay until their sunset date. Python names of types generated for nested objects (e.g.
+`ClientConfigResponseAuth`) are not stable: use types named in `docs/openapi.json`, or none.
 
 ## What is not covered
 
-These may change in any release, including patch releases where it fixes a bug:
+May change in any release, including a patch release that fixes a bug:
 
-- **Experimental modules** (tier `experimental` in [`docs/MODULES.md`](MODULES.md), off by default):
-  their endpoints, tools, events, settings and Rust API may change between minor releases, breaking
-  changes included. Every change is in the changelog, and moving their data to a new release is
-  described in the upgrade notes when it needs a manual step.
-- Anything marked **experimental** elsewhere: OpenAPI operations with `"x-stability":
-  "experimental"`, MCP tools with `"stability": "experimental"`, and features whose documentation
-  says "experimental".
-- The unstable and internal tiers of the Rust API (see [Contract tiers of the Rust
-  API](#contract-tiers-of-the-rust-api)).
-- **Advanced settings**: every variable of `.env.example` that is not in the [stable list](#configuration).
-- **GraphQL** (`/api/v1/graphql`): it projects the REST operations, but its field names and limits may
-  change in a minor release. Programs that need the promise use REST.
-- The Rust `api` of every module crate, core and official modules included.
-- Rust items that are not public: `pub(crate)` and private items, `#[doc(hidden)]` items, and
-  everything in a module crate outside `api` and `module(…)`. The sample module `notes` and the
-  `xtask` crate are not part of the contract at all.
-- Log lines: their format, messages and fields. Metric names and labels follow the changelog but
-  are not frozen.
-- Human-readable text: error `message`s, translations, descriptions in OpenAPI and MCP, CLI output
-  without `--json`, the `--help` text.
-- Database tables, columns and indexes (see above), the order of items where the API does not
-  promise one, and performance figures.
+- **Experimental modules** (off by default): endpoints, tools, events, settings and Rust API may break between minor
+  releases; every change in the changelog, manual data steps in the upgrade notes.
+- Anything else marked experimental: operations with `"x-stability": "experimental"`, MCP tools with
+  `"stability": "experimental"`, features documented as experimental.
+- The unstable and internal Rust tiers, and the Rust `api` of every module crate.
+- **Advanced settings** (not in the [stable list](#configuration)).
+- **GraphQL** (`/api/v1/graphql`): projects REST, but field names and limits may change in a minor release; use REST
+  for the promise.
+- Non-public Rust items: `pub(crate)`, private and `#[doc(hidden)]` items, everything in a module crate outside `api`
+  and `module(…)`. The sample module `notes` and the `xtask` crate are not part of the contract at all.
+- Log lines (format, messages, fields). Metric names and labels follow the changelog but are not frozen.
+- Text for people: error `message`s, translations, OpenAPI and MCP descriptions, CLI output without `--json`, `--help`.
+- Database tables, columns and indexes, item order where the API promises none, performance figures.
 
 ## Supported platforms
 
-What the project builds, tests and fixes bugs for. Outside this list Autoxide may work, but the CI does not test it
-and a problem that only shows there may not be fixed. `autoxide doctor` reports the database version it finds
-(check `database_version`) and warns when it is outside the list; the server still starts.
+What the project builds, tests and fixes bugs for. Outside it Autoxide may work but is untested and may not get fixes.
+`autoxide doctor` reports the database version (`database_version`) and warns outside the list; the server still
+starts.
 
 ### Databases
 
 | Database   | Supported                                            | Tested by the CI                                   |
 | ---------- | ---------------------------------------------------- | -------------------------------------------------- |
-| PostgreSQL | 16, 17, 18, 19 — the majors the PostgreSQL project still maintains, from 16 up; **19 recommended** | 16 on every pull request; 16, 18 and 19 on every push to `main` (so before every release) and every night |
+| PostgreSQL | 16, 17, 18, 19 — maintained upstream majors from 16; **19 recommended** | 16 on every pull request; 16, 18 and 19 on every push to `main` (so before every release) and nightly |
 | SQLite     | 3.45 or newer                                        | the SQLite bundled in the binary (3.54)           |
 
-- **PostgreSQL policy.** A new PostgreSQL major is added in a minor release once the full gate passes on it, and the
-  CI tests every supported major (today 16, 18 and 19; 19 is the recommended one for new installations). A major is dropped only after the
-  [PostgreSQL project](https://www.postgresql.org/support/versioning/) stops maintaining it (PostgreSQL 16: November
-  2028), announced in the changelog one minor release ahead; `doctor` warns from that date. Upgrading PostgreSQL itself
+- **PostgreSQL.** A new major is added in a minor release once the full gate passes on it. A major is dropped only after
+  the [PostgreSQL project](https://www.postgresql.org/support/versioning/) stops maintaining it (16: November 2028),
+  announced in the changelog one minor release ahead; `doctor` warns from that date. Upgrading PostgreSQL itself
   (`pg_upgrade`, dump and restore) needs nothing from Autoxide.
-- **SQLite.** The official binaries and the image bundle SQLite, so the version does not depend on the operating
-  system. Only a build that you link to the system SQLite can be older; such a build is not tested.
-- Managed PostgreSQL services (and PostgreSQL-compatible proxies such as PgBouncer in session mode) work when they speak
-  the PostgreSQL protocol of a supported major; products that only resemble PostgreSQL are not supported.
+- **SQLite.** Official binaries and the image bundle it; only a build linked to the system SQLite can be older, and
+  such a build is not tested.
+- Managed PostgreSQL and compatible proxies (e.g. PgBouncer in session mode) work when they speak the protocol of a
+  supported major; products that only resemble PostgreSQL are not supported.
 
 ### Operating systems and CPU architectures
 
-| Artifact                        | Platforms                                                                    |
-| ------------------------------- | ---------------------------------------------------------------------------- |
-| Docker image                    | `linux/amd64`, `linux/arm64` (Debian 13 base, distroless)                    |
-| Linux binary                    | `x86_64` and `aarch64` (`*-unknown-linux-gnu`), glibc 2.41 or newer (Debian 13, Ubuntu 25.04 and later) |
-| macOS binary                    | Apple silicon (`aarch64-apple-darwin`) and Intel (`x86_64-apple-darwin`), macOS 11 or newer |
-| Windows binary                  | `x86_64-pc-windows-msvc`, Windows 10 / Server 2016 or newer; not signed       |
-| Build from source               | any target that the [MSRV](#minimum-supported-rust-version-msrv) supports at Rust tier 1 or 2 with `std` |
+| Artifact          | Platforms                                                                    |
+| ----------------- | ---------------------------------------------------------------------------- |
+| Docker image      | `linux/amd64`, `linux/arm64` (Debian 13 base, distroless)                    |
+| Linux binary      | `x86_64` and `aarch64` (`*-unknown-linux-gnu`), glibc 2.41 or newer (Debian 13, Ubuntu 25.04 and later) |
+| macOS binary      | Apple silicon (`aarch64-apple-darwin`) and Intel (`x86_64-apple-darwin`), macOS 11 or newer |
+| Windows binary    | `x86_64-pc-windows-msvc`, Windows 10 / Server 2016 or newer; not signed       |
+| Build from source | any target the [MSRV](#minimum-supported-rust-version-msrv) supports at Rust tier 1 or 2 with `std` |
 
-- Production servers: the image, or the Linux binary. The macOS and Windows binaries are for development and trying
-  Autoxide; the release CI builds them, but the test suite runs on Linux.
-- On an older Linux (glibc below 2.41) use the image, or build from source on that system.
-- A platform is removed only in a minor release announced in the changelog one minor release ahead.
+- Production: the image or the Linux binary. macOS and Windows binaries are for development and trying it out; release
+  CI builds them, tests run on Linux only.
+- Older Linux (glibc below 2.41): use the image, or build from source there.
+- A platform is removed only in a minor release, announced in the changelog one minor release ahead.
 
 ## Building from source
 
 ### Minimum supported Rust version (MSRV)
 
-The MSRV is the `rust-version` of the workspace `Cargo.toml` (today the release before the pinned toolchain in
-`rust-toolchain.toml`). Policy:
+The `rust-version` of the workspace `Cargo.toml` (today the release before the toolchain pinned in
+`rust-toolchain.toml`).
 
-- The repository builds and its library crates compile with the MSRV; CI has a job that builds the workspace with
-  exactly that version, so a newer language feature cannot slip in unnoticed.
-- The pinned toolchain (`rust-toolchain.toml`, used by developers, CI and the Docker image) is newer than the MSRV and
-  moves forward with stable Rust; the MSRV is raised only when a dependency or a feature needs it, never in a patch
-  release, and the raise is listed in the changelog.
-- Modules in other repositories need at least the MSRV. The external-module example uses the same `rust-version`
-  (checked by `cargo xtask check`).
+- The repository builds and its library crates compile with the MSRV; a CI job builds the workspace with exactly that
+  version.
+- The pinned toolchain (developers, CI, Docker image) is newer and follows stable Rust. The MSRV is raised only when a
+  dependency or feature needs it, only in a minor release (never a patch), and listed in the changelog.
+- External modules need at least the MSRV; `examples/external-module` uses the same `rust-version` (checked by
+  `cargo xtask check`).
 
 ### Cargo features
 
-The default build has every feature a production server needs. These optional features exist:
+The default build has everything a production server needs. Optional features, none in releases and none part of the
+promise (never enable them in an application):
 
-| Crate                | Feature            | What it does                                                        | In releases | Contract |
-| -------------------- | ------------------ | ------------------------------------------------------------------- | ----------- | -------- |
-| `autoxide`           | `bench-seed`       | `task <module>.bench_seed` generates sample data for measurements    | Off         | None     |
-| `autoxide-kernel`    | `permission-audit` | Test-only: builds routes without the permission layer for audits     | Off         | None     |
-| module crates        | `testing`          | Test helpers a module shares with `autoxide-testkit`                 | Off         | None     |
-| module crates        | `bench-seed`       | Forwarded from the `autoxide` feature above                         | Off         | As above |
+| Crate             | Feature            | What it does                                                     |
+| ----------------- | ------------------ | ---------------------------------------------------------------- |
+| `autoxide`        | `bench-seed`       | `task <module>.bench_seed` generates sample data for measurements |
+| `autoxide-kernel` | `permission-audit` | Test-only: builds routes without the permission layer for audits  |
+| module crates     | `testing`          | Test helpers a module shares with `autoxide-testkit`              |
+| module crates     | `bench-seed`       | Forwarded from the `autoxide` feature above                      |
 
-"None" means not part of the compatibility promise: never enable these in an application. Features are additive; a
-new feature never changes the default build.
+Features are additive; a new feature never changes the default build.
 
 ### Reproducible builds
 
-The release image is built with the aim that the same source gives the same binary. This is a goal: no automated test builds
-twice and compares yet, so do not rely on byte-for-byte identity. What is in place:
+A goal, not yet tested (nothing builds twice and compares), so do not rely on byte-for-byte identity. In place:
 
-- `Cargo.lock` is committed and every release build uses `--locked`; the toolchain is pinned (`rust-toolchain.toml`, the
-  Docker `RUST_VERSION`), and the base images are pinned by digest.
-- The Dockerfile builds in a fixed directory and passes `--remap-path-prefix` so no build path ends up in the binary,
-  and `SOURCE_DATE_EPOCH` (the commit time of the release) is used for every timestamp, including the release archives
-  (sorted, with fixed owner and modification time).
-- To compare a release with your own build: rebuild from the tag with the same Dockerfile, copy
-  `/usr/local/bin/autoxide` out of your image, unpack the release archive (`tar -xzf autoxide-X.Y.Z-<target>.tar.gz`) and
-  compare `sha256sum` of the two `autoxide` files. (`SHA256SUMS` lists the archives, not the binary inside.) A difference
-  is not proof of tampering: a different base image digest or target architecture also changes the binary.
-  [`docs/VERIFYING.md`](VERIFYING.md) shows how to verify signatures and attestations, which is the supported check.
+- `Cargo.lock` committed, release builds `--locked`; toolchain pinned (`rust-toolchain.toml`, Docker `RUST_VERSION`);
+  base images pinned by digest.
+- Fixed build directory, `--remap-path-prefix` (no build path in the binary), `SOURCE_DATE_EPOCH` (release commit time)
+  for every timestamp, including release archives (sorted, fixed owner and mtime).
+- To compare: rebuild from the tag with the same Dockerfile, copy `/usr/local/bin/autoxide` out of your image, unpack
+  `autoxide-X.Y.Z-<target>.tar.gz`, compare `sha256sum` of both binaries (`SHA256SUMS` lists archives, not the binary).
+  A difference is not proof of tampering (base image digest or architecture also change it); the supported check is
+  [`docs/VERIFYING.md`](VERIFYING.md).
 
 ### Software bill of materials (SBOM)
 
-Every release carries two lists of what is inside:
-
-- **Rust crates in the binary.** The binary is built with `cargo auditable`, which embeds the exact dependency list
-  in the executable. Tools such as `cargo audit bin autoxide`, Syft, Trivy or Grype read it, so a vulnerability scanner
-  sees the Rust crates even in a stripped binary.
-- **CycloneDX file.** `autoxide.cdx.json` (CycloneDX 1.5, generated from `Cargo.lock` by `cargo cyclonedx`) is attached to the
-  GitHub Release and attested; the image also carries an SPDX SBOM (`sbom.spdx.json`).
+- **Embedded:** built with `cargo auditable`, so `cargo audit bin autoxide`, Syft, Trivy or Grype see the exact Rust
+  crates even in a stripped binary.
+- **Files:** `autoxide.cdx.json` (CycloneDX 1.5 from `Cargo.lock` via `cargo cyclonedx`), attached to the GitHub
+  Release and attested; the image carries an SPDX SBOM (`sbom.spdx.json`).
 
 ## Support
 
-From the first stable major version (`1.x`) on, each major version has long-term support:
-
-- The latest minor release gets every fix; the previous minor release gets security fixes for **3 months** after the next
-  minor release; when a new major version comes out, the last minor release of the previous major version gets
-  security fixes for **6 months**. Older releases are not patched. The table is in
-  [`SECURITY.md`](../.github/SECURITY.md#supported-versions).
-- **Backporting.** A fix is made on `main` first. For a supported older line, a maintainer cherry-picks it onto a
-  `release/X.Y` branch cut from the latest `vX.Y.Z` tag, ships it as the next patch release (`X.Y.Z+1`) with only that
-  fix, and runs the full gate on both databases first. A patch release never contains new features, new required
-  settings or contract changes, so it is safe to install on its own.
-- Compatibility between versions of the **database** (which version you can upgrade from, manual steps) is stated in
-  the changelog of each release.
-How releases are made is in [`docs/RELEASING.md`](RELEASING.md) (in Vietnamese).
+- Supported lines and fix periods (from `1.x`: latest minor every fix; previous minor security fixes for 3 months; last
+  minor of the previous major for 6 months): [`SECURITY.md`](../.github/SECURITY.md#supported-versions).
+- **Backporting.** Fixed on `main` first. For a supported older line, a maintainer cherry-picks onto `release/X.Y` cut
+  from the latest `vX.Y.Z` tag, runs the full gate on both databases, and ships `X.Y.Z+1` with only that fix. A patch
+  release never has new features, new required settings or contract changes, so it is safe on its own.
+- Database compatibility between versions (upgrade-from version, manual steps) is in each release's changelog.
+- Release process: [`docs/RELEASING.md`](RELEASING.md) (Vietnamese).

@@ -12,7 +12,15 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
 - Công tắc `GATE_LOCAL` = `on` (mặc định) | `off`, chủ dự án chọn (cấu hình môi trường cloud, hay nói "tắt gate" / "bật
   gate" trong phiên — phiên điều phối chuyển lời cho phiên con). Agent không tự tắt.
   - `on`: gate nhanh chạy cả test của crate bị sửa và crate phụ thuộc, trên SQLite.
-  - `off`: gate chạy fmt, `xtask check`, SDK, clippy, api-diff, deny, gitleaks, không test. Agent chạy thêm
+  - `off`: gate chạy fmt, `xtask check`, SDK, clippy, api-diff, deny, gitleaks, không test.
+  - Cả hai: mọi file đổi so với `origin/develop` (hay `GATE_BASE`) nằm trong `scripts/rust-free-paths.txt` (tài liệu,
+    changelog, quyết định, skill, SDK…) thì gate bỏ fmt, clippy, api-diff, deny (và file sinh, chữ ký ổn định), chỉ
+    chạy `xtask check`, SDK, gitleaks (`on`: thêm test-affected, không crate đổi thì không build) và in bước đã bỏ.
+    Commit chỉ sửa tài liệu vì thế mất vài phút. File Rust đọc lúc chạy thì khai ở `xtask/src/affected/readers.rs`
+    (`xtask check` đỏ nếu thiếu), và không bao giờ được vào danh sách.
+  - Chỉ sửa module (`modules/…`) hay crate ngoài cây phụ thuộc của kernel / testkit / `autoxide` / xtask: gate nhanh
+    bỏ `stable-signatures` (in lý do). Clippy, clippy `-p autoxide`, `regen --check` (khi `on`), SDK, api-diff vẫn chạy
+    đủ trên cả workspace: module đổi được OpenAPI / MCP, và clippy thu hẹp theo crate dựng bộ feature khác. Agent chạy thêm
     `cargo xtask regen --check` khi đổi API hay cấu hình, và chỉ các bài test vừa viết hay sửa (SQLite). Không chạy bộ
     test tổng (`cargo test -p autoxide`, toàn workspace) trên máy — CI chạy. **CI xanh thay "gate nhanh xanh"**.
 - Trên máy chỉ test crate đang sửa, trên SQLite; Postgres do CI kiểm. Muốn tự kiểm một bài trên Postgres:
@@ -63,7 +71,7 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
      thì gộp được. Không còn nhãn `full-ci`.
   3. Push `main`, mỗi đêm và phát hành: đầy đủ (PostgreSQL 16, 18, 19, image, ví dụ module ngoài, test nâng cấp…).
      Đêm đỏ thì tự mở issue; lỗi ở mức này sửa trên `develop` như thường.
-  Muốn kiểm đủ trên một nhánh ngay: `gh api -X POST repos/<owner>/<repo>/actions/workflows/ci.yml/dispatches -f ref=<nhánh>
+  Chi tiết bước bỏ ở từng mức và lý do: `docs/DECISIONS.md`, mục "CI (GitHub Actions)". Muốn kiểm đủ trên một nhánh ngay: `gh api -X POST repos/<owner>/<repo>/actions/workflows/ci.yml/dispatches -f ref=<nhánh>
   -f 'inputs[databases]=all'`. Xanh ở mức 1 KHÔNG có nghĩa là đã kiểm Postgres; luật "chạy được trên cả hai database"
   vẫn nguyên, chỉ dời lúc kiểm.
 - Lỗi CI: tìm nguyên nhân gốc và sửa; một job được chạy lại tối đa một lần; không bỏ qua test, không nới gate.

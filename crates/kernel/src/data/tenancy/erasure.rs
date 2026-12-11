@@ -210,21 +210,16 @@ impl TenantAdmin {
         if let Some(run) = unfinished_run(self.registry().control().write(), row.id).await? {
             return Err(copies::tenant_erase_moving(run.id()));
         }
-        // Khách chưa dựng xong: lượt dựng có thể đang gieo dữ liệu. Sandbox: job sao của nó còn dở thì chờ (job thấy
-        // sandbox bị bỏ dở thì dừng). Khách khác: lượt dựng đóng dấu `updated_at` lúc bắt đầu, định kỳ trong lúc gieo và
-        // trước khi tạo khoá — dấu còn mới (`PROVISION_LEASE`) thì chờ. Rồi đổi sang `abandoned` bằng so-và-đổi trên
-        // ĐÚNG dấu đã xem: lượt dựng chen vào giữa làm lần đổi hỏng; lượt dựng sau đó không đóng dấu, không kích hoạt
-        // được khách nữa. `abandoned` (khác `suspended`) không mở lại bằng `PATCH` được: lần xoá dừng giữa chừng thì
-        // khách chỉ còn đường xoá tiếp.
+        // Lượt dựng / gieo lại giữ lease của khách (`tenancy::lease`, hạn tính bằng đồng hồ database điều khiển): xoá
+        // hẳn chờ tới khi không ai giữ — kể cả khách `suspended` (bị tạm khoá giữa lúc gieo lại: lượt đó dừng ở lần làm
+        // mới kế tiếp rồi trả lease). Khách chưa dựng xong thì trước hết đổi sang `abandoned`: khách thường chỉ khi
+        // không ai giữ lease, trong cùng câu lệnh; sandbox thì ngay (job sao của nó thấy và dừng), rồi chờ job.
+        // `abandoned` (khác `suspended`) không mở lại bằng `PATCH` được: lần xoá dừng giữa chừng thì khách chỉ còn đường
+        // xoá tiếp. Chỉ khách `provisioning` / `active` nhận được lease: từ đây không lượt dựng nào nhận được nữa, trừ
+        // khi khách bị mở lại giữa lúc xoá — lần ghi bia mộ kiểm lại.
         let sandbox = self.sandbox_source(row.id).await?;
-        if row.status == TenantStatus::Provisioning.as_str() && sandbox.is_none() {
-            let since = std::time::Duration::try_from(now() - row.updated_at).unwrap_or_default();
-            if since < super::admin::PROVISION_LEASE {
-                return Err(copies::tenant_erase_provisioning("provisioning"));
-            }
-        }
         let row = if row.status == TenantStatus::Provisioning.as_str() {
-            self.set_aside(&row).await?
+            self.set_aside(&row, sandbox.is_none()).await?
         } else {
             row
         };
@@ -232,6 +227,9 @@ impl TenantAdmin {
             && let Some(job) = self.sandbox_copy_unfinished(row.id, source).await?
         {
             return Err(copies::tenant_erase_provisioning(&format!("job {job}")));
+        }
+        if super::lease::is_held(self.registry().control().write(), row.id).await? {
+            return Err(copies::tenant_erase_provisioning("provisioning"));
         }
         let setup = self.setup()?;
         let (modules, control_plane) = setup.tenant_tables()?;
@@ -339,9 +337,21 @@ impl TenantAdmin {
             .filter(TenantRow::ID.eq(row.id))
             .filter(TenantRow::STATUS.eq(row.status.clone()))
             .filter(TenantRow::PLACEMENT_ID.eq(row.placement_id))
+            // Khách bị mở lại rồi tạm khoá lại giữa lúc xoá, và một lượt gieo lại nhận lease trong lúc đó: chưa ghi bia
+            // mộ khi lượt đó còn giữ.
+            .filter(crate::db::Cond::wrap(super::lease::free(transaction.get_database_backend())?))
             .exec()
             .await?;
         if tombstoned == 0 {
+            drop(tx);
+            if super::lease::is_held(self.registry().control().write(), row.id).await? {
+                tracing::warn!(
+                    tenant_id = %tenant_id,
+                    "a provisioning took the tenant while it was being erased; its data is deleted: erase it again \
+                     once the provisioning is over"
+                );
+                return Err(copies::tenant_erase_provisioning("provisioning"));
+            }
             tracing::warn!(
                 tenant_id = %tenant_id,
                 "tenant left `suspended` while it was being erased; its data is deleted: suspend it and erase it \
@@ -455,7 +465,7 @@ pub(super) fn routes() -> utoipa_axum::router::OpenApiRouter<Arc<TenantAdmin>> {
         (status = 401, description = "Not signed in; code `unauthorized` or the code of the authentication module.", body = Problem),
         (status = 403, description = "Missing permission `kernel.tenants.delete` (`permission_denied`), or not an account of the platform tenant (`tenant_platform_only`).", body = Problem),
         (status = 404, description = "No such tenant, or already deleted; code `tenant_not_found`.", body = Problem),
-        (status = 409, description = "The tenant is not suspended (`tenant_not_suspended`), a move or split / merge of it is unfinished (`tenant_erase_moving`: finish or abort it first), or the tenant is still being set up (`tenant_erase_provisioning`: a sandbox's setup job is running, or a provisioning stamped the tenant less than 10 minutes ago; delete again later), or it was just moved (`tenant_moving`).", body = Problem),
+        (status = 409, description = "The tenant is not suspended (`tenant_not_suspended`), a move or split / merge of it is unfinished (`tenant_erase_moving`: finish or abort it first), or the tenant is still being set up (`tenant_erase_provisioning`: a sandbox's setup job is running, or a provisioning or reseeding still holds the tenant — one that stopped gives it up 10 minutes after it last made progress; delete again later), or it was just moved (`tenant_moving`).", body = Problem),
         (status = 422, description = "`confirm` is not the tenant's slug, `reason` is missing or too long, or the tenant is the platform; every problem in `errors`.", body = Problem),
         (status = 503, description = "A placement that keeps a copy of the tenant's data (left by a move) cannot be reached (`tenant_erase_copy_unreachable`), or a module could not delete what it keeps outside the tenant's database first (e.g. `conversations.voice_provider_unavailable`: call recordings still held by a voice provider whose connector is off); nothing was deleted, the tenant stays suspended: fix the cause and call again.", body = Problem),
     )

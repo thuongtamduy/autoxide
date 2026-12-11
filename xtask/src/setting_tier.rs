@@ -1,7 +1,7 @@
 //! Luật `setting-tier`, chạy trong `cargo xtask check` (chỉ đọc file): một nguồn sự thật cho biến cấu hình ổn định.
 //!
 //! - Biến đánh dấu `Setting::stable()` (hiện ở `docs/config.json`, sinh từ code) và bảng "Stable settings" của
-//!   `docs/COMPATIBILITY.md` (cả bản `.vi.md`) phải là **cùng một tập**.
+//!   `docs/COMPATIBILITY.md` phải là **cùng một tập**.
 //! - Không quá [`MAX_STABLE`] biến ổn định (cam kết ổn định hẹp, chủ dự án 05/12/2026).
 //! - Mỗi biến ổn định có mô tả đủ để người cài hiểu (một câu đầy đủ, kết thúc bằng dấu chấm).
 
@@ -25,12 +25,10 @@ pub fn check(root: &Path) -> Result<Vec<Violation>, String> {
         .map_err(|error| format!("cannot read docs/config.json: {error}"))?;
     let mut violations = check_manifest(&manifest)?;
     let stable = stable_names(&manifest)?;
-    for file in ["docs/COMPATIBILITY.md", "docs/COMPATIBILITY.vi.md"] {
-        let page = fs::read_to_string(root.join(file))
-            .map_err(|error| format!("cannot read {file}: {error}"))?;
-        let listed = listed_names(&page);
-        violations.extend(compare(file, &stable, &listed));
-    }
+    let file = "docs/COMPATIBILITY.md";
+    let page = fs::read_to_string(root.join(file))
+        .map_err(|error| format!("cannot read {file}: {error}"))?;
+    violations.extend(compare(file, &stable, &listed_names(&page)));
     Ok(violations)
 }
 

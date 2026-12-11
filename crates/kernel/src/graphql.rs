@@ -9,7 +9,7 @@
 //!
 //! A list (`Page<T>`) becomes a Relay connection that only pages forward (`first` / `after`). An error carries the
 //! REST `code` in `extensions.code`. Limits (`AUTOXIDE_GRAPHQL_*`): depth 10, complexity 1000, 20 root fields, a
-//! 64 KiB body, no batching, no subscriptions. Guide: `docs/guides/graphql.md`.
+//! 64 KiB body, no batching, no subscriptions. Client contract: the description of `POST /api/v1/graphql` in OpenAPI.
 
 mod execute;
 mod introspection;

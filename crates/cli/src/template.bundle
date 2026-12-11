@@ -28,21 +28,6 @@ The ones that decide most reviews:
 - Do not guess library APIs: the Autoxide libraries are newer than your training data; read their docs.
 - A red check is fixed in the code, never by loosening a lint or skipping a test.
 
-file: .github/copilot-instructions.md 937
-# Instructions for Copilot
-
-This repository holds an Autoxide module (`bookmarks/`) and a server that runs it. Read `AGENTS.md` at the
-repository root for the rules and the commands (`./check.sh`). The ones that decide most reviews:
-
-- Everything that touches the database works on SQLite and PostgreSQL, with tests on both.
-- Handlers and MCP tools read the input, call the service, return the envelope; logic lives in the service.
-- Tables are named `bookmarks_…`; no other module's tables, no foreign key to a table you do not own.
-- A released migration is never edited: add a new one.
-- Every handler and tool requires a permission named `bookmarks.<action>`.
-- Error codes are `bookmarks.<snake_case>` with a Vietnamese translation in `bookmarks/locales/vi.json`.
-- No `unwrap`, `expect`, `panic!` or `unsafe` outside tests.
-- Do not guess library APIs: the Autoxide libraries are newer than your training data; read their docs.
-
 file: .github/workflows/ci.yml 1252
 # CI of a module repository: format, lints and every test on SQLite and PostgreSQL (`check.sh`).
 # Inside the Autoxide repository this file is only a template: GitHub runs workflows from the root
@@ -92,20 +77,21 @@ data/
 *.sqlite-wal
 .env
 
-file: AGENTS.md 2756
+file: AGENTS.md 2797
 # AGENTS.md
 
 Rules for AI agents (and people) working in this repository. `CLAUDE.md` links to this file.
 
 This repository holds an [Autoxide](https://github.com/thuongtamduy/autoxide) module (`bookmarks/`) and a
 server that runs it next to the official modules (`server/`). The guide that explains every part:
-[Writing a module in your own repository](https://github.com/thuongtamduy/autoxide/blob/main/docs/guides/writing-a-module.md).
+[Writing a module](https://github.com/thuongtamduy/autoxide/blob/main/docs/MODULE_GUIDE.md).
 
 ## Rules
 
 1. **Both databases.** Everything that touches the database — migrations, entities, queries, tests —
-   runs on SQLite and PostgreSQL. Use the SeaORM schema builder, never SQL that only one of them
-   understands. A feature that works on one database only is not done.
+   runs on SQLite and PostgreSQL. Migrations use the `Plan` of `autoxide_kernel::migration` and queries the
+   `autoxide_kernel::db` layer, never SQL that only one of them understands. A feature that works on one database
+   only is not done.
 2. **Only public contracts.** Use `autoxide_kernel` and the `api` module of other modules
    (`autoxide_<name>::api::…`); never their internals. Talk to another module through the trait it
    provides (`context.require::<dyn Trait>()`), never through its tables. No foreign key to a table you
@@ -138,10 +124,10 @@ change is done when `./check.sh` is green on both databases and `cargo autoxide 
 violations.
 
 link: CLAUDE.md AGENTS.md
-file: Cargo.toml 2605
+file: Cargo.toml 3054
 # A module that lives OUTSIDE the Autoxide repository, and a server that runs it next to the
 # official modules. This folder is its own Cargo workspace: nothing here is part of the workspace
-# at the root of the repository. The guide that walks through it: docs/guides/writing-a-module.md.
+# at the root of the repository. The guide that walks through it: docs/MODULE_GUIDE.md.
 [workspace]
 resolver = "3"
 members = ["bookmarks", "hello", "server"]
@@ -155,12 +141,14 @@ license = "MIT OR Apache-2.0"
 publish = false
 
 [workspace.dependencies]
-# Here the core is a path inside the repository, so that CI tests this example against the
-# current code. In a repository of your own, depend on a release tag instead:
+# The Autoxide core: three crates, always from the same release. A repository of your own pins a
+# release tag on all three lines and changes them together to upgrade:
 #
 #   autoxide = { git = "https://github.com/thuongtamduy/autoxide", tag = "vX.Y.Z" }
-#   autoxide-kernel = { git = "https://github.com/thuongtamduy/autoxide", tag = "vX.Y.Z" }
-#   autoxide-testkit = { git = "https://github.com/thuongtamduy/autoxide", tag = "vX.Y.Z" }
+#
+# `cargo autoxide new` writes the tag of its own version (`--core-path <dir>`: a local checkout of
+# the core instead). The copy of this file inside the Autoxide repository uses paths, so that the
+# CI of the core tests this example against the current code.
 autoxide = { path = "../../crates/app" }
 autoxide-kernel = { path = "../../crates/kernel" }
 autoxide-testkit = { path = "../../crates/testkit" }
@@ -194,8 +182,12 @@ dbg_macro = "deny"
 [profile.dev]
 debug = "line-tables-only"
 
+# Every library, the Autoxide core included, is built unoptimized and without debug information. The
+# first build of a workspace compiles the whole core; optimizing it (`opt-level = 1`) made that build
+# almost twice as long (measured: 419 s against 222 s on 4 cores), while the tests of a module only
+# ran about one second faster. Your own crates rebuild just as fast either way.
 [profile.dev.package."*"]
-opt-level = 1
+opt-level = 0
 debug = false
 
 # Password hashing is slow on purpose; unoptimized it makes every sign-in in a test take seconds.
@@ -205,45 +197,32 @@ opt-level = 3
 [profile.dev.package.blake2]
 opt-level = 3
 
-file: README.md 2565
+file: README.md 2088
 # acme-bookmarks
 
 An [Autoxide](https://github.com/thuongtamduy/autoxide) module in a repository of its own, and the
-server `acme` that runs it next to the official modules. [Tiếng Việt](README.vi.md)
+server `acme` that runs it next to the official modules.
 
 | Path | What it is |
 | --- | --- |
 | `bookmarks/` | the module: tables, service, REST routes with OpenAPI, MCP tools, jobs, settings, tests |
 | `server/` | the binary: the official modules plus this one |
-| `check.sh` | format, lints, and every test on SQLite and PostgreSQL |
+| `check.sh` | format, lints, a build of the server, and every test on SQLite and PostgreSQL |
 | `.github/workflows/ci.yml` | CI that runs `check.sh` on both databases |
-| `AGENTS.md` | rules for AI agents working here (`CLAUDE.md` links to it); short versions for Cursor (`.cursor/rules/`) and Copilot (`.github/copilot-instructions.md`) |
+| `AGENTS.md` | rules for AI agents working here (`CLAUDE.md` links to it; a short version for Cursor in `.cursor/rules/`) |
 
 ## Run it
 
-```bash
-./check.sh                                  # SQLite only
-POSTGRES_URL=postgres://postgres:postgres@127.0.0.1:5432/postgres ./check.sh
-cargo run -p acme-server -- migrate up
-cargo run -p acme-server -- serve
-```
-
-The API document is at `/api/v1/openapi.json` and the MCP endpoint at `/mcp`.
-
-## Try it
-
-Three steps, with the server from the previous block (`curl` 7.82 or newer for `--json`; `jq` only picks the token out):
+`curl` 7.82+ for `--json`; `jq` only picks the token out.
 
 ```bash
-# 1. Create the tables, then an administrator (the password is printed once).
+./check.sh                                  # SQLite; add POSTGRES_URL=postgres://… for PostgreSQL too
 cargo run -p acme-server -- migrate up
-cargo run -p acme-server -- user create --email you@example.com --name "You" --admin
+cargo run -p acme-server -- user create --email you@example.com --name "You" --admin   # prints the password once
+cargo run -p acme-server -- serve           # in another terminal; API document at /api/v1/openapi.json, MCP at /mcp
 
-# 2. Start the server in another terminal: cargo run -p acme-server -- serve
 API=http://127.0.0.1:8080
 TOKEN=$(curl -sS $API/api/v1/auth/login --json '{"email":"you@example.com","password":"<printed password>"}' | jq -r .data.access_token)
-
-# 3. Save a bookmark, then list your bookmarks.
 curl -sS $API/api/v1/bookmarks -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
   --json '{"url":"https://www.rust-lang.org/","title":"Rust"}'
 curl -sS $API/api/v1/bookmarks -H "Authorization: Bearer $TOKEN"
@@ -251,71 +230,12 @@ curl -sS $API/api/v1/bookmarks -H "Authorization: Bearer $TOKEN"
 
 ## Next
 
-1. Rewrite the table, the service, the descriptions and `bookmarks/locales/vi.json` for your feature,
-   and rename `acme` to a name of your own.
-2. Check the architecture rules: `cargo autoxide check` (install once with
-   `cargo install --git https://github.com/thuongtamduy/autoxide --tag vX.Y.Z autoxide-cli`, the same tag
-   as in `Cargo.toml`; `./check.sh` runs it when it is installed).
+1. Rewrite the table, the service, the descriptions and `bookmarks/locales/vi.json` for your feature; rename `acme`.
+2. `cargo autoxide check` checks the rules of the core (`./check.sh` runs it when installed; install with
+   `cargo install --git https://github.com/thuongtamduy/autoxide --tag vX.Y.Z autoxide-cli`, the tag of `Cargo.toml`).
 3. To upgrade Autoxide, change the `tag` of the three `autoxide*` lines in `Cargo.toml`.
 
-Every part is explained in the guide
-[Writing a module in your own repository](https://github.com/thuongtamduy/autoxide/blob/main/docs/guides/writing-a-module.md).
-
-file: README.vi.md 2597
-# acme-bookmarks
-
-Một module [Autoxide](https://github.com/thuongtamduy/autoxide) ở repo riêng, và máy chủ `acme` chạy nó cùng
-các module chính thức. [English](README.md)
-
-| Đường dẫn | Là gì |
-| --- | --- |
-| `bookmarks/` | module: bảng, service, route REST có OpenAPI, tool MCP, job, cấu hình, test |
-| `server/` | binary: các module chính thức cộng module này |
-| `check.sh` | định dạng, lint, và mọi test trên SQLite và PostgreSQL |
-| `.github/workflows/ci.yml` | CI chạy `check.sh` trên cả hai database |
-| `AGENTS.md` | luật cho AI agent làm việc ở đây (`CLAUDE.md` liên kết tới nó); bản ngắn cho Cursor (`.cursor/rules/`) và Copilot (`.github/copilot-instructions.md`) |
-
-## Chạy
-
-```bash
-./check.sh                                  # chỉ SQLite
-POSTGRES_URL=postgres://postgres:postgres@127.0.0.1:5432/postgres ./check.sh
-cargo run -p acme-server -- migrate up
-cargo run -p acme-server -- serve
-```
-
-Tài liệu API ở `/api/v1/openapi.json`, MCP endpoint ở `/mcp`.
-
-## Chạy thử
-
-Ba bước, với server ở khối trên (`curl` 7.82 trở lên để dùng `--json`; `jq` chỉ để lấy token):
-
-```bash
-# 1. Tạo bảng, rồi tạo quản trị viên (mật khẩu in ra một lần).
-cargo run -p acme-server -- migrate up
-cargo run -p acme-server -- user create --email you@example.com --name "You" --admin
-
-# 2. Chạy server ở terminal khác: cargo run -p acme-server -- serve
-API=http://127.0.0.1:8080
-TOKEN=$(curl -sS $API/api/v1/auth/login --json '{"email":"you@example.com","password":"<mật khẩu đã in>"}' | jq -r .data.access_token)
-
-# 3. Lưu một bookmark, rồi liệt kê.
-curl -sS $API/api/v1/bookmarks -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
-  --json '{"url":"https://www.rust-lang.org/","title":"Rust"}'
-curl -sS $API/api/v1/bookmarks -H "Authorization: Bearer $TOKEN"
-```
-
-## Tiếp theo
-
-1. Viết lại bảng, service, mô tả và `bookmarks/locales/vi.json` cho tính năng của bạn, và đổi `acme` thành
-   tên của bạn.
-2. Kiểm luật kiến trúc: `cargo autoxide check` (cài một lần bằng
-   `cargo install --git https://github.com/thuongtamduy/autoxide --tag vX.Y.Z autoxide-cli`, cùng tag với
-   `Cargo.toml`; `./check.sh` tự chạy nó khi đã cài).
-3. Nâng Autoxide: đổi `tag` ở ba dòng `autoxide*` trong `Cargo.toml`.
-
-Mọi phần được giải thích trong hướng dẫn
-[Viết module ở repo riêng](https://github.com/thuongtamduy/autoxide/blob/main/docs/guides/writing-a-module.vi.md).
+Every part is explained in [Writing a module](https://github.com/thuongtamduy/autoxide/blob/main/docs/MODULE_GUIDE.md).
 
 file: bookmarks/Cargo.toml 781
 [package]
@@ -346,6 +266,17 @@ tokio.workspace = true
 
 [lints]
 workspace = true
+
+file: bookmarks/ERRORS.md 637
+# Error codes of `bookmarks`
+
+The `type` of every `bookmarks.…` problem links to the row of its `code` here (`Manifest::error_docs` in
+`src/lib.rs`). Branch on `code`, never on the text; the message is in the language of `Accept-Language`.
+
+| Code | Status | Meaning | What to do |
+| ---- | ------ | ------- | ---------- |
+| <a id="bookmarks.bookmark_not_found"></a>`bookmarks.bookmark_not_found` | 404 | You have no bookmark with this id. | List your bookmarks again to find the right id. |
+| <a id="bookmarks.url_taken"></a>`bookmarks.url_taken` | 409 | You already keep this link. | Use the bookmark you have, or change its link. |
 
 file: bookmarks/locales/vi.json 780
 {
@@ -654,7 +585,7 @@ async fn delete_bookmark(
     Ok(NoContent)
 }
 
-file: bookmarks/src/lib.rs 4685
+file: bookmarks/src/lib.rs 5197
 //! Module `bookmarks`: links a user keeps. An example of a module that lives outside the
 //! Autoxide repository and still uses every part of the module contract: settings, migrations,
 //! permissions, events, an event subscription, a scheduled job, REST routes in the OpenAPI
@@ -704,6 +635,10 @@ struct BookmarksModule {
 // The module contract: `manifest` declares everything known before the server starts (the kernel
 // may build it more than once, so it stays cheap), `start` builds the service and registers what
 // needs it (routes, MCP tools, the event subscription, the job, the trait for other modules).
+/// The page that documents the module's error codes (`ERRORS.md`, one anchor per code).
+const ERROR_DOCS: &str =
+    "https://github.com/thuongtamduy/autoxide/blob/main/examples/external-module/bookmarks/ERRORS.md";
+
 impl Module for BookmarksModule {
     fn manifest(&self) -> Manifest {
         // The name is the prefix of everything the module owns: tables (`bookmarks_…`), routes
@@ -720,6 +655,10 @@ impl Module for BookmarksModule {
             .events(events::all())
             // `include_str!` puts the file into the binary at compile time: nothing to ship next to it.
             .translation("vi", include_str!("../locales/vi.json"))
+            // Where the module's error codes are documented: the `type` of a `bookmarks.…` problem
+            // becomes `<this page>#<code>`, so agents and people can open the explanation. Point it at
+            // your own page (one anchor per code).
+            .error_docs(ERROR_DOCS)
             .schedules([retention::schedule()])
             // The reasons to reach every tenant's data, each named where it is used.
             .cross_tenant([retention::SWEEP])
@@ -1142,7 +1081,7 @@ fn snapshot(bookmark: &Bookmark) -> BookmarkSnapshot {
     BookmarkSnapshot { url: bookmark.url.clone(), title: bookmark.title.clone() }
 }
 
-file: bookmarks/src/tests.rs 14089
+file: bookmarks/src/tests.rs 14262
 //! Tests of the module, on the database `TEST_DATABASE_URL` selects: unset is SQLite, a
 //! `postgres://…` URL is PostgreSQL. Run them on both — `../check.sh` does.
 //!
@@ -1250,6 +1189,8 @@ async fn rest_and_mcp_share_one_service() {
         let (status, problem) = create(&app, "ada", "https://www.rust-lang.org/", "Again").await;
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(problem["code"], "bookmarks.url_taken");
+        // `type` points at the module's own error page (`Manifest::error_docs`).
+        assert_eq!(problem["type"], format!("{}#bookmarks.url_taken", crate::ERROR_DOCS));
         assert_eq!(problem["detail"], "Bạn đã lưu liên kết `https://www.rust-lang.org/` rồi.");
         let again = json!({"url": "https://www.rust-lang.org/", "title": "Again"});
         let taken = ada.call_tool(tool("bookmarks.create_bookmark", again)).await.unwrap();
@@ -1562,7 +1503,7 @@ pub(crate) fn all(service: &Arc<BookmarkService>) -> Vec<Tool> {
     ]
 }
 
-file: check.sh 2443
+file: check.sh 2294
 #!/usr/bin/env bash
 # Checks this workspace the way the gate of Autoxide checks the core: format, lints, then every test
 # on SQLite and — when a PostgreSQL server is given — on PostgreSQL.
@@ -1585,13 +1526,6 @@ if [ -f ../../Cargo.lock ] && [ -f ../../crates/kernel/Cargo.toml ] && [ -f ../.
   cp ../../Cargo.lock Cargo.lock
 fi
 
-# On CI every program is built once and run once: building the libraries unoptimized is faster than
-# the time their tests save. On your machine the profile of Cargo.toml (opt-level 1) stays.
-PROFILE=()
-if [ -n "${GITHUB_ACTIONS:-}" ]; then
-  PROFILE=(--config 'profile.dev.package."*".opt-level=0')
-fi
-
 echo "== format"
 cargo fmt --check -p acme-bookmarks -p acme-hello -p acme-server
 echo "== rules of the core"
@@ -1601,14 +1535,18 @@ else
   echo "skipped: install the \`cargo autoxide\` command to run them (README.md, \"Next\")"
 fi
 echo "== lints"
-cargo clippy --workspace --all-targets ${PROFILE[@]+"${PROFILE[@]}"} -- -D warnings
+cargo clippy --workspace --all-targets -- -D warnings
+echo "== build"
+# The server as `cargo run` builds it. Tests compile the core with the features of the test kit, a
+# server must not: this is a second build of the core, done here once so that `cargo run` starts at once.
+cargo build --workspace
 echo "== tests on SQLite"
-env -u TEST_DATABASE_URL cargo test --workspace ${PROFILE[@]+"${PROFILE[@]}"}
+env -u TEST_DATABASE_URL cargo test --workspace
 if [ -n "${POSTGRES_URL:-}" ]; then
   echo "== tests on PostgreSQL"
   # Every test creates a database of its own: keep the number of tests running at once below the
   # connection limit of the server.
-  TEST_DATABASE_URL="$POSTGRES_URL" cargo test --workspace ${PROFILE[@]+"${PROFILE[@]}"} -- --test-threads=4
+  TEST_DATABASE_URL="$POSTGRES_URL" cargo test --workspace -- --test-threads=4
 else
   echo "== tests on PostgreSQL: skipped (set POSTGRES_URL to run them)"
 fi

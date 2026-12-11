@@ -638,3 +638,81 @@ async fn tat_mac_dinh() {
     .await
     .unwrap();
 }
+
+/// Ghi `count` event `notes.note_created` ("n0", "n1"…) trong một transaction.
+async fn many_notes(server: &Server, count: usize) {
+    let tenant = server.app.default_tenant();
+    let transaction = tenant.db().begin_write().await.unwrap();
+    for index in 0..count {
+        let event = NoteCreated { title: format!("n{index}") };
+        let actor = Actor::user(Uuid::from_u128(0xada));
+        server.outbox.record(&transaction, &tenant, actor, None, &event).await.unwrap();
+    }
+    transaction.commit().await.unwrap();
+}
+
+/// Client không đọc gì trong `AUTOXIDE_EVENTS_STREAM_SLOW_CLIENT_SECONDS` khi có event chờ (đầy bộ đệm 256 khung): máy
+/// chủ bỏ phần chờ, gửi `closed` với mã `kernel.stream_slow_client` rồi đóng stream; nối lại bằng `Last-Event-ID`
+/// nhận đủ, không mất event nào.
+#[tokio::test]
+async fn client_cham_bi_ngat_co_loi_ro() {
+    TestDatabase::run(async |test| {
+        let server = server(test, &[("AUTOXIDE_EVENTS_STREAM_SLOW_CLIENT_SECONDS", "1")]).await;
+        let (status, mut slow) = server.open("bob", "names=notes.note_created", None).await;
+        assert_eq!(status, StatusCode::OK);
+        server.note("first").await;
+        let first = slow.next(SHORT * 2).await.expect("the first event");
+        // Client thôi đọc; 300 event (hơn bộ đệm 256) dồn tới.
+        many_notes(&server, 300).await;
+        tokio::time::sleep(Duration::from_secs(3)).await;
+
+        let closed = slow.next(SHORT).await.expect("the closing frame");
+        assert_eq!(closed.event.as_deref(), Some("closed"), "{closed:?}");
+        assert_eq!(closed.data["code"], "kernel.stream_slow_client");
+        assert!(closed.data["message"].as_str().unwrap().contains("Last-Event-ID"));
+        assert!(slow.next(SHORT).await.is_none(), "the stream ended");
+
+        let (status, mut again) =
+            server.open("bob", "names=notes.note_created", first.id.as_deref()).await;
+        assert_eq!(status, StatusCode::OK);
+        let titles = again.titles(SHORT * 2).await;
+        let expected: Vec<String> = (0..300).map(|index| format!("n{index}")).collect();
+        assert_eq!(titles, expected);
+    })
+    .await
+    .unwrap();
+}
+
+/// Nối lại sau hơn 10000 event: nhận theo lô phần đọc được tới trần, rồi `reset` (tải lại qua REST), rồi nghe tiếp.
+#[tokio::test]
+async fn doc_bu_qua_tran_gui_reset_sau_phan_da_doc() {
+    TestDatabase::run(async |test| {
+        let server = server(test, &[]).await;
+        let (_, mut first) = server.open("bob", "names=notes.note_created", None).await;
+        server.note("zero").await;
+        let zero = first.next(SHORT * 2).await.unwrap();
+        drop(first);
+
+        many_notes(&server, 10_050).await;
+        let (status, mut again) =
+            server.open("bob", "names=notes.note_created", zero.id.as_deref()).await;
+        assert_eq!(status, StatusCode::OK);
+        let mut received = 0;
+        let reset = loop {
+            let frame = again.next(SHORT * 2).await.expect("a frame");
+            if frame.event.as_deref() == Some("reset") {
+                break frame;
+            }
+            assert_eq!(frame.data["payload"]["title"], format!("n{received}"));
+            received += 1;
+        };
+        assert_eq!(reset.event.as_deref(), Some("reset"));
+        assert_eq!(received, 10_000);
+        // Nghe tiếp: event mới vẫn tới (trước nó có thể còn phần đợt được phát trực tiếp, hay một `reset` nữa khi bản
+        // phát vượt bộ nhận trong lúc đọc bù - client bỏ trùng theo `id`).
+        server.note("after").await;
+        assert_eq!(again.titles(SHORT * 2).await.last().map(String::as_str), Some("after"));
+    })
+    .await
+    .unwrap();
+}

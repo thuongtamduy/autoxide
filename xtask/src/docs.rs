@@ -2,43 +2,39 @@
 //!
 //! - `docs-required` — các file người lạ cần (README, license, `SECURITY`, `CONTRIBUTING`,
 //!   mẫu issue và PR…) không được mất.
-//! - `docs-translation` — mỗi tài liệu cho người ngoài có hai bản, `X.md` (tiếng Anh) và
-//!   `X.vi.md` (tiếng Việt), cùng nội dung (`CLAUDE.md`, "Luật ngôn ngữ của tài liệu"). Không
-//!   so được câu chữ giữa hai ngôn ngữ, nên so bộ khung: hai bản phải có cùng dãy cấp tiêu đề
-//!   (`#`, `##`, `###`…, ngoài khối code). Thêm hay bỏ một mục ở một bên mà quên bên kia thì
-//!   dãy lệch, gate đỏ — cách làm giống kiểm bản dịch i18n (`i18n.rs`).
+//! - `docs-english-only` — tài liệu cho người ngoài chỉ có bản tiếng Anh (`CLAUDE.md`, "Ngôn ngữ
+//!   tài liệu"); file `*.vi.md` duy nhất được phép là `README.vi.md`, cửa vào cho người Việt.
+//! - `docs-translation` — `README.md` và `README.vi.md` cùng nội dung. Không so được câu chữ
+//!   giữa hai ngôn ngữ, nên so bộ khung: hai bản phải có cùng dãy cấp tiêu đề (`#`, `##`,
+//!   `###`…, ngoài khối code). Thêm hay bỏ một mục ở một bên mà quên bên kia thì dãy lệch, gate
+//!   đỏ — cách làm giống kiểm bản dịch i18n (`i18n.rs`).
 
 use std::fs;
 use std::path::Path;
 
 use crate::boundaries::Violation;
 
-/// File phải có, tính từ gốc repo. Cặp `X.md` / `X.vi.md` trong danh sách còn được luật
-/// `docs-translation` so khung.
-const REQUIRED: [&str; 22] = [
+/// File phải có, tính từ gốc repo.
+const REQUIRED: [&str; 15] = [
     "README.md",
     "README.vi.md",
     ".github/SECURITY.md",
-    ".github/SECURITY.vi.md",
     ".github/CONTRIBUTING.md",
-    ".github/CONTRIBUTING.vi.md",
     ".github/CODE_OF_CONDUCT.md",
-    ".github/CODE_OF_CONDUCT.vi.md",
-    ".github/SUPPORT.md",
-    ".github/SUPPORT.vi.md",
     ".github/GOVERNANCE.md",
-    ".github/GOVERNANCE.vi.md",
     "docs/DCO",
     ".github/CODEOWNERS",
     "CHANGELOG.md",
     "LICENSE-MIT",
     "LICENSE-APACHE",
     "docs/DEPLOY.md",
-    "docs/DEPLOY.vi.md",
     ".github/pull_request_template.md",
     ".github/ISSUE_TEMPLATE/bug_report.yml",
     ".github/ISSUE_TEMPLATE/feature_request.yml",
 ];
+
+/// Bản tiếng Việt duy nhất được phép: README.
+const VIETNAMESE_README: &str = "README.vi.md";
 
 /// Thư mục không quét tìm bản dịch: kết quả build và thư mục ẩn (`.git`…).
 const SKIPPED_DIRS: [&str; 2] = ["target", "node_modules"];
@@ -62,21 +58,25 @@ pub fn check_docs(root: &Path) -> Result<Vec<Violation>, String> {
     collect_translations(root, "", &mut translations)?;
     translations.sort();
     for vietnamese in translations {
-        let english = format!("{}.md", vietnamese.trim_end_matches(".vi.md"));
-        let english_path = root.join(&english);
-        if !english_path.is_file() {
+        if vietnamese != VIETNAMESE_README {
             violations.push(Violation {
-                rule: "docs-translation",
-                location: vietnamese.clone(),
+                rule: "docs-english-only",
+                location: vietnamese,
                 message: format!(
-                    "has no English version `{english}`: write it, with the same sections"
+                    "documents are English only; only `{VIETNAMESE_README}` has a Vietnamese \
+                     version: delete this file and keep the English one"
                 ),
             });
-            continue;
         }
+    }
+    let english_path = root.join("README.md");
+    let vietnamese_path = root.join(VIETNAMESE_README);
+    if english_path.is_file() && vietnamese_path.is_file() {
         let english_text = read(&english_path)?;
-        let vietnamese_text = read(&root.join(&vietnamese))?;
-        if let Some(violation) = compare(&english, &english_text, &vietnamese, &vietnamese_text) {
+        let vietnamese_text = read(&vietnamese_path)?;
+        if let Some(violation) =
+            compare("README.md", &english_text, VIETNAMESE_README, &vietnamese_text)
+        {
             violations.push(violation);
         }
     }
@@ -233,6 +233,25 @@ mod tests {
     fn mot_ban_ngan_hon_cung_bi_bao() {
         let violation = compare("G.md", "# A\n## B\n", "G.vi.md", "# A\n").unwrap();
         assert!(violation.message.contains("G.vi.md: nothing"), "{}", violation.message);
+    }
+
+    #[test]
+    fn chi_readme_duoc_co_ban_tieng_viet() {
+        let root = std::env::temp_dir().join(format!("xtask-docs-{}", std::process::id()));
+        fs::create_dir_all(root.join("docs/guides")).unwrap();
+        fs::write(root.join("README.md"), "# A\n## B\n").unwrap();
+        fs::write(root.join("README.vi.md"), "# A\n## B\n").unwrap();
+        fs::write(root.join("docs/guides/x.md"), "# X\n").unwrap();
+        fs::write(root.join("docs/guides/x.vi.md"), "# X\n").unwrap();
+        let violations: Vec<_> = check_docs(&root)
+            .unwrap()
+            .into_iter()
+            .filter(|violation| violation.rule != "docs-required")
+            .collect();
+        fs::remove_dir_all(&root).unwrap();
+        assert_eq!(violations.len(), 1, "{violations:?}");
+        assert_eq!(violations[0].rule, "docs-english-only");
+        assert_eq!(violations[0].location, "docs/guides/x.vi.md");
     }
 
     #[test]

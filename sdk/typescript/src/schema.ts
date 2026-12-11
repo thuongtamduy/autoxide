@@ -1830,8 +1830,9 @@ export type Data_EndpointResponse = {
      * Why the server turned it off: `delivery_failing` (no delivery succeeded for 5 days, or the tenant's `webhooks.pause_after_days`, after one failed for good; turn it on, then
      * send what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers
      * for this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events) or `credential_revoked`
-     * (the API key or app approval used to create, point or turn it on last was revoked — also for an endpoint of
-     * the whole tenant). `null` when a person turned it off, or
+     * (the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:
+     * the tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of
+     * the whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or
      * while it is on. Turning it on again makes you the person who answers for it.
      */
     paused_reason?: string | null;
@@ -4053,8 +4054,9 @@ export type EndpointResponse = {
    * Why the server turned it off: `delivery_failing` (no delivery succeeded for 5 days, or the tenant's `webhooks.pause_after_days`, after one failed for good; turn it on, then
    * send what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers
    * for this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events) or `credential_revoked`
-   * (the API key or app approval used to create, point or turn it on last was revoked — also for an endpoint of
-   * the whole tenant). `null` when a person turned it off, or
+   * (the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:
+   * the tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of
+   * the whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or
    * while it is on. Turning it on again makes you the person who answers for it.
    */
   paused_reason?: string | null;
@@ -6375,8 +6377,9 @@ export type Page_EndpointResponse = {
      * Why the server turned it off: `delivery_failing` (no delivery succeeded for 5 days, or the tenant's `webhooks.pause_after_days`, after one failed for good; turn it on, then
      * send what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers
      * for this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events) or `credential_revoked`
-     * (the API key or app approval used to create, point or turn it on last was revoked — also for an endpoint of
-     * the whole tenant). `null` when a person turned it off, or
+     * (the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:
+     * the tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of
+     * the whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or
      * while it is on. Turning it on again makes you the person who answers for it.
      */
     paused_reason?: string | null;
@@ -8234,11 +8237,12 @@ export type Problem = {
   reason?: string | null;
   /** The HTTP status code, repeated in the body. */
   status: number;
-  /** The standard phrase for the HTTP status, e.g. `Not Found`. */
+  /** The standard phrase for the HTTP status, e.g. `Not Found`, in the language of `Accept-Language`. */
   title: string;
   /**
    * Stable URI of the problem type, built from `code`: a link to the row of this code in the
-   * error catalog (HTTP status, message, what to do). Same code, same URI, on every server.
+   * error catalog (HTTP status, message, what to do), or to the error page of the module that owns the code
+   * when that module declares one. Same code, same URI, on every server.
    */
   type: string;
 };

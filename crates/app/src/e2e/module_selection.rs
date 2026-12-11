@@ -149,13 +149,10 @@ fn hang_cua_tung_module_dung_nhu_da_chot() {
     assert_eq!(enabled(&installed(url, Some("all")).unwrap()).len(), program().len());
 }
 
-/// `docs/MODULES.md` và bản tiếng Việt có một dòng cho mỗi module, đúng hạng và phụ thuộc trong code.
+/// `docs/MODULES.md` có một dòng cho mỗi module, đúng hạng và phụ thuộc trong code.
 #[test]
 fn tai_lieu_module_khop_voi_code() {
-    let documents = [
-        ("docs/MODULES.md", include_str!("../../../../docs/MODULES.md")),
-        ("docs/MODULES.vi.md", include_str!("../../../../docs/MODULES.vi.md")),
-    ];
+    let documents = [("docs/MODULES.md", include_str!("../../../../docs/MODULES.md"))];
     let essential_names =
         enabled(&installed("sqlite://data/not-opened.sqlite", Some("core")).unwrap());
     for module in crate::modules::all() {

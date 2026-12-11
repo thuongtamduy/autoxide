@@ -1,20 +1,14 @@
 # Writing a provider adapter
 
-An adapter connects Autoxide to one outside service: an SMS provider, a push service, a
-storage service, a partner API. The kernel publishes the contracts for SMS and push (`SmsSender`, `WebPushSender`,
-`MobilePushSender`) and mail (`Mailer`); a contract for anything else (a partner API of your product) is published
-by a module of your own. The core ships no adapter for SMS or push, so you write the ones your product
-needs, in your own repository ([writing a module](writing-a-module.md)). This guide is for developers who add one. Every
-adapter is built the same way, so that a tenant sets up any of them with the same API.
-
-Vietnamese: [`provider-adapters.vi.md`](provider-adapters.vi.md).
+An adapter connects Autoxide to one outside service (SMS, push, storage, a partner API) by implementing a contract:
+`SmsSender`, `WebPushSender`, `MobilePushSender`, `Mailer` of the kernel, or a trait of a module of yours. The core
+ships no SMS or push adapter; write yours in your own repository ([Writing a module](../MODULE_GUIDE.md)). Every
+adapter is built the same way, so a tenant sets up any of them with the same API.
 
 ## The rules
 
-1. **One small module crate per adapter**, that depends only on the kernel (and on the module that
-   publishes the contract, when the contract is not in the kernel). It implements a contract
-   (`SmsSender`, `WebPushSender`, `MobilePushSender` or `Mailer` of `autoxide_kernel`, or one of your own
-   modules) and is registered before the module of yours that uses it.
+1. **One small module crate per adapter**, depending only on the kernel (and on the module that publishes the
+   contract, when it is not in the kernel).
 2. **The account at the provider belongs to the tenant.** API keys, shop ids and webhook secrets are
    tenant settings in the `connection` group, never environment variables. Two tenants on one server
    use two different accounts. A tenant that has not set its account gets the error
@@ -203,12 +197,9 @@ twice, and two tenants with two accounts that never mix.
 
 ## 6. Register and document
 
-- Register the module in your server with `.module(…)`, before the module that uses the contract
-  ([writing a module](writing-a-module.md)).
-- Implement `Manifest::new`, `Manifest::stability` (`Stability::Experimental` until the adapter
-  has run against the real service) and `Manifest::depends_on` (what `start` requires).
-- Tests that need the module that uses the adapter go in your server's tests; a module's own tests may
-  not call another module's `module()`.
-- Say in the adapter's guide how to turn it on: `AUTOXIDE_MODULES=official,<name>`.
-- Add `locales/vi.json` for every error code of the adapter.
-- For a compliance feature, write down the legal basis (document, article, date in force).
+- Register the adapter with `.module(…)` before the module that uses the contract.
+- `Manifest::stability(Stability::Experimental)` until it has run against the real service; `Manifest::depends_on`
+  for what `start` requires.
+- Tests that need the using module go in your server's tests (a module's tests may not call another `module()`).
+- Say how to turn it on (`AUTOXIDE_MODULES=official,<name>`); translate every error code in `locales/vi.json`; for a
+  compliance feature, record the legal basis (document, article, date in force).

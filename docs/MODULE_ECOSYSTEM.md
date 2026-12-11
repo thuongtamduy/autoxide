@@ -1,24 +1,21 @@
 # The module ecosystem
 
-**English** · [Tiếng Việt](MODULE_ECOSYSTEM.vi.md)
-
-Autoxide's core is small and neutral; business features live in modules. This repository holds only the core and its
-foundation modules (accounts, organizations, files, mail, notifications, webhooks, audit, idempotency, addresses):
-every business module lives in **its own repository**, built against the stable contract
-([`docs/COMPATIBILITY.md`](COMPATIBILITY.md)). This page says how to name, describe, publish and list a module so
-that others can find it and know it will work. How to write one: [`docs/MODULE_GUIDE.md`](MODULE_GUIDE.md) and
-[`docs/guides/writing-a-module.md`](guides/writing-a-module.md).
+How to name, describe, publish and list a business module so others can find it. This repository holds only the core
+and its foundation modules; business modules live in their own repositories. Writing one:
+[`MODULE_GUIDE.md`](MODULE_GUIDE.md).
 
 ## Naming
 
-- The crate is named **`autoxide-<name>`** (lowercase, hyphen-separated), for example `autoxide-bookmarks`. Tables start with
-  `<name>_` ([the ownership rule](MODULE_GUIDE.md)), permissions with `<name>.`, error codes with `<name>.`.
-- Names of the official modules in this repository are reserved. For your own, check
+- The **module name** (`Manifest::new("<name>", …)`) prefixes everything the module owns: tables `<name>_`,
+  permissions and error codes `<name>.` ([rules](MODULE_GUIDE.md#rules-the-checks-enforce)). The crate name is separate.
+- A module of your own product: `cargo autoxide new` names the crate `<product>-<name>` (`acme-bookmarks`; rename
+  `acme`). A module published for others: `autoxide-<name>` or `<name>-for-autoxide`
+  ([`TRADEMARK.md`](TRADEMARK.md)).
+- Names of the official modules in this repository are reserved. For a published one, check
   <https://crates.io> and the [community list](#the-community-list) first: pick a name that says what the module does
   (`autoxide-shipping-ghn`, not `autoxide-best`). If a name is already taken by a module with the same job, consider
   contributing to it.
-- A name with the `autoxide-` prefix says "this module plugs into Autoxide". It does not say "made or endorsed by the
-  Autoxide project": see [`TRADEMARK.md`](TRADEMARK.md).
+- The `autoxide-` prefix says "plugs into Autoxide", not "made or endorsed by the Autoxide project".
 
 ## Discoverability
 
@@ -39,7 +36,7 @@ file, so the file is read by humans and by the community list.
 manifest_version = 1
 
 [module]
-name = "bookmarks"                      # the module name; the crate is autoxide-<name>
+name = "bookmarks"                      # the module name (Manifest::new)
 crate = "autoxide-bookmarks"
 summary = "Save and tag links."        # one line, English
 license = "MIT OR Apache-2.0"
@@ -67,16 +64,9 @@ Rules: `databases` must list both `sqlite` and `postgres` to be accepted in the 
 
 ## Version compatibility
 
-A module depends on a released Autoxide (`autoxide-kernel`, `autoxide-testkit`, `autoxide` pinned to a tag or version).
-
-| Autoxide core | Module contract            | What a module author should do                                            |
-| ------------- | -------------------------- | ------------------------------------------------------------------------- |
-| `0.x`         | May change in a minor release (with `#[deprecated]` first) | Pin an exact minor (`=0.19`) and test on each new minor |
-| `1.x`         | Stable: breaks only in a major release | Depend on `1` (caret); declare `>=1.0, <2.0`                    |
-| `2.0`         | New major                  | Port, release a new major of the module                                  |
-
-A module release that works with several core versions lists the range in `[compatibility]` and in CI (test against
-the lowest and the newest version in the range). Raise the range only after the test suite passes on the new version.
+Depend on a released Autoxide (the three core crates at one tag). The contract policy is in
+[`COMPATIBILITY.md`](COMPATIBILITY.md): while `0.x`, pin an exact minor and test each new one; from `1.x`, declare
+`>=1.0, <2.0`. List the tested range in `[compatibility]` and test the lowest and newest version of it in CI.
 
 ## Listing your module
 

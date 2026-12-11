@@ -514,6 +514,15 @@
       "tier": "advanced"
     },
     {
+      "default": "30",
+      "description": "How long (seconds, 1 to 600) an event stream waits for a client that reads nothing while events are waiting for it (at most 256 per stream). Then the server drops what was waiting, sends `event: closed` with code `kernel.stream_slow_client` and ends the stream; the client reconnects with `Last-Event-ID` and misses nothing.",
+      "name": "AUTOXIDE_EVENTS_STREAM_SLOW_CLIENT_SECONDS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
       "default": null,
       "description": "Media types that may be uploaded, comma-separated; `image/*` allows every image type. Unset: every type. Checked against the declared type when an upload starts and against the real type (read from the content) when it completes.",
       "name": "AUTOXIDE_FILES_ALLOWED_TYPES",

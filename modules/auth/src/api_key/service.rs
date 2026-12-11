@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::ActorKind;
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::db::{Handle, Queries as _, TenantKey, TenantTx};
+use autoxide_kernel::db::{Cond, Handle, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::unstable::access::Credential;
 use uuid::Uuid;
@@ -278,17 +278,6 @@ impl ApiKeyService {
                 None
             }
         };
-        let existing =
-            tenant.db().read().find::<KeyRow>().filter(KeyRow::USER_ID.eq(user_id)).count().await?;
-        // Xoay vòng không thêm key lâu dài: key cũ sắp hết hạn, nên không tính vào trần.
-        if existing >= MAX_KEYS_PER_USER && replacing.is_none() {
-            return Err(Error::conflict(
-                "auth.api_key_limit",
-                "You already have {limit} API keys. Revoke keys you no longer use first.",
-            )
-            .with_param("limit", MAX_KEYS_PER_USER));
-        }
-
         let random = token::random_token(KEY_BYTES)?;
         let secret = format!("{API_KEY_PREFIX}{}_{random}", tenant_hex(tenant.id()));
         // Mọi key của một khách cùng phần đầu (ID khách): phần nhận diện là đầu phần ngẫu nhiên.
@@ -311,6 +300,16 @@ impl ApiKeyService {
         {
             transaction.rollback().await?;
             return Err(crate::token::session_ended());
+        }
+        // Trần số key đếm trong transaction, sau khoá dòng người dùng (`lock_grant`): các lần tạo key của cùng người nối
+        // đuôi nhau, không cùng thấy "còn một chỗ".
+        if at_key_limit(&transaction, user_id, replacing.as_ref()).await? {
+            transaction.rollback().await?;
+            return Err(Error::conflict(
+                "auth.api_key_limit",
+                "You already have {limit} API keys. Revoke keys you no longer use first.",
+            )
+            .with_param("limit", MAX_KEYS_PER_USER));
         }
         let tenant_key = TenantKey::new(tenant.id());
         transaction
@@ -683,6 +682,27 @@ pub(super) fn tenant_hex(tenant: TenantId) -> Simple {
 
 pub(super) fn now() -> Timestamp {
     Timestamp::now()
+}
+
+/// Người dùng `user_id` đã đủ trần số key chưa (đọc trong `transaction`). Tính key còn dùng được: dạng hiện hành
+/// (`rules::current`: dòng dạng cũ không còn xác thực được) và chưa hết hạn. Xoay vòng (`replacing`) trừ đúng key bị thay
+/// (nó sắp hết hạn); key đã bị thay trước đó mà còn hạn vẫn tính, nên xoay nối tiếp không vượt trần.
+async fn at_key_limit(
+    transaction: &TenantTx,
+    user_id: Uuid,
+    replacing: Option<&super::rotate::Replacing>,
+) -> Result<bool, Error> {
+    let mut usable = transaction
+        .find::<KeyRow>()
+        .filter(KeyRow::USER_ID.eq(user_id))
+        .filter(super::rules::current())
+        .filter(
+            Cond::any().with(KeyRow::EXPIRES_AT.is_null()).with(KeyRow::EXPIRES_AT.gt(Some(now()))),
+        );
+    if let Some(replacing) = replacing {
+        usable = usable.filter(KeyRow::ID.ne(replacing.id));
+    }
+    Ok(usable.count().await? >= MAX_KEYS_PER_USER)
 }
 
 /// Xoá dòng key `id` (permission của nó đi theo nhờ foreign key `ON DELETE CASCADE` của migration).

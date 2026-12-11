@@ -377,11 +377,9 @@ mod tests {
             "reading_lists/src/migration/m0001_create_reading_list.rs",
             "server/src/main.rs",
             "README.md",
-            "README.vi.md",
             "AGENTS.md",
             "CLAUDE.md",
             ".cursor/rules/module.mdc",
-            ".github/copilot-instructions.md",
             ".github/workflows/ci.yml",
         ] {
             assert!(relative.contains(&expected.to_owned()), "{expected} missing: {relative:?}");

@@ -54,7 +54,7 @@ export type RequestOptions<P extends keyof paths, M extends Method> = {
   body?: Operation<P, M> extends { requestBody?: infer B } ? B : never;
   /** Extra headers, e.g. `{"If-Match": etag}`. */
   headers?: Record<string, string>;
-  /** Makes a write safe to retry: a random UUID per logical operation (see docs/guides/retries.md). A `POST` without
+  /** Makes a write safe to retry: a random UUID per logical operation (see the conventions in docs/openapi.json). A `POST` without
    * one gets a new random key per call (the server requires it). */
   idempotencyKey?: string;
   /** The `ETag` you have: an unchanged resource answers `{ notModified: true }`. */

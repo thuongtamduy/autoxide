@@ -689,6 +689,8 @@ fn new_refresh_token(
     Ok((token, row))
 }
 
+// `mfa` chỉ khi lần xác thực có mã TOTP hay passkey của Autoxide; OIDC không kèm mã đó là `pwd` vì không biết nhà
+// cung cấp ngoài đã hỏi yếu tố thứ hai chưa.
 /// Giá trị cột `authenticated_acr` / claim `acr`.
 pub(crate) fn acr(multi_factor: bool) -> &'static str {
     if multi_factor {

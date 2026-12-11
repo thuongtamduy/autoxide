@@ -3,7 +3,7 @@
 //! gate đầy đủ vẫn chạy toàn bộ test trên cả hai database.
 //!
 //! "Bị sửa" so với đâu: mặc định so với **cây file của lần chạy xanh gần nhất** (ref cục
-//! bộ `refs/autoxide/quick-green`, không bao giờ được push), chưa có thì so với `origin/main`.
+//! bộ `refs/autoxide/quick-green`, không bao giờ được push), chưa có thì so với `origin/main` (không có thì `origin/develop`).
 //! Trước đây luôn so với `main`: một nhánh đã sửa `kernel` ở commit đầu thì mọi lần gate nhanh về
 //! sau chạy lại test của mọi crate, dù commit đó chỉ sửa một module. So với lần xanh gần nhất vẫn
 //! đúng: crate không bị chạm có mã nguồn và phụ thuộc y hệt lúc nó đã xanh. `--base <ref>` giữ
@@ -38,6 +38,7 @@ use serde::Deserialize;
 
 mod drills;
 mod nextest;
+pub mod readers;
 
 use crate::workspace::Workspace;
 
@@ -45,23 +46,6 @@ use crate::workspace::Workspace;
 const GLOBAL_FILES: &[&str] =
     &["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "clippy.toml", "rustfmt.toml"];
 const GLOBAL_DIRS: &[&str] = &[".cargo/"];
-
-/// File nằm ngoài thư mục crate nhưng có test của một crate đọc lúc chạy (bản sinh từ code phải
-/// khớp bản đã commit; script mà test so với bản Rust): đổi file thì chạy test của crate đó.
-const CHECKED_FILES: &[(&str, &str)] = &[
-    ("docs/openapi.json", "autoxide"),
-    (".env.example", "autoxide"),
-    // `rust_free` của xtask chạy script và đọc danh sách.
-    ("scripts/rust-changed.sh", "xtask"),
-    ("scripts/rust-free-paths.txt", "xtask"),
-];
-
-/// Thư mục ngoài crate có test đọc lúc chạy (`read_dir`, `read_to_string`), như trên. File nhúng lúc
-/// biên dịch (`include_str!` / `include_bytes!`) thì không cần ghi ở đây: [`included_files`] tự dò.
-/// - `docs/guides/`: `e2e::guides` của `autoxide` chạy mọi ví dụ của hướng dẫn và so khối code
-///   bản tiếng Việt với bản tiếng Anh;
-/// - `examples/`: test của `xtask` sinh khung module ngoài từ `examples/external-module`.
-const CHECKED_DIRS: &[(&str, &str)] = &[("docs/guides/", "autoxide"), ("examples/", "xtask")];
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Affected {
@@ -71,43 +55,12 @@ pub enum Affected {
     Crates(BTreeSet<String>),
 }
 
-/// Crate bị ảnh hưởng bởi các file `changed` (đường dẫn tương đối so với gốc repo, dùng `/`).
+/// Crate bị ảnh hưởng bởi các file `changed` (đường dẫn tương đối so với gốc repo, dùng `/`): crate bị chạm
+/// trực tiếp ([`touched`]) cộng mọi crate phụ thuộc vào chúng.
 pub fn affected(workspace: &Workspace, changed: &[String]) -> Affected {
-    let mut included = included_files(workspace);
-    included.extend(symlinked_files(workspace));
-    let mut crates = BTreeSet::new();
-    for file in changed {
-        if GLOBAL_FILES.contains(&file.as_str())
-            || GLOBAL_DIRS.iter().any(|dir| file.starts_with(dir))
-        {
-            return Affected::All;
-        }
-        // Crate có test đọc hay nhúng file này dù file nằm ngoài thư mục của nó.
-        let readers = CHECKED_FILES
-            .iter()
-            .filter(|(path, _)| path == file)
-            .chain(CHECKED_DIRS.iter().filter(|(dir, _)| file.starts_with(dir)))
-            .map(|(_, package)| (*package).to_owned())
-            .chain(
-                included
-                    .iter()
-                    .filter(|(path, _)| file == path || file.starts_with(&format!("{path}/")))
-                    .map(|(_, package)| package.clone()),
-            );
-        crates.extend(readers);
-        // Crate có thư mục dài nhất chứa file; file ngoài mọi crate (tài liệu…) không kéo
-        // theo test nào.
-        let owner = workspace
-            .packages
-            .iter()
-            .filter(|package| {
-                !package.dir.is_empty() && file.starts_with(&format!("{}/", package.dir))
-            })
-            .max_by_key(|package| package.dir.len());
-        if let Some(package) = owner {
-            crates.insert(package.name.clone());
-        }
-    }
+    let Affected::Crates(mut crates) = touched(workspace, changed, true) else {
+        return Affected::All;
+    };
     // Thêm crate phụ thuộc, lặp tới khi không thêm được nữa. Tính mọi loại dependency: crate
     // dùng `testkit` ở `[dev-dependencies]` vẫn phải chạy lại test khi `testkit` đổi.
     loop {
@@ -123,6 +76,56 @@ pub fn affected(workspace: &Workspace, changed: &[String]) -> Affected {
             return Affected::Crates(crates);
         }
     }
+}
+
+/// Crate bị chạm TRỰC TIẾP bởi các file `changed`, chưa tính crate phụ thuộc: crate chứa file, crate nhúng file
+/// (`include_str!`), và khi `runtime_reads` thì cả crate có test đọc file lúc chạy ([`readers::READERS`]) — bỏ
+/// phần này khi chỉ cần biết cái gì được biên dịch vào crate (rustdoc). `All` khi đổi file dùng chung.
+pub fn touched(workspace: &Workspace, changed: &[String], runtime_reads: bool) -> Affected {
+    let mut included = included_files(workspace);
+    included.extend(symlinked_files(workspace));
+    let mut crates = BTreeSet::new();
+    for file in changed {
+        if GLOBAL_FILES.contains(&file.as_str())
+            || GLOBAL_DIRS.iter().any(|dir| file.starts_with(dir))
+        {
+            return Affected::All;
+        }
+        // Crate có test đọc (bảng `readers::READERS`) hay nhúng file này dù file nằm ngoài thư mục của nó.
+        let readers = readers::READERS
+            .iter()
+            .filter(|_| runtime_reads)
+            .filter(|reader| {
+                reader.reads.iter().any(|path| {
+                    if path.ends_with('/') { file.starts_with(path) } else { file == path }
+                })
+            })
+            .filter_map(|reader| {
+                owner(workspace, reader.source).map(|package| package.name.clone())
+            })
+            .chain(
+                included
+                    .iter()
+                    .filter(|(path, _)| file == path || file.starts_with(&format!("{path}/")))
+                    .map(|(_, package)| package.clone()),
+            );
+        crates.extend(readers);
+        // Crate có thư mục dài nhất chứa file; file ngoài mọi crate (tài liệu…) không kéo
+        // theo test nào.
+        if let Some(package) = owner(workspace, file) {
+            crates.insert(package.name.clone());
+        }
+    }
+    Affected::Crates(crates)
+}
+
+/// Crate có thư mục dài nhất chứa `file`; `None` với file ngoài mọi crate.
+fn owner<'a>(workspace: &'a Workspace, file: &str) -> Option<&'a crate::workspace::Package> {
+    workspace
+        .packages
+        .iter()
+        .filter(|package| !package.dir.is_empty() && file.starts_with(&format!("{}/", package.dir)))
+        .max_by_key(|package| package.dir.len())
 }
 
 /// File nằm NGOÀI thư mục crate mà mã nguồn của crate nhúng lúc biên dịch (`include_str!("…")`,
@@ -707,14 +710,18 @@ fn snapshot_tree(root: &Path) -> Result<String, String> {
     Ok(tree.trim().to_owned())
 }
 
-/// Mặc định so với `origin/main` (bản đã lên GitHub), không có thì `main`.
+/// Chưa có lần xanh nào thì so với `origin/main` (bản đã lên GitHub); máy chỉ fetch `develop` (máy cloud) thì
+/// `origin/develop`, rồi `main` — trước đây `origin/main` vắng mặt làm `git merge-base` lỗi.
 fn default_base(root: &Path) -> String {
-    let remote = git(root, &["rev-parse", "--verify", "--quiet", "origin/main"]);
-    if remote.is_ok() { "origin/main".to_owned() } else { "main".to_owned() }
+    ["origin/main", "origin/develop"]
+        .into_iter()
+        .find(|base| git(root, &["rev-parse", "--verify", "--quiet", base]).is_ok())
+        .unwrap_or("main")
+        .to_owned()
 }
 
 /// File đã đổi kể từ chỗ rẽ nhánh với `base`: đã commit, đã stage, chưa stage và file mới.
-fn changed_files(root: &Path, base: &str) -> Result<Vec<String>, String> {
+pub fn changed_files(root: &Path, base: &str) -> Result<Vec<String>, String> {
     let merge_base = git(root, &["merge-base", "HEAD", base])?;
     let mut files: Vec<String> = git(root, &["diff", "--name-only", merge_base.trim()])?
         .lines()
@@ -839,312 +846,4 @@ fn build_tests(root: &Path, only: Option<&[String]>) -> Result<Vec<TestBinary>, 
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::workspace::{Dep, DepKind, Package, Role};
-
-    #[test]
-    fn suat_postgres_theo_ti_le_nhung_khong_qua_it() {
-        // Chương trình nhiều test lấy phần theo tỉ lệ.
-        assert_eq!(postgres_threads(1000, 2000), 8);
-        // Chương trình ít test mà nặng vẫn được vài suất, không chạy tuần tự.
-        assert_eq!(postgres_threads(125, 2000), POSTGRES_MIN_THREADS);
-        // Ít test hơn mức sàn: mỗi test một suất là đủ.
-        assert_eq!(postgres_threads(2, 2000), 2);
-        assert_eq!(postgres_threads(0, 2000), 1);
-        // Không vượt trần, kể cả khi chỉ có một chương trình.
-        assert_eq!(postgres_threads(500, 500), POSTGRES_CONCURRENT_TESTS);
-    }
-
-    #[test]
-    fn chi_crate_cong_cu_thi_dung_rieng() {
-        let ws = workspace();
-        let set = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect();
-        assert_eq!(tools_only(&ws, &set(&["xtask"])), Some(vec!["xtask".to_owned()]));
-        assert_eq!(tools_only(&ws, &set(&["xtask", "autoxide-notes"])), None);
-        assert_eq!(tools_only(&ws, &set(&["autoxide-kernel"])), None);
-        assert_eq!(tools_only(&ws, &set(&[])), None);
-    }
-
-    #[test]
-    fn shard_doc_dung_va_chia_deu_moi_test() {
-        assert_eq!(Shard::parse("2/3"), Some(Shard { index: 2, count: 3 }));
-        assert_eq!(Shard::parse("0/2"), None);
-        assert_eq!(Shard::parse("3/2"), None);
-        assert_eq!(Shard::parse("1/0"), None);
-        assert_eq!(Shard::parse("x"), None);
-        // Mỗi test thuộc đúng một phần.
-        let shards = [
-            Shard { index: 1, count: 3 },
-            Shard { index: 2, count: 3 },
-            Shard { index: 3, count: 3 },
-        ];
-        for position in 0..10 {
-            assert_eq!(shards.iter().filter(|shard| shard.holds(position)).count(), 1);
-        }
-        assert!(Shard::WHOLE.holds(7));
-    }
-
-    fn package(name: &str, dir: &str, deps: &[(&str, DepKind)]) -> Package {
-        Package {
-            name: name.to_owned(),
-            license: None,
-            dir: dir.to_owned(),
-            role: Role::from_dir(dir),
-            deps: deps
-                .iter()
-                .map(|(name, kind)| Dep {
-                    name: (*name).to_owned(),
-                    kind: *kind,
-                    optional: false,
-                    features: Vec::new(),
-                })
-                .collect(),
-        }
-    }
-
-    /// kernel ← testkit (dev) ← notes, files ← autoxide; xtask đứng riêng.
-    fn workspace() -> Workspace {
-        use DepKind::{Dev, Normal};
-        Workspace {
-            root: "/repo".into(),
-            packages: vec![
-                package("autoxide-kernel", "crates/kernel", &[("serde", Normal)]),
-                package("autoxide-testkit", "crates/testkit", &[("autoxide-kernel", Normal)]),
-                package(
-                    "autoxide-notes",
-                    "modules/notes",
-                    &[("autoxide-kernel", Normal), ("autoxide-testkit", Dev)],
-                ),
-                package("autoxide-files", "modules/files", &[("autoxide-kernel", Normal)]),
-                package(
-                    "autoxide",
-                    "crates/app",
-                    &[("autoxide-notes", Normal), ("autoxide-files", Normal)],
-                ),
-                package("xtask", "xtask", &[("serde", Normal)]),
-            ],
-        }
-    }
-
-    fn crates(names: &[&str]) -> Affected {
-        Affected::Crates(names.iter().map(|name| (*name).to_owned()).collect())
-    }
-
-    fn changed(files: &[&str]) -> Affected {
-        let files: Vec<String> = files.iter().map(|file| (*file).to_owned()).collect();
-        affected(&workspace(), &files)
-    }
-
-    #[test]
-    fn filterset_cua_nextest_theo_lua_chon() {
-        assert_eq!(filterset(&Affected::All), "all()");
-        assert_eq!(filterset(&crates(&[])), "none()");
-        assert_eq!(
-            filterset(&crates(&["autoxide", "autoxide-notes"])),
-            "package(=autoxide) | package(=autoxide-notes)"
-        );
-    }
-
-    #[test]
-    fn sua_module_chay_module_va_binary() {
-        assert_eq!(
-            changed(&["modules/files/src/sessions.rs"]),
-            crates(&["autoxide", "autoxide-files"])
-        );
-    }
-
-    #[test]
-    fn sua_kernel_chay_moi_crate_dua_vao_no() {
-        assert_eq!(
-            changed(&["crates/kernel/src/lib.rs"]),
-            crates(&[
-                "autoxide",
-                "autoxide-files",
-                "autoxide-kernel",
-                "autoxide-notes",
-                "autoxide-testkit",
-            ])
-        );
-    }
-
-    #[test]
-    fn dev_dependency_cung_keo_theo() {
-        assert_eq!(
-            changed(&["crates/testkit/src/app.rs"]),
-            crates(&["autoxide", "autoxide-notes", "autoxide-testkit"])
-        );
-    }
-
-    #[test]
-    fn chi_sua_tai_lieu_thi_khong_chay_gi() {
-        assert_eq!(
-            changed(&["docs/DEPLOY.md", "README.md", ".claude/skills/x/SKILL.md"]),
-            crates(&[])
-        );
-        assert_eq!(changed(&[]), crates(&[]));
-    }
-
-    #[test]
-    fn file_dung_chung_thi_chay_het() {
-        for file in ["Cargo.lock", "Cargo.toml", "rust-toolchain.toml", ".cargo/config.toml"] {
-            assert_eq!(changed(&["docs/DEPLOY.md", file]), Affected::All, "{file}");
-        }
-        // Manifest của một crate không phải file dùng chung.
-        assert_eq!(changed(&["xtask/Cargo.toml"]), crates(&["xtask"]));
-    }
-
-    #[test]
-    fn huong_dan_va_vi_du_chay_test_doc_chung() {
-        // Từng xảy ra: sửa bản tiếng Việt của một hướng dẫn mà không chạy `e2e::guides`, main đỏ ngầm.
-        assert_eq!(changed(&["docs/guides/writing-a-module.vi.md"]), crates(&["autoxide"]));
-        assert_eq!(changed(&["docs/guides/files/photo.png"]), crates(&["autoxide"]));
-        assert_eq!(changed(&["examples/external-module/AGENTS.md"]), crates(&["xtask"]));
-    }
-
-    #[test]
-    fn duong_dan_nhung_va_chuan_hoa() {
-        let text = r#"const A: &str = include_str!("../../../../docs/MODULES.md");
-            const B: &[u8] = include_bytes!("../locales/x.bin"); fn c() { include_str!("y.txt"); }"#;
-        let mut paths = included_paths(text);
-        paths.sort();
-        assert_eq!(paths, ["../../../../docs/MODULES.md", "../locales/x.bin", "y.txt"]);
-        let dir = Path::new("crates/app/src/e2e");
-        assert_eq!(
-            normalize(&dir.join("../../../../docs/MODULES.md")).as_deref(),
-            Some("docs/MODULES.md")
-        );
-        assert_eq!(normalize(&dir.join("./a/../b.rs")).as_deref(), Some("crates/app/src/e2e/b.rs"));
-        assert_eq!(normalize(Path::new("../outside")), None);
-    }
-
-    /// Dò trên một repo thật: file nhúng ngoài crate kéo crate đó, file nhúng trong crate thì không
-    /// cần (đã thuộc crate).
-    #[test]
-    fn file_nhung_ngoai_crate_keo_crate_nhung_no() {
-        let repo = TempRepo::new("include");
-        repo.write(
-            "crates/app/src/e2e/modules.rs",
-            "const M: &str = include_str!(\"../../../../docs/MODULES.md\");\n",
-        );
-        repo.write(
-            "crates/app/src/lib.rs",
-            "const V: &str = include_str!(\"../locales/vi.json\");\n",
-        );
-        repo.write("docs/MODULES.md", "x");
-        let mut workspace = workspace();
-        workspace.root = repo.0.clone();
-        assert_eq!(
-            included_files(&workspace),
-            vec![("docs/MODULES.md".to_owned(), "autoxide".to_owned())]
-        );
-        let files = vec!["docs/MODULES.md".to_owned()];
-        assert_eq!(affected(&workspace, &files), crates(&["autoxide"]));
-    }
-
-    #[test]
-    fn file_sinh_tu_code_chay_test_cua_binary() {
-        assert_eq!(changed(&["docs/openapi.json"]), crates(&["autoxide"]));
-        assert_eq!(changed(&[".env.example"]), crates(&["autoxide"]));
-    }
-
-    /// Repo git tạm có một commit; tự xoá khi ra khỏi scope.
-    struct TempRepo(PathBuf);
-
-    impl TempRepo {
-        fn new(name: &str) -> Self {
-            let nanos = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos();
-            let dir =
-                std::env::temp_dir().join(format!("xtask-{name}-{}-{nanos}", std::process::id()));
-            std::fs::create_dir_all(dir.join("modules/notes")).unwrap();
-            std::fs::write(dir.join(".gitignore"), "target/\n").unwrap();
-            std::fs::write(dir.join("modules/notes/a.rs"), "a").unwrap();
-            std::fs::write(dir.join("modules/notes/b.rs"), "b").unwrap();
-            let repo = TempRepo(dir);
-            repo.git(&["init", "--quiet"]);
-            repo.git(&["add", "--all"]);
-            repo.git(&["commit", "--quiet", "--message", "init"]);
-            repo
-        }
-
-        fn git(&self, args: &[&str]) -> String {
-            let mut all = vec!["-c", "user.name=test", "-c", "user.email=test@example.invalid"];
-            all.extend_from_slice(args);
-            git(&self.0, &all).unwrap()
-        }
-
-        fn write(&self, file: &str, content: &str) {
-            std::fs::create_dir_all(self.0.join(file).parent().unwrap()).unwrap();
-            std::fs::write(self.0.join(file), content).unwrap();
-        }
-    }
-
-    impl Drop for TempRepo {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
-
-    #[test]
-    fn so_voi_lan_xanh_gan_nhat_chi_lay_file_doi_sau_do() {
-        let repo = TempRepo::new("green");
-        // Chưa có mốc xanh: so với nhánh được nêu, như cách cũ.
-        repo.write("modules/notes/a.rs", "a2");
-        let tree = snapshot_tree(&repo.0).unwrap();
-        let (_, files) = changed_since(&repo.0, Some("HEAD"), &tree).unwrap();
-        assert_eq!(files, vec!["modules/notes/a.rs".to_owned()]);
-
-        // Ghi mốc xanh tại cây đó; sau đó sửa b, thêm c, xoá a, thêm file bị .gitignore.
-        repo.git(&["update-ref", GREEN_REF, &tree]);
-        repo.write("modules/notes/b.rs", "b2");
-        repo.write("modules/notes/c.rs", "c");
-        repo.write("target/debug/x", "ignored");
-        std::fs::remove_file(repo.0.join("modules/notes/a.rs")).unwrap();
-        let tree = snapshot_tree(&repo.0).unwrap();
-        let (base, mut files) = changed_since(&repo.0, None, &tree).unwrap();
-        files.sort();
-        assert_eq!(base, "the last green run");
-        assert_eq!(files, ["modules/notes/a.rs", "modules/notes/b.rs", "modules/notes/c.rs"]);
-
-        // Cây không đổi thì không có file nào; phần đã `git add` của người dùng giữ nguyên.
-        repo.git(&["update-ref", GREEN_REF, &tree]);
-        let (_, files) = changed_since(&repo.0, None, &snapshot_tree(&repo.0).unwrap()).unwrap();
-        assert!(files.is_empty(), "{files:?}");
-        assert_eq!(repo.git(&["diff", "--cached", "--name-only"]), "");
-    }
-
-    /// `crates/kernel/CHANGELOG.md` là symlink tới `CHANGELOG.md` gốc mà kernel nhúng: đổi file gốc phải chạy test của
-    /// kernel (trước đây `test-filter` bỏ sót). Symlink nằm ngoài crate thì không kéo gì (ví dụ cũ: `AGENTS.md` → `CLAUDE.md`; nay chỉ còn là kịch bản kiểm).
-    #[cfg(unix)]
-    #[test]
-    fn symlink_trong_crate_keo_file_no_tro_toi() {
-        let repo = TempRepo::new("symlink");
-        repo.write("CHANGELOG.md", "# Changelog");
-        repo.write("CLAUDE.md", "rules");
-        repo.write("docs/shared/x.json", "{}");
-        std::os::unix::fs::symlink("../../CHANGELOG.md", repo.0.join("modules/notes/CHANGELOG.md"))
-            .unwrap();
-        std::os::unix::fs::symlink("../../docs/shared", repo.0.join("modules/notes/shared"))
-            .unwrap();
-        std::os::unix::fs::symlink("CLAUDE.md", repo.0.join("AGENTS.md")).unwrap();
-        repo.git(&["add", "--all"]);
-        let mut workspace = workspace();
-        workspace.root = repo.0.clone();
-        let changed = |files: &[&str]| {
-            affected(&workspace, &files.iter().map(|file| (*file).to_owned()).collect::<Vec<_>>())
-        };
-        assert_eq!(changed(&["CHANGELOG.md"]), crates(&["autoxide", "autoxide-notes"]));
-        assert_eq!(changed(&["docs/shared/x.json"]), crates(&["autoxide", "autoxide-notes"]));
-        assert_eq!(changed(&["CLAUDE.md"]), crates(&[]));
-        assert_eq!(changed(&["docs/shared-other.json"]), crates(&[]));
-    }
-
-    #[test]
-    fn thu_muc_trung_tien_to_khong_bi_nham() {
-        // `modules/notes-extra` không thuộc `modules/notes`.
-        assert_eq!(changed(&["modules/notes-extra/README.md"]), crates(&[]));
-    }
-}
+mod tests;

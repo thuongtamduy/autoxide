@@ -8,7 +8,7 @@
 //! - `--check`: so với file đã commit, và kiểm `version` của `sdk/typescript/package.json` và
 //!   `sdk/python/pyproject.toml` bằng `version` của workspace.
 //! - Cùng lệnh sinh SDK Python (`sdk/python/src/autoxide_sdk/schema.py`, `operations.py`): xem `sdk_python.rs`.
-//! - `--extract-examples <thư mục>`: chép các khối ```ts của `docs/guides/*.md` (bản EN) ra file,
+//! - `--extract-examples <thư mục>`: chép các khối ```ts của `docs/guides/*.md` ra file,
 //!   để CI chạy `tsc --noEmit` trên chúng cùng SDK.
 
 use std::collections::BTreeMap;
@@ -409,7 +409,7 @@ fn quickstart_image_version(text: &str) -> Option<String> {
     Some(version.trim().to_owned())
 }
 
-/// Các khối ```ts của bản EN của `docs/guides/*.md`, ghi ra `<dir>/<hướng dẫn>-<số>.ts`.
+/// Các khối ```ts của `docs/guides/*.md`, ghi ra `<dir>/<hướng dẫn>-<số>.ts`.
 pub fn extract_examples(root: &Path, dir: &Path) -> Result<usize, String> {
     std::fs::create_dir_all(dir)
         .map_err(|error| format!("cannot create {}: {error}", dir.display()))?;
@@ -418,10 +418,7 @@ pub fn extract_examples(root: &Path, dir: &Path) -> Result<usize, String> {
         .map_err(|error| format!("cannot read docs/guides: {error}"))?
         .filter_map(Result::ok)
         .map(|entry| entry.path())
-        .filter(|path| {
-            path.extension().is_some_and(|ext| ext == "md")
-                && !path.to_string_lossy().ends_with(".vi.md")
-        })
+        .filter(|path| path.extension().is_some_and(|ext| ext == "md"))
         .collect();
     entries.sort();
     let mut count = 0;
