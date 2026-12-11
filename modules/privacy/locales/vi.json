@@ -50,6 +50,7 @@
   "text:A data subject request is close to its legal deadline, or past it (`overdue`).": "Một yêu cầu của chủ thể dữ liệu sắp tới hạn luật định, hay đã quá hạn (`overdue`).",
   "text:A data subject request was received.": "Nhận một yêu cầu của chủ thể dữ liệu.",
   "text:A dossier draft changed, was completed (`final`), was filed with the authority (`submitted`) or was replaced by a newer version (`superseded_by`).": "Bản nháp hồ sơ thay đổi, được lập (`final`), đã nộp cơ quan chuyên trách (`submitted`) hay bị phiên bản mới hơn thay (`superseded_by`).",
+  "text:A dossier draft was discarded.": "Một bản nháp hồ sơ đã bị bỏ.",
   "text:A notification about a personal data breach is close to its legal deadline, or past it (`overdue`).": "Việc thông báo một sự cố dữ liệu cá nhân sắp tới hạn luật định, hay đã quá hạn (`overdue`).",
   "text:A person gave or withdrew consent to a purpose (`after.granted`). Stop processing for that purpose when it is `false`.": "Một người đồng ý hay rút đồng ý với một mục đích (`after.granted`). Khi là `false`, ngừng xử lý cho mục đích đó.",
   "text:A personal data breach record changed, or a notification was recorded.": "Hồ sơ một sự cố dữ liệu cá nhân thay đổi, hay một lần thông báo được ghi lại.",

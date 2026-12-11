@@ -4,7 +4,9 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::{Params, Path, Query, Schema, State, ValidJson, Validate, endpoint};
+use autoxide_kernel::http::{
+    NoContent, Params, Path, Query, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
@@ -212,7 +214,7 @@ const NOT_FOUND: &str = "No dossier with this id; code `privacy.dossier_not_foun
         (status = 422, description = "`kind`, `title` or an item of `content` is invalid; see `errors`.", body = Problem),
     )
 )]
-pub(super) async fn create_privacy_dossier(
+pub(super) async fn create_dossier(
     State(service): State<Arc<PrivacyService>>,
     tenant: TenantContext,
     principal: Principal,
@@ -238,7 +240,7 @@ pub(super) async fn create_privacy_dossier(
         (status = 422, description = "`kind`, `status` or a paging parameter is invalid; see `errors`.", body = Problem),
     )
 )]
-pub(super) async fn list_privacy_dossiers(
+pub(super) async fn list_dossiers(
     State(service): State<Arc<PrivacyService>>,
     tenant: TenantContext,
     principal: Principal,
@@ -267,7 +269,7 @@ pub(super) async fn list_privacy_dossiers(
         (status = 404, description = NOT_FOUND, body = Problem),
     )
 )]
-pub(super) async fn get_privacy_dossier(
+pub(super) async fn get_dossier(
     State(service): State<Arc<PrivacyService>>,
     tenant: TenantContext,
     principal: Principal,
@@ -296,7 +298,7 @@ pub(super) async fn get_privacy_dossier(
         (status = 422, description = "`title` or an item of `content` is invalid; see `errors`.", body = Problem),
     )
 )]
-pub(super) async fn update_privacy_dossier(
+pub(super) async fn update_dossier(
     State(service): State<Arc<PrivacyService>>,
     tenant: TenantContext,
     principal: Principal,
@@ -312,11 +314,12 @@ pub(super) async fn update_privacy_dossier(
 ///
 /// Checks every required item of the rules in force today is filled in, then the version no longer changes
 /// (`final`); the previous version of the dossier gets `superseded_by`. Requires `privacy.dossiers.manage` for the
-/// whole tenant.
+/// whole tenant. An AI agent's call waits for a person's approval (202).
 #[endpoint(
     post,
     path = "/dossiers/{id}/finalize",
     permission = "privacy.dossiers.manage",
+    approval = "agent",
     params(("id" = Uuid, Path, description = "Id of the draft.")),
     responses(
         (status = 200, description = "The completed version.", body = Data<DossierResponse>),
@@ -326,7 +329,7 @@ pub(super) async fn update_privacy_dossier(
         (status = 422, description = "Required items are missing (`required`) or an item is not in the rules in force (`unknown`); see `errors`, one per item.", body = Problem),
     )
 )]
-pub(super) async fn finalize_privacy_dossier(
+pub(super) async fn finalize_dossier(
     State(service): State<Arc<PrivacyService>>,
     tenant: TenantContext,
     principal: Principal,
@@ -340,11 +343,13 @@ pub(super) async fn finalize_privacy_dossier(
 /// Record that a completed dossier was filed with the authority.
 ///
 /// The server never files anything itself: file it (the authority's portal or on paper), then record when and the
-/// receipt number. Requires `privacy.dossiers.manage` for the whole tenant.
+/// receipt number. Requires `privacy.dossiers.manage` for the whole tenant. An AI agent's call waits for a person's
+/// approval (202).
 #[endpoint(
     post,
     path = "/dossiers/{id}/submission",
     permission = "privacy.dossiers.manage",
+    approval = "agent",
     params(("id" = Uuid, Path, description = "Id of the completed version.")),
     request_body = DossierSubmissionRequest,
     responses(
@@ -355,7 +360,7 @@ pub(super) async fn finalize_privacy_dossier(
         (status = 422, description = "`submitted_at` or `reference` is invalid; see `errors`.", body = Problem),
     )
 )]
-pub(super) async fn record_privacy_dossier_submission(
+pub(super) async fn record_dossier_submission(
     State(service): State<Arc<PrivacyService>>,
     tenant: TenantContext,
     principal: Principal,
@@ -385,7 +390,7 @@ pub(super) async fn record_privacy_dossier_submission(
         (status = 409, description = "A draft already exists (`privacy.dossier_draft_exists`), or this version was replaced (`privacy.dossier_superseded`).", body = Problem),
     )
 )]
-pub(super) async fn revise_privacy_dossier(
+pub(super) async fn revise_dossier(
     State(service): State<Arc<PrivacyService>>,
     tenant: TenantContext,
     principal: Principal,
@@ -411,7 +416,7 @@ pub(super) async fn revise_privacy_dossier(
         (status = 404, description = NOT_FOUND, body = Problem),
     )
 )]
-pub(super) async fn export_privacy_dossier(
+pub(super) async fn export_dossier(
     State(service): State<Arc<PrivacyService>>,
     tenant: TenantContext,
     principal: Principal,
@@ -420,4 +425,33 @@ pub(super) async fn export_privacy_dossier(
     principal.require(&DOSSIERS_READ)?;
     let exported = service.export_dossier(&tenant, &principal, id).await?;
     Ok(Data { data: exported.into() })
+}
+
+/// Discard a draft dossier.
+///
+/// Only a draft can be discarded (a completed version is never deleted); afterwards a new version can be drafted
+/// again. Requires `privacy.dossiers.manage` for the whole tenant. An AI agent's call waits for a person's approval
+/// (202).
+#[endpoint(
+    delete,
+    path = "/dossiers/{id}",
+    permission = "privacy.dossiers.manage",
+    approval = "agent",
+    params(("id" = Uuid, Path, description = "Id of the draft.")),
+    responses(
+        (status = 204, description = "Discarded."),
+        (status = 403, description = "Missing permission `privacy.dossiers.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
+        (status = 404, description = NOT_FOUND, body = Problem),
+        (status = 409, description = "Not a draft; code `privacy.dossier_not_draft`.", body = Problem),
+    )
+)]
+pub(super) async fn delete_dossier(
+    State(service): State<Arc<PrivacyService>>,
+    tenant: TenantContext,
+    principal: Principal,
+    Path(id): Path<Uuid>,
+) -> Result<NoContent, Error> {
+    principal.require(&DOSSIERS_MANAGE)?;
+    service.delete_dossier(&tenant, &principal, id).await?;
+    Ok(NoContent)
 }

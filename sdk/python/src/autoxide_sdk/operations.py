@@ -6470,7 +6470,7 @@ class Operations:
             self._call('post', '/api/v1/privacy/requests/{id}/close', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
-    def privacy_create_privacy_dossier(
+    def privacy_create_dossier(
         self,
         *,
         body: DossierRequest,
@@ -6502,7 +6502,24 @@ class Operations:
             self._call('post', '/api/v1/privacy/purposes', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
-    def privacy_export_privacy_dossier(
+    def privacy_delete_dossier(
+        self,
+        id: str,
+        *,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any] | None:
+        """`DELETE /api/v1/privacy/dossiers/{id}`: Discard a draft dossier.
+
+        Only a draft can be discarded (a completed version is never deleted); afterwards a new version can be drafted
+        again. Requires `privacy.dossiers.manage` for the whole tenant. An AI agent's call waits for a person's approval
+        (202).
+        """
+        return cast(
+            'dict[str, Any] | None',
+            self._call('delete', '/api/v1/privacy/dossiers/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
+        )
+
+    def privacy_export_dossier(
         self,
         id: str,
     ) -> DossierExport:
@@ -6549,20 +6566,20 @@ class Operations:
             self._call('post', '/api/v1/privacy/requests/{id}/extend', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
-    def privacy_finalize_privacy_dossier(
+    def privacy_finalize_dossier(
         self,
         id: str,
         *,
         idempotency_key: str | None = None,
-    ) -> DossierResponse:
+    ) -> DossierResponse | dict[str, Any]:
         """`POST /api/v1/privacy/dossiers/{id}/finalize`: Complete a draft dossier.
 
         Checks every required item of the rules in force today is filled in, then the version no longer changes
         (`final`); the previous version of the dossier gets `superseded_by`. Requires `privacy.dossiers.manage` for the
-        whole tenant.
+        whole tenant. An AI agent's call waits for a person's approval (202).
         """
         return cast(
-            'DossierResponse',
+            'DossierResponse | dict[str, Any]',
             self._call('post', '/api/v1/privacy/dossiers/{id}/finalize', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
@@ -6579,6 +6596,19 @@ class Operations:
             self._call('get', '/api/v1/privacy/breaches/{id}', path_params={'id': id}),
         )
 
+    def privacy_get_dossier(
+        self,
+        id: str,
+    ) -> DossierResponse:
+        """`GET /api/v1/privacy/dossiers/{id}`: Get one dossier version.
+
+        Requires `privacy.dossiers.read` for the whole tenant.
+        """
+        return cast(
+            'DossierResponse',
+            self._call('get', '/api/v1/privacy/dossiers/{id}', path_params={'id': id}),
+        )
+
     def privacy_get_my_request(
         self,
         id: str,
@@ -6590,19 +6620,6 @@ class Operations:
         return cast(
             'RequestResponse',
             self._call('get', '/api/v1/privacy/me/requests/{id}', path_params={'id': id}),
-        )
-
-    def privacy_get_privacy_dossier(
-        self,
-        id: str,
-    ) -> DossierResponse:
-        """`GET /api/v1/privacy/dossiers/{id}`: Get one dossier version.
-
-        Requires `privacy.dossiers.read` for the whole tenant.
-        """
-        return cast(
-            'DossierResponse',
-            self._call('get', '/api/v1/privacy/dossiers/{id}', path_params={'id': id}),
         )
 
     def privacy_get_privacy_request(
@@ -6647,6 +6664,27 @@ class Operations:
         return cast(
             'Page_BreachResponse',
             self._call('get', '/api/v1/privacy/breaches', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count, 'status': status}),
+        )
+
+    def privacy_list_dossiers(
+        self,
+        *,
+        limit: int | None = None,
+        cursor: str | None = None,
+        order: Literal["asc", "desc"] | None = None,
+        count: bool | None = None,
+        kind: str | None = None,
+        status: str | None = None,
+        series_id: str | None = None,
+    ) -> Page_DossierResponse:
+        """`GET /api/v1/privacy/dossiers`: List the dossiers, every version.
+
+        Requires `privacy.dossiers.read` for the whole tenant. Newest first unless `order=asc`. A completed version gets
+        `superseded_by` once a newer version of the same dossier is completed.
+        """
+        return cast(
+            'Page_DossierResponse',
+            self._call('get', '/api/v1/privacy/dossiers', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count, 'kind': kind, 'status': status, 'series_id': series_id}),
         )
 
     def privacy_list_my_consent_history(
@@ -6701,27 +6739,6 @@ class Operations:
         return cast(
             'Page_RequestResponse',
             self._call('get', '/api/v1/privacy/me/requests', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
-        )
-
-    def privacy_list_privacy_dossiers(
-        self,
-        *,
-        limit: int | None = None,
-        cursor: str | None = None,
-        order: Literal["asc", "desc"] | None = None,
-        count: bool | None = None,
-        kind: str | None = None,
-        status: str | None = None,
-        series_id: str | None = None,
-    ) -> Page_DossierResponse:
-        """`GET /api/v1/privacy/dossiers`: List the dossiers, every version.
-
-        Requires `privacy.dossiers.read` for the whole tenant. Newest first unless `order=asc`. A completed version gets
-        `superseded_by` once a newer version of the same dossier is completed.
-        """
-        return cast(
-            'Page_DossierResponse',
-            self._call('get', '/api/v1/privacy/dossiers', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count, 'kind': kind, 'status': status, 'series_id': series_id}),
         )
 
     def privacy_list_privacy_requests(
@@ -6887,20 +6904,21 @@ class Operations:
             self._call('post', '/api/v1/privacy/breaches/{id}/notifications', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
-    def privacy_record_privacy_dossier_submission(
+    def privacy_record_dossier_submission(
         self,
         id: str,
         *,
         body: DossierSubmissionRequest,
         idempotency_key: str | None = None,
-    ) -> DossierResponse:
+    ) -> DossierResponse | dict[str, Any]:
         """`POST /api/v1/privacy/dossiers/{id}/submission`: Record that a completed dossier was filed with the authority.
 
         The server never files anything itself: file it (the authority's portal or on paper), then record when and the
-        receipt number. Requires `privacy.dossiers.manage` for the whole tenant.
+        receipt number. Requires `privacy.dossiers.manage` for the whole tenant. An AI agent's call waits for a person's
+        approval (202).
         """
         return cast(
-            'DossierResponse',
+            'DossierResponse | dict[str, Any]',
             self._call('post', '/api/v1/privacy/dossiers/{id}/submission', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
@@ -6937,7 +6955,7 @@ class Operations:
             self._call('put', '/api/v1/privacy/users/{user_id}/consents/{purpose_id}', path_params={'user_id': user_id, 'purpose_id': purpose_id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
-    def privacy_revise_privacy_dossier(
+    def privacy_revise_dossier(
         self,
         id: str,
         *,
@@ -7004,7 +7022,7 @@ class Operations:
             self._call('patch', '/api/v1/privacy/breaches/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
-    def privacy_update_privacy_dossier(
+    def privacy_update_dossier(
         self,
         id: str,
         *,

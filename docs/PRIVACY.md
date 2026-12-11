@@ -91,7 +91,9 @@ and whether each is required. Each version of a dossier goes `draft` (editable, 
 (`POST /dossiers/{id}/finalize`: every required item of the rules in force is filled in; no change afterwards) →
 `submitted` (`POST /dossiers/{id}/submission`: date and receipt number; the server never files anything itself).
 Updating a completed dossier drafts the next version (`POST /dossiers/{id}/revisions`); once that one is completed,
-the previous version gets `superseded_by`, so the filed version stays as filed. The law asks for an update every six
+the previous version gets `superseded_by`, so the filed version stays as filed. A draft can be discarded
+(`DELETE /dossiers/{id}`); a completed version never. An AI agent's call to complete, record the filing or discard
+waits for a person's approval (202), over REST and MCP alike. The law asks for an update every six
 months after a new purpose or a new party, and within 10 days after a reorganisation or a change of business lines
 (Decree 356/2025, Article 20).
 
