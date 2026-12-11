@@ -139,10 +139,9 @@ fn links(text: &str) -> Vec<Link> {
         if line_text.len() - trimmed.len() <= 3
             && trimmed.starts_with('[')
             && let Some(end) = trimmed.find("]:")
+            && let Some(target) = trimmed[end + 2..].split_whitespace().next()
         {
-            if let Some(target) = trimmed[end + 2..].split_whitespace().next() {
-                targets.push(target.trim_start_matches('<').trim_end_matches('>').to_owned());
-            }
+            targets.push(target.trim_start_matches('<').trim_end_matches('>').to_owned());
         }
         // Link trong dòng: `[chữ](đích "tiêu đề")`, kể cả ảnh `![…](…)`.
         let mut rest = line_text.as_str();
