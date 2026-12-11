@@ -10190,6 +10190,11 @@ export type UpdateUnitRequest = {
   code?: string | null;
   /** New name, 1 to 200 characters. */
   name?: string | null;
+  /**
+   * New unit type (its code, see `GET /api/v1/organizations/unit-types`); not `tenant`, and not for the root.
+   * Counts against the new type's limit (`organizations.units.<type>`) and frees a slot of the old one.
+   */
+  unit_type?: string | null;
 };
 
 /** Changes to a unit type; omitted fields stay as they are. */
@@ -15541,7 +15546,7 @@ export interface paths {
         default: Problem;
       };
     };
-    /** Rename an organization unit or change its code. */
+    /** Rename an organization unit, change its code or its unit type. */
     patch: {
       parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       requestBody: UpdateUnitRequest;

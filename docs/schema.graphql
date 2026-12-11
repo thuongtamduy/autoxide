@@ -7635,10 +7635,11 @@ type Mutation {
 		idempotency_key: String,		input: SettingValueRequestInput!
 	): UnitSettingResponse
 	"""
-	Rename an organization unit or change its code.
+	Rename an organization unit, change its code or its unit type.
 	
 	Requires `organizations.units.write` covering the unit; the unit and every unit above it must
-	be active.
+	be active. A new `unit_type` must exist in the tenant; the root keeps type `tenant`. The unit then
+	counts against the new type's limit instead of the old one's (the general unit limit does not change).
 	
 	REST: `PATCH /api/v1/organizations/units/{id}`. Permission: `organizations.units.write`.
 	"""
@@ -16949,6 +16950,11 @@ input UpdateUnitRequestInput {
 	New name, 1 to 200 characters.
 	"""
 	name: String
+	"""
+	New unit type (its code, see `GET /api/v1/organizations/unit-types`); not `tenant`, and not for the root.
+	Counts against the new type's limit (`organizations.units.<type>`) and frees a slot of the old one.
+	"""
+	unit_type: String
 }
 
 """

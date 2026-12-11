@@ -7837,6 +7837,10 @@ class UpdateUnitRequest(TypedDict):
     #: New name, 1 to 200 characters.
     name: NotRequired[str | None]
 
+    #: New unit type (its code, see `GET /api/v1/organizations/unit-types`); not `tenant`, and not for the root.
+    #: Counts against the new type's limit (`organizations.units.<type>`) and frees a slot of the old one.
+    unit_type: NotRequired[str | None]
+
 
 class UpdateUnitTypeRequest(TypedDict):
     """Changes to a unit type; omitted fields stay as they are."""

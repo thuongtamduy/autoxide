@@ -22585,7 +22585,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Rename an organization unit or change its internal code.",
+      "description": "Rename an organization unit, change its internal code or its unit type (the new type must exist; the unit then counts against the new type's limit).",
       "input_schema": {
         "additionalProperties": false,
         "description": "Changes to a unit; omitted fields stay as they are.",
@@ -22604,6 +22604,13 @@
           },
           "name": {
             "description": "New name, 1 to 200 characters.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "unit_type": {
+            "description": "New unit type (its code); not `tenant`, and not for the root. Counts against the new type's limit.",
             "type": [
               "string",
               "null"

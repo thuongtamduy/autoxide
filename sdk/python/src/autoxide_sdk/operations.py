@@ -6407,10 +6407,11 @@ class Operations:
         if_match: str | None = None,
         idempotency_key: str | None = None,
     ) -> UnitResponse:
-        """`PATCH /api/v1/organizations/units/{id}`: Rename an organization unit or change its code.
+        """`PATCH /api/v1/organizations/units/{id}`: Rename an organization unit, change its code or its unit type.
 
         Requires `organizations.units.write` covering the unit; the unit and every unit above it must
-        be active.
+        be active. A new `unit_type` must exist in the tenant; the root keeps type `tenant`. The unit then
+        counts against the new type's limit instead of the old one's (the general unit limit does not change).
         """
         return cast(
             'UnitResponse',

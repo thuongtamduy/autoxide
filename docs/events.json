@@ -10152,7 +10152,7 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "An organization unit was renamed or its code changed.",
+      "description": "An organization unit was renamed, or its code or unit type changed.",
       "module": "organizations",
       "name": "organizations.unit_updated",
       "payload": {

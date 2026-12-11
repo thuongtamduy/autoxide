@@ -10,7 +10,9 @@ use uuid::Uuid;
 pub(crate) const UNIT_CREATED: EventInfo =
     EventInfo::of::<UnitCreated>("An organization unit was created.").about_unit();
 pub(crate) const UNIT_UPDATED: EventInfo =
-    EventInfo::of::<UnitUpdated>("An organization unit was renamed or its code changed.")
+    EventInfo::of::<UnitUpdated>(
+        "An organization unit was renamed, or its code or unit type changed.",
+    )
         .about_unit();
 pub(crate) const UNIT_MOVED: EventInfo = EventInfo::of::<UnitMoved>(
     "An organization unit, with everything below it, moved under another parent.",

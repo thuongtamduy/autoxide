@@ -29159,6 +29159,14 @@
               "null"
             ],
             "x-autoxide-untrusted": true
+          },
+          "unit_type": {
+            "description": "New unit type (its code, see `GET /api/v1/organizations/unit-types`); not `tenant`, and not for the root.\nCounts against the new type's limit (`organizations.units.<type>`) and frees a slot of the old one.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
           }
         },
         "type": "object"
@@ -70800,7 +70808,7 @@
         ]
       },
       "patch": {
-        "description": "Requires `organizations.units.write` covering the unit; the unit and every unit above it must\nbe active.",
+        "description": "Requires `organizations.units.write` covering the unit; the unit and every unit above it must\nbe active. A new `unit_type` must exist in the tenant; the root keeps type `tenant`. The unit then\ncounts against the new type's limit instead of the old one's (the general unit limit does not change).",
         "operationId": "organizations_update_unit",
         "parameters": [
           {
@@ -70898,7 +70906,7 @@
                 }
               }
             },
-            "description": "Missing permission `organizations.units.write` (`permission_denied`), or the unit is not active (`org_frozen`)."
+            "description": "Missing permission `organizations.units.write` (`permission_denied`), the unit is not active (`org_frozen`), or the plan allows no more units of the new type (`limit_exceeded`)."
           },
           "404": {
             "content": {
@@ -70908,7 +70916,7 @@
                 }
               }
             },
-            "description": "No such unit in your scope; code `organizations.unit_not_found`."
+            "description": "No such unit in your scope (`organizations.unit_not_found`), or no such unit type (`organizations.unit_type_not_found`)."
           },
           "409": {
             "content": {
@@ -70918,7 +70926,7 @@
                 }
               }
             },
-            "description": "Another unit has this code; code `organizations.unit_code_taken`."
+            "description": "Another unit has this code (`organizations.unit_code_taken`), the root's type cannot change (`org_root_immutable`), or the unit changed while the request ran (`organizations.unit_changed`: get it again and retry)."
           },
           "412": {
             "content": {
@@ -70938,7 +70946,7 @@
                 }
               }
             },
-            "description": "A value is invalid; see `errors`."
+            "description": "A value is invalid (`unit_type` `tenant` is reserved for the root); see `errors`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -70955,7 +70963,7 @@
             "apiKey": []
           }
         ],
-        "summary": "Rename an organization unit or change its code.",
+        "summary": "Rename an organization unit, change its code or its unit type.",
         "tags": [
           "organizations"
         ],
