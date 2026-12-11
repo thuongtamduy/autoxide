@@ -14,6 +14,7 @@ mod chain;
 mod cross_tenant;
 mod entity;
 mod export;
+mod forgotten;
 #[cfg(test)]
 mod history_tests;
 mod http;

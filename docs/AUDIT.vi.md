@@ -71,6 +71,11 @@ Ba cách kiểm:
 - `autoxide doctor`: kiểm mọi khách và checkpoint mới nhất.
 - task `audit.verify_anchors`: kiểm mọi khách với mọi checkpoint.
 
+Khi khoá chuỗi của một khách được xoay (lúc không máy chủ nào ghi), dòng ghi kế tiếp — hay job `audit.purge`
+hằng ngày, việc nào tới trước — ký lại bằng khoá mới các bằng chứng giữ cho tài khoản đã xoá (ghi nhận, giữ quá
+thời hạn lưu, rằng dữ liệu của các dòng về tài khoản đó được bỏ có chủ ý), rồi thêm dòng `audit.chain_key_changed`
+ký bằng khoá mới. Từ đó kiểm chuỗi chỉ nhận bằng chứng ký bằng khoá đang dùng.
+
 ## Dữ liệu nhạy cảm trong dòng audit
 
 - Trường có tên cho thấy chứa bí mật được lưu thành `"[redacted]"`, ở mọi độ sâu của payload: tên có một

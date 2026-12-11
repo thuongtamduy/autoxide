@@ -146,8 +146,12 @@ impl RelocateTable for AuditRelocation {
         lock(&self.sources).insert(source, known);
         let tenant = context.target_tenant();
         let keys = self.keys.get()?.relocation_target(context);
-        let key = chain::active_key(&keys).await?;
-        let target_keys = chain::keys_of(&keys).await?;
+        // Khoá đang hoạt động lấy từ danh sách vừa nạp (bản nhớ đệm có thể là khoá vừa nghỉ).
+        let mut target_keys = chain::keys_of(&keys).await?;
+        let key = chain::signing_key(&keys, &target_keys).await?;
+        if !target_keys.contains_key(&key.id()) {
+            target_keys = chain::keys_of(&keys).await?;
+        }
         lock(&self.prepared).insert(tenant, (key, target_keys));
         Ok(())
     }
@@ -173,6 +177,23 @@ impl RelocateTable for AuditRelocation {
                  nothing is copied; run `autoxide doctor`"
             )));
         }
+        // Khoá chuỗi của khách nhận vừa xoay mà còn bằng chứng ký bằng khoá cũ: bàn giao trước khi nối bằng khoá mới
+        // (mọi bằng chứng một lượt — transaction chép vốn chép cả audit log của khách trong một lượt).
+        let locked = if crate::forgotten::handover_pending(target, tenant, &locked, &key).await? {
+            crate::forgotten::hand_over_step(
+                target,
+                tenant,
+                &locked,
+                &key,
+                &target_keys,
+                None,
+                None,
+            )
+            .await?;
+            chain::lock_head(target, tenant).await?
+        } else {
+            locked
+        };
         let mut head = locked.clone();
         let mut written = 0;
         // Subject của các dòng đã bỏ dữ liệu được chép: chuỗi nguồn vừa kiểm nhận chúng (tài khoản đã xoá), nên khách
@@ -210,7 +231,7 @@ impl RelocateTable for AuditRelocation {
             target.insert(linked).exec().await?;
             written += 1;
         }
-        chain::remember_forgotten(target, tenant, &key, forgotten).await?;
+        crate::forgotten::remember(target, tenant, &key, forgotten).await?;
         chain::advance(target, tenant, &key, &target_keys, &locked, head.sequence, &head.hash)
             .await?;
         Ok(written)

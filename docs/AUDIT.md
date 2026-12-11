@@ -73,6 +73,12 @@ Three ways to check:
 - `autoxide doctor`: checks every tenant and the latest checkpoint.
 - the task `audit.verify_anchors`: checks every tenant against every checkpoint.
 
+When a tenant's chain key is rotated (with no server writing), the next entry written — or the daily
+`audit.purge` job, whichever comes first — signs again with the new key the proofs kept for deleted
+accounts (the record, kept past the retention period, that their entries were erased on purpose), then
+adds an entry `audit.chain_key_changed` signed with the new key. From then on only proofs signed with the
+key in use count when the chain is checked.
+
 ## Sensitive data in entries
 
 - A field whose name says it holds a secret is stored as `"[redacted]"`, at any depth of the payload: a

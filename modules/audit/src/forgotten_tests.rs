@@ -1,0 +1,323 @@
+//! Test của `forgotten.rs`: bằng chứng ký bằng khoá chuỗi đã nghỉ không được nhận; xoay khoá thì bằng chứng thật được
+//! ký lại (bộ ghi, job dọn, theo lô, chạy lại và chạy đồng thời vô hại).
+
+use std::sync::Arc;
+
+use autoxide_kernel::database::Database;
+use autoxide_kernel::event::{Actor, Delivered, EventHandler};
+use autoxide_kernel::unstable::db::SqlQueries as _;
+use autoxide_kernel::unstable::security::KeyKind;
+use autoxide_kernel::unstable::tenancy::{DEFAULT_TENANT, DatabaseRegistry};
+use autoxide_testkit::{TestDatabase, all_tenants};
+use serde_json::json;
+
+use super::*;
+use crate::chain::tests::{database, keys, recorder, tenant_keys, verdict};
+use crate::chain::{KEY_PURPOSE, Verdict};
+
+fn tenant(database: &Database) -> TenantContext {
+    DatabaseRegistry::single(database.clone()).default_tenant()
+}
+
+fn id() -> TenantKey {
+    TenantKey::new(DEFAULT_TENANT)
+}
+
+fn happened(database: &Database, name: &str, subject: &str) -> Delivered {
+    Delivered::new(tenant(database), "auth", name.to_owned(), json!({"after": {"name": "Ada"}}))
+        .actor(Actor::user(Uuid::now_v7()))
+        .subject(Some(subject.to_owned()))
+        .occurred_at(Timestamp::now())
+}
+
+fn user() -> String {
+    format!("auth.user:{}", Uuid::now_v7())
+}
+
+async fn head(database: &Database) -> ChainHead {
+    all_tenants(database)
+        .read()
+        .find::<ChainHead>()
+        .filter(ChainHead::TENANT_ID.eq(id()))
+        .one()
+        .await
+        .unwrap()
+        .unwrap()
+}
+
+async fn proofs(database: &Database) -> Vec<ForgottenSubject> {
+    all_tenants(database)
+        .read()
+        .find::<ForgottenSubject>()
+        .order_asc(ForgottenSubject::SUBJECT)
+        .all()
+        .await
+        .unwrap()
+}
+
+async fn entries(database: &Database) -> Vec<AuditEntry> {
+    all_tenants(database)
+        .read()
+        .find::<AuditEntry>()
+        .order_asc(AuditEntry::SEQUENCE)
+        .all()
+        .await
+        .unwrap()
+}
+
+/// `count` tài khoản đã xoá mà dòng xoá đã bị dọn theo thời hạn (bằng chứng ở `audit_forgotten`, ký bằng khoá đang
+/// dùng), mỗi tài khoản thêm một event tới muộn — ghi như đã bỏ dữ liệu, chỉ hợp lệ nhờ bằng chứng. Trả subject.
+async fn forgotten_users(database: &Database, count: usize) -> Vec<String> {
+    let recorder = recorder(database);
+    let users: Vec<String> = (0..count).map(|_| user()).collect();
+    for subject in &users {
+        recorder.handle(&happened(database, USER_DELETED, subject)).await.unwrap();
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    let cutoff = Timestamp::now();
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    let tenant = tenant(database);
+    let removed =
+        crate::retention::prune(&tenant, &keys(database).for_tenant(&tenant), cutoff, 1000)
+            .await
+            .unwrap();
+    assert_eq!(removed, count as u64);
+    for subject in &users {
+        recorder.handle(&happened(database, "auth.user_updated", subject)).await.unwrap();
+    }
+    assert_eq!(proofs(database).await.len(), count);
+    assert!(entries(database).await.iter().all(|row| row.after.is_none()));
+    users
+}
+
+/// Xoay khoá chuỗi như người vận hành (không máy chủ nào ghi): mốc nghỉ là số thứ tự của đầu chuỗi. Trả (khoá cũ, khoá
+/// mới, mốc nghỉ).
+async fn rotate(database: &Database) -> (Uuid, Uuid, i64) {
+    let head = head(database).await;
+    let old = head.key_id.unwrap();
+    let fresh = tenant_keys(database)
+        .rotate(KEY_PURPOSE, KeyKind::Chain, Some(head.sequence))
+        .await
+        .unwrap();
+    (old, fresh.id(), head.sequence)
+}
+
+/// Khoá chuỗi (kể cả khoá đã nghỉ) theo id.
+async fn key(database: &Database, id: Uuid) -> DataKey {
+    chain::keys_of(&tenant_keys(database)).await.unwrap().remove(&id).unwrap()
+}
+
+/// Kẻ có khoá `signer` (khoá đã nghỉ bị lộ) và quyền ghi database: bỏ dữ liệu một dòng về `subject` rồi thêm bằng chứng
+/// "đã xoá" cho subject đó, ký đúng bằng khoá đó.
+async fn forge_with(database: &Database, signer: &DataKey, subject: &str) {
+    recorder(database).handle(&happened(database, "auth.user_updated", subject)).await.unwrap();
+    let tx = all_tenants(database).begin_write().await.unwrap();
+    tx.sql("UPDATE audit_entry SET before = NULL, after = NULL, details = NULL WHERE subject = :subject")
+        .bind("subject", subject.to_owned())
+        .execute()
+        .await
+        .unwrap();
+    remember(&tx, id(), signer, [subject.to_owned()]).await.unwrap();
+    tx.commit().await.unwrap();
+}
+
+fn changed_rows(rows: &[AuditEntry]) -> Vec<&AuditEntry> {
+    rows.iter().filter(|row| row.action == KEY_CHANGED).collect()
+}
+
+/// Lỗ cũ: bằng chứng ký bằng khoá đã nghỉ (lộ sau khi nghỉ) vẫn được nhận — kẻ có nó cộng quyền ghi database bỏ được dữ
+/// liệu cá nhân của một tài khoản mà kiểm chuỗi không báo. Giờ: sau khi xoay khoá, bộ ghi ký lại bằng chứng thật bằng
+/// khoá mới (bàn giao) trước khi nối dòng mới; bằng chứng mới ký bằng khoá cũ bị bỏ qua, dòng bỏ dữ liệu bị báo.
+#[tokio::test]
+async fn bang_chung_ky_bang_khoa_da_nghi_khong_duoc_nhan() {
+    TestDatabase::run(async |test| {
+        let database = database(test).await;
+        let users = forgotten_users(&database, 3).await;
+        let (old, fresh, retired_at) = rotate(&database).await;
+        // Ngay sau khi xoay, đầu chuỗi còn ký bằng khoá cũ: bằng chứng của nó vẫn được nhận (không báo nhầm).
+        assert_eq!(verdict(&database).await, Verdict::Intact(retired_at as u64));
+
+        // Event đầu tiên sau khi xoay: bàn giao rồi mới nối.
+        recorder(&database).handle(&happened(&database, "auth.user_updated", &user())).await.unwrap();
+        let proofs = proofs(&database).await;
+        assert_eq!(proofs.len(), users.len());
+        assert!(proofs.iter().all(|proof| proof.key_id == fresh), "{proofs:?}");
+        let rows = entries(&database).await;
+        let changed = changed_rows(&rows);
+        assert_eq!(changed.len(), 1);
+        assert_eq!(changed[0].sequence, Some(retired_at + 1));
+        assert_eq!(changed[0].chain_key_id, Some(fresh));
+        assert_eq!(head(&database).await.key_id, Some(fresh));
+        assert_eq!(verdict(&database).await, Verdict::Intact(retired_at as u64 + 2));
+
+        // Khoá cũ bị lộ: bằng chứng giả ký đúng bằng nó không hợp thức hoá dòng bị bỏ dữ liệu.
+        let old = key(&database, old).await;
+        let victim = user();
+        forge_with(&database, &old, &victim).await;
+        let row = entries(&database).await.into_iter().last().unwrap();
+        assert!(matches!(
+            verdict(&database).await,
+            Verdict::Broken { id: Some(id), reason: "its data was removed without an account deletion", .. }
+                if id == row.id
+        ));
+        // Khoá cũ cũng không ký được đầu chuỗi nào được nhận nữa (đầu chuỗi đã qua mốc nghỉ của nó).
+        let head = head(&database).await;
+        assert!(head.sequence > retired_at);
+        let known = chain::keys_of(&tenant_keys(&database)).await.unwrap();
+        let tx = all_tenants(&database).begin_write().await.unwrap();
+        chain::write_head(&tx, id(), &old, head.sequence, &head.hash, head.v2_from, None).await.unwrap();
+        let forged = chain::lock_head(&tx, id()).await.unwrap();
+        tx.rollback().await.unwrap();
+        assert_eq!(chain::head_state(&forged, id(), &known), HeadState::RetiredKey);
+    })
+    .await
+    .unwrap();
+}
+
+/// Khách không có event nào sau khi xoay khoá: job dọn hằng ngày bàn giao (dù không có dòng nào quá hạn) — bằng chứng
+/// ký lại, dòng bàn giao đẩy đầu chuỗi qua mốc nghỉ của khoá cũ. Bước dọn không dời đầu chuỗi trước khi ký lại.
+#[tokio::test]
+async fn job_don_ban_giao_khi_khong_co_event() {
+    TestDatabase::run(async |test| {
+        let database = database(test).await;
+        forgotten_users(&database, 2).await;
+        let (old, fresh, retired_at) = rotate(&database).await;
+        let tenant = tenant(&database);
+        let keys = keys(&database).for_tenant(&tenant);
+        let early = Timestamp::now() - autoxide_kernel::time::Duration::from_days(1);
+        assert_eq!(crate::retention::prune(&tenant, &keys, early, 1000).await.unwrap(), 0);
+        let head = head(&database).await;
+        assert_eq!((head.sequence, head.key_id), (retired_at + 1, Some(fresh)));
+        assert!(proofs(&database).await.iter().all(|proof| proof.key_id == fresh));
+        assert_eq!(verdict(&database).await, Verdict::Intact(retired_at as u64 + 1));
+        // Chạy lại: không bàn giao lần nữa.
+        assert_eq!(crate::retention::prune(&tenant, &keys, early, 1000).await.unwrap(), 0);
+        assert_eq!(changed_rows(&entries(&database).await).len(), 1);
+
+        let old = key(&database, old).await;
+        forge_with(&database, &old, &user()).await;
+        assert!(matches!(
+            verdict(&database).await,
+            Verdict::Broken { reason: "its data was removed without an account deletion", .. }
+        ));
+    })
+    .await
+    .unwrap();
+}
+
+/// Bàn giao theo lô: lô nhỏ hơn số bằng chứng, có bằng chứng ký sai (không ký lại, vẫn không được nhận); chạy lại vô hại.
+#[tokio::test]
+async fn ban_giao_theo_lo_bo_qua_bang_chung_ky_sai() {
+    TestDatabase::run(async |test| {
+        let database = database(test).await;
+        forgotten_users(&database, 5).await;
+        let (old, fresh, _) = rotate(&database).await;
+        let tx = all_tenants(&database).begin_write().await.unwrap();
+        tx.insert(ForgottenSubject {
+            tenant_id: id(),
+            subject: user(),
+            key_id: old,
+            mac: "0".repeat(64),
+            created_at: Timestamp::now(),
+        })
+        .exec()
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+
+        let tenant = tenant(&database);
+        let keys = keys(&database).for_tenant(&tenant);
+        assert_eq!(hand_over(&tenant, &keys, 2).await.unwrap(), 5);
+        assert_eq!(hand_over(&tenant, &keys, 2).await.unwrap(), 0);
+        let proofs = proofs(&database).await;
+        assert_eq!(proofs.iter().filter(|proof| proof.key_id == fresh).count(), 5);
+        assert_eq!(proofs.iter().filter(|proof| proof.key_id == old).count(), 1);
+        assert_eq!(changed_rows(&entries(&database).await).len(), 1);
+        assert!(matches!(verdict(&database).await, Verdict::Intact(_)));
+    })
+    .await
+    .unwrap();
+}
+
+/// Đầu chuỗi bị sửa: bàn giao từ chối, không ký lại gì (ký lại là "rửa" chuỗi đã bị sửa).
+#[tokio::test]
+async fn ban_giao_tu_choi_dau_chuoi_bi_sua() {
+    TestDatabase::run(async |test| {
+        let database = database(test).await;
+        forgotten_users(&database, 2).await;
+        let (old, _, _) = rotate(&database).await;
+        let tx = all_tenants(&database).begin_write().await.unwrap();
+        tx.sql("UPDATE audit_chain SET mac = :mac")
+            .bind("mac", "0".repeat(64))
+            .execute()
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        let tenant = tenant(&database);
+        assert!(hand_over(&tenant, &keys(&database).for_tenant(&tenant), 10).await.is_err());
+        assert!(proofs(&database).await.iter().all(|proof| proof.key_id == old));
+        assert!(changed_rows(&entries(&database).await).is_empty());
+    })
+    .await
+    .unwrap();
+}
+
+/// Sau khi xoay khoá: nhiều event ghi cùng lúc và nhiều lượt bàn giao cùng lúc (lô nhỏ). Mọi event được ghi, bằng chứng
+/// ký lại đúng một lần, đúng một dòng bàn giao, chuỗi nguyên vẹn.
+#[tokio::test(flavor = "multi_thread")]
+async fn ban_giao_dong_thoi_voi_bo_ghi() {
+    TestDatabase::run(async |test| {
+        let database = database(test).await;
+        let users = forgotten_users(&database, 12).await;
+        let (_, fresh, retired_at) = rotate(&database).await;
+        let recorder = Arc::new(recorder(&database));
+        let mut tasks = tokio::task::JoinSet::new();
+        for _ in 0..3 {
+            let database = database.clone();
+            tasks.spawn(async move {
+                let tenant = tenant(&database);
+                hand_over(&tenant, &keys(&database).for_tenant(&tenant), 3).await.unwrap();
+            });
+        }
+        for _ in 0..10 {
+            let (recorder, database) = (recorder.clone(), database.clone());
+            tasks.spawn(async move {
+                recorder.handle(&happened(&database, "auth.user_updated", &user())).await.unwrap();
+            });
+        }
+        tasks.join_all().await;
+        let proofs = proofs(&database).await;
+        assert_eq!(proofs.len(), users.len());
+        assert!(proofs.iter().all(|proof| proof.key_id == fresh), "{proofs:?}");
+        assert_eq!(changed_rows(&entries(&database).await).len(), 1);
+        assert_eq!(verdict(&database).await, Verdict::Intact(retired_at as u64 + 11));
+    })
+    .await
+    .unwrap();
+}
+
+/// Tách / gộp vào khách vừa xoay khoá: bàn giao trọn trong transaction chép (mọi bằng chứng một lượt, handle mọi khách).
+#[tokio::test]
+async fn ban_giao_trong_mot_transaction_nhu_tach_gop() {
+    TestDatabase::run(async |test| {
+        let database = database(test).await;
+        forgotten_users(&database, 4).await;
+        let (_, fresh, retired_at) = rotate(&database).await;
+        let known = chain::keys_of(&tenant_keys(&database)).await.unwrap();
+        let key = known.get(&fresh).unwrap().clone();
+        let tx = all_tenants(&database).begin_write().await.unwrap();
+        let head = chain::lock_head(&tx, id()).await.unwrap();
+        assert!(handover_pending(&tx, id(), &head, &key).await.unwrap());
+        assert_eq!(
+            hand_over_step(&tx, id(), &head, &key, &known, None, None).await.unwrap(),
+            (4, Step::Done)
+        );
+        let head = chain::lock_head(&tx, id()).await.unwrap();
+        assert!(!handover_pending(&tx, id(), &head, &key).await.unwrap());
+        tx.commit().await.unwrap();
+        assert!(proofs(&database).await.iter().all(|proof| proof.key_id == fresh));
+        assert_eq!(verdict(&database).await, Verdict::Intact(retired_at as u64 + 1));
+    })
+    .await
+    .unwrap();
+}

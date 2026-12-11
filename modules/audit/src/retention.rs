@@ -159,23 +159,17 @@ pub(crate) async fn prune(
     cutoff: Timestamp,
     batch: u64,
 ) -> Result<u64, Error> {
+    // Khoá chuỗi vừa xoay: bàn giao trước (ký lại bằng chứng, đẩy đầu chuỗi qua mốc nghỉ của khoá cũ) — cả khách không
+    // có event nào từ lúc xoay khoá cũng xong trong một ngày.
+    crate::forgotten::hand_over(tenant, keys, crate::forgotten::BATCH).await?;
     // Khoá lấy trước transaction: không gọi nhà cung cấp khoá khi đang giữ transaction ghi.
     let known = chain::keys_of(keys).await?;
-    let key = signing_key(keys, &known).await?;
+    let key = chain::signing_key(keys, &known).await?;
     prune_from(tenant, keys, key, known, cutoff, batch).await
 }
 
-/// Khoá ký đầu chuỗi và bằng chứng: khoá đang hoạt động trong danh sách `known` vừa nạp — bản nhớ đệm của
-/// `active_key` có thể vẫn là khoá vừa nghỉ (ký bằng nó thì đầu chuỗi thành "ký bằng khoá đã nghỉ").
-async fn signing_key(keys: &DataKeysOn, known: &ChainKeys) -> Result<DataKey, Error> {
-    match known.values().find(|key| !key.is_retired()) {
-        Some(active) => Ok(active.clone()),
-        None => chain::active_key(keys).await,
-    }
-}
-
-/// [`prune`] với khoá đã nạp (`key`, `known`). Khoá bị xoay giữa hai lô (đầu chuỗi ký bằng khoá chưa nạp): nạp lại mọi
-/// khoá từ `keys` rồi chạy lại lô đó một lần, như bộ ghi.
+/// [`prune`] với khoá đã nạp (`key`, `known`). Khoá bị xoay giữa hai lô (đầu chuỗi ký bằng khoá chưa nạp, hay còn bằng
+/// chứng chờ bàn giao): bàn giao, nạp lại mọi khoá từ `keys` rồi chạy lại lô đó một lần, như bộ ghi.
 async fn prune_from(
     tenant: &TenantContext,
     keys: &DataKeysOn,
@@ -189,8 +183,9 @@ async fn prune_from(
         let done = match prune_batch(tenant, &key, &known, cutoff, batch).await? {
             Some(done) => done,
             None => {
+                crate::forgotten::hand_over(tenant, keys, crate::forgotten::BATCH).await?;
                 known = chain::keys_of(keys).await?;
-                key = signing_key(keys, &known).await?;
+                key = chain::signing_key(keys, &known).await?;
                 prune_batch(tenant, &key, &known, cutoff, batch)
                     .await?
                     .ok_or_else(|| chain::head_refused(chain::HeadState::UnknownKey))?
@@ -204,7 +199,8 @@ async fn prune_from(
 }
 
 /// Một lô của [`prune`]: một transaction, khoá đầu chuỗi suốt lô (bộ ghi chờ, không chen vào giữa). `None`: đầu chuỗi
-/// ký bằng khoá không có trong `known` (khoá vừa xoay; chưa xoá gì).
+/// ký bằng khoá không có trong `known`, hay ký bằng khoá khác `key` mà còn bằng chứng chờ bàn giao (khoá vừa xoay; chưa
+/// xoá gì).
 async fn prune_batch(
     tenant: &TenantContext,
     key: &DataKey,
@@ -225,6 +221,10 @@ async fn prune_batch(
             }
             state => return Err(chain::head_refused(state)),
         };
+        if crate::forgotten::handover_pending(&transaction, id, &head, key).await? {
+            transaction.rollback().await?;
+            return Ok(None);
+        }
         let pruned = chain::pruned_of(&head).map_err(|()| chain::head_refused(chain::HeadState::Forged))?;
         let start = pruned.as_ref().map_or(0, |pruned| pruned.sequence);
         // Dòng chèn ngoài chuỗi (`sequence` trống) là dấu bị sửa (kiểm chuỗi báo nó): không dọn gì cho tới khi người vận
@@ -274,7 +274,7 @@ async fn prune_batch(
             .collect();
         cleared.sort_unstable();
         cleared.dedup();
-        let forgotten = chain::forgotten_subjects(&transaction, id, known, Some(cleared)).await?;
+        let forgotten = crate::forgotten::subjects(&transaction, id, known, &head, Some(cleared)).await?;
         let mut walker = Walker::new(id, known, v2_from, forgotten, pruned.as_ref());
         for row in &segment {
             if let Err(Verdict::Broken { sequence, reason, .. }) = walker.step(row) {
@@ -292,7 +292,7 @@ async fn prune_batch(
             .filter(|row| row.action == USER_DELETED)
             .filter_map(|row| row.subject.clone())
             .collect();
-        chain::remember_forgotten(&transaction, id, key, erased).await?;
+        crate::forgotten::remember(&transaction, id, key, erased).await?;
         let deleted = transaction
             .delete::<ChainedEntry>()
             .filter(ChainedEntry::TENANT_ID.eq(id))
