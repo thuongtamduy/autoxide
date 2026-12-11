@@ -189,7 +189,10 @@ impl Connection {
                 return self.send(Frame::Reset).await;
             }
         }
-        self.backfill(at - grace(), Some(last), BACKFILL_MAX).await
+        // Lùi thêm một nhịp hỏi vòng (như `catch_up`): event commit muộn có thể được phát một lượt sau event mới hơn
+        // mà client đã nhận trước khi ngắt.
+        let poll = SignedDuration::try_from(self.hub.0.config.poll).unwrap_or(SignedDuration::ZERO);
+        self.backfill(at - grace() - poll, Some(last), BACKFILL_MAX).await
     }
 
     /// After falling behind the live broadcast: reads the missed stretch - from the newest event heard (or when the

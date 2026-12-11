@@ -78,6 +78,10 @@ impl StreamHub {
                 // Giữ nguyên vị trí: lượt sau đọc lại từ đó.
                 Err(error) => {
                     tracing::warn!(error = %error, "cannot read events of one database for the event streams");
+                    // Phần đã phát trước khi lỗi vẫn vào `seen`: giữ trần cả khi lỗi lặp lại.
+                    if let Some(source) = lock(&self.0.sources).get_mut(&placement) {
+                        forget_oldest(&mut source.seen, SEEN_MAX);
+                    }
                 }
             }
         }
