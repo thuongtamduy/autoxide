@@ -1,0 +1,1 @@
+- Archived units: asking for a status other than `active` on an archived unit, or doing so without permission, now fails with the usual error (`organizations.invalid_transition`, permission) instead of being masked by `limit_exceeded` when the unit quota is full.

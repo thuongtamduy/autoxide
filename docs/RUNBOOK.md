@@ -37,6 +37,16 @@ Worth a panel without an alert: `database_write_retries_total`, `kernel_request_
 `entitlement_denials_total`, `mcp_tool_calls_total`, `jobs_retried_total`, `backup_size_bytes`,
 `backup_duration_seconds`.
 
+`kernel_placement_failures_total` (multi-database setups): the job worker and event dispatcher could not open, or got a
+database error from, a tenant placement's own database, and skipped that placement. It counts one per failed try; the
+placement is skipped and retried after 5 seconds, doubling per consecutive failure up to 5 minutes, so one broken
+placement cannot stall the others. Each try logs `placement database failed` (fields `placement`, `failures`, `error`);
+`placement database works again` follows recovery. Alert when `increase(kernel_placement_failures_total[15m]) > 0`
+persists: that placement's jobs and events are not running, and its tenants see delayed mail, webhooks and
+notifications. Fix: read the `error` in the log (wrong or rotated URL, database down, network, missing tables), repair
+the placement database or its URL, then run `autoxide migrate up --all` if tables are missing. No restart is needed.
+Errors of the control (`main`) database are not counted here; they stop the worker round as usual.
+
 ## Server errors
 
 - **Check:** search the logs for the `request_id`; `autoxide doctor` checks configuration, database, migrations,

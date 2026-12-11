@@ -15,7 +15,7 @@
 //! người gọi tự nêu (cha của nút mới, cha mới khi dời) ngoài phạm vi thì 403 `org_out_of_scope`.
 
 use autoxide_kernel::access::{OrgTarget, Principal};
-use autoxide_kernel::db::{Col, Queries, TenantKey, is_unique_violation};
+use autoxide_kernel::db::{Col, Queries, TenantKey, TenantTx, is_unique_violation};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::pagination::{Page, PageRequest};
@@ -514,18 +514,24 @@ impl OrgService {
     ) -> Result<UnitRow, Error> {
         // Hạn mức số nút đếm nút không lưu trữ: bỏ lưu trữ giữ chỗ trước, lưu trữ trả lại sau.
         let reference = unit_reference(id);
-        let archiving = status == UnitStatus::Archived.as_str();
-        // Nút đang lưu trữ mà đổi sang trạng thái khác: lại được tính vào hạn mức.
-        let revived = match archiving {
-            true => None,
+        // Chỉ `archived → active` là bỏ lưu trữ: đích khác từ nút đang lưu trữ sẽ bị `set_status` từ chối nên không
+        // giữ chỗ (nếu giữ, hết hạn mức sẽ báo `limit_exceeded` thay vì `invalid_transition`).
+        let reviving = status == UnitStatus::Active.as_str();
+        let revived = match reviving {
+            false => None,
             // Bản mới nhất, không phải bản sao đọc có thể trễ: trễ thì nút vừa lưu trữ / vừa bỏ lưu trữ bị xét sai trạng
             // thể, giữ chỗ hạn mức thừa hay thiếu.
-            false => find(&tenant.db().read_latest(), id)
+            true => find(&tenant.db().read_latest(), id)
                 .await
                 .ok()
                 .filter(|row| row.status == UnitStatus::Archived.as_str())
                 .map(|row| row.unit_type),
         };
+        if revived.is_some() {
+            // Người gọi không có quyền / lệnh sai bị từ chối trước khi đụng hạn mức: không để họ giữ (rồi trả) chỗ
+            // chung mã với một lệnh hợp lệ đang chạy, cũng không để lỗi hạn mức che lỗi quyền.
+            self.precheck_status(tenant, principal, id, status, reason.as_deref()).await?;
+        }
         if let Some(unit_type) = &revived {
             self.hold(tenant, unit_type, &reference).await?;
         }
@@ -550,32 +556,29 @@ impl OrgService {
         changed
     }
 
-    async fn set_status(
-        &self,
-        tenant: &TenantContext,
+    /// Kiểm đầu vào, quyền và chuyển trạng thái trong `transaction` (đã khoá cây); trả dòng nút trước khi đổi.
+    async fn check_status_change(
+        transaction: &TenantTx,
         principal: &Principal,
         id: Uuid,
         status: &str,
-        reason: Option<String>,
-    ) -> Result<UnitRow, Error> {
+        reason: Option<&str>,
+    ) -> Result<(UnitRow, UnitStatus, Option<String>), Error> {
         let mut problems = Vec::new();
         let target = UnitStatus::parse(status);
         if target.is_none() {
             problems.push(invalid_status("status"));
         }
-        let reason =
-            reason.map(|reason| reason.trim().to_owned()).filter(|reason| !reason.is_empty());
+        let reason = reason.map(str::trim).map(str::to_owned).filter(|reason| !reason.is_empty());
         if reason.as_ref().is_some_and(|reason| reason.chars().count() > REASON_MAX) {
             problems.push(too_long("reason", REASON_MAX));
         }
         let Some(target) = target.filter(|_| problems.is_empty()) else {
             return Err(Error::validation(problems));
         };
-        let transaction = tenant.db().begin_write().await?;
-        OrgTree::lock(&transaction, tenant.id()).await?;
-        let before = find(&transaction, id).await?;
-        hidden(principal.require_at(&transaction, &UNITS_READ, at(id)).await, id)?;
-        principal.require_at(&transaction, &UNITS_MANAGE, at(id)).await?;
+        let before = find(transaction, id).await?;
+        hidden(principal.require_at(transaction, &UNITS_READ, at(id)).await, id)?;
+        principal.require_at(transaction, &UNITS_MANAGE, at(id)).await?;
         if before.parent_id.is_none() {
             return Err(root_immutable());
         }
@@ -597,6 +600,37 @@ impl OrgService {
             .with_param("from", current.as_str())
             .with_param("to", target.as_str()));
         }
+        Ok((before, target, reason))
+    }
+
+    /// Chạy các kiểm tra của `set_status` mà không ghi gì (transaction ghi rồi bỏ).
+    async fn precheck_status(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        id: Uuid,
+        status: &str,
+        reason: Option<&str>,
+    ) -> Result<(), Error> {
+        let transaction = tenant.db().begin_write().await?;
+        OrgTree::lock(&transaction, tenant.id()).await?;
+        Self::check_status_change(&transaction, principal, id, status, reason).await?;
+        Ok(())
+    }
+
+    async fn set_status(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        id: Uuid,
+        status: &str,
+        reason: Option<String>,
+    ) -> Result<UnitRow, Error> {
+        let transaction = tenant.db().begin_write().await?;
+        OrgTree::lock(&transaction, tenant.id()).await?;
+        let (before, target, reason) =
+            Self::check_status_change(&transaction, principal, id, status, reason.as_deref())
+                .await?;
         OrgTree::set_writable(
             &transaction,
             tenant.id(),
