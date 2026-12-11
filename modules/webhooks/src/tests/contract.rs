@@ -186,6 +186,8 @@ async fn module_tat_van_don_lich_su_gui_theo_han() {
             failing_since: None,
             header_names: "[]".into(),
             headers: None,
+            failures: 0,
+            retry_after: None,
         };
         let delivery = |status: &str, at: Timestamp| DeliveryRow {
             id: Uuid::now_v7(),

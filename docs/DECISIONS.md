@@ -1129,6 +1129,15 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Nâng cao** (do AI rà 09/12/2026, theo Standard Webhooks, Svix, Stripe): xoay secret có thời gian chồng ≤ 72 giờ;
   tự tạm dừng khi hỏng liên tục `webhooks.pause_after_days` ngày (mặc định 5); gửi thử, gửi lại hàng loạt. Thân phản hồi
   không giữ khi bật `AUTOXIDE_WEBHOOKS_ALLOW_PRIVATE_NETWORKS`, để tránh SSRF có đọc.
+- **Cách ly tải theo endpoint** (`modules/webhooks/src/load.rs`). Mọi lần gửi chung hàng đợi `webhooks`; job queue đã
+  chia chỗ trống đều giữa các khách, nên chỉ cần chặn một endpoint giữ worker lâu: (1) giới hạn đồng thời mỗi endpoint
+  (`AUTOXIDE_WEBHOOKS_ENDPOINT_CONCURRENCY`, mặc định 2, nhỏ hơn `AUTOXIDE_JOBS_CONCURRENCY` mặc định 4) bằng bảng
+  chỗ gửi `webhooks_send_slot` (index unique `(endpoint, slot)`, chỗ hết hạn khi tiến trình chết) — đúng trên mọi tiến
+  trình, cả hai database; (2) backoff theo endpoint: từ 3 lần thử lỗi liên tiếp, endpoint chờ 5 giây gấp đôi tới 5
+  phút (`failures`, `retry_after`). Hết chỗ / đang chờ thì job trả `Deferred` (job queue hoãn, không tính lần thử,
+  không giữ worker). Không dùng hàng đợi riêng mỗi endpoint hay `unique_key` (không giới hạn được số chạy cùng lúc).
+  Giữ hợp đồng: thứ tự không hứa, chữ ký và `webhook-id` không đổi, lần gửi vẫn hỏng hẳn sau khoảng hai giờ — chờ quá
+  cửa sổ thử mà endpoint vẫn hỏng thì thành `failed` không gửi.
 - **Header tuỳ biến** lưu mã hoá như secret, API / event chỉ nêu tên. Đổi URL sang origin khác mà không khai lại thì
   header cũ bị bỏ, như trình duyệt bỏ `Authorization` khi chuyển origin.
 

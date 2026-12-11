@@ -14,6 +14,7 @@ mod events;
 mod headers;
 mod health;
 mod http;
+mod load;
 mod migration;
 mod network;
 mod payload;
@@ -76,6 +77,7 @@ impl Module for WebhooksModule {
             RecordInfo::of::<entity::EndpointRow>(),
             RecordInfo::of::<entity::DeliveryRow>(),
             RecordInfo::of::<entity::AttemptRow>(),
+            RecordInfo::of::<entity::SlotRow>(),
         ])
         .tenant_settings([health::PAUSE_AFTER])
         .permissions(permissions::all())
@@ -103,6 +105,8 @@ impl Module for WebhooksModule {
                 .stay(&["webhooks_endpoint"])
                 // Bộ đếm giới hạn tần suất (gửi thử / gửi lại hàng loạt) theo endpoint: endpoint ở lại khách nguồn.
                 .ephemeral(&["webhooks_throttle"])
+                // Chỗ gửi đang giữ: chỉ sống trong một lần gửi.
+                .ephemeral(&["webhooks_send_slot"])
                 .follow("webhooks_delivery", "endpoint_id", "webhooks_endpoint")
                 .sealed("webhooks_endpoint", "secret", "webhooks.endpoint_secret", "id")
                 .sealed("webhooks_endpoint", "previous_secret", "webhooks.endpoint_secret", "id")
@@ -141,6 +145,7 @@ impl Module for WebhooksModule {
             // Cho gửi vào mạng riêng: không giữ câu trả lời, để endpoint trỏ vào dịch vụ nội bộ không thành cách đọc
             // câu trả lời của dịch vụ đó.
             keep_answers: !config.allow_private_networks,
+            limits: load::Limits::new(config.endpoint_concurrency, config.timeout),
         });
         let owners = scope::Owners::new(
             context.require::<dyn autoxide_kernel::unstable::access::Authenticator>().ok(),

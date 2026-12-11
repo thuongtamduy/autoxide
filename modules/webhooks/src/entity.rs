@@ -1,4 +1,4 @@
-//! Bảng `webhooks_endpoint`, `webhooks_delivery` và `webhooks_attempt` (lớp `db` của kernel).
+//! Bảng `webhooks_endpoint`, `webhooks_delivery`, `webhooks_attempt` và `webhooks_send_slot` (lớp `db` của kernel).
 
 use autoxide_kernel::db::{Record, TenantKey};
 use autoxide_kernel::time::Timestamp;
@@ -44,6 +44,10 @@ pub(crate) struct EndpointRow {
     pub header_names: String,
     /// Header tuỳ biến `{tên: giá trị}` dạng JSON, đã mã hoá (`sealed:v1:…`); `None`: không có.
     pub headers: Option<String>,
+    /// Số lần thử liên tiếp gần nhất bị lỗi (mọi lần gửi tới endpoint); một lần thành công đưa về 0 (`load`).
+    pub failures: i32,
+    /// Endpoint đang hỏng liên tiếp: tới lúc này các lần gửi khác chờ (không gửi, không tính lần thử); `None`: không chờ.
+    pub retry_after: Option<Timestamp>,
 }
 
 /// Một lần gửi một event tới một endpoint.
@@ -85,4 +89,20 @@ pub(crate) struct AttemptRow {
     pub duration_ms: Option<i32>,
     /// Lỗi rút gọn (một trong vài câu cố định), không kèm URL hay chi tiết.
     pub error: Option<String>,
+}
+
+/// Một chỗ gửi đang được giữ: một lần gửi đang chạy tới endpoint `endpoint_id` (xem `load`).
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "webhooks_send_slot", scope = tenant)]
+pub(crate) struct SlotRow {
+    #[record(primary_key)]
+    pub id: Uuid,
+    pub tenant_id: TenantKey,
+    pub endpoint_id: Uuid,
+    /// Số của chỗ, từ 0 tới giới hạn đồng thời của endpoint.
+    pub slot: i32,
+    /// Mã của lần giữ: chỉ người giữ trả được chỗ.
+    pub holder: Uuid,
+    /// Quá lúc này mà chưa trả (tiến trình chết giữa chừng) thì chỗ được lấy lại.
+    pub held_until: Timestamp,
 }

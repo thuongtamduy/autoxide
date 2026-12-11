@@ -1,0 +1,340 @@
+//! Cách ly tải giữa các endpoint (`load`): giới hạn đồng thời mỗi endpoint, backoff theo endpoint, endpoint treo không
+//! làm trễ endpoint khác — trên cả SQLite và Postgres.
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::job::Deferred;
+
+use super::*;
+use crate::load::{self, Limits};
+
+/// Máy nhận đếm số kết nối đang mở cùng lúc (cao nhất từng thấy). `answer`: trả 200 sau ngần này; `None`: không bao
+/// giờ trả lời (bên gửi hết giờ chờ rồi đóng kết nối).
+#[derive(Clone, Default)]
+struct Counting {
+    open: Arc<AtomicUsize>,
+    peak: Arc<AtomicUsize>,
+    /// Số request đã nhận.
+    seen: Arc<AtomicUsize>,
+}
+
+impl Counting {
+    async fn start(&self, answer: Option<std::time::Duration>) -> String {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/hook", listener.local_addr().unwrap());
+        let counting = self.clone();
+        tokio::spawn(async move {
+            loop {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let counting = counting.clone();
+                tokio::spawn(async move {
+                    let now = counting.open.fetch_add(1, Ordering::SeqCst) + 1;
+                    counting.peak.fetch_max(now, Ordering::SeqCst);
+                    counting.seen.fetch_add(1, Ordering::SeqCst);
+                    let mut buffer = [0u8; 8192];
+                    match answer {
+                        Some(delay) => {
+                            // Đọc phần đầu request (đủ cho test: thân nhỏ), chờ rồi trả 200.
+                            let _ = socket.read(&mut buffer).await;
+                            tokio::time::sleep(delay).await;
+                            let reply =
+                                "HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n";
+                            let _ = socket.write_all(reply.as_bytes()).await;
+                            let _ = socket.shutdown().await;
+                        }
+                        // Không trả lời: đọc tới khi bên gửi đóng kết nối (hết giờ chờ).
+                        None => while socket.read(&mut buffer).await.is_ok_and(|read| read > 0) {},
+                    }
+                    counting.open.fetch_sub(1, Ordering::SeqCst);
+                });
+            }
+        });
+        url
+    }
+}
+
+/// Endpoint tới `url`, nhận mọi event.
+async fn endpoint_to(setup: &Setup, url: String) -> Uuid {
+    let input = NewEndpoint {
+        org_id: None,
+        headers: Default::default(),
+        url,
+        description: String::new(),
+        events: vec!["*".to_owned()],
+    };
+    setup.service.create(&setup.tenant, &admin(), input).await.unwrap().endpoint.id
+}
+
+/// `count` lần gửi mới tới endpoint `endpoint`, kèm job; trả id theo thứ tự tạo.
+async fn queue_many(tenant: &TenantContext, endpoint: Uuid, count: usize) -> Vec<Uuid> {
+    let transaction = tenant.db().begin_write().await.unwrap();
+    let mut ids = Vec::new();
+    for _ in 0..count {
+        let row = crate::delivery::queue(
+            &transaction,
+            tenant,
+            endpoint,
+            Uuid::now_v7(),
+            DEMO_EVENT,
+            "{}",
+        )
+        .await
+        .unwrap();
+        ids.push(row.id);
+    }
+    transaction.commit().await.unwrap();
+    ids
+}
+
+/// Nhiều lần lấy chỗ cùng lúc tới một endpoint: đúng `limit` lần được; trả một chỗ thì lấy lại được; chỗ của tiến
+/// trình đã chết (quá hạn) được lấy lại.
+#[tokio::test]
+async fn lay_cho_dong_thoi_dung_gioi_han() {
+    TestDatabase::run(async |test| {
+        let setup = setup(test, true).await;
+        let endpoint = endpoint_to(&setup, "https://example.com/hook".to_owned()).await;
+        let other = endpoint_to(&setup, "https://example.com/other".to_owned()).await;
+        let limits = Limits::new(3, std::time::Duration::from_secs(5));
+        let tries: Vec<_> = (0..10)
+            .map(|_| {
+                let tenant = setup.tenant.clone();
+                tokio::spawn(async move { load::acquire(&tenant, endpoint, limits).await.unwrap() })
+            })
+            .collect();
+        let mut held = Vec::new();
+        for attempt in tries {
+            held.extend(attempt.await.unwrap());
+        }
+        assert_eq!(held.len(), 3, "exactly the limit");
+        // Endpoint khác không bị ảnh hưởng.
+        assert!(load::acquire(&setup.tenant, other, limits).await.unwrap().is_some());
+        assert!(load::acquire(&setup.tenant, endpoint, limits).await.unwrap().is_none());
+        held.pop().unwrap().release(&setup.tenant).await;
+        let again = load::acquire(&setup.tenant, endpoint, limits).await.unwrap();
+        assert!(again.is_some(), "a freed slot is taken again");
+        assert!(load::acquire(&setup.tenant, endpoint, limits).await.unwrap().is_none());
+
+        // Người giữ chết giữa chừng (chỗ quá hạn): chỗ được lấy lại; người giữ cũ trả muộn không xoá chỗ của người mới.
+        let past = Timestamp::now() - Duration::from_secs(1);
+        let transaction = setup.tenant.db().begin_write().await.unwrap();
+        transaction
+            .update::<crate::entity::SlotRow>()
+            .set(crate::entity::SlotRow::HELD_UNTIL, past)
+            .filter(crate::entity::SlotRow::ENDPOINT_ID.eq(endpoint))
+            .filter(crate::entity::SlotRow::SLOT.eq(0))
+            .exec()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+        let reclaimed = load::acquire(&setup.tenant, endpoint, limits).await.unwrap();
+        assert!(reclaimed.is_some(), "an expired slot is reclaimed");
+        for slot in held {
+            slot.release(&setup.tenant).await;
+        }
+        let slots =
+            count_rows(&setup.database, "SELECT COUNT(*) AS n FROM webhooks_send_slot").await;
+        // Còn: chỗ của endpoint khác, `again`, `reclaimed` (chỗ 0 bị lấy lại: người giữ cũ không xoá được).
+        assert_eq!(slots, 3);
+    })
+    .await
+    .unwrap();
+}
+
+/// Nhiều job gửi tới một endpoint chậm chạy cùng lúc: không bao giờ quá giới hạn kết nối cùng lúc; job không có chỗ
+/// được hoãn (`Deferred`, không tính lần thử, không gửi); chạy lại thì mọi lần gửi tới nơi.
+#[tokio::test]
+async fn gui_song_song_khong_qua_gioi_han_moi_endpoint() {
+    TestDatabase::run(async |test| {
+        let setup = Arc::new(setup(test, true).await);
+        let receiver = Counting::default();
+        let url = receiver.start(Some(std::time::Duration::from_millis(300))).await;
+        let endpoint = endpoint_to(&setup, url).await;
+        let mut waiting = queue_many(&setup.tenant, endpoint, 8).await;
+        let mut rounds = 0;
+        while !waiting.is_empty() {
+            rounds += 1;
+            assert!(rounds < 20, "deliveries never finished");
+            let runs: Vec<_> = waiting
+                .iter()
+                .map(|id| {
+                    let (setup, id) = (setup.clone(), *id);
+                    tokio::spawn(async move {
+                        (id, setup.sender.run(&job(&setup.database, id, 1)).await)
+                    })
+                })
+                .collect();
+            let mut deferred = Vec::new();
+            for run in runs {
+                let (id, outcome) = run.await.unwrap();
+                match outcome {
+                    Ok(()) => {}
+                    Err(error) => {
+                        assert!(Deferred::of(&error).is_some(), "only put off: {error:?}");
+                        deferred.push(id);
+                    }
+                }
+            }
+            if rounds == 1 {
+                assert!(!deferred.is_empty(), "8 at once to a limit of 2: some wait");
+            }
+            waiting = deferred;
+        }
+        assert!(
+            receiver.peak.load(Ordering::SeqCst) <= 2,
+            "peak {}",
+            receiver.peak.load(Ordering::SeqCst)
+        );
+        assert_eq!(receiver.seen.load(Ordering::SeqCst), 8, "each delivery sent once");
+        for row in deliveries(&setup.database).await {
+            // Lần hoãn không tính lần thử.
+            assert_eq!((row.status.as_str(), row.attempts), ("succeeded", 1));
+        }
+        let slots =
+            count_rows(&setup.database, "SELECT COUNT(*) AS n FROM webhooks_send_slot").await;
+        assert_eq!(slots, 0, "every slot freed");
+    })
+    .await
+    .unwrap();
+}
+
+/// Endpoint lỗi liên tiếp tới ngưỡng thì chờ: lần gửi khác tới nó hoãn mà không gửi; hết cửa sổ thử mà vẫn chờ thì lần
+/// gửi hỏng hẳn; một lần thành công (dò sau mốc) đưa endpoint về bình thường.
+#[tokio::test]
+async fn endpoint_loi_lien_tiep_thi_cho() {
+    TestDatabase::run(async |test| {
+        let setup = setup(test, true).await;
+        let receiver = Receiver::default();
+        receiver.answers.lock().unwrap().extend([500; 3]);
+        let url = receiver.start().await;
+        let endpoint = endpoint_to(&setup, url).await;
+        let ids = queue_many(&setup.tenant, endpoint, 5).await;
+        for id in &ids[..3] {
+            let error = setup.sender.run(&job(&setup.database, *id, 1)).await.unwrap_err();
+            assert!(Deferred::of(&error).is_none(), "a real failure: {error:?}");
+        }
+        let row = endpoint_row(&setup.database, endpoint).await;
+        assert_eq!(row.failures, crate::load::BACKOFF_AFTER);
+        let until = row.retry_after.expect("the endpoint waits");
+        assert!(until > Timestamp::now());
+
+        // Lần gửi khác: hoãn tới sau mốc, không gửi, không tính lần thử.
+        let error = setup.sender.run(&job(&setup.database, ids[3], 1)).await.unwrap_err();
+        let deferred = Deferred::of(&error).expect("put off");
+        assert!(deferred.at() >= until);
+        assert_eq!(receiver.requests.lock().unwrap().len(), 3);
+        let row = find_delivery(&setup.database, ids[3]).await.unwrap().unwrap();
+        assert_eq!((row.status.as_str(), row.attempts), ("pending", 0));
+
+        // Lần gửi đã chờ quá cửa sổ thử (job xếp từ ba giờ trước) mà endpoint vẫn chờ: hỏng hẳn, không gửi.
+        let old = Timestamp::now() - Duration::from_hours(3);
+        let stale = JobContext::for_tenant(
+            setup.tenant.clone(),
+            crate::delivery::SEND_KIND,
+            json!({"delivery_id": ids[4], "queued_at": old}),
+            1,
+        );
+        setup.sender.run(&stale).await.unwrap();
+        let row = find_delivery(&setup.database, ids[4]).await.unwrap().unwrap();
+        assert_eq!(row.status, "failed");
+        assert!(row.last_error.unwrap().contains("kept failing"));
+        assert_eq!(receiver.requests.lock().unwrap().len(), 3);
+
+        // Hết mốc chờ: lần dò thành công đưa endpoint về bình thường.
+        let transaction = setup.tenant.db().begin_write().await.unwrap();
+        transaction
+            .update::<EndpointRow>()
+            .set(EndpointRow::RETRY_AFTER, Some(Timestamp::now() - Duration::from_secs(1)))
+            .filter(EndpointRow::ID.eq(endpoint))
+            .exec()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+        setup.sender.run(&job(&setup.database, ids[3], 1)).await.unwrap();
+        let row = endpoint_row(&setup.database, endpoint).await;
+        assert_eq!((row.failures, row.retry_after), (0, None));
+        setup.sender.run(&job(&setup.database, ids[0], 2)).await.unwrap();
+        assert_eq!(receiver.requests.lock().unwrap().len(), 5);
+    })
+    .await
+    .unwrap();
+}
+
+async fn endpoint_row(database: &Database, id: Uuid) -> EndpointRow {
+    all_tenants(database)
+        .read()
+        .find::<EndpointRow>()
+        .filter(EndpointRow::ID.eq(id))
+        .one()
+        .await
+        .unwrap()
+        .unwrap()
+}
+
+/// Worker thật (4 job cùng lúc cho module): endpoint A treo (không bao giờ trả lời) có nhiều lần gửi xếp trước; endpoint
+/// B lành có một lần gửi xếp sau. B vẫn tới nơi nhanh — không phải chờ A chiếm hết worker tới hết giờ — và A không bao
+/// giờ có quá 2 kết nối cùng lúc.
+#[tokio::test]
+async fn endpoint_treo_khong_lam_tre_endpoint_khac() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .user("admin", 1, &["webhooks.manage"])
+            .setting("AUTOXIDE_WEBHOOKS_ALLOW_HTTP", "true")
+            .setting("AUTOXIDE_WEBHOOKS_ALLOW_PRIVATE_NETWORKS", "true")
+            .setting("AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS", "3")
+            .module(Demo)
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let (hung, healthy) = (Counting::default(), Counting::default());
+        let hung_url = hung.start(None).await;
+        let healthy_url = healthy.start(Some(std::time::Duration::ZERO)).await;
+        let mut ids = Vec::new();
+        for url in [hung_url, healthy_url] {
+            let body = json!({"url": url, "events": [DEMO_EVENT]});
+            let answer =
+                app.post("/api/v1/webhooks").token("admin").json(body).send().await.unwrap();
+            assert_eq!(answer.status_code(), StatusCode::CREATED, "{}", answer.text());
+            ids.push(answer.json()["data"]["id"].as_str().unwrap().parse::<Uuid>().unwrap());
+        }
+        let tenant = app.default_tenant();
+        // 12 lần gửi tới A xếp trước: không cách ly thì 4 worker bận với A suốt 3 × 3 giây rồi mới tới B.
+        queue_many(&tenant, ids[0], 12).await;
+        let late = queue_many(&tenant, ids[1], 1).await[0];
+
+        let worker = app.modules().worker(4).unwrap();
+        let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+        let running = tokio::spawn(worker.run(
+            async move {
+                let _ = stopped.await;
+            },
+            std::future::ready(()),
+        ));
+        let started = std::time::Instant::now();
+        let delivered = loop {
+            let row = find_delivery(app.database(), late).await.unwrap().unwrap();
+            if row.status == "succeeded" {
+                break started.elapsed();
+            }
+            assert!(
+                started.elapsed() < std::time::Duration::from_secs(8),
+                "B still waits: {row:?}"
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        };
+        assert!(delivered < std::time::Duration::from_secs(3), "B took {delivered:?}");
+        assert!(
+            hung.peak.load(Ordering::SeqCst) <= 2,
+            "A peak {}",
+            hung.peak.load(Ordering::SeqCst)
+        );
+        assert!(hung.seen.load(Ordering::SeqCst) >= 1);
+        stop.send(()).unwrap();
+        running.await.unwrap();
+    })
+    .await
+    .unwrap();
+}

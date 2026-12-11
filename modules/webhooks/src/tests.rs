@@ -34,6 +34,7 @@ mod api;
 mod contract;
 mod extras;
 mod latest_plan;
+mod load;
 mod scope;
 
 const DEMO_EVENT: &str = "demo.thing_happened";
@@ -173,6 +174,7 @@ async fn setup(test: &TestDatabase, allow_http: bool) -> Setup {
         settings: settings.clone(),
         outbox: Outbox::standalone("webhooks", crate::events::all()),
         keep_answers: true,
+        limits: crate::load::Limits::new(2, std::time::Duration::from_secs(5)),
     };
     let tenant = autoxide_kernel::tenancy::TenantContext::default_on(database.clone());
     Setup { database, tenant, service, fanout, sender, settings }
