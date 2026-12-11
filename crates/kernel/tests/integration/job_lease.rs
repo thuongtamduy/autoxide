@@ -5,7 +5,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use autoxide_kernel::config::ConfigReader;
@@ -30,17 +30,22 @@ impl Job for Slow {
     const KIND: &'static str = "slow.run";
 }
 
-/// Chạy `seconds` giây; đếm lần bắt đầu và lần chạy xong.
+/// Chạy 4 giây (hay, khi `hold` bật, tới khi bị worker dừng); đếm lần bắt đầu và lần chạy xong.
 #[derive(Default)]
 struct Sleeper {
     started: AtomicUsize,
     finished: AtomicUsize,
+    /// Job không tự xong: test đợi theo trạng thái, không theo đồng hồ — máy CI bận lâu cỡ nào job vẫn đang chạy.
+    hold: AtomicBool,
 }
 
 #[async_trait::async_trait]
 impl JobHandler for Sleeper {
     async fn run(&self, _job: &JobContext) -> Result<(), Error> {
         self.started.fetch_add(1, Ordering::SeqCst);
+        if self.hold.load(Ordering::SeqCst) {
+            std::future::pending::<()>().await;
+        }
         tokio::time::sleep(Duration::from_secs(4)).await;
         self.finished.fetch_add(1, Ordering::SeqCst);
         Ok(())
@@ -131,11 +136,14 @@ async fn job_dai_duoc_gia_han_lease() {
 async fn job_mat_quyen_giu_thi_dung() {
     TestDatabase::run(async |test| {
         let (database, modules, sleeper) = setup(test).await;
+        // Job không tự xong: nó chỉ dừng được khi worker thấy mất quyền giữ. Job tự xong sau 4 giây thì máy bận quá 4
+        // giây giữa lúc job bắt đầu và lúc lấy job đi làm test đỏ oan.
+        sleeper.hold.store(true, Ordering::SeqCst);
         let worker = modules.worker(1).unwrap().lease(Duration::from_millis(1500));
         let running = tokio::spawn(async move { worker.run_once().await.unwrap() });
-        // Chờ tới khi job thật sự bắt đầu (máy CI bận có thể mất hơn vài trăm mili giây để worker lấy job),
-        // thay vì ngủ một khoảng cố định rồi mới kiểm.
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        // Chờ tới khi job thật sự bắt đầu (máy CI bận có thể mất vài giây để worker lấy job), thay vì ngủ một khoảng
+        // cố định rồi mới kiểm. Hạn chỉ chặn treo vô hạn.
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
         while sleeper.started.load(Ordering::SeqCst) == 0 && tokio::time::Instant::now() < deadline
         {
             tokio::time::sleep(Duration::from_millis(20)).await;
@@ -150,8 +158,11 @@ async fn job_mat_quyen_giu_thi_dung() {
             .await
             .unwrap();
 
-        running.await.unwrap();
-        // Worker dừng job ở lần gia hạn kế tiếp, trước khi nó chạy xong 4 giây.
+        // Worker dừng job ở lần gia hạn kế tiếp; không dừng thì job treo mãi và hạn này báo.
+        tokio::time::timeout(Duration::from_secs(60), running)
+            .await
+            .expect("the worker keeps running a job it no longer holds")
+            .unwrap();
         assert_eq!(sleeper.finished.load(Ordering::SeqCst), 0);
         let check = "SELECT claimed_by FROM slow_jobs WHERE completed_at IS NULL";
         let row = database
