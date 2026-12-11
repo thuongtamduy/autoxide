@@ -192,6 +192,16 @@ async fn ghi_nop_ban_nhap_bi_tu_choi() {
             (status, problem["code"].as_str()),
             (StatusCode::CONFLICT, Some("privacy.dossier_draft_exists"))
         );
+        // Sổ hoạt động xử lý chỉ lưu giữ, không nộp.
+        let body = json!({"kind": "processing_activities", "title": "Sổ", "content": complete_content(&app, "processing_activities").await});
+        let (_, register) = rest(&app, "POST", "/dossiers", "dpo", Some(body)).await;
+        let register = register["data"]["id"].as_str().unwrap().to_owned();
+        rest(&app, "POST", &format!("/dossiers/{register}/finalize"), "dpo", None).await;
+        let (status, problem) = rest(&app, "POST", &format!("/dossiers/{register}/submission"), "dpo", Some(json!({}))).await;
+        assert_eq!((status, problem["code"].as_str()), (StatusCode::CONFLICT, Some("privacy.dossier_not_filed")));
+        // `null` bỏ được cả khoá không có trong bộ quy định (khoá bộ cũ đã bỏ).
+        let (status, _) = rest(&app, "PATCH", &format!("/dossiers/{id}"), "dpo", Some(json!({"content": {"gone": null}}))).await;
+        assert_eq!(status, StatusCode::OK);
         let missing = uuid::Uuid::now_v7();
         let (status, problem) =
             rest(&app, "GET", &format!("/dossiers/{missing}"), "dpo", None).await;

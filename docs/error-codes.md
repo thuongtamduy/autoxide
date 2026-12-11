@@ -521,6 +521,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="privacy.dossier_already_submitted"></a>`privacy.dossier_already_submitted` | [409](#status-409) | The filing of dossier `{id}` is already recorded; it cannot be overwritten. |
 | <a id="privacy.dossier_draft_exists"></a>`privacy.dossier_draft_exists` | [409](#status-409) | Dossier `{id}` already has a draft (`{draft}`); edit or complete that one. |
 | <a id="privacy.dossier_not_draft"></a>`privacy.dossier_not_draft` | [409](#status-409) | Dossier `{id}` is completed and cannot change; start a new version (`POST /privacy/dossiers/{id}/revisions`). |
+| <a id="privacy.dossier_not_filed"></a>`privacy.dossier_not_filed` | [409](#status-409) | Dossier `{id}` is a kind that is kept, not filed with the authority (`submit_within_days` is `null`). |
 | <a id="privacy.dossier_not_final"></a>`privacy.dossier_not_final` | [409](#status-409) | Dossier `{id}` is a draft; complete it (`POST /privacy/dossiers/{id}/finalize`) before recording that it was filed. |
 | <a id="privacy.dossier_not_found"></a>`privacy.dossier_not_found` | [404](#status-404) | There is no dossier `{id}`. |
 | <a id="privacy.dossier_superseded"></a>`privacy.dossier_superseded` | [409](#status-409) | Dossier version `{id}` was replaced by a newer version; work on the latest one. |

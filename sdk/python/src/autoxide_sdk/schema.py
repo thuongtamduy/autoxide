@@ -7949,7 +7949,7 @@ class UpdateDossierBody(TypedDict):
     """Changes to a draft; omitted fields stay as they are."""
 
     #: Items to change by key: a value replaces the item, `null` (or an empty text or list) removes it; items not
-    #: named stay.
+    #: named stay. A draft follows the rules in force: its `rule_version` moves to them on each edit.
     content: NotRequired[dict[str, Any] | None]
 
     title: NotRequired[str | None]

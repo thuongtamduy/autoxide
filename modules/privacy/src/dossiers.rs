@@ -197,12 +197,19 @@ impl PrivacyService {
         let mut problems = Vec::new();
         let title = changes.title.map(|value| text(&mut problems, "title", &value, 1, 200));
         invalid(problems)?;
+        if title.is_none() && changes.content.is_none() {
+            return self.get_dossier(tenant, principal, id).await;
+        }
+        let at = now();
+        // Bản nháp luôn theo bộ quy định ĐANG hiệu lực (như lúc lập): luật đổi bộ trường trong lúc soạn thì sửa nháp
+        // theo bộ mới được ngay, không kẹt giữa bộ cũ (lúc mở nháp) và bộ mới (lúc lập).
+        let rules = self.rules.at(at);
         let transaction = tenant.db().begin_write().await?;
         let before = locked(&transaction, id).await?;
         if before.status != DRAFT {
             return Err(not_draft(id));
         }
-        let rule = self.rule_of(&before)?;
+        let rule = kind_rule(rules, &before.kind)?;
         let mut content = parse_content(&before)?;
         let mut problems = Vec::new();
         if let Some(changes) = changes.content {
@@ -212,7 +219,8 @@ impl PrivacyService {
         let mut after = before.clone();
         after.title = title.unwrap_or(after.title);
         after.content = Value::Object(content).to_string();
-        after.updated_at = now();
+        after.rule_version = rules.effective_from.clone();
+        after.updated_at = at;
         self.save(&transaction, tenant, principal, &before, &after).await?;
         transaction.commit().await?;
         Ok(after)
@@ -296,6 +304,18 @@ impl PrivacyService {
         invalid(problems)?;
         let transaction = tenant.db().begin_write().await?;
         let before = locked(&transaction, id).await?;
+        if self
+            .rule_version_of(&before)?
+            .dossiers
+            .get(&before.kind)
+            .is_some_and(|rule| rule.submit_within_days.is_none())
+        {
+            return Err(Error::conflict(
+                "privacy.dossier_not_filed",
+                "Dossier `{id}` is a kind that is kept, not filed with the authority (`submit_within_days` is `null`).",
+            )
+            .with_param("id", id));
+        }
         match before.status.as_str() {
             DRAFT => {
                 return Err(Error::conflict(
@@ -398,7 +418,12 @@ impl PrivacyService {
     ) -> Result<Exported, Error> {
         staff(principal, &DOSSIERS_READ)?;
         let dossier = find_dossier(tenant, id).await?;
-        let version = self.rule_version_of(&dossier)?;
+        // Nháp: theo bộ quy định đang hiệu lực (như lúc lập), để `missing` rỗng đúng khi lập được.
+        let version = if dossier.status == DRAFT {
+            self.rules.at(now())
+        } else {
+            self.rule_version_of(&dossier)?
+        };
         let rule = kind_rule(version, &dossier.kind)?.clone();
         let content = parse_content(&dossier)?;
         let items = rule
@@ -424,10 +449,6 @@ impl PrivacyService {
                 dossier.rule_version, dossier.id
             ))
         })
-    }
-
-    fn rule_of(&self, dossier: &Dossier) -> Result<&DossierRule, Error> {
-        kind_rule(self.rule_version_of(dossier)?, &dossier.kind)
     }
 
     async fn created(
@@ -543,7 +564,12 @@ impl PrivacyService {
             if lines.is_empty() {
                 continue;
             }
-            let lines: Vec<String> = lines.into_iter().take(LIST_MAX).collect();
+            // Dòng tự điền theo cùng giới hạn như dòng người gọi gửi (mô tả mục đích có thể dài hơn một dòng).
+            let lines: Vec<String> = lines
+                .into_iter()
+                .take(LIST_MAX)
+                .map(|line| line.chars().take(LINE_MAX).collect())
+                .collect();
             let value = if field.list { Value::from(lines) } else { Value::from(lines.join("\n")) };
             filled.push((field.key.clone(), value));
         }
@@ -621,6 +647,11 @@ fn merge(
 ) {
     for (key, value) in changes {
         let path = format!("content.{key}");
+        // `null` luôn bỏ được một khoá, kể cả khoá bộ quy định mới đã bỏ (để lập được nháp chép từ bản cũ).
+        if value.is_null() {
+            content.remove(&key);
+            continue;
+        }
         let Some(field) = rule.field(&key) else {
             problems.push(FieldError::new(
                 path,
@@ -719,14 +750,27 @@ async fn find_dossier(tenant: &TenantContext, id: Uuid) -> Result<Dossier, Error
         .ok_or_else(|| dossier_not_found(id))
 }
 
-/// Phiên bản `id`, khoá dòng tới hết transaction.
+/// Phiên bản `id`, sau khi khoá MỌI phiên bản của cùng hồ sơ theo thứ tự `version` tới hết transaction. Mọi lệnh ghi
+/// (sửa, lập, ghi nộp, lập bản mới) khoá cùng một thứ tự: lập bản v2 (chạm v1) và lập bản mới từ v1 (chạm v2) không khoá
+/// ngược chiều nhau, nên Postgres không deadlock (SQLite vốn xếp hàng mọi transaction ghi).
 async fn locked(transaction: &TenantTx, id: Uuid) -> Result<Dossier, Error> {
-    transaction
+    let rows: Vec<(Uuid,)> = transaction
         .find::<Dossier>()
         .filter(Dossier::ID.eq(id))
+        .select((Dossier::SERIES_ID,))
+        .limit(1)
+        .all()
+        .await?;
+    let (series,) = rows.into_iter().next().ok_or_else(|| dossier_not_found(id))?;
+    transaction
+        .find::<Dossier>()
+        .filter(Dossier::SERIES_ID.eq(series))
+        .order_asc(Dossier::VERSION)
         .for_update()
-        .one()
+        .all()
         .await?
+        .into_iter()
+        .find(|dossier| dossier.id == id)
         .ok_or_else(|| dossier_not_found(id))
 }
 

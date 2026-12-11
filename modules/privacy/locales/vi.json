@@ -31,6 +31,7 @@
   "privacy.dossier_already_submitted": "Đã ghi việc nộp hồ sơ `{id}`; không ghi đè được.",
   "privacy.dossier_draft_exists": "Hồ sơ `{id}` đã có bản nháp (`{draft}`); hãy sửa hay lập bản đó.",
   "privacy.dossier_not_draft": "Hồ sơ `{id}` đã lập, không sửa được nữa; hãy lập phiên bản mới (`POST /privacy/dossiers/{id}/revisions`).",
+  "privacy.dossier_not_filed": "Hồ sơ `{id}` thuộc loại chỉ lưu giữ, không nộp cơ quan chuyên trách (`submit_within_days` là `null`).",
   "privacy.dossier_not_final": "Hồ sơ `{id}` còn là bản nháp; hãy lập hồ sơ (`POST /privacy/dossiers/{id}/finalize`) trước khi ghi đã nộp.",
   "privacy.dossier_not_found": "Không có hồ sơ `{id}`.",
   "privacy.dossier_superseded": "Phiên bản hồ sơ `{id}` đã bị phiên bản mới hơn thay; hãy làm trên bản mới nhất.",

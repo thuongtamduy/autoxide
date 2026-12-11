@@ -56,7 +56,7 @@ impl From<DossierRequest> for NewDossier {
 pub(crate) struct UpdateDossierBody {
     pub title: Option<String>,
     /// Items to change by key: a value replaces the item, `null` (or an empty text or list) removes it; items not
-    /// named stay.
+    /// named stay. A draft follows the rules in force: its `rule_version` moves to them on each edit.
     #[schema(value_type = Option<Object>)]
     pub content: Option<Map<String, Value>>,
 }
@@ -225,8 +225,8 @@ pub(super) async fn create_privacy_dossier(
 
 /// List the dossiers, every version.
 ///
-/// Requires `privacy.dossiers.read` for the whole tenant. Newest first unless `order=asc`; the latest version of a
-/// dossier has no `superseded_by`.
+/// Requires `privacy.dossiers.read` for the whole tenant. Newest first unless `order=asc`. A completed version gets
+/// `superseded_by` once a newer version of the same dossier is completed.
 #[endpoint(
     get,
     path = "/dossiers",
@@ -351,7 +351,7 @@ pub(super) async fn finalize_privacy_dossier(
         (status = 200, description = "The version, now `submitted`.", body = Data<DossierResponse>),
         (status = 403, description = "Missing permission `privacy.dossiers.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
         (status = 404, description = NOT_FOUND, body = Problem),
-        (status = 409, description = "Still a draft (`privacy.dossier_not_final`), already recorded (`privacy.dossier_already_submitted`), or replaced by a newer version (`privacy.dossier_superseded`).", body = Problem),
+        (status = 409, description = "Still a draft (`privacy.dossier_not_final`), already recorded (`privacy.dossier_already_submitted`), replaced by a newer version (`privacy.dossier_superseded`), or a kind that is kept, not filed (`privacy.dossier_not_filed`).", body = Problem),
         (status = 422, description = "`submitted_at` or `reference` is invalid; see `errors`.", body = Problem),
     )
 )]

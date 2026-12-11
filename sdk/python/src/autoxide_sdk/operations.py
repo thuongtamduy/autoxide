@@ -6715,8 +6715,8 @@ class Operations:
     ) -> Page_DossierResponse:
         """`GET /api/v1/privacy/dossiers`: List the dossiers, every version.
 
-        Requires `privacy.dossiers.read` for the whole tenant. Newest first unless `order=asc`; the latest version of a
-        dossier has no `superseded_by`.
+        Requires `privacy.dossiers.read` for the whole tenant. Newest first unless `order=asc`. A completed version gets
+        `superseded_by` once a newer version of the same dossier is completed.
         """
         return cast(
             'Page_DossierResponse',

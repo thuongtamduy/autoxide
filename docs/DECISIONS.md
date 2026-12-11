@@ -1258,7 +1258,7 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
 - **Hồ sơ theo luật là dữ liệu có ngày hiệu lực.** Ba loại (`processing_activities`, `processing_impact`,
   `transfer_impact`) trong `modules/privacy/rules/vn.json` mục `dossiers`: trường, bắt buộc hay không, căn cứ, nguồn điền
   sẵn (mục đích của chính module, `DataProcessorRegistry`, `RetentionCatalog`). Phiên bản không sửa: bản đã lập / đã nộp
-  giữ nguyên, cập nhật là lập bản mới; lập thì kiểm theo bộ quy định đang hiệu lực. Chỉ ghi việc đã nộp, không nộp tự
+  giữ nguyên, cập nhật là lập bản mới; nháp luôn theo bộ quy định đang hiệu lực. Chỉ ghi việc đã nộp, không nộp tự
   động (không gọi mạng ra ngoài). Không tự nhắc hạn nộp 60 ngày / cập nhật 6 tháng: core không biết ngày bắt đầu xử lý.
   Căn cứ (do AI rà 11/12/2026; đã đọc bản Công báo Luật 91/2025 và NĐ 356 kèm Phụ lục, bản Công báo NĐ 392/2026): Luật
   91/2025 Điều 20 (chuyển xuyên biên giới), 21 (đánh giá tác động xử lý: lập, nộp trong 60 ngày từ khi xử lý), 22 (cập

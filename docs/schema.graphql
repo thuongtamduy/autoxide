@@ -13970,8 +13970,8 @@ type Query {
 	"""
 	List the dossiers, every version.
 	
-	Requires `privacy.dossiers.read` for the whole tenant. Newest first unless `order=asc`; the latest version of a
-	dossier has no `superseded_by`.
+	Requires `privacy.dossiers.read` for the whole tenant. Newest first unless `order=asc`. A completed version gets
+	`superseded_by` once a newer version of the same dossier is completed.
 	
 	REST: `GET /api/v1/privacy/dossiers`. Permission: `privacy.dossiers.read`.
 	"""
@@ -17156,7 +17156,7 @@ Changes to a draft; omitted fields stay as they are.
 input UpdateDossierBodyInput {
 	"""
 	Items to change by key: a value replaces the item, `null` (or an empty text or list) removes it; items not
-	named stay.
+	named stay. A draft follows the rules in force: its `rule_version` moves to them on each edit.
 	"""
 	content: JSON
 	title: String

@@ -10353,7 +10353,7 @@ export type UpdateBreachBody = {
 export type UpdateDossierBody = {
   /**
    * Items to change by key: a value replaces the item, `null` (or an empty text or list) removes it; items not
-   * named stay.
+   * named stay. A draft follows the rules in force: its `rule_version` moves to them on each edit.
    */
   content?: Record<string, unknown> | null;
   title?: string | null;
