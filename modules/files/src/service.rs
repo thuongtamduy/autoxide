@@ -132,14 +132,19 @@ impl FileService {
         if !manager {
             principal.require(&FILES_UPLOAD)?;
         }
-        // `None` = mọi người trong khách (chỉ người quản lý); còn lại lọc theo một chủ.
+        // `None` = mọi người trong khách (chỉ người quản lý); còn lại lọc theo một chủ. Xem rộng hơn file của mình thì
+        // `require` (không phải `has`): khách đánh dấu `files.manage` là nhạy cảm thì phiên cũ bị hỏi xác nhận lại, kể cả
+        // khi người gọi qua cổng REST nhờ `files.upload`.
         let owner = match owner_id {
             Some(owner) if owner != principal.user_id() => {
                 principal.require(&FILES_MANAGE)?;
                 Some(owner)
             }
             Some(owner) => Some(owner),
-            None if manager => None,
+            None if manager => {
+                principal.require(&FILES_MANAGE)?;
+                None
+            }
             None => Some(principal.user_id()),
         };
         let read = tenant.db().read();
