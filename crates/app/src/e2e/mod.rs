@@ -15,6 +15,7 @@ pub(crate) mod guides;
 pub(crate) mod guides_endpoints;
 pub(crate) mod idle_polling;
 pub(crate) mod invitation_limit;
+pub(crate) mod mail_attachments;
 pub(crate) mod mcp_trial;
 pub(crate) mod migration_schema;
 pub(crate) mod migrations;

@@ -56,6 +56,24 @@ curl -sS "$API/api/v1/auth/roles" -H "Authorization: Bearer $TOKEN"
 Give the role to a user with `PUT /api/v1/auth/users/{id}/roles`. Every endpoint, its fields and its permission are
 in `/api/docs`; task guides are in [`guides/`](guides/README.md).
 
+### Your first organization tree
+
+A fresh install has one unit type, `tenant` (the root unit). Create your own types first (permission
+`organizations.types.manage`; the admin account has it), then units under the root (`organizations.units.write`):
+
+```bash
+H="Authorization: Bearer $TOKEN"
+ROOT=$(curl -sS "$API/api/v1/organizations/units?type=tenant" -H "$H" | jq -r '.data[0].id')
+
+curl -sS $API/api/v1/organizations/unit-types -H "$H" -H "Idempotency-Key: $(uuidgen)" \
+  --json '{"code": "region", "name": "Region"}'
+
+curl -sS $API/api/v1/organizations/units -H "$H" -H "Idempotency-Key: $(uuidgen)" \
+  --json "{\"parent_id\": \"$ROOT\", \"unit_type\": \"region\", \"name\": \"North\"}"
+```
+
+A unit whose `unit_type` does not exist answers `organizations.unit_type_not_found`: create the type first.
+
 ### Calling the API from a browser (CORS)
 
 List the web app's origins (exact scheme, host and port) in `AUTOXIDE_HTTP_CORS_ORIGINS`, comma-separated; `*` only

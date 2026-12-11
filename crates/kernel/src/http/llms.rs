@@ -73,7 +73,7 @@ pub(super) fn render(inputs: &LlmsInputs<'_>) -> String {
         "Conventions, the same on every endpoint: a value comes as `{{\"data\": …}}`, a list as \
          `{{\"data\": […], \"pagination\": {{…}}}}` (page with `limit`, `cursor` and `order`, \
          follow `next_cursor`); errors are RFC 9457 Problem Details with a stable `code` and a \
-         `message` that says what to fix; send an `Idempotency-Key` header with writes you may \
+         `detail` that says what to fix (over MCP the same text is `message`); send an `Idempotency-Key` header with writes you may \
          retry. MCP tools return the same shapes.\n"
     );
 

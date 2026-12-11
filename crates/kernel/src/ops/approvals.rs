@@ -170,7 +170,8 @@ pub(crate) fn rules(module: &str, openapi: &mut OpenApi) -> Rules {
             let response = utoipa::openapi::ResponseBuilder::new()
                 .description(
                     "Called by an AI agent (API key of kind `agent`): nothing was done yet. The \
-                     body is the approval request (`data`); once a person approves it, send the \
+                     body is the approval request (`data`); sending the same command again while \
+                     it waits returns this same request. Once a person approves it, send the \
                      same request again, with the same `Idempotency-Key`, and the header \
                      `Autoxide-Approval: <id>`.",
                 )
@@ -182,6 +183,32 @@ pub(crate) fn rules(module: &str, openapi: &mut OpenApi) -> Rules {
                 )
                 .build();
             operation.responses.responses.insert("202".to_owned(), response.into());
+            let problem = |description: &str| {
+                utoipa::openapi::ResponseBuilder::new()
+                    .description(description)
+                    .content(
+                        "application/problem+json",
+                        utoipa::openapi::ContentBuilder::new()
+                            .schema(Some(utoipa::openapi::Ref::from_schema_name("Problem")))
+                            .build(),
+                    )
+                    .build()
+            };
+            operation.responses.responses.entry("409".to_owned()).or_insert_with(|| {
+                problem(
+                    "The `Autoxide-Approval` header names no approved request for exactly this \
+                     command by this credential (`kernel.approval_invalid`): it may be pending, \
+                     rejected, expired, already used, or for another command.",
+                )
+                .into()
+            });
+            operation.responses.responses.entry("503".to_owned()).or_insert_with(|| {
+                problem(
+                    "The approval request of this command is changing (`kernel.approval_busy`): \
+                     send the same request again.",
+                )
+                .into()
+            });
             commands.push((
                 method,
                 format!("{}/{module}{path}", crate::http::API_PREFIX),
@@ -230,12 +257,21 @@ async fn checked(
             "is too large for a command that needs approval",
         )])
     })?;
-    let target = parts.uri.path_and_query().map_or(parts.uri.path(), |path| path.as_str());
-    let hash = crate::secret::sha256(&format!(
-        "{}\n{target}\n{}",
-        parts.method,
-        String::from_utf8_lossy(&bytes)
-    ));
+    // Địa chỉ ĐẦY ĐỦ (`/api/v1/<module>/…`): `parts.uri` đã bị router lồng cắt tiền tố của module, nên hai module có
+    // cùng đuôi đường dẫn sẽ chung băm — duyệt lệnh của module này dùng được cho module kia.
+    let full = parts.extensions.get::<axum::extract::OriginalUri>().map(|original| &original.0);
+    let target = full
+        .unwrap_or(&parts.uri)
+        .path_and_query()
+        .map_or_else(|| parts.uri.path(), |path| path.as_str());
+    // Băm byte thô của thân (không qua `from_utf8_lossy`: hai thân khác byte không được ra cùng băm).
+    let hash = {
+        use sha2::{Digest, Sha256};
+        let mut digest = Sha256::new();
+        digest.update(format!("{}\n{target}\n", parts.method).as_bytes());
+        digest.update(&bytes);
+        base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, digest.finalize())
+    };
     // Credential uỷ quyền (API key hay grant OAuth): lệnh đã duyệt chỉ dùng lại được bằng đúng credential đó.
     let api_key = principal.credential_id();
     if parts.headers.contains_key(&APPROVAL_HEADER) {
@@ -258,45 +294,146 @@ async fn checked(
         parts.extensions.insert(crate::tenancy::request::Authenticated(bounded));
         return Ok(next.run(Request::from_parts(parts, Body::from(bytes))).await);
     }
-    let id = Uuid::now_v7();
-    let now = now();
-    let summary = format!("{} {}", parts.method, parts.uri.path());
-    let insert = SqlQuery::insert()
-        .into_table(Alias::new(TABLE))
-        .columns([
-            "id",
-            "tenant_id",
-            "requested_by",
-            "api_key_id",
-            "summary",
-            "body_hash",
-            "permissions",
-            "requester",
-            "status",
-            "expires_at",
-            "created_at",
-        ])
-        .values_panic([
-            id.into(),
-            tenant.id().as_uuid().into(),
-            principal.user_id().into(),
-            api_key.into(),
-            summary.into(),
-            hash.into(),
-            serde_json::to_string(&permissions).map_err(Error::internal)?.into(),
-            requester_snapshot(&principal, &permissions)?.into(),
-            "pending".into(),
-            (now + SignedDuration::from_hours(LIFETIME_HOURS)).into(),
-            now.into(),
-        ])
-        .to_owned();
-    tenant.database().write().execute(&insert).await?;
-    tracing::info!(approval_id = %id, "command of an agent waits for approval");
+    // Cùng credential gửi lại đúng lệnh này khi yêu cầu cũ còn chờ: trả lại chính yêu cầu đó (không tạo thêm).
+    expire_stale(&tenant, principal.user_id(), api_key, &hash).await?;
+    let id = match pending_of(&tenant, principal.user_id(), api_key, &hash).await? {
+        Some(id) => id,
+        None => {
+            let id = Uuid::now_v7();
+            let now = now();
+            let path = target.split('?').next().unwrap_or(target);
+            // Cột `summary` dài 600 ký tự: đường dẫn dài hơn bị cắt (theo ký tự, không cắt giữa ký tự nhiều byte).
+            let summary: String = format!("{} {}", parts.method, path).chars().take(600).collect();
+            let insert = SqlQuery::insert()
+                .into_table(Alias::new(TABLE))
+                .columns([
+                    "id",
+                    "tenant_id",
+                    "requested_by",
+                    "api_key_id",
+                    "summary",
+                    "body_hash",
+                    "permissions",
+                    "requester",
+                    "status",
+                    "expires_at",
+                    "created_at",
+                ])
+                .values_panic([
+                    id.into(),
+                    tenant.id().as_uuid().into(),
+                    principal.user_id().into(),
+                    api_key.into(),
+                    summary.into(),
+                    hash.clone().into(),
+                    serde_json::to_string(&permissions).map_err(Error::internal)?.into(),
+                    requester_snapshot(&principal, &permissions)?.into(),
+                    "pending".into(),
+                    (now + SignedDuration::from_hours(LIFETIME_HOURS)).into(),
+                    now.into(),
+                ])
+                .to_owned();
+            match tenant.database().write().execute(&insert).await {
+                Ok(_) => {
+                    tracing::info!(approval_id = %id, "command of an agent waits for approval");
+                    id
+                }
+                // Hai request song song cùng lệnh: chỉ mục duy nhất (một dòng `pending` cho mỗi lệnh và credential)
+                // để một bên thắng; bên thua nhận lại yêu cầu của bên thắng. Bên thắng quá hạn đúng giữa chừng
+                // (không đọc lại được): đánh `expired` rồi thử thêm một lần.
+                Err(error)
+                    if matches!(
+                        error.sql_err(),
+                        Some(sea_orm::SqlErr::UniqueConstraintViolation(_))
+                    ) =>
+                {
+                    match pending_of(&tenant, principal.user_id(), api_key, &hash).await? {
+                        Some(found) => found,
+                        None => {
+                            expire_stale(&tenant, principal.user_id(), api_key, &hash).await?;
+                            match tenant.database().write().execute(&insert).await {
+                                Ok(_) => id,
+                                Err(_) => pending_of(&tenant, principal.user_id(), api_key, &hash)
+                                    .await?
+                                    .ok_or_else(|| {
+                                        Error::unavailable(
+                                            "kernel.approval_busy",
+                                            "The approval request for this command is changing; send it again.",
+                                        )
+                                    })?,
+                            }
+                        }
+                    }
+                }
+                Err(error) => return Err(error.into()),
+            }
+        }
+    };
     // Vừa ghi: đọc qua kết nối ghi, bản sao đọc có thể chưa có dòng này.
     let view = find_view_latest(&tenant, id).await?;
     let mut response = (StatusCode::ACCEPTED, axum::Json(Data { data: view })).into_response();
     response.extensions_mut().insert(Pending(id));
     Ok(response)
+}
+
+/// The command's own rows (not a module's request) of this credential, in the shape the lookups below share.
+fn same_command(
+    user_id: Uuid,
+    credential: Option<Uuid>,
+    hash: &str,
+) -> sea_orm::sea_query::Condition {
+    let same_credential = match credential {
+        Some(id) => Expr::col(Alias::new("api_key_id")).eq(id),
+        None => Expr::col(Alias::new("api_key_id")).is_null(),
+    };
+    sea_orm::sea_query::Condition::all()
+        .add(Expr::col(Alias::new("requested_by")).eq(user_id))
+        .add(same_credential)
+        .add(Expr::col(Alias::new("body_hash")).eq(hash))
+        .add(Expr::col(Alias::new("kind")).is_null())
+}
+
+/// Marks as `expired` the old waiting request for this command that ran out of time, so that a new one may be
+/// recorded (the unique index covers `pending` rows only).
+async fn expire_stale(
+    tenant: &TenantContext,
+    user_id: Uuid,
+    credential: Option<Uuid>,
+    hash: &str,
+) -> Result<(), Error> {
+    let update = SqlQuery::update()
+        .table(Alias::new(TABLE))
+        .value(Alias::new("status"), "expired")
+        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
+        .cond_where(same_command(user_id, credential, hash))
+        .and_where(Expr::col(Alias::new("status")).eq("pending"))
+        .and_where(Expr::col(Alias::new("expires_at")).lte(now()))
+        .to_owned();
+    tenant.database().write().execute(&update).await?;
+    Ok(())
+}
+
+/// The request of this command that still waits for a person, if any (read through the write connection: it may
+/// have been recorded a moment ago).
+async fn pending_of(
+    tenant: &TenantContext,
+    user_id: Uuid,
+    credential: Option<Uuid>,
+    hash: &str,
+) -> Result<Option<Uuid>, Error> {
+    let select = SqlQuery::select()
+        .column(Alias::new("id"))
+        .from(Alias::new(TABLE))
+        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
+        .cond_where(same_command(user_id, credential, hash))
+        .and_where(Expr::col(Alias::new("status")).eq("pending"))
+        .and_where(Expr::col(Alias::new("expires_at")).gt(now()))
+        .to_owned();
+    let row = tenant.database().write().query_one(&select).await?;
+    Ok(match row {
+        Some(row) => Some(row.try_get("", "id")?),
+        None => None,
+    })
 }
 
 /// `principal` (the agent resending an approved command) narrowed, for the command's `permissions`, to the reach it

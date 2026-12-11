@@ -165,7 +165,10 @@ async fn bang_thoi_han_luat_dinh() {
         let app = app(test).await;
         let (status, rules) = rest(&app, "GET", "/rules", "ada", None).await;
         assert_eq!(status, StatusCode::OK, "{rules}");
-        assert_eq!(rules["data"][0]["effective_from"], "2026-01-01");
+        // Mới nhất trước: bản theo Nghị định 392/2026 (hiệu lực 15/11/2026), rồi bản gốc.
+        assert_eq!(rules["data"][0]["effective_from"], "2026-11-15");
+        assert_eq!(rules["data"][1]["effective_from"], "2026-01-01");
+        assert_eq!(rules["data"][0]["dossiers"]["processing_impact"]["submit_within_days"], 60);
         assert_eq!(rules["data"][0]["requests"]["delete"]["complete_days"], 20);
         assert_eq!(rules["data"][0]["breach"]["authority_hours"], 72);
     })

@@ -47,6 +47,18 @@ pub(crate) const BREACHES_MANAGE: Permission = Permission::new(
     "Record personal data breaches, update them and record the notifications sent.",
 );
 
+// Hồ sơ của bên kiểm soát nêu mục đích, loại dữ liệu, bên nhận, nước nhận, biện pháp bảo vệ — không có dữ liệu của
+// từng người, nên không phải `SensitiveData`.
+pub(crate) const DOSSIERS_READ: Permission = Permission::new(
+    "privacy.dossiers.read",
+    "See and export the processing register and the impact assessment dossiers of the tenant.",
+);
+
+pub(crate) const DOSSIERS_MANAGE: Permission = Permission::new(
+    "privacy.dossiers.manage",
+    "Draft, complete, revise the processing register and impact assessment dossiers, and record their filing.",
+);
+
 pub(crate) fn all() -> Vec<Permission> {
     vec![
         PURPOSES_MANAGE,
@@ -57,5 +69,7 @@ pub(crate) fn all() -> Vec<Permission> {
         REQUESTS_EXPORT,
         BREACHES_READ,
         BREACHES_MANAGE,
+        DOSSIERS_READ,
+        DOSSIERS_MANAGE,
     ]
 }

@@ -8,7 +8,7 @@
 use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::db::{Expr, Having, Queries as _, Record, TenantKey, count, sum};
-use autoxide_kernel::pagination::{NaturalOrderPageQuery, PageRequest, text_key_cursor};
+use autoxide_kernel::pagination::{NaturalOrderPageQuery, Order, PageRequest, text_key_cursor};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
 use autoxide_kernel::unstable::db::SqlQueries as _;
@@ -333,10 +333,13 @@ async fn trang_xep_hang_hoa_o_ranh_gioi_va_dao_chieu() {
             let read = a.db().read();
             let order = order.to_owned();
             async move {
+                // Con trỏ gắn với `order` của trang đã phát nó: chiều khác bị chặn ngay khi đọc tham số (422).
+                let query = NaturalOrderPageQuery::new(Some("2".into()), Some(cursor), Some(order));
+                let request = PageRequest::try_from(query)?;
                 read.find::<Sale>()
                     .select((Sale::PRODUCT_ID, sum(Sale::AMOUNT_MINOR)))
                     .group_by(Sale::PRODUCT_ID)
-                    .page_ranked(rank, Sale::PRODUCT_ID, &request(2, Some(cursor), &order, false))
+                    .page_ranked(rank, Sale::PRODUCT_ID, &request)
                     .await
             }
         };
@@ -355,9 +358,13 @@ async fn trang_xep_hang_hoa_o_ranh_gioi_va_dao_chieu() {
         for (rank, bad, order) in [
             (count(), cursor.clone(), "asc"),
             (sum(Sale::AMOUNT_MINOR), cursor.clone(), "desc"),
-            (sum(Sale::AMOUNT_MINOR), text_key_cursor("rank:channel", "[30,{\"s\":\"x\"}]"), "asc"),
-            (sum(Sale::AMOUNT_MINOR), text_key_cursor(&name, "[30,{\"i\":3}]"), "asc"),
-            (sum(Sale::AMOUNT_MINOR), text_key_cursor(&name, "not json"), "asc"),
+            (
+                sum(Sale::AMOUNT_MINOR),
+                text_key_cursor("rank:channel", "[30,{\"s\":\"x\"}]", Order::Asc),
+                "asc",
+            ),
+            (sum(Sale::AMOUNT_MINOR), text_key_cursor(&name, "[30,{\"i\":3}]", Order::Asc), "asc"),
+            (sum(Sale::AMOUNT_MINOR), text_key_cursor(&name, "not json", Order::Asc), "asc"),
         ] {
             let error = ranked(rank, bad, order).await.unwrap_err();
             assert_eq!(error.kind().status(), 422, "{error:?}");
@@ -380,7 +387,7 @@ async fn trang_xep_hang_hoa_o_ranh_gioi_va_dao_chieu() {
         };
         let channel_cursor = by_channel(None).await.unwrap().pagination.next_cursor.unwrap();
         let channel_name = cursor_column(&channel_cursor);
-        let nul = text_key_cursor(&channel_name, "[112,{\"s\":\"web\\u0000\"}]");
+        let nul = text_key_cursor(&channel_name, "[112,{\"s\":\"web\\u0000\"}]", Order::Asc);
         let error = by_channel(Some(nul)).await.unwrap_err();
         assert_eq!(error.kind().status(), 422, "{error:?}");
 

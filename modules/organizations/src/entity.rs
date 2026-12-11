@@ -27,6 +27,10 @@ pub(crate) struct Unit {
     pub created_by: Option<Uuid>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+    /// Lần giữ chỗ hạn mức CHUNG đang tính cho nút (`service::quota::slot_reference`); `None`: lần giữ lúc tạo nút.
+    pub quota_slot: Option<Uuid>,
+    /// Lần giữ chỗ hạn mức THEO LOẠI đang tính cho nút; `None`: lần giữ lúc tạo nút.
+    pub type_slot: Option<Uuid>,
 }
 
 /// Loại nút của khách; khoá chính (`tenant_id`, `code`).

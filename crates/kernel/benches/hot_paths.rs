@@ -6,7 +6,7 @@
 
 use autoxide_kernel::access::{Permission, Principal};
 use autoxide_kernel::currency::Currency;
-use autoxide_kernel::pagination::text_key_cursor;
+use autoxide_kernel::pagination::{Order, text_key_cursor};
 use autoxide_kernel::unstable::email;
 use divan::black_box;
 use uuid::Uuid;
@@ -34,7 +34,7 @@ fn permission_require(bencher: divan::Bencher) {
 
 #[divan::bench]
 fn cursor_encode() -> String {
-    text_key_cursor(black_box("name"), black_box("Nguyen Van A"))
+    text_key_cursor(black_box("name"), black_box("Nguyen Van A"), Order::Desc)
 }
 
 #[divan::bench]

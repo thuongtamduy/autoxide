@@ -59,11 +59,15 @@ Every endpoint follows the same rules, so learning one endpoint teaches all of t
 `201` with a `Location` header pointing to it.
 - **Errors**: always RFC 9457 Problem Details (`application/problem+json`). Branch on the \
 stable `code` field, never on `detail`. Validation problems list every invalid field of the \
-request in `errors`, all at once.
+request in `errors`, all at once, once the body is valid JSON of the right shape; a field of the wrong \
+type or format (a malformed UUID, text where a number belongs) is reported alone, as the one entry of \
+`errors` of an `invalid_body` (`422`) answer, before value rules are checked.
 - **Lists**: accept `limit` (1–200, default 50), `order` (`desc` or `asc`, by creation time) and \
 `cursor`. Some lists also take `sort` to order by another field, and their own filters. To get the \
 next page, pass `pagination.next_cursor` as `cursor` with the same `order`, `sort` and filters; \
-`null` means last page.
+`null` means last page. A cursor remembers the `order` (and `sort`) it was issued for: sending it with \
+another `order` answers `422` (`validation_failed`, `errors[].code` `order_mismatch` on `cursor`) instead \
+of skipping rows.
 - **Authentication**: endpoints that need it list the `bearer` security scheme (an access token from \
 sign-in) and, when a machine may call them, the `apiKey` scheme (an API key, `axk1_…`). Both are sent \
 as `Authorization: Bearer <token or key>`. A `401` response carries `WWW-Authenticate: Bearer`; \
@@ -74,7 +78,10 @@ requirement next to `bearer`: they work without a token, and a sent token must s
 `idempotency_key_required`). Use a new key for each new request. Repeating the same request \
 with the same key within 24 hours returns the first result \
 (marked `Idempotent-Replayed: true`) instead of doing it twice; a different request with a used \
-key gets `422`, and a repeat while the first is still running gets `409`.
+key gets `422`, and a repeat while the first is still running gets `409`. A `4xx` answer is kept \
+and replayed like a success for the same 24 hours: after fixing the cause, send the request again \
+with a NEW key. Server errors (`5xx`), `429` and `408` are not kept, and neither is a command an AI \
+agent sent that waits for a person to approve it: resend it with the same key.
 - **Concurrent edits**: reading a single record returns its version in `ETag`. Send it back \
 in `If-Match` when changing the record: if someone changed it in between, the answer is `412` \
 (code `precondition_failed`) instead of silently overwriting their change. Without `If-Match` \

@@ -21,19 +21,19 @@ pub(super) const CURSOR: &str = "Where to continue: the `next_cursor` of the pre
 
 /// Description of `order` in [`PageQuery`].
 pub(super) const NEWEST_FIRST: &str = "`desc` (newest first, the default) or `asc` (oldest first). Keep \
-    the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only \
-    changes where the next page starts.";
+    the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another \
+    `order` is refused (`422`, code `order_mismatch` on `cursor`).";
 
 /// Description of `order` in [`NaturalOrderPageQuery`].
 pub(super) const NATURAL: &str = "`asc` (the list's natural order, the default; the endpoint says what it is) \
     or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following \
-    `next_cursor`: changing it midway only changes where the next page starts.";
+    `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).";
 
 /// Description of `order` in [`SortChoicePageQuery`].
 pub(super) const BY_SORT: &str = "`asc` or `desc`. Default: follows `sort` — `desc` (newest first) for a \
     time, `asc` (A→Z, smallest first) for a name, position, code or size; the endpoint's `sort` says which. \
     Text is ordered by the database's collation. Keep the same order and `sort` while following \
-    `next_cursor`: changing them midway only changes where the next page starts.";
+    `next_cursor`: a cursor sent with another `order` or `sort` is refused (`422`, `cursor`).";
 
 pub(super) const COUNT: &str = "`true` to also get `pagination.total`, the number of items matching the \
     filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.";

@@ -415,7 +415,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 ### Lỗi, đầu vào, i18n
 - **Lỗi là Problem (RFC 9457).** Lớp ngoài cùng đổi mọi lỗi, kể cả lỗi thư viện (404, 405, 413…), về Problem; lỗi nội
   bộ ra ngoài luôn là `internal_error` + câu chung, nguyên nhân chỉ vào log. Không đọc được request → 400; thân JSON thiếu
-  trường / sai kiểu → 422 `invalid_body`; giá trị sai, query sai / thiếu → 422 `validation_failed` kèm ô sai. Không thêm trường `hint`: `detail` đã nói phải sửa gì.
+  trường / sai kiểu → 422 `invalid_body` (có mảng `errors` với `field` của trường serde báo; serde dừng ở lỗi đầu tiên nên
+  lỗi kiểu chỉ ra MỘT trường mỗi lần và chưa gom với lỗi giá trị của service — giới hạn có chủ ý, ghi ở OpenAPI); tham số
+  đường dẫn sai kiểu → 400 `invalid_path_parameter` (giữ tên, giá trị, lý do để bản dịch nêu đúng chỗ sai); giá trị sai, query sai / thiếu → 422 `validation_failed` kèm ô sai. Không thêm trường `hint`: `detail` đã nói phải sửa gì.
 - **`type` trỏ danh mục lỗi trên GitHub nhánh `main`** (`docs/error-codes.md#<code>`, sinh bằng `cargo xtask regen`);
   module ngoài repo khai trang riêng bằng `Manifest::error_docs`.
   Vì: URI tuyệt đối, giống nhau trên mọi bản cài (agent nhận ra cùng lỗi), không cần `AUTOXIDE_HTTP_PUBLIC_URL`.
@@ -445,6 +447,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Một cách chia trang:** `Find::page` / `page_by` / `page_by_keyed` / `page_tiers`; `limit` 1–200 (mặc định 50); chỉ
   đếm khi `count=true`, ở trang đầu, không ước lượng. `page_of` chỉ cho danh sách bị chặn trên theo cấu trúc. Thứ tự
   chữ do collation quyết; chỉ cam kết không trùng / sót trong một lần duyệt. Hướng dẫn: `docs/guides/pagination.md`.
+- **Con trỏ gắn với `order` đã phát ra nó:** con trỏ theo id mang tiền tố `a-` / `d-`, con trỏ theo cột / khoá mang `o`;
+  gửi với `order` khác → 422 `validation_failed` với `errors[].code` `order_mismatch` trên `cursor` (đổi giữa chừng từng làm
+  mất dòng im lặng); đổi `sort` vốn đã là 422. UUID trần không còn là con trỏ hợp lệ.
 - **`sort=created_at` keyset theo id** khi `created_at` luôn đặt lúc sinh id; bảng đặt `created_at` khác (nhập, dời
   khách) thì keyset theo `created_at`. Index cũ là tiền tố của index mới thì xoá trong cùng migration.
 - **Trường thêm lấy theo lô cho cả trang** (`include=…`), không gọi từng dòng.
@@ -460,8 +465,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 
 ### Idempotency và chống ghi đè
 - **`Idempotency-Key` cho `POST/PUT/PATCH/DELETE` mọi endpoint, ở lớp HTTP, chỉ request đã xác thực;** phạm vi = khách +
-  người gọi (user, API key) + key; giữ 24 giờ qua trait `IdempotencyStore` của module `idempotency`. 5xx và response
-  `no-store` không lưu. Chi tiết: `http/idempotency.rs`, `docs/guides/retries.md`.
+  người gọi (user, API key) + key; giữ 24 giờ qua trait `IdempotencyStore` của module `idempotency`. 5xx, 429 / 408, lệnh agent đang chờ duyệt và response
+  `no-store` không lưu; lỗi 4xx được lưu và phát lại 24 giờ (sửa nguyên nhân thì dùng key mới). Chi tiết: `http/idempotency.rs`, `docs/guides/retries.md`.
 - **Key bắt buộc với `POST` của người đã đăng nhập** (`400 idempotency_key_required`) ở thao tác có `x-permissions`;
   endpoint công khai (SCIM, OAuth, webhook…) giữ key tuỳ chọn. SDK tự sinh key cho mỗi `POST`.
   Vì: `POST` là method duy nhất không idempotent (RFC 9110 §9.2.2); `PATCH` ở đây đặt giá trị và nhận `If-Match`.
@@ -577,6 +582,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `Autoxide-Approval` + cùng `Idempotency-Key`; duyệt dùng một lần, hạn 24 giờ, gắn đúng credential; như nhau REST và
   MCP. Gate `api-approval` / `mcp-approval`; ngoại lệ `xtask/approval-allow.txt` chỉ cho thu hồi quyền, dữ liệu nhỏ của
   chính người gọi, trạng thái an toàn, bước duyệt chỉ phiên đăng nhập làm được.
+- **Một yêu cầu chờ cho mỗi lệnh và credential:** gửi lại đúng lệnh (cùng method, địa chỉ, thân) khi yêu cầu cũ còn chờ trả
+  lại chính yêu cầu đó, không tạo thêm; chỉ mục duy nhất từng phần (`status = 'pending'`, lệnh của agent) chặn hai request song
+  song, yêu cầu quá hạn được đánh `expired` trước khi tạo mới. `summary` mang đường dẫn đầy đủ.
 - **Agent không tự duyệt;** lệnh không cần permission do chính chủ agent duyệt.
 - **Người duyệt phải với tới ít nhất bằng agent lúc xin:** giữ MỌI permission của lệnh mà agent giữ, mỗi cái phủ mọi
   grant của agent (`access::covered`, `ops/approvals/who.rs`); thiếu → 403 `kernel.approval_out_of_scope`.
@@ -1045,6 +1053,15 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Một hệ cài đặt `SettingSystem`, hai phạm vi, mỗi khoá một phạm vi**: cấp khách (kỹ thuật, đối tác, link, có secret)
   và theo cây (chính sách theo cửa hàng, kế thừa nút gần nhất). Biến môi trường là mặc định; giá trị lưu mà sai thì dùng
   giá trị chung. Module đọc `SettingSystem`, không phụ thuộc `organizations`.
+- **Hạn mức số nút giữ chỗ theo từng lần tính** (`organizations`): tạo nút dùng mã `organizations.unit:<id>`, bỏ lưu
+  trữ / đổi loại mỗi lần một mã mới `organizations.unit:<id>:<slot>`; dòng nút nhớ mã đang tính (`quota_slot` chung,
+  `type_slot` theo loại), lưu trữ / đổi loại trả đúng mã đọc trong transaction đã khoá.
+  Vì: `reserve` idempotent theo mã — một mã cố định cho mỗi nút làm lệnh song song "giữ" chỗ của nhau rồi trả mất.
+  Giới hạn: lệnh đang chạy giữ chỗ riêng nên N lệnh bỏ lưu trữ cùng lúc tạm giữ N chỗ; xác nhận gặp
+  `limit_hold_missing` (mã đã bị lệnh sau trả, hay quá hạn) không báo lỗi — job đối soát sửa lệch.
+- **Đổi loại nút qua `PATCH /units/{id}` (`unit_type`)** với `organizations.units.write`, không phải lệnh riêng (chủ dự
+  án cho đổi loại, 11/12/2026): không đổi gốc, không thành `tenant`; chỉ nút ghi được (đang hoạt động). Giữ chỗ loại mới
+  trước transaction, xác nhận sau commit rồi trả chỗ loại cũ; mức chung không đổi. Event `organizations.unit_updated`.
 - **`ConnectionStatus::record` ghi gộp**: `last_used_at` trễ tối đa 1 phút, để mỗi lần gọi đối tác không thành một lệnh ghi.
 
 ### Gói, quyền dùng, hạn mức
@@ -1120,6 +1137,35 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Nhật ký từng thư** (`mail_messages`) không lưu tiêu đề / thân; người nhận che bớt + HMAC khoá riêng từng khách.
   Vì sao: nguyên tắc tối thiểu hoá dữ liệu cá nhân của Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 (thay Nghị định 13/2023)
   — giữ đủ để tra soát giao thư, không giữ nội dung.
+- **cc / bcc: mỗi người nhận một job** (chủ dự án duyệt làm cc/bcc và đính kèm, 11/12/2026): `Mail` của kernel có
+  `cc`, `bcc`; `MailService` bỏ địa chỉ trùng (ưu tiên to → cc → bcc), xếp một job `mail.send` cho mỗi người nhận — cùng
+  header `To` / `Cc`, envelope SMTP chỉ có người nhận đó, không bao giờ có header `Bcc`. Tổng người nhận ≤
+  `AUTOXIDE_MAIL_MAX_RECIPIENTS` (50).
+  Vì: SMTP từ chối một RCPT thì `lettre` hỏng cả lần gửi — gửi chung thì một cc hỏng chặn thư tới `to` và lỗi dội không
+  biết gán cho ai. Tách job thì gửi, thử lại, hạn mức (mỗi người nhận một lượt), sổ dội, nhật ký (`copy`) đều đúng từng
+  địa chỉ, và bcc chỉ nằm trong job của chính nó. Sandbox (kernel `GuardedMailer`) giữ CẢ thư khi một người nhận bất kỳ
+  không được phép; hộp thư giả chỉ đếm bcc.
+  Các bản chung một `Message-ID`; bản cc / bcc không mang `List-Unsubscribe*` (dựng cho `to`). Khoá chống trùng của
+  bản cc / bcc là `mail:{key}:{băm địa chỉ}` (không theo tên hiển thị hay chuyển cc ↔ bcc; khoá dài thì băm, ≤ 200
+  ký tự); bản `to` giữ `mail:{key}`.
+  Địa chỉ phải là địa chỉ thường theo `autoxide_kernel::unstable::email::is_valid` sau khi `lettre` đọc (không local
+  part trong nháy): lớp sandbox và sổ dội tách địa chỉ theo cùng luật — hai lớp hiểu khác nhau là đường lách sandbox.
+  Giới hạn: n người nhận = n lần gửi SMTP (pool của `lettre` dùng lại kết nối), và mỗi bản đọc lại đính kèm (tối đa
+  `AUTOXIDE_MAIL_MAX_ATTACHMENT_BYTES` trong bộ nhớ mỗi job đang chạy); dòng nhật ký `bcc` thấy được với người có
+  `mail.messages.read` (người vận hành của khách), không với người nhận. Nâng cấp cuốn chiếu: worker bản cũ gặp job
+  cc / bcc thì gửi cho `to` (bỏ qua trường mới) — dừng hết worker cũ trước khi gửi thư có cc / bcc.
+- **Địa chỉ đang chặn trong cc / bcc**: chỉ người đó không nhận (dòng `skipped`), người nhận khác vẫn nhận — áp như
+  `to`, từng địa chỉ một. Vì: chặn bảo vệ uy tín gửi của khách với ĐỊA CHỈ đó; người nhận khác không liên quan.
+- **Đính kèm** là ID file của `files`, đọc qua `autoxide_files::api::Files` (`find` lúc xếp hàng, `open` lúc gửi) bằng
+  quyền của `Mail::on_behalf_of` — bắt buộc khi có đính kèm. Lúc gửi lấy quyền HIỆN TẠI (`Authenticator::
+  acting_principal_of`, key thu hồi qua `credential_active`) giới hạn bởi bản chụp (`bounded_by`), như webhooks: thu hồi
+  quyền, xoá file, file nhiễm virus khi thư còn trong hàng → thư `failed`, `failure` = `mail.attachment_unavailable`, không
+  thử lại; chưa quét xong / kho lưu lỗi → thử lại. Không xem được = `mail.attachment_not_found` như không tồn tại. Giới
+  hạn `AUTOXIDE_MAIL_MAX_ATTACHMENTS` (10), `AUTOXIDE_MAIL_MAX_ATTACHMENT_BYTES` (10 MiB tổng). `files` và module tài
+  khoản đăng ký sau `mail` nên lấy bằng `StartContext::later`. Tên file làm sạch (bỏ ký tự điều khiển, nháp, `\`, `/`,
+  `<`, `>`); Content-Type đọc không được thì `application/octet-stream`.
+  Đóng khi không chắc: không có bộ xác thực (module tài khoản), bản chụp của khách khác hay người vào từ khách khác
+  (uỷ quyền, hỗ trợ) → không đính kèm được (`mail.attachment_not_found`).
 
 ### files
 - **Nơi lưu** qua trait kernel `Storage` do `files` cung cấp (module khác bọc `TenantStorage`): ổ đĩa tự viết hoặc S3 /
@@ -1208,11 +1254,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   thống giữ tối thiểu 12 tháng.
 - **Phân vai.** Core giữ phần chung: phân loại và che trường, xuất / xoá theo người dùng (`PersonalData`,
   `USER_DELETED`), hạn lưu theo module, nơi lưu theo khách, sổ bên xử lý. Module nền `privacy` (chủ dự án, 09/12/2026)
-  giữ đồng ý, yêu cầu của chủ thể và sổ sự cố.
-  Giới hạn: hồ sơ chuyển dữ liệu ra nước ngoài và đánh giá tác động (Luật 91/2025 Điều 20–22, NĐ 356 Điều 17–20 sửa bởi
-  NĐ 392/2026) không có module trong repo này.
+  giữ đồng ý, yêu cầu của chủ thể, sổ sự cố, sổ hoạt động xử lý và hồ sơ đánh giá tác động (xử lý; chuyển ra nước
+  ngoài).
 
-### Module `privacy`: đồng ý, yêu cầu của chủ thể, sổ sự cố
+### Module `privacy`: đồng ý, yêu cầu của chủ thể, sổ sự cố, hồ sơ
 Hợp đồng và luồng: `docs/PRIVACY.md`.
 - **Căn cứ của module.**
   Căn cứ (do AI rà 09/12/2026; đã đọc bản Công báo: Luật 91/2025/QH15 Công báo số 971+972 ngày 24/7/2025, NĐ
@@ -1256,6 +1301,24 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
 - **Tách / gộp khách**: bản ghi `privacy` không bao giờ bỏ (gộp thì khách nhận kế tục nghĩa vụ). Mục đích không chép
   sang khách mới, đồng ý không theo khi gộp, vì đồng ý chỉ có hiệu lực với bên kiểm soát người đó biết rõ — Luật
   91/2025 Điều 9 khoản 2 điểm b.
+- **Hồ sơ theo luật là dữ liệu có ngày hiệu lực.** Ba loại (`processing_activities`, `processing_impact`,
+  `transfer_impact`) trong `modules/privacy/rules/vn.json` mục `dossiers`: trường, bắt buộc hay không, căn cứ, nguồn điền
+  sẵn (mục đích của chính module, `DataProcessorRegistry`, `RetentionCatalog`). Phiên bản không sửa: bản đã lập / đã nộp
+  giữ nguyên, cập nhật là lập bản mới; nháp luôn theo bộ quy định đang hiệu lực. Chỉ ghi việc đã nộp, không nộp tự
+  động (không gọi mạng ra ngoài). Không tự nhắc hạn nộp 60 ngày / cập nhật 6 tháng: core không biết ngày bắt đầu xử lý.
+  Hồ sơ bị xoá cùng khách (không nằm trong `retained_tables`, khác sổ sự cố) là có chủ đích: văn bản không nêu thời hạn
+  giữ hồ sơ sau khi thôi xử lý — chỉ đòi "luôn có sẵn để kiểm tra" khi còn xử lý.
+  Căn cứ (do AI rà 11/12/2026; đã đọc bản Công báo Luật 91/2025 và NĐ 356 kèm Phụ lục, bản Công báo NĐ 392/2026): Luật
+  91/2025 Điều 20 (chuyển xuyên biên giới), 21 (đánh giá tác động xử lý: lập, nộp trong 60 ngày từ khi xử lý), 22 (cập
+  nhật), 38 (doanh nghiệp nhỏ / khởi nghiệp được chọn không làm Điều 21–22 trong 5 năm, trừ dịch vụ xử lý dữ liệu, dữ
+  liệu nhạy cảm, từ 100.000 chủ thể); NĐ 356 Điều 17–20 (thành phần, nội dung báo cáo Điều 18 khoản 3 và Điều 19 khoản
+  3; cập nhật 6 tháng / 10 ngày), Mẫu số 09, 10; NĐ 392/2026/NĐ-CP (hiệu lực 15/11/2026) Điều 43–45 chỉ đổi cách nộp
+  (Cổng dịch vụ công quốc gia, Công an cấp tỉnh xử lý, 11 ngày làm việc, đạt / đạt cần bổ sung / không đạt) — nên
+  `vn.json` có bản 15/11/2026, cùng thời hạn yêu cầu / sự cố.
+  Giới hạn: luật không đặt nghĩa vụ chung lập "sổ hoạt động xử lý" (chỉ NĐ 356 Điều 8 khoản 1 cho tài chính, ngân hàng:
+  ghi nhật ký) — sổ ở đây gom các mục Mẫu số 10 Phần A mục II, không nộp. Không có thời hạn lưu hồ sơ trong văn bản
+  ("luôn có sẵn để kiểm tra"). Nghị quyết 22/2026/NQ-CP (phân cấp tạm cho Công an tỉnh) chỉ đọc qua bản chép có chú
+  thích; Thông tư hướng dẫn mẫu của Bộ Công an chưa tìm thấy. File đính kèm (hợp đồng, sơ đồ) ghi tên / số, không lưu.
 - **Quyền**: mọi `privacy.*` của nhân sự không `scoped`, grant ở nút gốc — dữ liệu này của cả khách. Không gia hạn khi
   đã quá hạn, không ghi lùi lần báo, không bỏ `special_data` khi hạn báo chủ thể đã qua mà chưa báo — chặn đường lách hạn.
 

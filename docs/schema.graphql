@@ -2074,6 +2074,151 @@ type DeliveryResponseEdge {
 }
 
 """
+A dossier version laid out for filing or archiving: every item in the order of the legal form, with its legal
+name and basis.
+"""
+type DossierExport {
+	"""
+	The legal basis of the dossier (Vietnamese citation).
+	"""
+	basis: String
+	exported_at: String
+	finalized_at: String
+	id: ID
+	items: [ExportItem]
+	kind: String
+	"""
+	Keys of required items not filled in; empty once the dossier can be completed.
+	"""
+	missing: [String]
+	"""
+	The dossier as the legal text names it (Vietnamese).
+	"""
+	name: String
+	"""
+	Who must make it, when it is updated and where it is filed (Vietnamese).
+	"""
+	obligations: String
+	"""
+	`effective_from` of the rules the items follow.
+	"""
+	rule_version: String
+	series_id: ID
+	"""
+	The legal texts of those rules.
+	"""
+	sources: [String]
+	status: String
+	submission_reference: String
+	submitted_at: String
+	title: String
+	version: Int
+}
+
+"""
+A new dossier.
+"""
+input DossierRequestInput {
+	"""
+	Items by key: a text, or a list of text lines, as `GET /api/v1/privacy/rules` lists them for `kind` (`dossiers`).
+	"""
+	content: JSON
+	"""
+	`processing_activities` (register of processing activities), `processing_impact` (processing impact
+	assessment) or `transfer_impact` (impact assessment of transferring personal data abroad).
+	"""
+	kind: String!
+	"""
+	`true`: fill the items that have a `prefill` source and are not in `content` from what the server already
+	knows (declared purposes, the processors register, retention periods). Review before completing.
+	"""
+	prefill: Boolean
+	"""
+	1 to 200 characters, e.g. the processing activity it covers.
+	"""
+	title: String!
+}
+
+"""
+One version of a dossier.
+"""
+type DossierResponse {
+	"""
+	Items by key (see `GET /api/v1/privacy/rules`, `dossiers`).
+	"""
+	content: JSON
+	created_at: String
+	created_by: ID
+	finalized_at: String
+	id: ID
+	kind: String
+	"""
+	`effective_from` of the rules whose items this version follows: for a completed version, those in force when it
+	was completed; for a draft, those in force at its last change (a draft always moves to the rules in force when
+	it is edited or completed).
+	"""
+	rule_version: String
+	"""
+	Id of version 1; shared by every version of the dossier.
+	"""
+	series_id: ID
+	"""
+	`draft` (editable), `final` (completed, no longer changes) or `submitted` (filed with the authority).
+	"""
+	status: String
+	submission_reference: String
+	submitted_at: String
+	"""
+	The newer version that replaced this one, once that one is completed.
+	"""
+	superseded_by: ID
+	title: String
+	updated_at: String
+	"""
+	Starts at 1; updating a completed dossier drafts the next version.
+	"""
+	version: Int
+}
+
+"""
+One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
+"""
+type DossierResponseConnection {
+	edges: [DossierResponseEdge!]!
+	nodes: [DossierResponse]!
+	pageInfo: PageInfo!
+	"""
+	Items matching the filters over all pages: only on the first page with `count: true`.
+	"""
+	totalCount: Int64
+}
+
+"""
+One item of a page, with where to continue after it.
+"""
+type DossierResponseEdge {
+	node: DossierResponse
+	"""
+	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
+	"""
+	cursor: String
+}
+
+"""
+The filing of a completed dossier with the personal data protection authority.
+"""
+input DossierSubmissionRequestInput {
+	"""
+	The receipt or file number the authority gave, up to 200 characters.
+	"""
+	reference: String
+	"""
+	When it was filed; default now. Not before the dossier was completed, not in the future.
+	"""
+	submitted_at: String
+}
+
+"""
 An address to download a file from without signing in, for a short time.
 """
 type DownloadUrlResponse {
@@ -2322,6 +2467,26 @@ type EventTypeResponseEdge {
 	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
 	"""
 	cursor: String
+}
+
+"""
+One item of an exported dossier, in the order of the legal form.
+"""
+type ExportItem {
+	"""
+	The legal basis (Vietnamese citation).
+	"""
+	basis: String
+	key: String
+	"""
+	The item as the legal text names it (Vietnamese).
+	"""
+	label: String
+	required: Boolean
+	"""
+	The text, or the list of lines; `null` when not filled in.
+	"""
+	value: JSON
 }
 
 """
@@ -3301,14 +3466,24 @@ input LoginRequestInput {
 }
 
 """
-One outgoing mail of this tenant: who it went to (masked), what it was, and what happened to it. Its subject and
-body are never kept.
+One recipient of an outgoing mail of this tenant: who it went to (masked), what it was, and what happened to it.
+Its subject and body are never kept.
 """
 type MailMessageResponse {
+	"""
+	Which recipient of the mail this row is: `to`, `cc` or `bcc`. A mail with copies has one row per recipient;
+	a `bcc` row is visible only to holders of `mail.messages.read`, never to the other recipients.
+	"""
+	copy: String
 	"""
 	When the mail was queued.
 	"""
 	created_at: String
+	"""
+	Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or
+	the sender may no longer view it); `null` otherwise.
+	"""
+	failure: String
 	"""
 	Id of the mail (also the id of the job that sends it).
 	"""
@@ -7635,10 +7810,11 @@ type Mutation {
 		idempotency_key: String,		input: SettingValueRequestInput!
 	): UnitSettingResponse
 	"""
-	Rename an organization unit or change its code.
+	Rename an organization unit, change its code or its unit type.
 	
 	Requires `organizations.units.write` covering the unit; the unit and every unit above it must
-	be active.
+	be active. A new `unit_type` must exist in the tenant; the root keeps type `tenant`. The unit then
+	counts against the new type's limit instead of the old one's (the general unit limit does not change).
 	
 	REST: `PATCH /api/v1/organizations/units/{id}`. Permission: `organizations.units.write`.
 	"""
@@ -7719,6 +7895,21 @@ type Mutation {
 		approval: ID,		input: CloseRequestInput!
 	): RequestResponse
 	"""
+	Start a dossier: the processing register or an impact assessment.
+	
+	Creates version 1 as a draft. The items each kind must contain come from the rules in force
+	(`GET /api/v1/privacy/rules`, `dossiers`); `prefill: true` drafts some from what the server knows. Requires
+	`privacy.dossiers.manage` for the whole tenant.
+	
+	REST: `POST /api/v1/privacy/dossiers`. Permission: `privacy.dossiers.manage`.
+	"""
+	privacy_create_dossier(
+		"""
+		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
+		"""
+		idempotency_key: String!,		input: DossierRequestInput!
+	): DossierResponse
+	"""
 	Declare a processing purpose.
 	
 	Requires `privacy.purposes.manage` for the whole tenant (a grant at the root unit). The notice becomes version 1.
@@ -7731,6 +7922,29 @@ type Mutation {
 		"""
 		idempotency_key: String!,		input: PurposeRequestInput!
 	): PurposeResponse
+	"""
+	Discard a draft dossier.
+	
+	Only a draft can be discarded (a completed version is never deleted); afterwards a new version can be drafted
+	again. Requires `privacy.dossiers.manage` for the whole tenant. An AI agent's call waits for a person's approval
+	(202).
+	
+	REST: `DELETE /api/v1/privacy/dossiers/{id}`. Permission: `privacy.dossiers.manage`.
+	"""
+	privacy_delete_dossier(
+		"""
+		Id of the draft.
+		"""
+		id: ID!,
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String,
+		"""
+		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
+		"""
+		approval: ID
+	): Boolean
 	"""
 	Export the data of the subject of an `access` or `provide` request.
 	
@@ -7771,6 +7985,29 @@ type Mutation {
 		"""
 		idempotency_key: String!,		input: ExtendRequestInput!
 	): RequestResponse
+	"""
+	Complete a draft dossier.
+	
+	Checks every required item of the rules in force today is filled in, then the version no longer changes
+	(`final`); the previous version of the dossier gets `superseded_by`. Requires `privacy.dossiers.manage` for the
+	whole tenant. An AI agent's call waits for a person's approval (202).
+	
+	REST: `POST /api/v1/privacy/dossiers/{id}/finalize`. Permission: `privacy.dossiers.manage`.
+	"""
+	privacy_finalize_dossier(
+		"""
+		Id of the draft.
+		"""
+		id: ID!,
+		"""
+		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
+		"""
+		idempotency_key: String!,
+		"""
+		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
+		"""
+		approval: ID
+	): DossierResponse
 	"""
 	Publish a new version of the notice of a purpose.
 	
@@ -7823,6 +8060,29 @@ type Mutation {
 		idempotency_key: String!,		input: BreachNotificationRequestInput!
 	): BreachResponse
 	"""
+	Record that a completed dossier was filed with the authority.
+	
+	The server never files anything itself: file it (the authority's portal or on paper), then record when and the
+	receipt number. Requires `privacy.dossiers.manage` for the whole tenant. An AI agent's call waits for a person's
+	approval (202).
+	
+	REST: `POST /api/v1/privacy/dossiers/{id}/submission`. Permission: `privacy.dossiers.manage`.
+	"""
+	privacy_record_dossier_submission(
+		"""
+		Id of the completed version.
+		"""
+		id: ID!,
+		"""
+		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
+		"""
+		idempotency_key: String!,
+		"""
+		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
+		"""
+		approval: ID,		input: DossierSubmissionRequestInput!
+	): DossierResponse
+	"""
 	Record a request a data subject made on another channel.
 	
 	Deadlines count from `received_at`. Requires `privacy.requests.manage` for the whole tenant.
@@ -7857,6 +8117,24 @@ type Mutation {
 		"""
 		idempotency_key: String,		input: ConsentRequestInput!
 	): ConsentStateResponse
+	"""
+	Draft the next version of a completed dossier.
+	
+	Copies the content of the latest version into a new draft (`version + 1`), to update the dossier when the
+	processing changes. Requires `privacy.dossiers.manage` for the whole tenant.
+	
+	REST: `POST /api/v1/privacy/dossiers/{id}/revisions`. Permission: `privacy.dossiers.manage`.
+	"""
+	privacy_revise_dossier(
+		"""
+		Id of the latest version.
+		"""
+		id: ID!,
+		"""
+		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
+		"""
+		idempotency_key: String!
+	): DossierResponse
 	"""
 	Give or withdraw your consent to a purpose.
 	
@@ -7908,6 +8186,24 @@ type Mutation {
 		"""
 		idempotency_key: String,		input: UpdateBreachBodyInput!
 	): BreachResponse
+	"""
+	Edit a draft dossier.
+	
+	Requires `privacy.dossiers.manage` for the whole tenant. Only a draft changes; a completed version is updated by
+	drafting the next one (`POST /api/v1/privacy/dossiers/{id}/revisions`).
+	
+	REST: `PATCH /api/v1/privacy/dossiers/{id}`. Permission: `privacy.dossiers.manage`.
+	"""
+	privacy_update_dossier(
+		"""
+		Id of the draft.
+		"""
+		id: ID!,
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String,		input: UpdateDossierBodyInput!
+	): DossierResponse
 	"""
 	Assign a request, mark that third parties must act, or record the first answer.
 	
@@ -10106,7 +10402,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.
+		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -10140,7 +10436,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.
+		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -10181,7 +10477,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -10240,7 +10536,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -10301,7 +10597,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -10349,7 +10645,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.
+		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -10376,7 +10672,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -10450,7 +10746,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.
+		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -10580,7 +10876,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.
+		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -10610,7 +10906,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.
+		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -10646,7 +10942,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -10672,7 +10968,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -10699,7 +10995,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.
+		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -10729,7 +11025,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -10754,7 +11050,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -10788,7 +11084,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -10813,7 +11109,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -10843,7 +11139,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -10887,7 +11183,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -10913,7 +11209,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -10938,7 +11234,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -10963,7 +11259,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -10990,7 +11286,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.
+		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -11015,7 +11311,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -11041,7 +11337,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -11066,7 +11362,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -11094,7 +11390,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.
+		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -11121,7 +11417,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -11151,7 +11447,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -11176,7 +11472,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -11201,7 +11497,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -11227,7 +11523,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -11255,7 +11551,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -11281,7 +11577,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -11308,7 +11604,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -11339,7 +11635,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -11373,7 +11669,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -11404,7 +11700,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -11445,7 +11741,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -11536,7 +11832,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.
+		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -11566,7 +11862,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -11595,7 +11891,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -11625,7 +11921,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -11653,7 +11949,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -11685,7 +11981,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.
+		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -11930,7 +12226,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -12053,7 +12349,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -12082,7 +12378,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.
+		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -12108,7 +12404,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -12137,7 +12433,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.
+		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -12163,7 +12459,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.
+		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -12188,7 +12484,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -12223,7 +12519,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -12251,7 +12547,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -12308,7 +12604,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.
+		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -12350,7 +12646,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -12377,7 +12673,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.
+		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -12402,7 +12698,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -12430,7 +12726,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.
+		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -12463,7 +12759,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -12502,7 +12798,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.
+		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -12528,7 +12824,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.
+		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -12562,7 +12858,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -12590,7 +12886,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.
+		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -12616,7 +12912,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -12646,7 +12942,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -12676,7 +12972,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -12711,7 +13007,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.
+		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -12737,7 +13033,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -12865,7 +13161,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -12909,7 +13205,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -12935,7 +13231,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -12966,7 +13262,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.
+		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -12994,7 +13290,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.
+		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -13101,7 +13397,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -13127,7 +13423,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.
+		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -13172,7 +13468,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -13198,7 +13494,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.
+		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -13239,7 +13535,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -13278,7 +13574,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -13335,7 +13631,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.
+		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -13361,7 +13657,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.
+		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -13391,7 +13687,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.
+		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -13421,7 +13717,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -13452,7 +13748,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -13478,7 +13774,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.
+		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -13521,7 +13817,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -13529,6 +13825,20 @@ type Query {
 		"""
 		count: Boolean
 	): UnitResponseConnection
+	"""
+	Export a dossier version for filing or archiving.
+	
+	Every item in the order of the legal form, with its legal name, basis and value, and the required items still
+	missing. Requires `privacy.dossiers.read` for the whole tenant.
+	
+	REST: `GET /api/v1/privacy/dossiers/{id}/export`. Permission: `privacy.dossiers.read`.
+	"""
+	privacy_export_dossier(
+		"""
+		Id of the dossier version.
+		"""
+		id: ID!
+	): DossierExport
 	"""
 	Get a personal data breach.
 	
@@ -13542,6 +13852,19 @@ type Query {
 		"""
 		id: ID!
 	): BreachResponse
+	"""
+	Get one dossier version.
+	
+	Requires `privacy.dossiers.read` for the whole tenant.
+	
+	REST: `GET /api/v1/privacy/dossiers/{id}`. Permission: `privacy.dossiers.read`.
+	"""
+	privacy_get_dossier(
+		"""
+		Id of the dossier version.
+		"""
+		id: ID!
+	): DossierResponse
 	"""
 	Get one of your requests.
 	
@@ -13598,7 +13921,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -13610,6 +13933,44 @@ type Query {
 		"""
 		status: String
 	): BreachResponseConnection
+	"""
+	List the dossiers, every version.
+	
+	Requires `privacy.dossiers.read` for the whole tenant. Newest first unless `order=asc`. A completed version gets
+	`superseded_by` once a newer version of the same dossier is completed.
+	
+	REST: `GET /api/v1/privacy/dossiers`. Permission: `privacy.dossiers.read`.
+	"""
+	privacy_list_dossiers(
+		"""
+		How many items to return (the REST `limit`).
+		"""
+		first: Int,
+		"""
+		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
+		"""
+		after: String,
+		"""
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
+		"""
+		order: String,
+		"""
+		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
+		"""
+		count: Boolean,
+		"""
+		`processing_activities`, `processing_impact` or `transfer_impact`.
+		"""
+		kind: String,
+		"""
+		`draft`, `final` or `submitted`.
+		"""
+		status: String,
+		"""
+		Only the versions of this dossier (the id of its version 1).
+		"""
+		series_id: ID
+	): DossierResponseConnection
 	"""
 	List the history of your consents and withdrawals.
 	
@@ -13628,7 +13989,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -13655,7 +14016,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -13680,7 +14041,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -13706,7 +14067,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -13741,7 +14102,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -13771,7 +14132,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -13797,7 +14158,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -13826,7 +14187,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -13855,7 +14216,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -13922,7 +14283,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -13959,7 +14320,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -13989,7 +14350,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -14019,7 +14380,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -14045,7 +14406,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.
+		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -14852,6 +15213,10 @@ One version of the rules, in force from `effective_from`.
 """
 type RuleVersion {
 	breach: BreachRule
+	"""
+	What each dossier kind (`processing_activities`, `processing_impact`, `transfer_impact`) must contain.
+	"""
+	dossiers: JSON
 	"""
 	First day (Vietnam time, `YYYY-MM-DD`) this version applies to.
 	"""
@@ -16830,6 +17195,18 @@ input UpdateBreachBodyInput {
 }
 
 """
+Changes to a draft; omitted fields stay as they are.
+"""
+input UpdateDossierBodyInput {
+	"""
+	Items to change by key: a value replaces the item, `null` (or an empty text or list) removes it; items not
+	named stay. A draft follows the rules in force: its `rule_version` moves to them on each edit.
+	"""
+	content: JSON
+	title: String
+}
+
+"""
 Changes to an end-user account. Omitted fields stay as they are.
 """
 input UpdateEndUserRequestInput {
@@ -16949,6 +17326,11 @@ input UpdateUnitRequestInput {
 	New name, 1 to 200 characters.
 	"""
 	name: String
+	"""
+	New unit type (its code, see `GET /api/v1/organizations/unit-types`); not `tenant`, and not for the root.
+	Counts against the new type's limit (`organizations.units.<type>`) and frees a slot of the old one.
+	"""
+	unit_type: String
 }
 
 """

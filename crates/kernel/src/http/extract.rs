@@ -6,7 +6,7 @@ use axum::extract::{FromRequest, OptionalFromRequest, Request};
 use serde::de::DeserializeOwned;
 
 use super::Validate;
-use crate::error::{Error, ErrorKind};
+use crate::error::{Error, ErrorKind, FieldError};
 
 /// The JSON body of the request, read as `T` AND having passed [`Validate::check`].
 ///
@@ -92,12 +92,18 @@ fn from_rejection(rejection: JsonRejection) -> Error {
     // Lỗi dữ liệu (thiếu trường, sai kiểu, trường lạ): giữ `code` `invalid_body`, chỉ viết lại câu của serde
     // cho người đọc API — nêu tên trường, bỏ câu "Failed to deserialize the JSON body into the target type".
     if matches!(rejection, JsonRejection::JsonDataError(_)) {
-        return Error::new(
+        let error = Error::new(
             ErrorKind::Validation,
             "invalid_body",
             "The request body is invalid: {detail}",
         )
         .with_param("detail", readable_data_error(&detail));
+        // Serde dừng ở lỗi kiểu đầu tiên nên chỉ có tối đa MỘT trường; vẫn đưa vào `errors` để agent đọc
+        // cùng một chỗ với lỗi `validation_failed`.
+        return match data_error_field(&detail) {
+            Some(field) => error.with_field(field),
+            None => error,
+        };
     }
     let (kind, code) = match rejection {
         JsonRejection::JsonSyntaxError(_) => (ErrorKind::BadRequest, "invalid_json"),
@@ -129,6 +135,42 @@ fn readable_data_error(raw: &str) -> String {
     match missing {
         Some(name) => format!("the required field `{name}` is missing."),
         None => text.to_owned(),
+    }
+}
+
+/// The field a data error is about, when serde names one: `parent_id: UUID parsing failed…` (wrong type or
+/// format, path from `serde_path_to_error`) or `missing field `name``. Serde stops at the FIRST such error, so
+/// a body with several mistyped fields reports one per request; value rules (`validation_failed`) are
+/// collected all at once once the body parses.
+fn data_error_field(raw: &str) -> Option<FieldError> {
+    let text = raw.strip_prefix(DATA_ERROR_PREFIX).unwrap_or(raw);
+    // Bỏ phần vị trí "at line N column M" của serde_json.
+    let text = text.rsplit_once(" at line ").map_or(text, |(head, _)| head);
+    let (path, rest) = match text.split_once(": ") {
+        Some((path, rest))
+            if !path.is_empty()
+                && path
+                    .chars()
+                    .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '.' | '[' | ']')) =>
+        {
+            (Some(path), rest)
+        }
+        _ => (None, text),
+    };
+    let missing = rest
+        .strip_prefix("missing field `")
+        .and_then(|tail| tail.split_once('`'))
+        .map(|(name, _)| name)
+        .filter(|name| !name.is_empty());
+    match (path, missing) {
+        (path, Some(name)) => {
+            let field = path.map_or_else(|| name.to_owned(), |path| format!("{path}.{name}"));
+            Some(FieldError::new(field, "required", "is required"))
+        }
+        (Some(path), None) => Some(
+            FieldError::new(path, "invalid", "is not valid: {reason}").with_param("reason", rest),
+        ),
+        (None, None) => None,
     }
 }
 
@@ -186,6 +228,22 @@ mod tests {
         let text = readable_data_error(unknown);
         assert!(text.starts_with("unknown field `pasword`"), "{text}");
         assert!(!text.contains("Failed to deserialize"), "{text}");
+    }
+
+    #[test]
+    fn loi_du_lieu_ra_mang_errors_co_ten_truong() {
+        let wrong = "Failed to deserialize the JSON body into the target type: parent_id: UUID parsing failed: invalid character at line 1 column 61";
+        let field = data_error_field(wrong).expect("trường sai kiểu");
+        assert_eq!((field.field.as_str(), field.code.as_str()), ("parent_id", "invalid"));
+        assert!(
+            field.message.starts_with("is not valid: UUID parsing failed"),
+            "{}",
+            field.message
+        );
+        let missing = "Failed to deserialize the JSON body into the target type: items[2]: missing field `qty` at line 1 column 9";
+        assert_eq!(data_error_field(missing).expect("thiếu").field, "items[2].qty");
+        let unknown = "Failed to deserialize the JSON body into the target type: unknown field `x`, expected `a` at line 1 column 9";
+        assert!(data_error_field(unknown).is_none());
     }
 
     #[test]

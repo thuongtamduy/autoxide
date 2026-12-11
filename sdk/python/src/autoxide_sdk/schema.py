@@ -1724,6 +1724,21 @@ class Data_DeliveryResponse(TypedDict):
     data: DeliveryResponse
 
 
+class Data_DossierExport(TypedDict):
+    """Envelope of a single result."""
+
+    #: A dossier version laid out for filing or archiving: every item in the order of the legal form, with its legal
+    #: name and basis.
+    data: DossierExport
+
+
+class Data_DossierResponse(TypedDict):
+    """Envelope of a single result."""
+
+    #: One version of a dossier.
+    data: DossierResponse
+
+
 class Data_DownloadUrlResponse(TypedDict):
     """Envelope of a single result."""
 
@@ -1862,8 +1877,8 @@ class Data_LoginLinkResponse(TypedDict):
 class Data_MailMessageResponse(TypedDict):
     """Envelope of a single result."""
 
-    #: One outgoing mail of this tenant: who it went to (masked), what it was, and what happened to it. Its subject and
-    #: body are never kept.
+    #: One recipient of an outgoing mail of this tenant: who it went to (masked), what it was, and what happened to it.
+    #: Its subject and body are never kept.
     data: MailMessageResponse
 
 
@@ -2567,6 +2582,169 @@ class DeliveryResponse(TypedDict):
     status: str
 
 
+class DossierExport(TypedDict):
+    """A dossier version laid out for filing or archiving: every item in the order of the legal form, with its legal
+    name and basis.
+    """
+
+    #: The legal basis of the dossier (Vietnamese citation).
+    basis: str
+
+    exported_at: str
+
+    finalized_at: NotRequired[str | None]
+
+    id: str
+
+    items: list[ExportItem]
+
+    kind: str
+
+    #: Keys of required items not filled in; empty once the dossier can be completed.
+    missing: list[str]
+
+    #: The dossier as the legal text names it (Vietnamese).
+    name: str
+
+    #: Who must make it, when it is updated and where it is filed (Vietnamese).
+    obligations: str
+
+    #: `effective_from` of the rules the items follow.
+    rule_version: str
+
+    series_id: str
+
+    #: The legal texts of those rules.
+    sources: list[str]
+
+    status: str
+
+    submission_reference: NotRequired[str | None]
+
+    submitted_at: NotRequired[str | None]
+
+    title: str
+
+    version: int
+
+
+class DossierField(TypedDict):
+    """One item a dossier must (or may) contain."""
+
+    #: The legal basis (Vietnamese citation).
+    basis: str
+
+    #: What to write, in English.
+    description: str
+
+    #: Key of the item in `content`, e.g. `purposes`.
+    key: str
+
+    #: The item as the legal text names it (Vietnamese).
+    label: str
+
+    #: `true`: a list of lines; `false`: one text.
+    list: bool
+
+    #: Where `prefill: true` takes a first draft of it from: `purposes` (the tenant's declared purposes),
+    #: `data_kinds` (kinds of personal data in the purposes' notices and the processors register), `sensitive_data`,
+    #: `recipients` (the processors register), `processors_abroad`, `destination_countries` (processors outside
+    #: Vietnam), `retention` (the retention periods of every module); `null`: written by hand.
+    prefill: NotRequired[str | None]
+
+    #: `true`: the dossier cannot be completed (`final`) without it.
+    required: bool
+
+
+class DossierRequest(TypedDict):
+    """A new dossier."""
+
+    #: Items by key: a text, or a list of text lines, as `GET /api/v1/privacy/rules` lists them for `kind` (`dossiers`).
+    content: NotRequired[dict[str, Any]]
+
+    #: `processing_activities` (register of processing activities), `processing_impact` (processing impact
+    #: assessment) or `transfer_impact` (impact assessment of transferring personal data abroad).
+    kind: str
+
+    #: `true`: fill the items that have a `prefill` source and are not in `content` from what the server already
+    #: knows (declared purposes, the processors register, retention periods). Review before completing.
+    prefill: NotRequired[bool]
+
+    #: 1 to 200 characters, e.g. the processing activity it covers.
+    title: str
+
+
+class DossierResponse(TypedDict):
+    """One version of a dossier."""
+
+    #: Items by key (see `GET /api/v1/privacy/rules`, `dossiers`).
+    content: dict[str, Any]
+
+    created_at: str
+
+    created_by: NotRequired[str | None]
+
+    finalized_at: NotRequired[str | None]
+
+    id: str
+
+    kind: str
+
+    #: `effective_from` of the rules whose items this version follows: for a completed version, those in force when it
+    #: was completed; for a draft, those in force at its last change (a draft always moves to the rules in force when
+    #: it is edited or completed).
+    rule_version: str
+
+    #: Id of version 1; shared by every version of the dossier.
+    series_id: str
+
+    #: `draft` (editable), `final` (completed, no longer changes) or `submitted` (filed with the authority).
+    status: str
+
+    submission_reference: NotRequired[str | None]
+
+    submitted_at: NotRequired[str | None]
+
+    #: The newer version that replaced this one, once that one is completed.
+    superseded_by: NotRequired[str | None]
+
+    title: str
+
+    updated_at: str
+
+    #: Starts at 1; updating a completed dossier drafts the next version.
+    version: int
+
+
+class DossierRule(TypedDict):
+    """What one kind of dossier must contain and when it is made, updated and filed."""
+
+    #: The legal basis (Vietnamese citation).
+    basis: str
+
+    #: The items, in the order of the legal form.
+    fields: list[DossierField]
+
+    #: The dossier as the legal text names it (Vietnamese).
+    name: str
+
+    #: Who must make it, when, when it is updated and where it is filed (Vietnamese, from the legal text).
+    obligations: str
+
+    #: Days, from the start of the processing or transfer, to file it with the authority; `null`: kept, not filed.
+    submit_within_days: NotRequired[int | None]
+
+
+class DossierSubmissionRequest(TypedDict):
+    """The filing of a completed dossier with the personal data protection authority."""
+
+    #: The receipt or file number the authority gave, up to 200 characters.
+    reference: NotRequired[str | None]
+
+    #: When it was filed; default now. Not before the dossier was completed, not in the future.
+    submitted_at: NotRequired[str | None]
+
+
 class DownloadUrlResponse(TypedDict):
     """An address to download a file from without signing in, for a short time."""
 
@@ -2703,6 +2881,23 @@ class EventTypeResponse(TypedDict):
     #: The JSON Schema (2020-12) of `data.payload` for this event, child types under `$defs`; `null` for an event of
     #: an experimental module whose payload has no contract yet.
     payload_schema: NotRequired[Any]
+
+
+class ExportItem(TypedDict):
+    """One item of an exported dossier, in the order of the legal form."""
+
+    #: The legal basis (Vietnamese citation).
+    basis: str
+
+    key: str
+
+    #: The item as the legal text names it (Vietnamese).
+    label: str
+
+    required: bool
+
+    #: The text, or the list of lines; `null` when not filled in.
+    value: Any
 
 
 class ExtendRequest(TypedDict):
@@ -3411,12 +3606,20 @@ class LoginRequest(TypedDict):
 
 
 class MailMessageResponse(TypedDict):
-    """One outgoing mail of this tenant: who it went to (masked), what it was, and what happened to it. Its subject and
-    body are never kept.
+    """One recipient of an outgoing mail of this tenant: who it went to (masked), what it was, and what happened to it.
+    Its subject and body are never kept.
     """
+
+    #: Which recipient of the mail this row is: `to`, `cc` or `bcc`. A mail with copies has one row per recipient;
+    #: a `bcc` row is visible only to holders of `mail.messages.read`, never to the other recipients.
+    copy: str
 
     #: When the mail was queued.
     created_at: str
+
+    #: Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or
+    #: the sender may no longer view it); `null` otherwise.
+    failure: NotRequired[str | None]
 
     #: Id of the mail (also the id of the job that sends it).
     id: str
@@ -5047,6 +5250,10 @@ Page_DeliveryResponse: TypeAlias = 'Page[DeliveryResponse]'
 
 
 # One page of a list.
+Page_DossierResponse: TypeAlias = 'Page[DossierResponse]'
+
+
+# One page of a list.
 Page_EmergencyAccountResponse: TypeAlias = 'Page[EmergencyAccountResponse]'
 
 
@@ -6401,6 +6608,9 @@ class RuleVersion(TypedDict):
 
     breach: BreachRule
 
+    #: What each dossier kind (`processing_activities`, `processing_impact`, `transfer_impact`) must contain.
+    dossiers: dict[str, DossierRule]
+
     #: First day (Vietnam time, `YYYY-MM-DD`) this version applies to.
     effective_from: str
 
@@ -7744,6 +7954,16 @@ class UpdateBreachBody(TypedDict):
     title: NotRequired[str | None]
 
 
+class UpdateDossierBody(TypedDict):
+    """Changes to a draft; omitted fields stay as they are."""
+
+    #: Items to change by key: a value replaces the item, `null` (or an empty text or list) removes it; items not
+    #: named stay. A draft follows the rules in force: its `rule_version` moves to them on each edit.
+    content: NotRequired[dict[str, Any] | None]
+
+    title: NotRequired[str | None]
+
+
 class UpdateEndUserRequest(TypedDict):
     """Changes to an end-user account. Omitted fields stay as they are."""
 
@@ -7836,6 +8056,10 @@ class UpdateUnitRequest(TypedDict):
 
     #: New name, 1 to 200 characters.
     name: NotRequired[str | None]
+
+    #: New unit type (its code, see `GET /api/v1/organizations/unit-types`); not `tenant`, and not for the root.
+    #: Counts against the new type's limit (`organizations.units.<type>`) and frees a slot of the old one.
+    unit_type: NotRequired[str | None]
 
 
 class UpdateUnitTypeRequest(TypedDict):

@@ -7,8 +7,10 @@
 //!   mang `x-approval: "agent"` (`approval = "agent"` trên `#[endpoint]`). Endpoint công khai (`x-public`) và SCIM
 //!   (IdP gọi bằng token SCIM, không phải agent) đứng ngoài.
 //! - `mcp-approval` (`docs/mcp-tools.json`): tool khai `destructive` phải khai `requires_approval_for_agent`; và tool
-//!   cùng việc với một endpoint mang `x-approval: "agent"` cũng vậy (MCP không làm được điều REST cấm). "Cùng việc"
-//!   theo quy ước tên: `operationId` của endpoint là `<module>_<tên>` và tool là `<module>.<tên>`.
+//!   cùng việc với một endpoint mang `x-approval: "agent"` cũng vậy (MCP không làm được điều REST cấm). Chiều ngược
+//!   lại thuộc `api-approval`: tool đòi duyệt cho agent thì endpoint cùng việc cũng phải đòi (agent gọi REST hay
+//!   GraphQL — chạy chính handler REST — không được bỏ qua bước duyệt mà tool có). "Cùng việc" theo quy ước tên:
+//!   `operationId` của endpoint là `<module>_<tên>` và tool là `<module>.<tên>`.
 //!
 //! Ngoại lệ có chủ đích ghi ở [`ALLOW_FILE`], mỗi dòng `<luật> <METHOD|TOOL> <đường dẫn|tên tool> # lý do` — lý do
 //! bắt buộc. Dòng không còn khớp vi phạm nào chỉ được cảnh báo (nhắc xoá).
@@ -107,6 +109,7 @@ pub fn check(root: &Path) -> Result<Report, String> {
     let mut found = operations(&openapi);
     found.extend(destructive_tools(&tools));
     found.extend(tools_of_approved_operations(&openapi, &tools));
+    found.extend(operations_of_approved_tools(&openapi, &tools));
     let mut used = BTreeSet::new();
     let mut violations = Vec::new();
     for (key, message) in found {
@@ -268,6 +271,45 @@ fn tools_of_approved_operations(openapi: &Value, tools: &Value) -> Vec<(Key, Str
         .collect()
 }
 
+/// Endpoint cùng việc với một tool `requires_approval_for_agent` (`<module>.<tên>` ↔ `operationId` `<module>_<tên>`)
+/// mà chưa mang `x-approval: "agent"`.
+fn operations_of_approved_tools(openapi: &Value, tools: &Value) -> Vec<(Key, String)> {
+    let approved: BTreeSet<String> = tools
+        .get("tools")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|tool| {
+            tool.pointer("/annotations/requires_approval_for_agent").and_then(Value::as_bool)
+                == Some(true)
+        })
+        .filter_map(|tool| tool.get("name").and_then(Value::as_str))
+        .map(|name| name.replacen('.', "_", 1))
+        .collect();
+    let mut found = Vec::new();
+    for (path, item) in openapi.get("paths").and_then(Value::as_object).into_iter().flatten() {
+        if !path.starts_with("/api/v1/") || path.starts_with(SCIM_PREFIX) {
+            continue;
+        }
+        for (method, operation) in item.as_object().into_iter().flatten() {
+            let Some(id) = operation.get("operationId").and_then(Value::as_str) else { continue };
+            if !approved.contains(id)
+                || operation.get("x-approval").and_then(Value::as_str) == Some("agent")
+                || operation.get("x-public").and_then(Value::as_bool) == Some(true)
+            {
+                continue;
+            }
+            found.push((
+                ("api-approval", method.to_uppercase(), path.clone()),
+                "does what an MCP tool marked `requires_approval_for_agent` does (same name), but an AI agent's \
+                 call through REST or GraphQL runs without a person's approval; add `approval = \"agent\"`"
+                    .to_owned(),
+            ));
+        }
+    }
+    found
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -320,6 +362,28 @@ mod tests {
             .map(|((_, _, name), _)| name)
             .collect();
         assert_eq!(names, ["x.approve_change"]);
+    }
+
+    #[test]
+    fn endpoint_cung_viec_voi_tool_can_duyet_cung_can_duyet() {
+        let openapi = json!({"paths": {
+            "/api/v1/x/{id}/finalize": {"post": {"operationId": "x_finalize_thing"}},
+            "/api/v1/x/{id}/close": {"post": {"operationId": "x_close_thing", "x-approval": "agent"}},
+            "/api/v1/x/{id}": {"patch": {"operationId": "x_update_thing"}},
+        }});
+        let tools = json!({"tools": [
+            {"name": "x.finalize_thing", "annotations": {"requires_approval_for_agent": true}},
+            {"name": "x.close_thing", "annotations": {"requires_approval_for_agent": true}},
+            {"name": "x.update_thing", "annotations": {"requires_approval_for_agent": false}},
+        ]});
+        let keys: Vec<_> = operations_of_approved_tools(&openapi, &tools)
+            .into_iter()
+            .map(|(key, _)| key)
+            .collect();
+        assert_eq!(
+            keys,
+            [("api-approval", "POST".to_owned(), "/api/v1/x/{id}/finalize".to_owned())]
+        );
     }
 
     #[test]

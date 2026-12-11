@@ -181,6 +181,9 @@ pub(crate) struct UpdateUnitRequest {
     pub name: Option<String>,
     /// New internal code, 1 to 64 characters; an empty string removes the code.
     pub code: Option<String>,
+    /// New unit type (its code, see `GET /api/v1/organizations/unit-types`); not `tenant`, and not for the root.
+    /// Counts against the new type's limit (`organizations.units.<type>`) and frees a slot of the old one.
+    pub unit_type: Option<String>,
 }
 
 impl From<UpdateUnitRequest> for UnitChanges {
@@ -188,6 +191,7 @@ impl From<UpdateUnitRequest> for UnitChanges {
         UnitChanges {
             name: input.name,
             code: input.code.map(|code| Some(code).filter(|code| !code.trim().is_empty())),
+            unit_type: input.unit_type,
         }
     }
 }
@@ -329,10 +333,11 @@ async fn get_unit(
     Ok(Tagged { version: row.updated_at, data: row.into() })
 }
 
-/// Rename an organization unit or change its code.
+/// Rename an organization unit, change its code or its unit type.
 ///
 /// Requires `organizations.units.write` covering the unit; the unit and every unit above it must
-/// be active.
+/// be active. A new `unit_type` must exist in the tenant; the root keeps type `tenant`. The unit then
+/// counts against the new type's limit instead of the old one's (the general unit limit does not change).
 #[endpoint(
     patch,
     path = "/units/{id}",
@@ -343,11 +348,11 @@ async fn get_unit(
     responses(
         (status = 200, description = "The unit after the change.", body = Data<UnitResponse>, headers(("ETag" = String, description = "Version of the record: send it back in `If-Match` when changing it."))),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `organizations.units.write` (`permission_denied`), or the unit is not active (`org_frozen`).", body = Problem),
-        (status = 404, description = "No such unit in your scope; code `organizations.unit_not_found`.", body = Problem),
-        (status = 409, description = "Another unit has this code; code `organizations.unit_code_taken`.", body = Problem),
+        (status = 403, description = "Missing permission `organizations.units.write` (`permission_denied`), the unit is not active (`org_frozen`), or the plan allows no more units of the new type (`limit_exceeded`).", body = Problem),
+        (status = 404, description = "No such unit in your scope (`organizations.unit_not_found`), or no such unit type (`organizations.unit_type_not_found`).", body = Problem),
+        (status = 409, description = "Another unit has this code (`organizations.unit_code_taken`), the root's type cannot change (`org_root_immutable`), or the unit changed while the request ran (`organizations.unit_changed`: get it again and retry).", body = Problem),
         (status = 412, description = "`If-Match` does not match: the record changed since you read it. Get it again and retry; code `precondition_failed`.", body = Problem),
-        (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
+        (status = 422, description = "A value is invalid (`unit_type` `tenant` is reserved for the root); see `errors`.", body = Problem),
     )
 )]
 async fn update_unit(

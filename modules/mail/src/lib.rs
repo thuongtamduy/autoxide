@@ -5,6 +5,7 @@
 //! không có thì ghi file `.eml` vào `AUTOXIDE_MAIL_FILE_DIR` (cho dev và test).
 
 pub mod api;
+mod attachments;
 mod bounces;
 mod client_config;
 mod config;
@@ -20,6 +21,8 @@ mod transport;
 
 #[cfg(test)]
 mod bounce_tests;
+#[cfg(test)]
+mod copies_tests;
 #[cfg(test)]
 mod feature_tests;
 #[cfg(test)]
@@ -116,7 +119,8 @@ impl Module for MailModule {
                 "A mail was refused for good because of its recipient address (SMTP enhanced status \
              5.1.x or 5.2.x); `to` is the address, `dedupe_key` the sender's key, `enhanced` the \
              enhanced status, `hard` whether the address itself does not work (5.1.1, 5.1.2, \
-             5.1.3, 5.1.6, 5.1.10): stop mailing it only when `hard` is true.",
+             5.1.3, 5.1.6, 5.1.10): stop mailing it only when `hard` is true; `copy` says whether the \
+             address was the mail's `to`, a `cc` or a `bcc` (each recipient is sent on its own).",
             )
             // Payload mang địa chỉ email: ai nhận nó ra ngoài (webhook, quy tắc tự động) phải đọc được sổ dội.
             .personal(bounces::BOUNCES_READ)
@@ -194,6 +198,15 @@ impl Module for MailModule {
             context.kernel()?,
             settings.clone(),
         );
+        // Đính kèm đọc qua `dyn Files` của module `files`, người gửi kiểm lại qua bộ xác thực của module tài khoản —
+        // cả hai đăng ký SAU `mail` (module khác gửi thư cần `dyn Mailer` đăng ký trước), nên lấy bằng `later`: kernel
+        // điền sau khi mọi module khởi động xong.
+        let attachments = Arc::new(attachments::Attachments::new(
+            context.later::<dyn autoxide_files::api::Files>(),
+            context.later::<dyn autoxide_kernel::unstable::access::Authenticator>(),
+            context.permissions().clone(),
+            config.limits,
+        ));
         let sender = Arc::new(Sender::new(
             (transport, config.from),
             context.kernel()?,
@@ -201,12 +214,18 @@ impl Module for MailModule {
             bounces.clone(),
             config.allow_private_networks,
             rate,
-            messages.clone(),
+            (messages.clone(), attachments.clone()),
         ));
         // Thử kết nối SMTP từ trang cài đặt (`POST /kernel/settings/{name}/test`).
         context.contribute::<dyn ConnectionProbe>(sender.clone())?;
         context.job(JobRegistration::new(service::SEND, sender))?;
-        let service = MailService::new(context.kernel()?, bounces.clone(), messages.clone());
+        let service = MailService::new(
+            context.kernel()?,
+            bounces.clone(),
+            messages.clone(),
+            attachments,
+            config.limits,
+        );
         context.provide::<dyn Mailer>(Arc::new(service))?;
         // Bộ nối nhà cung cấp (module đăng ký sau) báo dội / khiếu nại qua trait này.
         context.provide::<dyn api::MailFeedback>(bounces.clone())?;

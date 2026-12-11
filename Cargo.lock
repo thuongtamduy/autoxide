@@ -541,8 +541,10 @@ dependencies = [
 name = "autoxide-mail"
 version = "0.0.3"
 dependencies = [
+ "autoxide-files",
  "autoxide-kernel",
  "autoxide-testkit",
+ "futures-util",
  "hmac 0.13.0",
  "lettre",
  "metrics",
