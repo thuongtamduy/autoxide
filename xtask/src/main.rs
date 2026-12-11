@@ -61,6 +61,7 @@ mod api_shape;
 mod arazzo;
 mod baseline;
 mod changelog;
+mod conflict_markers;
 mod coverage;
 mod cross_tenant;
 mod deploy_metrics;
@@ -396,6 +397,8 @@ fn check() -> ExitCode {
         violations.extend(docs::check_docs(&workspace.root)?);
         // Link tương đối và anchor trong tài liệu Markdown trỏ tới chỗ có thật (không gọi mạng).
         violations.extend(doc_links::check(&workspace.root)?);
+        // Dấu xung đột merge (`<<<<<<< `, `>>>>>>> `) sót lại trong file văn bản theo dõi.
+        violations.extend(conflict_markers::check(&workspace.root)?);
         // Doc comment của phần công khai viết tiếng Anh.
         violations.extend(doc_language::check(&workspace.root)?);
         violations.extend(publish::check(&workspace)?);
