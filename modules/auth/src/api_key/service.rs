@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::ActorKind;
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::db::{Handle, Queries as _, TenantKey, TenantTx};
+use autoxide_kernel::db::{Cond, Handle, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::unstable::access::Credential;
 use uuid::Uuid;
@@ -684,32 +684,28 @@ pub(super) fn now() -> Timestamp {
     Timestamp::now()
 }
 
-/// Xoá dòng key `id` (permission của nó đi theo nhờ foreign key `ON DELETE CASCADE` của migration).
-/// Người dùng `user_id` đã đủ trần số key chưa (đọc trong `transaction`). Chỉ tính dòng dạng hiện hành
-/// (`rules::current`: dòng dạng cũ không còn dùng được). Xoay vòng (`replacing`) không thêm key lâu dài — key cũ sắp hết
-/// hạn — nên được miễn trần, nhưng chỉ khi key bị thay là key dạng hiện hành chưa từng bị thay: xoay lại một key đã
-/// thay rồi, hay một dòng dạng cũ, thì tính trần như tạo mới.
+/// Người dùng `user_id` đã đủ trần số key chưa (đọc trong `transaction`). Tính key còn dùng được: dạng hiện hành
+/// (`rules::current`: dòng dạng cũ không còn xác thực được) và chưa hết hạn. Xoay vòng (`replacing`) trừ đúng key bị thay
+/// (nó sắp hết hạn); key đã bị thay trước đó mà còn hạn vẫn tính, nên xoay nối tiếp không vượt trần.
 async fn at_key_limit(
     transaction: &TenantTx,
     user_id: Uuid,
     replacing: Option<&super::rotate::Replacing>,
 ) -> Result<bool, Error> {
-    let owned = || {
-        transaction
-            .find::<KeyRow>()
-            .filter(KeyRow::USER_ID.eq(user_id))
-            .filter(super::rules::current())
-    };
-    if owned().count().await? < MAX_KEYS_PER_USER {
-        return Ok(false);
+    let mut usable = transaction
+        .find::<KeyRow>()
+        .filter(KeyRow::USER_ID.eq(user_id))
+        .filter(super::rules::current())
+        .filter(
+            Cond::any().with(KeyRow::EXPIRES_AT.is_null()).with(KeyRow::EXPIRES_AT.gt(Some(now()))),
+        );
+    if let Some(replacing) = replacing {
+        usable = usable.filter(KeyRow::ID.ne(replacing.id));
     }
-    let Some(replacing) = replacing else { return Ok(true) };
-    let replaced = owned().filter(KeyRow::ID.eq(replacing.id)).count().await? == 1;
-    let replaced_before =
-        owned().filter(KeyRow::ROTATED_FROM.eq(Some(replacing.id))).count().await? > 0;
-    Ok(!replaced || replaced_before)
+    Ok(usable.count().await? >= MAX_KEYS_PER_USER)
 }
 
+/// Xoá dòng key `id` (permission của nó đi theo nhờ foreign key `ON DELETE CASCADE` của migration).
 async fn delete_key(transaction: &TenantTx, tenant: &TenantContext, id: Uuid) -> Result<(), Error> {
     transaction.delete::<KeyRow>().filter(KeyRow::ID.eq(id)).exec().await?;
     // Bản ghi của key đi cùng key.

@@ -592,10 +592,10 @@ fn rotation() -> crate::api_key::Rotation {
     }
 }
 
-/// Đủ trần: xoay vòng một key hiện hành được (key cũ sắp hết hạn); xoay lại key đã bị thay, hay xoay một dòng dạng cũ,
-/// thì tính trần như tạo mới.
+/// Đủ trần: xoay vòng một key được (trừ đúng key bị thay); key đã bị thay còn hạn vẫn tính, nên xoay tiếp key mới, xoay
+/// lại key cũ hay xoay một dòng dạng cũ đều bị chặn — tới khi key đã bị thay hết hạn.
 #[tokio::test]
-async fn xoay_vong_chi_mien_tran_mot_lan() {
+async fn xoay_vong_khong_vuot_tran() {
     TestDatabase::run(async |test| {
         let (services, ada) = setup(test).await;
         let tenant = services.tenant.clone();
@@ -605,7 +605,9 @@ async fn xoay_vong_chi_mien_tran_mot_lan() {
         let full = keys.create(&tenant, &ada, new_key(&["auth.users.read"])).await.unwrap_err();
         assert_eq!(full.code(), "auth.api_key_limit");
 
-        keys.rotate(&tenant, &ada, first.key.id, rotation()).await.unwrap();
+        let second = keys.rotate(&tenant, &ada, first.key.id, rotation()).await.unwrap();
+        let chained = keys.rotate(&tenant, &ada, second.key.id, rotation()).await.unwrap_err();
+        assert_eq!(chained.code(), "auth.api_key_limit", "xoay nối tiếp");
         let again = keys.rotate(&tenant, &ada, first.key.id, rotation()).await.unwrap_err();
         assert_eq!(again.code(), "auth.api_key_limit", "key đã bị thay");
         let legacy = insert_rows(&services, ada.user_id(), "axk_abcdefgh", 1).await;
@@ -623,6 +625,18 @@ async fn xoay_vong_chi_mien_tran_mot_lan() {
         transaction.commit().await.unwrap();
         let old = keys.rotate(&tenant, &ada, legacy[0], rotation()).await.unwrap_err();
         assert_eq!(old.code(), "auth.api_key_limit", "dòng dạng cũ: {old:?}");
+
+        // Key đã bị thay hết hạn: không còn tính, xoay tiếp được.
+        let transaction = tenant.db().begin_write().await.unwrap();
+        transaction
+            .update::<KeyRow>()
+            .set(KeyRow::EXPIRES_AT, Some(now()))
+            .filter(KeyRow::ID.eq(first.key.id))
+            .exec()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+        keys.rotate(&tenant, &ada, second.key.id, rotation()).await.unwrap();
     })
     .await
     .unwrap();
