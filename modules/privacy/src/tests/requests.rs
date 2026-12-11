@@ -35,7 +35,7 @@ async fn chinh_chu_gui_nhan_su_xu_ly_gia_han_dong() {
             respond >= received + Duration::from_days(2)
                 && respond <= received + Duration::from_days(4)
         );
-        assert_eq!(request["rule_version"], "2026-01-01");
+        assert_eq!(request["rule_version"], "2026-11-15");
 
         // Loại sai: 422 nêu các loại hợp lệ.
         let (status, problem) =
@@ -232,7 +232,11 @@ async fn xoa_tai_khoan_dong_yeu_cau() {
         let service = crate::service::PrivacyService::new(
             Outbox::standalone("privacy", crate::events::all()),
             crate::rules::Rules::vietnam().unwrap(),
-            app.modules().personal_data(),
+            crate::service::KernelParts {
+                export: app.modules().personal_data(),
+                processors: Default::default(),
+                retention: Default::default(),
+            },
         );
         let deleted = Delivered::new(
             app.default_tenant(),
@@ -410,7 +414,11 @@ async fn xoa_tai_khoan_huy_yeu_cau_khac() {
         let service = crate::service::PrivacyService::new(
             Outbox::standalone("privacy", crate::events::all()),
             crate::rules::Rules::vietnam().unwrap(),
-            app.modules().personal_data(),
+            crate::service::KernelParts {
+                export: app.modules().personal_data(),
+                processors: Default::default(),
+                retention: Default::default(),
+            },
         );
         service.forget_user(&app.default_tenant(), Uuid::from_u128(ADA)).await.unwrap();
         let (_, listed) = rest(&app, "GET", "/requests?status=cancelled", "dpo", None).await;

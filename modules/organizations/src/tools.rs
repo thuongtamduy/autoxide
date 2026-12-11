@@ -56,6 +56,8 @@ pub(crate) struct UpdateUnitInput {
     name: Option<String>,
     /// New internal code, 1 to 64 characters; an empty string removes it.
     code: Option<String>,
+    /// New unit type (its code); not `tenant`, and not for the root. Counts against the new type's limit.
+    unit_type: Option<String>,
 }
 
 /// Where to move a unit.
@@ -221,7 +223,8 @@ fn units(service: &Arc<OrgService>) -> Vec<Tool> {
         .requires(UNITS_WRITE),
         Tool::new(
             "update_unit",
-            "Rename an organization unit or change its internal code.",
+            "Rename an organization unit, change its internal code or its unit type (the new type \
+             must exist; the unit then counts against the new type's limit).",
             move |tenant: TenantContext, principal: Principal, input: UpdateUnitInput| {
                 let service = update.clone();
                 async move {
@@ -230,6 +233,7 @@ fn units(service: &Arc<OrgService>) -> Vec<Tool> {
                         code: input
                             .code
                             .map(|code| Some(code).filter(|code| !code.trim().is_empty())),
+                        unit_type: input.unit_type,
                     };
                     let row = service.update(&tenant, &principal, input.id, changes, None).await?;
                     Ok::<_, Error>(UnitResponse::from(row))

@@ -12,7 +12,7 @@ pub(crate) const UNITS_READ: Permission = Permission::new(
 
 pub(crate) const UNITS_WRITE: Permission = Permission::new(
     "organizations.units.write",
-    "Create, rename and move organization units in your scope. A new unit waits for approval \
+    "Create, rename, retype and move organization units in your scope. A new unit waits for approval \
      unless you can also manage units there.",
 )
 .scoped();

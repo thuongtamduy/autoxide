@@ -1045,6 +1045,15 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Một hệ cài đặt `SettingSystem`, hai phạm vi, mỗi khoá một phạm vi**: cấp khách (kỹ thuật, đối tác, link, có secret)
   và theo cây (chính sách theo cửa hàng, kế thừa nút gần nhất). Biến môi trường là mặc định; giá trị lưu mà sai thì dùng
   giá trị chung. Module đọc `SettingSystem`, không phụ thuộc `organizations`.
+- **Hạn mức số nút giữ chỗ theo từng lần tính** (`organizations`): tạo nút dùng mã `organizations.unit:<id>`, bỏ lưu
+  trữ / đổi loại mỗi lần một mã mới `organizations.unit:<id>:<slot>`; dòng nút nhớ mã đang tính (`quota_slot` chung,
+  `type_slot` theo loại), lưu trữ / đổi loại trả đúng mã đọc trong transaction đã khoá.
+  Vì: `reserve` idempotent theo mã — một mã cố định cho mỗi nút làm lệnh song song "giữ" chỗ của nhau rồi trả mất.
+  Giới hạn: lệnh đang chạy giữ chỗ riêng nên N lệnh bỏ lưu trữ cùng lúc tạm giữ N chỗ; xác nhận gặp
+  `limit_hold_missing` (mã đã bị lệnh sau trả, hay quá hạn) không báo lỗi — job đối soát sửa lệch.
+- **Đổi loại nút qua `PATCH /units/{id}` (`unit_type`)** với `organizations.units.write`, không phải lệnh riêng (chủ dự
+  án cho đổi loại, 11/12/2026): không đổi gốc, không thành `tenant`; chỉ nút ghi được (đang hoạt động). Giữ chỗ loại mới
+  trước transaction, xác nhận sau commit rồi trả chỗ loại cũ; mức chung không đổi. Event `organizations.unit_updated`.
 - **`ConnectionStatus::record` ghi gộp**: `last_used_at` trễ tối đa 1 phút, để mỗi lần gọi đối tác không thành một lệnh ghi.
 
 ### Gói, quyền dùng, hạn mức
@@ -1208,11 +1217,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   thống giữ tối thiểu 12 tháng.
 - **Phân vai.** Core giữ phần chung: phân loại và che trường, xuất / xoá theo người dùng (`PersonalData`,
   `USER_DELETED`), hạn lưu theo module, nơi lưu theo khách, sổ bên xử lý. Module nền `privacy` (chủ dự án, 09/12/2026)
-  giữ đồng ý, yêu cầu của chủ thể và sổ sự cố.
-  Giới hạn: hồ sơ chuyển dữ liệu ra nước ngoài và đánh giá tác động (Luật 91/2025 Điều 20–22, NĐ 356 Điều 17–20 sửa bởi
-  NĐ 392/2026) không có module trong repo này.
+  giữ đồng ý, yêu cầu của chủ thể, sổ sự cố, sổ hoạt động xử lý và hồ sơ đánh giá tác động (xử lý; chuyển ra nước
+  ngoài).
 
-### Module `privacy`: đồng ý, yêu cầu của chủ thể, sổ sự cố
+### Module `privacy`: đồng ý, yêu cầu của chủ thể, sổ sự cố, hồ sơ
 Hợp đồng và luồng: `docs/PRIVACY.md`.
 - **Căn cứ của module.**
   Căn cứ (do AI rà 09/12/2026; đã đọc bản Công báo: Luật 91/2025/QH15 Công báo số 971+972 ngày 24/7/2025, NĐ
@@ -1256,6 +1264,22 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
 - **Tách / gộp khách**: bản ghi `privacy` không bao giờ bỏ (gộp thì khách nhận kế tục nghĩa vụ). Mục đích không chép
   sang khách mới, đồng ý không theo khi gộp, vì đồng ý chỉ có hiệu lực với bên kiểm soát người đó biết rõ — Luật
   91/2025 Điều 9 khoản 2 điểm b.
+- **Hồ sơ theo luật là dữ liệu có ngày hiệu lực.** Ba loại (`processing_activities`, `processing_impact`,
+  `transfer_impact`) trong `modules/privacy/rules/vn.json` mục `dossiers`: trường, bắt buộc hay không, căn cứ, nguồn điền
+  sẵn (mục đích của chính module, `DataProcessorRegistry`, `RetentionCatalog`). Phiên bản không sửa: bản đã lập / đã nộp
+  giữ nguyên, cập nhật là lập bản mới; nháp luôn theo bộ quy định đang hiệu lực. Chỉ ghi việc đã nộp, không nộp tự
+  động (không gọi mạng ra ngoài). Không tự nhắc hạn nộp 60 ngày / cập nhật 6 tháng: core không biết ngày bắt đầu xử lý.
+  Căn cứ (do AI rà 11/12/2026; đã đọc bản Công báo Luật 91/2025 và NĐ 356 kèm Phụ lục, bản Công báo NĐ 392/2026): Luật
+  91/2025 Điều 20 (chuyển xuyên biên giới), 21 (đánh giá tác động xử lý: lập, nộp trong 60 ngày từ khi xử lý), 22 (cập
+  nhật), 38 (doanh nghiệp nhỏ / khởi nghiệp được chọn không làm Điều 21–22 trong 5 năm, trừ dịch vụ xử lý dữ liệu, dữ
+  liệu nhạy cảm, từ 100.000 chủ thể); NĐ 356 Điều 17–20 (thành phần, nội dung báo cáo Điều 18 khoản 3 và Điều 19 khoản
+  3; cập nhật 6 tháng / 10 ngày), Mẫu số 09, 10; NĐ 392/2026/NĐ-CP (hiệu lực 15/11/2026) Điều 43–45 chỉ đổi cách nộp
+  (Cổng dịch vụ công quốc gia, Công an cấp tỉnh xử lý, 11 ngày làm việc, đạt / đạt cần bổ sung / không đạt) — nên
+  `vn.json` có bản 15/11/2026, cùng thời hạn yêu cầu / sự cố.
+  Giới hạn: luật không đặt nghĩa vụ chung lập "sổ hoạt động xử lý" (chỉ NĐ 356 Điều 8 khoản 1 cho tài chính, ngân hàng:
+  ghi nhật ký) — sổ ở đây gom các mục Mẫu số 10 Phần A mục II, không nộp. Không có thời hạn lưu hồ sơ trong văn bản
+  ("luôn có sẵn để kiểm tra"). Nghị quyết 22/2026/NQ-CP (phân cấp tạm cho Công an tỉnh) chỉ đọc qua bản chép có chú
+  thích; Thông tư hướng dẫn mẫu của Bộ Công an chưa tìm thấy. File đính kèm (hợp đồng, sơ đồ) ghi tên / số, không lưu.
 - **Quyền**: mọi `privacy.*` của nhân sự không `scoped`, grant ở nút gốc — dữ liệu này của cả khách. Không gia hạn khi
   đã quá hạn, không ghi lùi lần báo, không bỏ `special_data` khi hạn báo chủ thể đã qua mà chưa báo — chặn đường lách hạn.
 

@@ -15,7 +15,7 @@
 //! người gọi tự nêu (cha của nút mới, cha mới khi dời) ngoài phạm vi thì 403 `org_out_of_scope`.
 
 use autoxide_kernel::access::{OrgTarget, Principal};
-use autoxide_kernel::db::{Col, Queries, TenantKey, TenantTx, is_unique_violation};
+use autoxide_kernel::db::{Col, Queries, TenantKey, is_unique_violation};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::pagination::{Page, PageRequest};
@@ -29,15 +29,18 @@ use uuid::Uuid;
 use crate::api::{Unit, UnitStatus};
 use crate::config::OrganizationsConfig;
 use crate::entity::{Unit as UnitRecord, UnitType};
-use crate::events::{self, UnitPlacement, UnitSnapshot, UnitStatusAfter, UnitStatusBefore};
+use crate::events::{self, UnitPlacement, UnitSnapshot};
 use crate::permissions::{UNITS_MANAGE, UNITS_READ, UNITS_WRITE};
 
 // Phần của `OrgService` tách ra file riêng cho file ngắn (module con thấy được phần riêng tư ở đây).
 mod directory;
+mod quota;
+mod status;
 mod types;
 mod widening;
 
 pub(crate) use directory::UnitCounter;
+pub(crate) use quota::UNITS_LIMIT;
 
 /// Loại của nút gốc; dành riêng, không tạo hay xoá được.
 pub(crate) const ROOT_TYPE: &str = "tenant";
@@ -71,6 +74,8 @@ pub(crate) struct NewUnit {
 pub(crate) struct UnitChanges {
     pub name: Option<String>,
     pub code: Option<Option<String>>,
+    /// Mã loại nút mới.
+    pub unit_type: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -156,6 +161,8 @@ impl OrgService {
             created_by: None,
             created_at: now,
             updated_at: now,
+            quota_slot: None,
+            type_slot: None,
         };
         transaction.insert(row.clone()).exec().await?;
         let event = events::UnitCreated(Change::created(snapshot(&row)));
@@ -242,60 +249,16 @@ impl OrgService {
         // Hạn mức số nút: giữ chỗ TRƯỚC transaction của module, lỗi thì trả lại. Giữ cả
         // chỗ chung lẫn chỗ theo loại nút (`organizations.units.<loại>`).
         let id = OrgId::from_uuid(Uuid::now_v7());
-        let reference = unit_reference(id.as_uuid());
+        let reference = quota::slot_reference(id.as_uuid(), None);
         let unit_type = input.unit_type.clone();
         self.hold(tenant, &unit_type, &reference).await?;
-        match self.insert_unit(tenant, principal, input, id).await {
-            Ok(row) => {
-                self.keep(tenant, &unit_type, &reference).await?;
-                Ok(row)
-            }
-            Err(error) => {
-                self.give_back(tenant, &unit_type, &reference).await?;
-                Err(error)
-            }
-        }
-    }
-
-    /// Giữ chỗ hạn mức cho một nút loại `unit_type`: chỗ chung rồi chỗ theo loại; loại hết chỗ thì
-    /// trả lại chỗ chung.
-    async fn hold(
-        &self,
-        tenant: &TenantContext,
-        unit_type: &str,
-        reference: &str,
-    ) -> Result<(), Error> {
-        let entitlements = &self.entitlements;
-        entitlements.reserve(tenant.id(), &UNITS_LIMIT, 1, reference).await?;
-        let part =
-            entitlements.reserve_part(tenant.id(), &UNITS_LIMIT, unit_type, 1, reference).await;
-        if let Err(error) = part {
-            entitlements.release(tenant.id(), &UNITS_LIMIT, reference).await?;
-            return Err(error);
-        }
-        Ok(())
-    }
-
-    /// Chỗ đã giữ thành vĩnh viễn (nút đã ghi).
-    async fn keep(
-        &self,
-        tenant: &TenantContext,
-        unit_type: &str,
-        reference: &str,
-    ) -> Result<(), Error> {
-        self.entitlements.confirm(tenant.id(), &UNITS_LIMIT, reference).await?;
-        self.entitlements.confirm_part(tenant.id(), &UNITS_LIMIT, unit_type, reference).await
-    }
-
-    /// Trả lại chỗ (ghi hỏng, hay nút bị lưu trữ).
-    async fn give_back(
-        &self,
-        tenant: &TenantContext,
-        unit_type: &str,
-        reference: &str,
-    ) -> Result<(), Error> {
-        self.entitlements.release(tenant.id(), &UNITS_LIMIT, reference).await?;
-        self.entitlements.release_part(tenant.id(), &UNITS_LIMIT, unit_type, reference).await
+        let created = self.insert_unit(tenant, principal, input, id).await;
+        let settled = match &created {
+            Ok(_) => self.keep(tenant, &unit_type, &reference).await,
+            Err(_) => self.give_back(tenant, &unit_type, &reference).await,
+        };
+        quota::after_write(tenant, id.as_uuid(), settled);
+        created
     }
 
     async fn insert_unit(
@@ -305,9 +268,9 @@ impl OrgService {
         input: NewUnit,
         id: OrgId,
     ) -> Result<UnitRow, Error> {
-        let (name, code) = check_unit(Some(&input.name), Some(input.code.as_deref()))?;
-        let name = name.unwrap_or_default();
-        let code = code.flatten();
+        let checked = check_unit(Some(&input.name), Some(input.code.as_deref()), None)?;
+        let name = checked.name.unwrap_or_default();
+        let code = checked.code.flatten();
         self.ensure_root(tenant).await?;
         let parent = OrgId::from_uuid(input.parent_id);
         let transaction = tenant.db().begin_write().await?;
@@ -318,11 +281,7 @@ impl OrgService {
             .require_write_at_unlocked(&transaction, &UNITS_WRITE, at(input.parent_id))
             .await?;
         if input.unit_type == ROOT_TYPE {
-            return Err(Error::validation(vec![FieldError::new(
-                "unit_type",
-                "reserved",
-                "`tenant` is the type of the root unit only; choose another type",
-            )]));
+            return Err(Error::validation(vec![root_type_reserved()]));
         }
         find_type(&transaction, &input.unit_type).await?;
         let approved =
@@ -346,6 +305,9 @@ impl OrgService {
             created_by: Some(principal.user_id()),
             created_at: now,
             updated_at: now,
+            // Chỗ giữ lúc tạo: mã `organizations.unit:<id>` (xem `quota`).
+            quota_slot: None,
+            type_slot: None,
         };
         transaction
             .insert(row.clone())
@@ -367,7 +329,10 @@ impl OrgService {
         Ok(row)
     }
 
-    /// Đổi tên hay mã của nút `id`. `expected`: `updated_at` người gọi đã đọc (`If-Match`).
+    /// Đổi tên, mã hay loại của nút `id`. `expected`: `updated_at` người gọi đã đọc (`If-Match`).
+    ///
+    /// Đổi loại: hạn mức chung không đổi; chỗ theo loại mới giữ TRƯỚC transaction (hết chỗ thì từ chối), đổi trong
+    /// transaction, rồi xác nhận chỗ loại mới và trả chỗ loại cũ (`quota`).
     pub(crate) async fn update(
         &self,
         tenant: &TenantContext,
@@ -376,9 +341,48 @@ impl OrgService {
         changes: UnitChanges,
         expected: Option<Timestamp>,
     ) -> Result<UnitRow, Error> {
-        let (name, code) =
-            check_unit(changes.name.as_deref(), changes.code.as_ref().map(|code| code.as_deref()))?;
+        let checked = check_unit(
+            changes.name.as_deref(),
+            changes.code.as_ref().map(|code| code.as_deref()),
+            changes.unit_type.as_deref(),
+        )?;
+        let held = match &checked.unit_type {
+            Some(unit_type) => self.hold_retype(tenant, principal, id, unit_type).await?,
+            None => None,
+        };
+        let written =
+            self.write_update(tenant, principal, id, checked, expected, held.as_ref()).await;
+        if let Some(held) = &held {
+            let change = written.as_ref().ok().map(|(before, after)| (before, after));
+            quota::after_write(tenant, id, self.settle_retype(tenant, held, change).await);
+        }
+        written.map(|(_, after)| after)
+    }
+
+    /// Transaction ghi của `update`; trả nút trước và sau.
+    async fn write_update(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        id: Uuid,
+        checked: CheckedUnit,
+        expected: Option<Timestamp>,
+        held: Option<&quota::Held>,
+    ) -> Result<(UnitRow, UnitRow), Error> {
+        let CheckedUnit { name, code, unit_type } = checked;
         let transaction = tenant.db().begin_write().await?;
+        // Thứ tự khoá như mọi lệnh đổi cây: dòng gốc của khách TRƯỚC, dòng nút sau. Khoá dòng nút trước rồi mới khoá
+        // (chia sẻ) dòng gốc trong `require_write_at` thì trên Postgres lệnh đổi tên và lệnh đổi loại (khoá gốc độc quyền
+        // trước) cùng nút chờ nhau thành deadlock.
+        hidden(principal.require_at(&transaction, &UNITS_WRITE, at(id)).await, id)?;
+        if unit_type.is_some() {
+            // Đổi loại kiểm loại đích có trong khách: khoá cây như lệnh thêm nút, để lệnh xoá loại (đếm nút dùng loại
+            // trong cùng khoá) không xoá loại mà nút sắp mang. `_unlocked`: dòng gốc vừa khoá độc quyền (xem đầu file).
+            OrgTree::lock(&transaction, tenant.id()).await?;
+            principal.require_write_at_unlocked(&transaction, &UNITS_WRITE, at(id)).await?;
+        } else {
+            principal.require_write_at(&transaction, &UNITS_WRITE, at(id)).await?;
+        }
         // Khoá dòng ngay khi đọc: `search_text` ghép tên và mã, một bên có thể lấy từ `before`; không khoá thì trên
         // Postgres đổi tên và đổi mã song song ghi đè `search_text` của nhau.
         let before = transaction
@@ -388,13 +392,24 @@ impl OrgService {
             .one()
             .await?
             .ok_or_else(|| not_found(id))?;
-        hidden(principal.require_at(&transaction, &UNITS_WRITE, at(id)).await, id)?;
-        principal.require_write_at(&transaction, &UNITS_WRITE, at(id)).await?;
         // Chỉ ghi cột lệnh này đổi (không ghi lại cả dòng đã đọc).
         let mut update = transaction
             .update::<UnitRow>()
             .set(UnitRow::UPDATED_AT, now())
             .filter(UnitRow::ID.eq(id));
+        if let Some(unit_type) = unit_type.filter(|unit_type| *unit_type != before.unit_type) {
+            if before.parent_id.is_none() {
+                return Err(root_immutable());
+            }
+            find_type(&transaction, &unit_type).await?;
+            if quota::counted(&before) {
+                // Nút đang được tính: phải có chỗ vừa giữ cho đúng loại này; dòng nút nhớ lần giữ đó.
+                let held = held.filter(|held| held.unit_type == unit_type);
+                let Some(held) = held else { return Err(quota::unit_changed(id)) };
+                update = update.set(UnitRow::TYPE_SLOT, Some(held.slot));
+            }
+            update = update.set(UnitRow::UNIT_TYPE, unit_type);
+        }
         if let Some(name) = &name {
             update = update.set(UnitRow::NAME, name.clone());
         }
@@ -425,7 +440,7 @@ impl OrgService {
             )
             .await?;
         transaction.commit().await?;
-        Ok(after)
+        Ok((before, after))
     }
 
     /// Dời nút `id` (cùng cả nhánh) sang dưới `parent_id`. Cần `organizations.units.write` tại nút
@@ -499,169 +514,6 @@ impl OrgService {
         if let Some(settings) = &self.settings {
             settings.changed(tenant.id());
         }
-        Ok(after)
-    }
-
-    /// Đổi trạng thái nút `id`. Chuyển hợp lệ: `pending → active`, `active ↔ suspended`,
-    /// `active / suspended → archived`, `archived → active`. Gốc không đổi được.
-    pub(crate) async fn change_status(
-        &self,
-        tenant: &TenantContext,
-        principal: &Principal,
-        id: Uuid,
-        status: &str,
-        reason: Option<String>,
-    ) -> Result<UnitRow, Error> {
-        // Hạn mức số nút đếm nút không lưu trữ: bỏ lưu trữ giữ chỗ trước, lưu trữ trả lại sau.
-        let reference = unit_reference(id);
-        // Chỉ `archived → active` là bỏ lưu trữ: đích khác từ nút đang lưu trữ sẽ bị `set_status` từ chối nên không
-        // giữ chỗ (nếu giữ, hết hạn mức sẽ báo `limit_exceeded` thay vì `invalid_transition`).
-        let reviving = status == UnitStatus::Active.as_str();
-        let revived = match reviving {
-            false => None,
-            // Bản mới nhất, không phải bản sao đọc có thể trễ: trễ thì nút vừa lưu trữ / vừa bỏ lưu trữ bị xét sai trạng
-            // thể, giữ chỗ hạn mức thừa hay thiếu.
-            true => find(&tenant.db().read_latest(), id)
-                .await
-                .ok()
-                .filter(|row| row.status == UnitStatus::Archived.as_str())
-                .map(|row| row.unit_type),
-        };
-        if revived.is_some() {
-            // Người gọi không có quyền / lệnh sai bị từ chối trước khi đụng hạn mức: không để họ giữ (rồi trả) chỗ
-            // chung mã với một lệnh hợp lệ đang chạy, cũng không để lỗi hạn mức che lỗi quyền.
-            self.precheck_status(tenant, principal, id, status, reason.as_deref()).await?;
-        }
-        if let Some(unit_type) = &revived {
-            self.hold(tenant, unit_type, &reference).await?;
-        }
-        let changed = self.set_status(tenant, principal, id, status, reason).await;
-        match (&changed, &revived) {
-            (Ok(_), Some(unit_type)) => self.keep(tenant, unit_type, &reference).await?,
-            (Err(_), Some(unit_type)) => {
-                // Hai lệnh bỏ lưu trữ cùng lúc dùng chung một mã giữ chỗ: bên thua lỗi (đã `active`) không được trả
-                // chỗ mà bên thắng vừa giữ. Chỉ trả khi nút vẫn đang lưu trữ, tức không lệnh nào đổi được nó.
-                let still_archived = find(&tenant.db().read_latest(), id)
-                    .await
-                    .is_ok_and(|row| row.status == UnitStatus::Archived.as_str());
-                if still_archived {
-                    self.give_back(tenant, unit_type, &reference).await?;
-                }
-            }
-            (Ok(row), None) if row.status == UnitStatus::Archived.as_str() => {
-                self.give_back(tenant, &row.unit_type, &reference).await?;
-            }
-            _ => {}
-        }
-        changed
-    }
-
-    /// Kiểm đầu vào, quyền và chuyển trạng thái trong `transaction` (đã khoá cây); trả dòng nút trước khi đổi.
-    async fn check_status_change(
-        transaction: &TenantTx,
-        principal: &Principal,
-        id: Uuid,
-        status: &str,
-        reason: Option<&str>,
-    ) -> Result<(UnitRow, UnitStatus, Option<String>), Error> {
-        let mut problems = Vec::new();
-        let target = UnitStatus::parse(status);
-        if target.is_none() {
-            problems.push(invalid_status("status"));
-        }
-        let reason = reason.map(str::trim).map(str::to_owned).filter(|reason| !reason.is_empty());
-        if reason.as_ref().is_some_and(|reason| reason.chars().count() > REASON_MAX) {
-            problems.push(too_long("reason", REASON_MAX));
-        }
-        let Some(target) = target.filter(|_| problems.is_empty()) else {
-            return Err(Error::validation(problems));
-        };
-        let before = find(transaction, id).await?;
-        hidden(principal.require_at(transaction, &UNITS_READ, at(id)).await, id)?;
-        principal.require_at(transaction, &UNITS_MANAGE, at(id)).await?;
-        if before.parent_id.is_none() {
-            return Err(root_immutable());
-        }
-        let current = UnitStatus::parse(&before.status).unwrap_or(UnitStatus::Pending);
-        let allowed = matches!(
-            (current, target),
-            (UnitStatus::Pending, UnitStatus::Active)
-                | (UnitStatus::Active, UnitStatus::Suspended)
-                | (UnitStatus::Suspended, UnitStatus::Active)
-                | (UnitStatus::Active | UnitStatus::Suspended, UnitStatus::Archived)
-                | (UnitStatus::Archived, UnitStatus::Active)
-        );
-        if !allowed {
-            return Err(Error::conflict(
-                "organizations.invalid_transition",
-                "A unit cannot go from `{from}` to `{to}`. Allowed: pending → active, active ↔ \
-                 suspended, active or suspended → archived, archived → active.",
-            )
-            .with_param("from", current.as_str())
-            .with_param("to", target.as_str()));
-        }
-        Ok((before, target, reason))
-    }
-
-    /// Chạy các kiểm tra của `set_status` mà không ghi gì (transaction ghi rồi bỏ).
-    async fn precheck_status(
-        &self,
-        tenant: &TenantContext,
-        principal: &Principal,
-        id: Uuid,
-        status: &str,
-        reason: Option<&str>,
-    ) -> Result<(), Error> {
-        let transaction = tenant.db().begin_write().await?;
-        OrgTree::lock(&transaction, tenant.id()).await?;
-        Self::check_status_change(&transaction, principal, id, status, reason).await?;
-        Ok(())
-    }
-
-    async fn set_status(
-        &self,
-        tenant: &TenantContext,
-        principal: &Principal,
-        id: Uuid,
-        status: &str,
-        reason: Option<String>,
-    ) -> Result<UnitRow, Error> {
-        let transaction = tenant.db().begin_write().await?;
-        OrgTree::lock(&transaction, tenant.id()).await?;
-        let (before, target, reason) =
-            Self::check_status_change(&transaction, principal, id, status, reason.as_deref())
-                .await?;
-        OrgTree::set_writable(
-            &transaction,
-            tenant.id(),
-            OrgId::from_uuid(id),
-            target == UnitStatus::Active,
-        )
-        .await?;
-        let after = transaction
-            .update::<UnitRow>()
-            .set(UnitRow::STATUS, target.as_str().to_owned())
-            .set(UnitRow::STATUS_REASON, reason)
-            .set(UnitRow::UPDATED_AT, now())
-            .filter(UnitRow::ID.eq(id))
-            .returning()
-            .await?
-            .into_iter()
-            .next()
-            .ok_or_else(|| not_found(id))?;
-        let change = events::UnitStatusChanged {
-            before: UnitStatusBefore { org_id: before.id, status: before.status.clone() },
-            after: UnitStatusAfter {
-                org_id: after.id,
-                status: after.status.clone(),
-                reason: after.status_reason.clone(),
-            },
-        };
-        self.outbox
-            .record(&transaction, tenant, Actor::from(principal), events::unit_subject(id), &change)
-            .await?;
-        transaction.commit().await?;
-        tracing::info!(unit_id = %id, status = target.as_str(), "organization unit status changed");
         Ok(after)
     }
 }
@@ -751,12 +603,20 @@ fn length(field: &str, max: usize) -> FieldError {
         .with_param("max", max)
 }
 
-/// Tên và mã đã kiểm: `None` là không đổi; mã `Some(None)` là xoá.
-type CheckedUnit = (Option<String>, Option<Option<String>>);
+/// Tên, mã và loại đã kiểm: `None` là không đổi; mã `Some(None)` là xoá.
+struct CheckedUnit {
+    name: Option<String>,
+    code: Option<Option<String>>,
+    unit_type: Option<String>,
+}
 
-/// Kiểm tên (1–200 ký tự) và mã (1–64 ký tự, hay `None` để xoá); trường `None` bỏ qua. Mọi lỗi
-/// báo một lần. Trả giá trị đã bỏ khoảng trắng hai đầu.
-fn check_unit(name: Option<&str>, code: Option<Option<&str>>) -> Result<CheckedUnit, Error> {
+/// Kiểm tên (1–200 ký tự), mã (1–64 ký tự, hay `None` để xoá) và loại (không phải loại của gốc); trường `None` bỏ qua.
+/// Mọi lỗi báo một lần. Trả giá trị đã bỏ khoảng trắng hai đầu.
+fn check_unit(
+    name: Option<&str>,
+    code: Option<Option<&str>>,
+    unit_type: Option<&str>,
+) -> Result<CheckedUnit, Error> {
     let mut problems = Vec::new();
     let name = name.map(str::trim);
     if name.is_some_and(|name| !(1..=NAME_MAX).contains(&name.chars().count())) {
@@ -768,10 +628,28 @@ fn check_unit(name: Option<&str>, code: Option<Option<&str>>) -> Result<CheckedU
     {
         problems.push(length("code", CODE_MAX));
     }
+    let unit_type = unit_type.map(str::trim);
+    if unit_type == Some(ROOT_TYPE) {
+        problems.push(root_type_reserved());
+    } else if unit_type == Some("") {
+        problems.push(FieldError::new("unit_type", "required", "must not be empty"));
+    }
     if !problems.is_empty() {
         return Err(Error::validation(problems));
     }
-    Ok((name.map(str::to_owned), code.map(|code| code.map(str::to_owned))))
+    Ok(CheckedUnit {
+        name: name.map(str::to_owned),
+        code: code.map(|code| code.map(str::to_owned)),
+        unit_type: unit_type.map(str::to_owned),
+    })
+}
+
+fn root_type_reserved() -> FieldError {
+    FieldError::new(
+        "unit_type",
+        "reserved",
+        "`tenant` is the type of the root unit only; choose another type",
+    )
 }
 
 /// `org_id`: chính nút này (event của một nút thuộc nhánh của nút đó và các nút cha).
@@ -789,18 +667,4 @@ fn snapshot(row: &UnitRow) -> UnitSnapshot {
 /// Bây giờ, cắt tới micro giây: hai database trả cùng một giá trị.
 fn now() -> Timestamp {
     Timestamp::now()
-}
-
-/// Hạn mức số nút tổ chức: mọi nút trừ gốc, trừ nút đã lưu trữ.
-pub(crate) const UNITS_LIMIT: autoxide_kernel::unstable::entitlement::Limit =
-    autoxide_kernel::unstable::entitlement::Limit::count(
-        "organizations.units",
-        "Organization units a tenant can have, besides its root (archived units do not count).",
-    )
-    // Gói đặt thêm được mức theo loại nút: `organizations.units.<loại>`.
-    .per("unit type");
-
-/// Mã giữ chỗ hạn mức của nút `id`.
-fn unit_reference(id: Uuid) -> String {
-    format!("organizations.unit:{id}")
 }
