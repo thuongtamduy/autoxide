@@ -146,7 +146,7 @@ pub fn check(workspace: &Workspace) -> Result<Vec<Violation>, String> {
 }
 
 /// Mọi file git theo dõi, đường dẫn tính từ gốc repo.
-fn tracked_files(root: &Path) -> Result<Vec<String>, String> {
+pub(crate) fn tracked_files(root: &Path) -> Result<Vec<String>, String> {
     let output = Command::new("git")
         .args(["ls-files", "-z"])
         .current_dir(root)

@@ -66,6 +66,7 @@ mod cross_tenant;
 mod deploy_metrics;
 mod deps;
 mod doc_language;
+mod doc_links;
 mod docs;
 mod doctor;
 mod error_catalog;
@@ -392,6 +393,8 @@ fn check() -> ExitCode {
     let violations = match boundaries::check_workspace(&workspace).and_then(|mut violations| {
         violations.extend(i18n::check_translations(&workspace)?);
         violations.extend(docs::check_docs(&workspace.root)?);
+        // Link tương đối và anchor trong tài liệu Markdown trỏ tới chỗ có thật (không gọi mạng).
+        violations.extend(doc_links::check(&workspace.root)?);
         // Doc comment của phần công khai viết tiếng Anh.
         violations.extend(doc_language::check(&workspace.root)?);
         violations.extend(publish::check(&workspace)?);
