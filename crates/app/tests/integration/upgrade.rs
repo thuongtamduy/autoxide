@@ -40,21 +40,12 @@ const EMAIL: &str = "admin@example.com";
 const PASSWORD: &str = "correct horse battery staple";
 /// Nội dung file mẫu của module `files`: vài byte nhị phân (không phải UTF-8), để so từng byte sau khi nâng.
 const CONTENT: &[u8] = b"\x89autoxide upgrade sample\x00\xff\r\n";
-/// Token để so dữ liệu sau nâng cấp: dùng lại `old` nếu bản mới còn nhận; nếu bản mới từ chối đúng
-/// `401 auth.invalid_token` (token cũ thiếu `sid` / `tid`, cố ý không còn được chấp nhận) thì đăng nhập
-/// lại bằng tài khoản cũ và đòi token mới dùng được. Mọi trả lời khác là lỗi.
+/// Access token bản cũ cấp phải còn dùng được ở bản mới (từ 0.0.1 token đã mang `sid`): người dùng không bị đăng
+/// xuất vì nâng cấp. Trả lại chính token đó.
 async fn access_after_upgrade(api: &Api, old: &str) -> String {
     let probe = api.get("/api/v1/auth/me", old).await;
-    match (probe.status, probe.body["code"].as_str()) {
-        (200, _) => old.to_owned(),
-        (401, Some("auth.invalid_token")) => {
-            let (fresh, _) = api.login().await;
-            let again = api.get("/api/v1/auth/me", &fresh).await;
-            assert_eq!(again.status, 200, "the new token after signing in again: {}", again.body);
-            fresh
-        }
-        _ => panic!("old access token after the upgrade: {} {}", probe.status, probe.body),
-    }
+    assert_eq!(probe.status, 200, "old access token after the upgrade: {}", probe.body);
+    old.to_owned()
 }
 
 /// Thư mục làm việc của một lần chạy: `data/` của nó là `/var/lib/autoxide/data` trong container,
@@ -663,8 +654,7 @@ async fn nang_cap_tu_ban_phat_hanh_truoc_giu_nguyen_du_lieu() {
         );
         api.wait_ready(|| "the current `serve` did not answer /health/ready".to_owned()).await;
 
-        // Access token do bản cũ cấp có thể không còn hợp lệ theo luật xác thực của bản mới (thiếu `sid` / `tid`):
-        // khi đó người dùng đăng nhập lại bằng tài khoản đã tạo ở bản cũ — mật khẩu giữ nguyên.
+        // Access token do bản cũ cấp vẫn dùng được ở bản mới.
         let old_access = access;
         let access = access_after_upgrade(&api, &old_access).await;
 
@@ -686,13 +676,6 @@ async fn nang_cap_tu_ban_phat_hanh_truoc_giu_nguyen_du_lieu() {
         assert_eq!(roles.status, 200, "roles after the upgrade: {}", roles.body);
 
         // Token cũ còn dùng được: access token, refresh token, API key, mật khẩu.
-        // Access token cũ: còn dùng được, hoặc bị từ chối đúng một cách (`auth.invalid_token`) — ngoại lệ hẹp.
-        let me = api.get("/api/v1/auth/me", &old_access).await;
-        assert!(
-            me.status == 200 || (me.status == 401 && me.body["code"] == "auth.invalid_token"),
-            "old access token: {}",
-            me.body
-        );
         let refreshed = api.post("/api/v1/auth/refresh", None, json!({"refresh_token": refresh})).await;
         assert_eq!(refreshed.status, 200, "old refresh token: {}", refreshed.body);
         let listed = api.get("/api/v1/auth/users", &api_key).await;

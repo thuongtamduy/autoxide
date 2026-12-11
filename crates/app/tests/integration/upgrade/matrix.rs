@@ -161,7 +161,7 @@ async fn ban_cu_va_ban_moi_chay_song_song_sau_khi_nang() {
         );
         let new_api = Api::new(new_port);
         new_api.wait_ready(|| "the current `serve` did not answer /health/ready".to_owned()).await;
-        // Bản mới có thể không nhận access token của bản cũ: đăng nhập lại ở bản mới; bản cũ vẫn dùng token của nó.
+        // Bản mới nhận access token bản cũ cấp; bản cũ vẫn dùng nó.
         let old_access = access;
         let access = super::access_after_upgrade(&new_api, &old_access).await;
         let mut problems = Vec::new();
