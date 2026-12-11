@@ -136,7 +136,6 @@ pub(crate) struct RuleVersion {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RuleFile {
-    #[allow(dead_code)]
     country: String,
     versions: Vec<RuleVersion>,
 }
@@ -145,6 +144,8 @@ struct RuleFile {
 /// không bao giờ rỗng, nên `at` luôn có bản để trả mà không cần nhánh lỗi.
 #[derive(Debug, Clone)]
 pub(crate) struct Rules {
+    /// Nước của bộ quy định (ISO 3166-1 alpha-2): bên nhận ở nước khác là chuyển dữ liệu ra nước ngoài.
+    country: String,
     oldest: RuleVersion,
     later: Vec<(Date, RuleVersion)>,
 }
@@ -158,6 +159,11 @@ impl Rules {
     fn parse(text: &str) -> Result<Self, Error> {
         let file: RuleFile = serde_json::from_str(text)
             .map_err(|error| Error::internal(format!("privacy rules: {error}")))?;
+        if file.country.len() != 2 || !file.country.bytes().all(|b| b.is_ascii_uppercase()) {
+            return Err(Error::internal(
+                "privacy rules: `country` must be an ISO 3166-1 alpha-2 code",
+            ));
+        }
         let mut versions: Vec<(Date, RuleVersion)> = Vec::new();
         for version in file.versions {
             let date = Date::parse_from_str(&version.effective_from, "%Y-%m-%d").map_err(|_| {
@@ -176,7 +182,7 @@ impl Rules {
         let Some((_, oldest)) = versions.next() else {
             return Err(Error::internal("privacy rules: no version"));
         };
-        Ok(Rules { oldest, later: versions.collect() })
+        Ok(Rules { country: file.country, oldest, later: versions.collect() })
     }
 
     /// Phiên bản áp cho việc xảy ra lúc `at`: bản mới nhất có ngày hiệu lực ≤ ngày đó (giờ Việt Nam); trước bản đầu
@@ -188,6 +194,11 @@ impl Rules {
             .rev()
             .find(|(from, _)| *from <= day)
             .map_or(&self.oldest, |(_, version)| version)
+    }
+
+    /// Nước của bộ quy định, vd `VN`.
+    pub(crate) fn country(&self) -> &str {
+        &self.country
     }
 
     /// Phiên bản có ngày hiệu lực `effective_from` (`YYYY-MM-DD`), nếu có.

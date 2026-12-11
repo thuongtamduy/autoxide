@@ -337,8 +337,8 @@ pub(crate) fn all(service: &Arc<PrivacyService>) -> Vec<Tool> {
 /// Tool của hồ sơ theo luật: cùng service, cùng permission với `/privacy/dossiers`.
 fn dossier_tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
     let (list, create, update) = (service.clone(), service.clone(), service.clone());
-    let (finalize, submit, revise, export) =
-        (service.clone(), service.clone(), service.clone(), service.clone());
+    let (finalize, submit, revise, export, delete) =
+        (service.clone(), service.clone(), service.clone(), service.clone(), service.clone());
     vec![
         Tool::new(
             "list_dossiers",
@@ -447,5 +447,19 @@ fn dossier_tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
             },
         )
         .requires(DOSSIERS_MANAGE),
+        Tool::new(
+            "delete_dossier",
+            "Discard a draft dossier (a completed version is never deleted).",
+            move |tenant: TenantContext, principal: Principal, input: DossierIdInput| {
+                let service = delete.clone();
+                async move {
+                    service.delete_dossier(&tenant, &principal, input.id).await?;
+                    Ok::<_, Error>(autoxide_kernel::mcp::Deleted::new(input.id))
+                }
+            },
+        )
+        .requires(DOSSIERS_MANAGE)
+        .destructive()
+        .requires_approval_for_agent(),
     ]
 }

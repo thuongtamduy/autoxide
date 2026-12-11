@@ -54,14 +54,15 @@ pub(crate) fn routes(service: Arc<PrivacyService>) -> Routes {
         breaches::get_breach,
         breaches::update_breach,
         breaches::record_breach_notification,
-        dossiers::create_privacy_dossier,
-        dossiers::list_privacy_dossiers,
-        dossiers::get_privacy_dossier,
-        dossiers::update_privacy_dossier,
-        dossiers::finalize_privacy_dossier,
-        dossiers::record_privacy_dossier_submission,
-        dossiers::revise_privacy_dossier,
-        dossiers::export_privacy_dossier
+        dossiers::create_dossier,
+        dossiers::list_dossiers,
+        dossiers::get_dossier,
+        dossiers::update_dossier,
+        dossiers::finalize_dossier,
+        dossiers::record_dossier_submission,
+        dossiers::revise_dossier,
+        dossiers::export_dossier,
+        dossiers::delete_dossier
     ]
     .with_state(service)
 }

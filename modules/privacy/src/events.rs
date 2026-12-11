@@ -190,6 +190,7 @@ event!(BreachUpdated, Change<BreachSnapshot>, "privacy.breach_updated");
 event!(BreachDeadline, Deadline, "privacy.breach_deadline");
 event!(DossierCreated, Change<DossierSnapshot>, "privacy.dossier_created");
 event!(DossierUpdated, Change<DossierSnapshot>, "privacy.dossier_updated");
+event!(DossierDeleted, Change<DossierSnapshot>, "privacy.dossier_deleted");
 
 pub(crate) fn all() -> Vec<EventInfo> {
     vec![
@@ -236,6 +237,7 @@ pub(crate) fn all() -> Vec<EventInfo> {
              replaced by a newer version (`superseded_by`).",
         )
         .about_tenant(),
+        EventInfo::of::<DossierDeleted>("A dossier draft was discarded.").about_tenant(),
     ]
 }
 
