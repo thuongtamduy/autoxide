@@ -37,8 +37,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   residency, dual control, kiểm `return_url`, trang công khai của tổ chức (`/organizations/public/*`), website theo nút
   (`Site`, `?site=`; tên miền vẫn gắn được vào nút để đi theo nhánh khi tách khách), `SearchIndex` (`TextSearch` có),
   phân phối dữ liệu khách cha xuống con, gợi ý tìm, `kernel.business_model`, kiểu `Money` (`currency::Currency` có),
-  `SampleData`, WebSocket (SSE có), mẫu SMS của khách. Cần lại thì lấy từ git / nhánh
-  `claude/archive-modules-2026-12-09` khi có module thật cần.
+  `SampleData`, WebSocket (SSE có), mẫu SMS của khách. Cần lại thì viết mới khi có module thật cần.
 - **Người dùng cuối của `auth`** gọi là "end user" (realm `end_user`), không dùng chữ bán lẻ; không đăng nhập bằng số
   điện thoại / mã SMS vì không còn bên gửi SMS (chủ dự án, 09/12/2026).
 - **Thêm vào core** (chủ dự án, 09/12/2026): chống spam endpoint công khai của `auth`, nguồn gói / hạn mức tối thiểu,
