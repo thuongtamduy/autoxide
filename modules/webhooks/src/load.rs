@@ -3,13 +3,15 @@
 //!
 //! - **Giới hạn đồng thời mỗi endpoint** (`AUTOXIDE_WEBHOOKS_ENDPOINT_CONCURRENCY`, mặc định 2), tính trên mọi tiến
 //!   trình worker: trước khi gửi, lần gửi giữ một chỗ trong `webhooks_send_slot` (dòng `(endpoint, slot)`, index unique).
-//!   Hết chỗ thì job hoãn lại vài giây bằng `Deferred` của job queue — không giữ worker, không tính lần thử.
+//!   Hết chỗ thì job hoãn lại bằng `Deferred` của job queue — không giữ worker, không tính lần thử — 1 giây, dài dần
+//!   theo thời gian lần gửi đã chờ (tối đa 2 phút): hàng chờ dài tới một endpoint chậm không bị lấy ra hoãn lại liên
+//!   tục, chiếm worker và database của mọi khách.
 //! - **Backoff theo endpoint**: mỗi lần thử gửi lỗi tăng `failures` của endpoint, một lần thành công đưa về 0. Từ lần
 //!   lỗi liên tiếp thứ [`BACKOFF_AFTER`], endpoint chờ tới `retry_after` (5 giây, gấp đôi mỗi lần lỗi, tối đa 5 phút):
-//!   trong lúc đó các lần gửi khác tới nó hoãn tới lúc ấy thay vì chiếm worker chờ hết giờ. Lần gửi đầu tiên chạy sau
-//!   mốc là lần dò: thành công thì endpoint thôi chờ.
-//! - Lần gửi chờ mãi vì endpoint hỏng liên tục vẫn kết thúc như đã hứa: quá [`retry_window`] (khoảng hai giờ, như 13
-//!   lần thử) kể từ lúc xếp mà endpoint vẫn đang chờ thì lần gửi thành `failed`, không gửi.
+//!   trong lúc đó các lần gửi khác tới nó hoãn tới lúc ấy thay vì chiếm worker chờ hết giờ. Các lần gửi chạy sau mốc
+//!   (tối đa giới hạn đồng thời) là lần dò: một lần thành công là endpoint thôi chờ.
+//! - Hoãn không kéo dài lần gửi mãi: sắp hoãn mà lần gửi đã quá [`window_over`] (cửa sổ của 13 lần thử, khoảng hai
+//!   giờ, cộng [`WINDOW_MARGIN`]) kể từ `retry_from` (tạo, gửi lại, mở lại) thì lần gửi thành `failed`, không gửi.
 //!
 //! Công bằng giữa các khách do job queue lo (worker chia chỗ trống đều cho các khách có job tới hạn); ở đây chỉ cần
 //! chặn một endpoint giữ chỗ lâu.
@@ -32,6 +34,13 @@ const FIRST_BACKOFF: Duration = Duration::from_secs(5);
 
 /// Lần chờ dài nhất: endpoint hỏng hẳn vẫn được dò lại ngần này một lần.
 const MAX_BACKOFF: Duration = Duration::from_mins(5);
+
+/// Phần cộng thêm vào cửa sổ thử trước khi lần gửi đang chờ bị bỏ: lần thử của chính nó (mỗi lần tới
+/// `AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS`) cũng tốn thời gian, lần gửi chưa bị hoãn lần nào không được hỏng vì nó.
+pub(crate) const WINDOW_MARGIN: Duration = Duration::from_mins(15);
+
+/// Lần hoãn dài nhất khi hết chỗ gửi.
+const MAX_BUSY_WAIT: Duration = Duration::from_mins(2);
 
 /// Giữ chỗ lâu hơn thời gian chờ bên nhận ngần này (ghi kết quả, đọc thân phản hồi): chỗ chỉ hết hạn khi tiến trình
 /// giữ nó đã chết.
@@ -82,6 +91,11 @@ pub(crate) const fn retry_window() -> Duration {
     Duration::from_secs(seconds)
 }
 
+/// Lần gửi đã chờ `waited` kể từ đầu cửa sổ thử: quá cửa sổ thì không hoãn nữa.
+pub(crate) fn window_over(waited: Duration) -> bool {
+    waited > retry_window() + WINDOW_MARGIN
+}
+
 /// Hoãn job tới `at` cộng một phần ngẫu nhiên (tới 1/4 thời gian chờ, tối đa 30 giây): nhiều lần gửi cùng chờ một
 /// endpoint không cùng lúc quay lại.
 pub(crate) fn spread(at: Timestamp, now: Timestamp) -> Timestamp {
@@ -91,10 +105,14 @@ pub(crate) fn spread(at: Timestamp, now: Timestamp) -> Timestamp {
     at + Duration::from_millis(extra)
 }
 
-/// Hết chỗ gửi: thử lại sau 1 tới 3 giây (ngẫu nhiên) — thường một lần gửi tới endpoint vừa xong.
-pub(crate) fn busy_wait() -> std::time::Duration {
-    let extra = u64::from(random_u16()) * 2000 / u64::from(u16::MAX);
-    std::time::Duration::from_millis(1000 + extra)
+/// Hết chỗ gửi, lần gửi đã chờ `waited`: thử lại sau một nửa thời gian đã chờ (ít nhất 1 giây, tối đa
+/// [`MAX_BUSY_WAIT`]), nhân hệ số ngẫu nhiên 0,5–1 (ít nhất 1 giây). Lần gửi mới quay lại nhanh (endpoint thường vừa
+/// rảnh); hàng chờ dài giãn ra, mỗi lần gửi chỉ được lấy lại vài lần mỗi phút.
+pub(crate) fn busy_wait(waited: Duration) -> std::time::Duration {
+    let base = (waited.as_millis() / 2).clamp(1000, MAX_BUSY_WAIT.as_millis());
+    let half = base / 2;
+    let millis = half + (base - half).saturating_mul(i64::from(random_u16())) / i64::from(u16::MAX);
+    std::time::Duration::from_millis(u64::try_from(millis.max(1000)).unwrap_or(1000))
 }
 
 /// Một số ngẫu nhiên; lớn nhất nếu hệ thống không cho được.
@@ -179,6 +197,12 @@ async fn reclaim(
 }
 
 impl Slot {
+    /// Số của chỗ.
+    #[cfg(test)]
+    pub(crate) fn number(&self) -> i32 {
+        self.slot
+    }
+
     /// Trả chỗ (chỉ khi còn là người giữ: chỗ đã quá hạn và bị lấy lại thì không xoá của người khác). Lỗi thì chỉ ghi
     /// log: chỗ tự hết hạn.
     pub(crate) async fn release(self, tenant: &TenantContext) {
@@ -257,6 +281,8 @@ mod tests {
     fn cua_so_thu_khoang_hai_gio() {
         let window = retry_window().as_secs();
         assert!((7200..3 * 3600).contains(&window), "{window} seconds");
+        assert!(!window_over(retry_window()));
+        assert!(window_over(retry_window() + WINDOW_MARGIN + Duration::from_secs(1)));
     }
 
     #[test]
@@ -266,8 +292,12 @@ mod tests {
         for _ in 0..50 {
             let spread = spread(at, now);
             assert!(spread >= at && spread <= at + Duration::from_secs(10), "{spread:?}");
-            let wait = busy_wait();
-            assert!((1000..=3000).contains(&wait.as_millis()), "{wait:?}");
+            let wait = busy_wait(Duration::ZERO);
+            assert_eq!(wait.as_millis(), 1000, "a new delivery comes back after a second");
+            let wait = busy_wait(Duration::from_secs(60));
+            assert!((15_000..=30_000).contains(&wait.as_millis()), "{wait:?}");
+            let wait = busy_wait(Duration::from_hours(2));
+            assert!((60_000..=120_000).contains(&wait.as_millis()), "{wait:?}");
         }
     }
 }

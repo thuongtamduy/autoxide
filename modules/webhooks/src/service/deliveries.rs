@@ -252,6 +252,8 @@ impl WebhookService {
         let reopened = transaction
             .update::<DeliveryRow>()
             .set(DeliveryRow::STATUS, STATUS_PENDING.to_owned())
+            // Cửa sổ thử bắt đầu lại (`load`).
+            .set(DeliveryRow::RETRY_FROM, Some(now()))
             .filter(DeliveryRow::ID.eq(id))
             .filter(DeliveryRow::STATUS.ne(STATUS_PENDING.to_owned()))
             .exec()
@@ -352,6 +354,7 @@ impl WebhookService {
         let reopened = transaction
             .update::<DeliveryRow>()
             .set(DeliveryRow::STATUS, STATUS_PENDING.to_owned())
+            .set(DeliveryRow::RETRY_FROM, Some(now()))
             .filter(DeliveryRow::ID.is_in(ids.into_iter().map(|(id,)| id)))
             .filter(DeliveryRow::STATUS.eq(STATUS_FAILED.to_owned()))
             .returning()

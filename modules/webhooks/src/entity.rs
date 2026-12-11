@@ -71,6 +71,8 @@ pub(crate) struct DeliveryRow {
     pub created_at: Timestamp,
     pub last_attempt_at: Option<Timestamp>,
     pub delivered_at: Option<Timestamp>,
+    /// Mốc bắt đầu cửa sổ thử (tạo, gửi lại, mở lại; `load`); `None` (dòng trước khi có cột): `created_at`.
+    pub retry_from: Option<Timestamp>,
 }
 
 /// Một lần thử gửi một lần gửi.

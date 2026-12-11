@@ -124,7 +124,7 @@ async fn lay_cho_dong_thoi_dung_gioi_han() {
             .update::<crate::entity::SlotRow>()
             .set(crate::entity::SlotRow::HELD_UNTIL, past)
             .filter(crate::entity::SlotRow::ENDPOINT_ID.eq(endpoint))
-            .filter(crate::entity::SlotRow::SLOT.eq(0))
+            .filter(crate::entity::SlotRow::SLOT.eq(held[0].number()))
             .exec()
             .await
             .unwrap();
@@ -136,7 +136,7 @@ async fn lay_cho_dong_thoi_dung_gioi_han() {
         }
         let slots =
             count_rows(&setup.database, "SELECT COUNT(*) AS n FROM webhooks_send_slot").await;
-        // Còn: chỗ của endpoint khác, `again`, `reclaimed` (chỗ 0 bị lấy lại: người giữ cũ không xoá được).
+        // Còn: chỗ của endpoint khác, `again`, `reclaimed` (chỗ của `held[0]` bị lấy lại: người giữ cũ không xoá được).
         assert_eq!(slots, 3);
     })
     .await
@@ -228,19 +228,22 @@ async fn endpoint_loi_lien_tiep_thi_cho() {
         let row = find_delivery(&setup.database, ids[3]).await.unwrap().unwrap();
         assert_eq!((row.status.as_str(), row.attempts), ("pending", 0));
 
-        // Lần gửi đã chờ quá cửa sổ thử (job xếp từ ba giờ trước) mà endpoint vẫn chờ: hỏng hẳn, không gửi.
-        let old = Timestamp::now() - Duration::from_hours(3);
-        let stale = JobContext::for_tenant(
-            setup.tenant.clone(),
-            crate::delivery::SEND_KIND,
-            json!({"delivery_id": ids[4], "queued_at": old}),
-            1,
-        );
-        setup.sender.run(&stale).await.unwrap();
+        // Lần gửi đã chờ quá cửa sổ thử (bắt đầu từ ba giờ trước) mà endpoint vẫn chờ: hỏng hẳn, không gửi.
+        age(&setup.tenant, ids[4], Duration::from_hours(3)).await;
+        setup.sender.run(&job(&setup.database, ids[4], 2)).await.unwrap();
         let row = find_delivery(&setup.database, ids[4]).await.unwrap().unwrap();
         assert_eq!(row.status, "failed");
-        assert!(row.last_error.unwrap().contains("kept failing"));
+        assert!(row.last_error.unwrap().contains("retry window"));
         assert_eq!(receiver.requests.lock().unwrap().len(), 3);
+        // Đưa job về từ dead-letter queue (`autoxide jobs retry`, lại lần thử 1): cửa sổ bắt đầu lại, lưu trên lần gửi
+        // — lần chạy sau (hoãn rồi quay lại, không còn là lần mở lại) vẫn chờ endpoint, không hỏng ngay.
+        for _ in 0..2 {
+            let error = setup.sender.run(&job(&setup.database, ids[4], 1)).await.unwrap_err();
+            assert!(Deferred::of(&error).is_some(), "waits again: {error:?}");
+        }
+        let row = find_delivery(&setup.database, ids[4]).await.unwrap().unwrap();
+        assert_eq!(row.status, "pending");
+        assert!(row.retry_from.unwrap() > Timestamp::now() - Duration::from_mins(1));
 
         // Hết mốc chờ: lần dò thành công đưa endpoint về bình thường.
         let transaction = setup.tenant.db().begin_write().await.unwrap();
@@ -257,6 +260,52 @@ async fn endpoint_loi_lien_tiep_thi_cho() {
         assert_eq!((row.failures, row.retry_after), (0, None));
         setup.sender.run(&job(&setup.database, ids[0], 2)).await.unwrap();
         assert_eq!(receiver.requests.lock().unwrap().len(), 5);
+    })
+    .await
+    .unwrap();
+}
+
+/// Cửa sổ thử của lần gửi `id` bắt đầu từ `ago` trước.
+async fn age(tenant: &TenantContext, id: Uuid, ago: Duration) {
+    let transaction = tenant.db().begin_write().await.unwrap();
+    transaction
+        .update::<DeliveryRow>()
+        .set(DeliveryRow::RETRY_FROM, Some(Timestamp::now() - ago))
+        .filter(DeliveryRow::ID.eq(id))
+        .exec()
+        .await
+        .unwrap();
+    transaction.commit().await.unwrap();
+}
+
+/// Hết chỗ gửi: lần gửi mới hoãn ngắn; lần gửi đã quá cửa sổ thử thì hỏng hẳn thay vì hoãn mãi.
+#[tokio::test]
+async fn het_cho_thi_hoan_co_han() {
+    TestDatabase::run(async |test| {
+        let setup = setup(test, true).await;
+        let receiver = Receiver::default();
+        let url = receiver.start().await;
+        let endpoint = endpoint_to(&setup, url).await;
+        let ids = queue_many(&setup.tenant, endpoint, 2).await;
+        // Hai chỗ (giới hạn của bộ gửi trong test) bị giữ.
+        let limits = Limits::new(2, std::time::Duration::from_secs(5));
+        let first = load::acquire(&setup.tenant, endpoint, limits).await.unwrap().unwrap();
+        let second = load::acquire(&setup.tenant, endpoint, limits).await.unwrap().unwrap();
+        let error = setup.sender.run(&job(&setup.database, ids[0], 1)).await.unwrap_err();
+        let deferred = Deferred::of(&error).expect("put off");
+        assert!(deferred.at() <= Timestamp::now() + Duration::from_secs(2));
+        age(&setup.tenant, ids[1], Duration::from_hours(3)).await;
+        setup.sender.run(&job(&setup.database, ids[1], 1)).await.unwrap();
+        let row = find_delivery(&setup.database, ids[1]).await.unwrap().unwrap();
+        assert_eq!((row.status.as_str(), row.attempts), ("failed", 1));
+        assert!(row.last_error.unwrap().contains("retry window"));
+        assert!(receiver.requests.lock().unwrap().is_empty());
+        // Chưa có lần gửi nào tới endpoint: lần không gửi không tính vào chuỗi lỗi.
+        assert_eq!(endpoint_row(&setup.database, endpoint).await.failures, 0);
+        first.release(&setup.tenant).await;
+        second.release(&setup.tenant).await;
+        setup.sender.run(&job(&setup.database, ids[0], 1)).await.unwrap();
+        assert_eq!(receiver.requests.lock().unwrap().len(), 1);
     })
     .await
     .unwrap();

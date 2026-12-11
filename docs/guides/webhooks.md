@@ -24,10 +24,11 @@ Read when: pushing events to another system's `https://` endpoint, building the 
   `webhooks.pause_after_days`, 1–90) after a final failure, the next final failure pauses the endpoint
   (`paused_reason: delivery_failing`, event `webhooks.endpoint_paused`).
 - **Per-endpoint load:** at most `AUTOXIDE_WEBHOOKS_ENDPOINT_CONCURRENCY` (default 2) deliveries to one endpoint are in
-  flight at once. After 3 failed attempts in a row (any deliveries), the endpoint backs off (5 s, doubling, at most
-  5 min): its other deliveries wait in the queue without using an attempt, and the first one sent after the wait probes
-  it; a success ends the backoff. A delivery still waiting when its retry window (about two hours) is over fails without
-  being sent (`last_error` says so). Deliveries are not ordered: use the event `timestamp`.
+  flight at once; the others wait in the queue without using an attempt. After 3 failed attempts in a row (any
+  deliveries), the endpoint backs off (5 s, doubling, at most 5 min): its other deliveries wait, and those sent after
+  the wait probe it; a success ends the backoff. A delivery still waiting when its retry window is over (the ~2 hours of
+  13 attempts plus 15 minutes, counted from creation, redelivery or recovery) fails without being sent (`last_error`
+  says so). Deliveries are not ordered: use the event `timestamp`.
 - **Resend:** after fixing the receiver, `PATCH` `"disabled": false`, then `POST /api/v1/webhooks/{id}/recover` with
   `since` (100 per call, `more: true` = call again; 60 calls/hour per address). One delivery:
   `POST …/deliveries/{id}/redeliver` (60/minute per address). Both keep the body and `webhook-id`.

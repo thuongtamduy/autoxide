@@ -112,6 +112,28 @@
     index webhooks_throttle_window_sweep_idx (window_started_at)
 
 ## m0002_endpoint_load
+~ table webhooks_delivery
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column endpoint_id uuid_text NOT NULL
+    column event_id uuid_text NOT NULL
+    column event_name varchar(200) NOT NULL
+    column body text NOT NULL
+    column status varchar(16) NOT NULL
+    column attempts integer NOT NULL
+    column response_status integer NULL
+    column last_error text NULL
+    column response_body text NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column last_attempt_at timestamp_with_timezone_text NULL
+    column delivered_at timestamp_with_timezone_text NULL
+    column retry_from timestamp_with_timezone_text NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index webhooks_delivery_endpoint_event_unique (tenant_id, endpoint_id, event_id)
+    index webhooks_delivery_created_sweep_idx (created_at)
+    index webhooks_delivery_endpoint_created_idx (tenant_id, endpoint_id, created_at)
+    index webhooks_delivery_endpoint_idx (tenant_id, endpoint_id, id)
+    FOREIGN KEY (endpoint_id) REFERENCES webhooks_endpoint(id) ON DELETE CASCADE
 ~ table webhooks_endpoint
     column tenant_id uuid_text NOT NULL
     column id uuid_text NOT NULL

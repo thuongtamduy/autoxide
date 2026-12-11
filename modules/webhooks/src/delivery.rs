@@ -19,7 +19,6 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler, Outbox};
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler, JobQueue};
 use autoxide_kernel::tenancy::{TenantContext, TenantSettings};
-use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::job::Deferred;
 use autoxide_kernel::unstable::tenancy::sandbox::{
     HeldChannel, HeldMessage, HeldReason, hold_back, webhook_allowed,
@@ -53,10 +52,6 @@ pub(crate) const CLEANUP_KIND: &str = "webhooks.cleanup";
 #[derive(Debug, Serialize, Deserialize)]
 pub(crate) struct Send {
     pub delivery_id: Uuid,
-    /// Lúc xếp job (tạo, gửi lại): mốc của cửa sổ thử khi endpoint chờ mãi (`load`). Job xếp trước khi có trường này:
-    /// tính từ lúc tạo lần gửi.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub queued_at: Option<Timestamp>,
 }
 
 impl Job for Send {
@@ -196,6 +191,7 @@ pub(crate) async fn queue(
         created_at: now(),
         last_attempt_at: None,
         delivered_at: None,
+        retry_from: None,
     };
     transaction.insert(row.clone()).exec().await?;
     enqueue(transaction, tenant, row.id).await?;
@@ -209,8 +205,7 @@ pub(crate) async fn enqueue(
     delivery_id: Uuid,
 ) -> Result<(), Error> {
     let options = EnqueueOptions::default().max_attempts(MAX_ATTEMPTS);
-    let job = Send { delivery_id, queued_at: Some(now()) };
-    JobQueue::new("webhooks").enqueue(transaction, tenant, &job, options).await?;
+    JobQueue::new("webhooks").enqueue(transaction, tenant, &Send { delivery_id }, options).await?;
     Ok(())
 }
 
@@ -316,14 +311,12 @@ impl JobHandler for Sender {
             // Endpoint đã bị xoá (cùng lịch sử gửi): không còn gì để gửi.
             return Ok(());
         };
-        // Mốc của cửa sổ thử (`load`): lúc xếp job, hay lúc mở lại dưới đây.
-        let mut queued_at = input.queued_at.unwrap_or(row.created_at);
         // Lần gửi đã hỏng hẳn mà job chạy lại từ lần đầu: người vận hành vừa đưa job từ
         // dead-letter queue về (`autoxide jobs retry`) — mở lại lần gửi rồi gửi thật.
         // Lần đầu bình thường thì lần gửi luôn đang `pending`.
         if row.status == STATUS_FAILED && job.attempt == 1 && self.reopen(tenant, &row).await? {
             row.status = STATUS_PENDING.to_owned();
-            queued_at = now();
+            row.retry_from = Some(now());
         }
         if row.status != STATUS_PENDING {
             return Ok(());
@@ -368,24 +361,23 @@ impl JobHandler for Sender {
             return Ok(());
         }
 
-        // Endpoint đang chờ sau chuỗi lỗi: hoãn (không giữ worker, không tính lần thử) — trừ khi lần gửi đã chờ quá
-        // cửa sổ thử, khi đó nó hỏng hẳn như lần gửi đã hết lần thử.
+        // Endpoint đang chờ sau chuỗi lỗi, hay hết chỗ gửi: hoãn (không giữ worker, không tính lần thử) — trừ khi lần
+        // gửi đã quá cửa sổ thử, khi đó nó hỏng hẳn như lần gửi đã hết lần thử: hoãn không kéo dài lần gửi mãi.
         let moment = now();
+        let waited = moment.since(row.retry_from.unwrap_or(row.created_at));
         if let Some(until) = crate::load::waiting(&target, moment) {
-            if moment.since(queued_at) > crate::load::retry_window() {
-                self.finish(tenant, &row, STATUS_FAILED, Answer::default(), Some(KEPT_FAILING))
-                    .await?;
-                let endpoint = Endpoint::from_row(target)?;
-                crate::health::failed(&self.outbox, self.settings.as_ref(), tenant, &endpoint)
-                    .await?;
-                return Ok(());
+            if crate::load::window_over(waited) {
+                return self.window_over(tenant, &row, target).await;
             }
             metrics::counter!("webhooks_deferred_total", "reason" => "backoff").increment(1);
             return Err(Deferred::until(crate::load::spread(until, moment)).into());
         }
         let Some(slot) = crate::load::acquire(tenant, target.id, self.limits).await? else {
+            if crate::load::window_over(waited) {
+                return self.window_over(tenant, &row, target).await;
+            }
             metrics::counter!("webhooks_deferred_total", "reason" => "busy").increment(1);
-            return Err(Deferred::by(crate::load::busy_wait()).into());
+            return Err(Deferred::by(crate::load::busy_wait(waited)).into());
         };
         let sent = self.send(job, tenant, &row, target).await;
         slot.release(tenant).await;
@@ -429,11 +421,24 @@ impl JobHandler for Sender {
 /// Lý do ghi vào lịch sử gửi khi job bỏ cuộc vì lỗi nội bộ (chi tiết ở log của máy chủ).
 const GAVE_UP: &str = "the delivery stopped after an internal error; redeliver it";
 
-/// Lý do ghi khi lần gửi hết cửa sổ thử trong lúc endpoint vẫn chờ sau chuỗi lỗi (`load`): không gửi lần này.
-const KEPT_FAILING: &str =
-    "not sent: the endpoint kept failing for the whole retry window; redeliver it once it works";
+/// Lý do ghi khi lần gửi hết cửa sổ thử trong lúc chờ endpoint (đang chờ sau chuỗi lỗi, hay hết chỗ gửi; `load`):
+/// không gửi lần này.
+const WINDOW_OVER: &str =
+    "not sent: the retry window ended while the delivery waited for the endpoint; redeliver it";
 
 impl Sender {
+    /// Lần gửi `row` quá cửa sổ thử trong lúc chờ endpoint `target`: hỏng hẳn, không gửi.
+    async fn window_over(
+        &self,
+        tenant: &TenantContext,
+        row: &DeliveryRow,
+        target: EndpointRow,
+    ) -> Result<(), Error> {
+        self.finish(tenant, row, STATUS_FAILED, Answer::default(), Some(WINDOW_OVER)).await?;
+        let endpoint = Endpoint::from_row(target)?;
+        crate::health::failed(&self.outbox, self.settings.as_ref(), tenant, &endpoint).await
+    }
+
     /// Gửi lần gửi `row` tới `target` (đã giữ chỗ) và ghi kết quả.
     async fn send(
         &self,
@@ -527,7 +532,9 @@ impl Sender {
                 let problem = describe(&error);
                 let outcome = if last { STATUS_FAILED } else { STATUS_PENDING };
                 let duration_ms = self.keep_answers.then(|| millis(started));
-                let answer = Answer { duration_ms, sent: true, ..Answer::default() };
+                // Địa chỉ riêng bị bộ phân giải chặn: request không rời máy, không tính vào chuỗi lỗi của endpoint.
+                let sent = !refused_private(&error);
+                let answer = Answer { duration_ms, sent, ..Answer::default() };
                 self.finish(tenant, row, outcome, answer, Some(&problem)).await?;
                 if last {
                     crate::health::failed(&self.outbox, self.settings.as_ref(), tenant, &endpoint)
@@ -544,6 +551,7 @@ impl Sender {
         let reopened = transaction
             .update::<DeliveryRow>()
             .set(DeliveryRow::STATUS, STATUS_PENDING.to_owned())
+            .set(DeliveryRow::RETRY_FROM, Some(now()))
             .filter(DeliveryRow::ID.eq(row.id))
             .filter(DeliveryRow::STATUS.eq(STATUS_FAILED.to_owned()))
             .exec()
@@ -568,6 +576,22 @@ impl Sender {
         let error = error.map(|error| error.chars().take(MAX_ERROR_LENGTH).collect::<String>());
         let sent = answer.sent;
         let transaction = tenant.db().begin_write().await?;
+        // Dòng endpoint trước dòng lần gửi: cùng thứ tự khoá với lệnh xoá endpoint (endpoint rồi lần gửi theo
+        // `ON DELETE CASCADE`), để Postgres không có vòng chờ khoá giữa hai bên.
+        if status == STATUS_SUCCEEDED {
+            // Endpoint hết "đang hỏng" (`health`): luôn ghi theo database, không theo bản đọc trước khi gửi.
+            transaction
+                .update::<EndpointRow>()
+                .set(EndpointRow::FAILING_SINCE, None)
+                .filter(EndpointRow::ID.eq(row.endpoint_id))
+                .filter(EndpointRow::FAILING_SINCE.is_not_null())
+                .exec()
+                .await?;
+            crate::load::succeeded(&transaction, row.endpoint_id).await?;
+        } else if sent {
+            // Bên nhận trả lỗi / không trả lời: chuỗi lỗi của endpoint dài thêm (lần không gửi thì không tính).
+            crate::load::failed(&transaction, row.endpoint_id, now).await?;
+        }
         let mut update = transaction
             .update::<DeliveryRow>()
             .set(DeliveryRow::STATUS, status.to_owned())
@@ -593,20 +617,6 @@ impl Sender {
                 error,
             };
             transaction.insert(attempt).exec().await?;
-        }
-        if status == STATUS_SUCCEEDED {
-            // Endpoint hết "đang hỏng" (`health`): luôn ghi theo database, không theo bản đọc trước khi gửi.
-            transaction
-                .update::<EndpointRow>()
-                .set(EndpointRow::FAILING_SINCE, None)
-                .filter(EndpointRow::ID.eq(row.endpoint_id))
-                .filter(EndpointRow::FAILING_SINCE.is_not_null())
-                .exec()
-                .await?;
-            crate::load::succeeded(&transaction, row.endpoint_id).await?;
-        } else if sent {
-            // Bên nhận trả lỗi / không trả lời: chuỗi lỗi của endpoint dài thêm (lần không gửi thì không tính).
-            crate::load::failed(&transaction, row.endpoint_id, now).await?;
         }
         transaction.commit().await?;
         if status == STATUS_FAILED {
@@ -659,12 +669,8 @@ fn failed(problem: &str, last: bool) -> Error {
 
 /// Lỗi gửi, chỉ là một trong vài loại cố định: không kèm URL, không kèm chi tiết của lỗi.
 fn describe(error: &reqwest::Error) -> String {
-    let mut source: Option<&(dyn std::error::Error + 'static)> = Some(error);
-    while let Some(current) = source {
-        if current.is::<crate::network::PrivateAddress>() {
-            return format!("the address {}", crate::network::PRIVATE_ADDRESS);
-        }
-        source = current.source();
+    if refused_private(error) {
+        return format!("the address {}", crate::network::PRIVATE_ADDRESS);
     }
     if error.is_timeout() {
         "the endpoint did not answer in time".to_owned()
@@ -673,6 +679,18 @@ fn describe(error: &reqwest::Error) -> String {
     } else {
         "the request failed".to_owned()
     }
+}
+
+/// Bộ phân giải đã từ chối địa chỉ (mạng riêng): không kết nối tới đâu.
+fn refused_private(error: &reqwest::Error) -> bool {
+    let mut source: Option<&(dyn std::error::Error + 'static)> = Some(error);
+    while let Some(current) = source {
+        if current.is::<crate::network::PrivateAddress>() {
+            return true;
+        }
+        source = current.source();
+    }
+    false
 }
 
 /// Dùng trong `Arc<dyn …>`.

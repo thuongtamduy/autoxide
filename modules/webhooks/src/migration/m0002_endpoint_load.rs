@@ -1,5 +1,6 @@
-//! Load isolation between webhook endpoints: per-endpoint send slots (`webhooks_send_slot`) and the endpoint's backoff
-//! after failed attempts in a row (`webhooks_endpoint.failures`, `retry_after`).
+//! Load isolation between webhook endpoints: per-endpoint send slots (`webhooks_send_slot`), the endpoint's backoff
+//! after failed attempts in a row (`webhooks_endpoint.failures`, `retry_after`) and the start of a delivery's retry
+//! window (`webhooks_delivery.retry_from`).
 
 use autoxide_kernel::migration::prelude::*;
 
@@ -18,6 +19,11 @@ impl autoxide_kernel::migration::Migration for Migration {
         plan.alter_table(
             Alter::table("webhooks_endpoint")
                 .add_column(schema::timestamp_with_time_zone_null("retry_after")),
+        );
+        // Mốc bắt đầu cửa sổ thử của lần gửi (tạo, gửi lại, mở lại); `NULL` (dòng cũ): lúc tạo.
+        plan.alter_table(
+            Alter::table("webhooks_delivery")
+                .add_column(schema::timestamp_with_time_zone_null("retry_from")),
         );
         // Một dòng = một lần gửi đang chạy tới endpoint (chỗ số `slot`, từ 0). Dòng bị xoá khi lần gửi xong; tiến trình
         // chết giữa chừng thì dòng hết hạn ở `held_until` và chỗ được lấy lại.
@@ -46,6 +52,7 @@ impl autoxide_kernel::migration::Migration for Migration {
 
     fn down(&self, plan: &mut Plan) {
         plan.drop_table("webhooks_send_slot");
+        plan.alter_table(Alter::table("webhooks_delivery").drop_column("retry_from"));
         plan.alter_table(Alter::table("webhooks_endpoint").drop_column("retry_after"));
         plan.alter_table(Alter::table("webhooks_endpoint").drop_column("failures"));
     }
