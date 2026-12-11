@@ -19,11 +19,18 @@
 //!   no filter parameter for `tools/list`; one endpoint per module works with any client, and an agent
 //!   working with only one module need not load the descriptions of nearly two hundred tools.
 
+mod calls;
+mod catalog;
 mod elicit;
 mod paging;
 mod protocol;
+mod replay;
 mod tasks;
 mod transport;
+
+use calls::charge_quota;
+pub(crate) use calls::{call_tool, module_allowed, precheck, tool_allowed};
+pub(super) use replay::{ReusedKey, fingerprint_body, is_tool_call, stored_for_request};
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -40,7 +47,7 @@ use self::transport::Caller;
 use crate::access::{Authenticator, Principal};
 use crate::error::{Error, ErrorKind};
 use crate::i18n::{Language, Translations};
-use crate::mcp::{McpResource, Prompt, PromptMessage, Tool};
+use crate::mcp::{McpResource, Prompt, Tool};
 use crate::tenancy::TenantContext;
 
 /// The path of the MCP endpoint.
@@ -549,137 +556,6 @@ impl McpServer {
         self.admit(budget).await?;
         charge_quota(&self.entitlements, module, budget)
     }
-
-    async fn list_resources(&self, caller: &Caller) -> Vec<Value> {
-        let mut listed = Vec::new();
-        for resource in self.resources.iter().filter(|resource| resource.allows(&caller.principal))
-        {
-            if matches!(
-                self.module_allowed(resource.module(), caller.tenant.id()).await,
-                Ok((true, _))
-            ) {
-                listed.push(describe_resource(resource));
-            }
-        }
-        listed
-    }
-
-    async fn read_resource(
-        &self,
-        params: &Map<String, Value>,
-        caller: &Caller,
-    ) -> Result<Map<String, Value>, RpcError> {
-        let uri = params.get("uri").and_then(Value::as_str).unwrap_or_default();
-        // Resource không có, không được đọc, hay thuộc module gói của khách không có: cùng một lỗi.
-        let unknown = || {
-            RpcError::invalid_params(format!(
-                "Unknown resource `{uri}`. Call `resources/list` for the resources you may read."
-            ))
-        };
-        let resource = self
-            .resources
-            .iter()
-            .find(|resource| resource.uri() == uri && resource.allows(&caller.principal))
-            .ok_or_else(unknown)?;
-        if !matches!(
-            self.module_allowed(resource.module(), caller.tenant.id()).await,
-            Ok((true, _))
-        ) {
-            return Err(unknown());
-        }
-        // Như REST và tool: permission nhạy cảm cần xác nhận lại gần đây, không chỉ "có permission".
-        resource
-            .authorize(&caller.principal)
-            .map_err(|error| self.protocol_error(resource.uri(), &error, caller))?;
-        self.charge(resource.module(), caller)
-            .await
-            .map_err(|error| self.protocol_error(resource.uri(), &error, caller))?;
-        metrics::counter!("mcp_resource_reads_total").increment(1);
-        let text = resource
-            .read(caller.tenant.clone(), caller.principal.clone())
-            .await
-            .map_err(|error| self.protocol_error(resource.uri(), &error, caller))?;
-        Ok(object(json!({
-            "contents": [{"uri": resource.uri(), "mimeType": resource.mime_type(), "text": text}]
-        })))
-    }
-
-    async fn list_prompts(&self, caller: &Caller) -> Vec<Value> {
-        let mut listed = Vec::new();
-        for prompt in self.prompts.iter().filter(|prompt| prompt.allows(&caller.principal)) {
-            let module = prompt.name().split('.').next().unwrap_or_default();
-            if matches!(self.module_allowed(module, caller.tenant.id()).await, Ok((true, _))) {
-                listed.push(describe_prompt(prompt));
-            }
-        }
-        listed
-    }
-
-    async fn get_prompt(
-        &self,
-        params: &Map<String, Value>,
-        caller: &Caller,
-    ) -> Result<Map<String, Value>, RpcError> {
-        let name = params.get("name").and_then(Value::as_str).unwrap_or_default();
-        let unknown = || {
-            RpcError::invalid_params(format!(
-                "Unknown prompt `{name}`. Call `prompts/list` for the prompts you may use."
-            ))
-        };
-        let prompt = self
-            .prompts
-            .iter()
-            .find(|prompt| prompt.name() == name && prompt.allows(&caller.principal))
-            .ok_or_else(unknown)?;
-        let module = prompt.name().split('.').next().unwrap_or_default();
-        if !matches!(self.module_allowed(module, caller.tenant.id()).await, Ok((true, _))) {
-            return Err(unknown());
-        }
-        self.charge(module, caller)
-            .await
-            .map_err(|error| self.protocol_error(prompt.name(), &error, caller))?;
-        let mut values = std::collections::BTreeMap::new();
-        let mut invalid = Vec::new();
-        let arguments = match params.get("arguments") {
-            Some(Value::Object(arguments)) => arguments.clone(),
-            _ => Map::new(),
-        };
-        for (name, value) in arguments {
-            match value {
-                Value::String(text) => {
-                    values.insert(name, text);
-                }
-                // Client MCP gửi đối số là chuỗi; số hay bool đổi sang chuỗi cho tiện.
-                Value::Number(_) | Value::Bool(_) => {
-                    values.insert(name, value.to_string());
-                }
-                _ => {
-                    invalid.push(crate::error::FieldError::new(name, "invalid", "must be a string"))
-                }
-            }
-        }
-        if !invalid.is_empty() {
-            let error = Error::validation(invalid);
-            return Err(self.protocol_error(prompt.name(), &error, caller));
-        }
-        if values.values().any(|value| value.contains('\0')) {
-            return Err(self.protocol_error(prompt.name(), &super::nul_refused(), caller));
-        }
-        let messages = prompt
-            .render(values)
-            .map_err(|error| self.protocol_error(prompt.name(), &error, caller))?;
-        let messages: Vec<Value> = messages
-            .into_iter()
-            .map(|message| {
-                let (role, text) = match message {
-                    PromptMessage::User(text) => ("user", text),
-                    PromptMessage::Assistant(text) => ("assistant", text),
-                };
-                json!({"role": role, "content": protocol::text_block(text)})
-            })
-            .collect();
-        Ok(object(json!({"description": prompt.description(), "messages": messages})))
-    }
 }
 
 /// The result of a list method: one page of `items` under `field`, and `nextCursor` while more remain.
@@ -704,107 +580,6 @@ fn object(value: Value) -> Map<String, Value> {
         Value::Object(map) => map,
         _ => Map::new(),
     }
-}
-
-/// Runs a tool after checking the plan and the tenant's read-only state (no permission check - the caller
-/// checks with `Tool::allows`). `budget`: the tenant whose `kernel.api_requests` quota the
-/// call uses (see `tenant_rate_limit::budget_tenant`) — like REST, it is refused with `quota_exhausted` once
-/// that quota is used up (in a module the plan governs) and counted only when the call gets through the plan's
-/// checks; `None` neither counts nor refuses.
-pub(crate) async fn call_tool(
-    entitlements: &crate::entitlement::EntitlementsHandle,
-    tool: &Tool,
-    tenant: TenantContext,
-    principal: Principal,
-    arguments: Value,
-    budget: Option<crate::tenancy::SignedInTenant>,
-) -> Result<Value, Error> {
-    precheck(entitlements, tool, &tenant, &principal).await?;
-    let module = tool.name().split('.').next().unwrap_or_default();
-    charge_quota(entitlements, module, budget)?;
-    // Span của tool mang khách; tên tool là tập cố định do code khai.
-    let span = tracing::info_span!("mcp_tool", tool = tool.name(), tenant_id = %tenant.id());
-    tracing::Instrument::instrument(tool.call(tenant, principal, arguments), span).await
-}
-
-/// The `kernel.api_requests` quota of a call into `module`: refused with `quota_exhausted` once the period's
-/// requests are used up (the kernel's own modules keep running, as in REST), otherwise counted.
-/// `None` neither counts nor refuses.
-fn charge_quota(
-    entitlements: &crate::entitlement::EntitlementsHandle,
-    module: &str,
-    budget: Option<crate::tenancy::SignedInTenant>,
-) -> Result<(), Error> {
-    if entitlements.is_enforced()
-        && !entitlements.quota_exempt(module)
-        && let Some(wait) = budget.and_then(|budget| entitlements.request_quota_wait(budget))
-    {
-        return Err(crate::entitlement::quota_exhausted(
-            crate::entitlement::API_REQUESTS.key(),
-            wait,
-        ));
-    }
-    if let Some(budget) = budget {
-        entitlements.count_request(budget);
-    }
-    Ok(())
-}
-
-/// The checks a call must pass before anything runs — and before the user is asked for missing input: the
-/// permission and its re-confirmation (step-up), a person's approval for an agent, the tenant's plan, the
-/// tenant's read-only state. Same refusals as REST.
-pub(crate) async fn precheck(
-    entitlements: &crate::entitlement::EntitlementsHandle,
-    tool: &Tool,
-    tenant: &TenantContext,
-    principal: &Principal,
-) -> Result<(), Error> {
-    // Như REST: permission nhạy cảm cần xác nhận lại gần đây (step-up), không chỉ "có permission".
-    tool.authorize(principal)?;
-    tool.check_approval(principal)?;
-    let module = tool.name().split('.').next().unwrap_or_default();
-    // Thứ tự như REST: khách chỉ đọc (trạng thái khách — REST từ chối ngay lúc lấy khách của request), module
-    // ngoài gói, chỉ đọc do thuê bao; hết lượng request (`call_tool`) kiểm sau cùng.
-    if tenant.read_only() && !tool.is_read_only() {
-        return Err(crate::tenancy::errors::tenant_read_only());
-    }
-    // Gói của khách không có module của tool: cùng lỗi như REST.
-    let (enabled, plan_read_only) = tool_allowed(entitlements, tool, tenant.id()).await?;
-    if !enabled {
-        metrics::counter!("entitlement_denials_total", "kind" => "module").increment(1);
-        return Err(crate::entitlement::module_not_enabled(module));
-    }
-    // Khách chỉ đọc (trạng thái khách hay thuê bao): tool đọc vẫn chạy, tool ghi nhận cùng lỗi
-    // như REST.
-    if plan_read_only && !tool.is_read_only() {
-        return Err(crate::tenancy::errors::tenant_read_only());
-    }
-    Ok(())
-}
-
-/// Whether the tool's module (`<module>.<name>`) may be used by tenant `tenant`, and whether the tenant is
-/// read-only due to its subscription. `(true, false)` when no plan applies.
-pub(crate) async fn tool_allowed(
-    entitlements: &crate::entitlement::EntitlementsHandle,
-    tool: &Tool,
-    tenant: crate::tenancy::TenantId,
-) -> Result<(bool, bool), Error> {
-    let module = tool.name().split('.').next().unwrap_or_default();
-    module_allowed(entitlements, module, tenant).await
-}
-
-/// Whether module `module` may be used by tenant `tenant`, and whether the tenant is read-only due to its
-/// subscription.
-pub(crate) async fn module_allowed(
-    entitlements: &crate::entitlement::EntitlementsHandle,
-    module: &str,
-    tenant: crate::tenancy::TenantId,
-) -> Result<(bool, bool), Error> {
-    if !entitlements.is_enforced() || entitlements.catalog().is_always_enabled(module) {
-        return Ok((true, false));
-    }
-    let snapshot = entitlements.snapshot(tenant).await?;
-    Ok((snapshot.has_module(module), snapshot.access == crate::entitlement::TenantAccess::ReadOnly))
 }
 
 /// A deprecated tool: the result keeps the `{"data": …}` envelope and adds `_meta` `autoxide/deprecation`
@@ -838,134 +613,9 @@ fn envelope(value: Value) -> Value {
     if is_page { value } else { json!({ "data": value }) }
 }
 
-/// A resource for `resources/list`; the description includes the required permission, like a tool.
-fn describe_resource(resource: &McpResource) -> Value {
-    let mut description = resource.description().to_owned();
-    if let Some(permission) = resource.permission() {
-        description.push_str(&format!(" Requires permission `{}`.", permission.name()));
-    }
-    json!({
-        "uri": resource.uri(),
-        "name": resource.name(),
-        "description": description,
-        "mimeType": resource.mime_type(),
-    })
-}
-
-/// A prompt for `prompts/list`; the description includes the tool the prompt leads to.
-fn describe_prompt(prompt: &Prompt) -> Value {
-    let mut description = prompt.description().to_owned();
-    let tools = prompt.tools();
-    if !tools.is_empty() {
-        let names: Vec<String> = tools.iter().map(|tool| format!("`{tool}`")).collect();
-        description.push_str(&format!(" Leads to the tools {}.", names.join(", ")));
-    }
-    let arguments: Vec<Value> = prompt
-        .arguments()
-        .iter()
-        .map(|argument| {
-            json!({
-                "name": argument.name,
-                "description": argument.description,
-                "required": argument.required,
-            })
-        })
-        .collect();
-    json!({"name": prompt.name(), "description": description, "arguments": arguments})
-}
-
-/// Marker the idempotency layer puts on a `tools/call` sent with an `Idempotency-Key` that was already used for
-/// a different request: the call is not run, the server answers a tool error (`isError`, with `code` and `message`
-/// in the caller's language) like any other failure an agent can read, instead of a bare HTTP 422. The MCP
-/// server (not the idempotency layer) builds the answer because only it holds the translations.
-#[derive(Clone)]
-pub(super) struct ReusedKey(pub(super) Arc<Error>);
-
-fn on_endpoint(path: &str) -> bool {
-    path == MCP_PATH || path.strip_prefix(MCP_PATH).is_some_and(|rest| rest.starts_with('/'))
-}
-
-/// Whether `body` is a JSON-RPC `tools/call` (with an `id`, so a response can be matched) sent to an MCP endpoint.
-pub(super) fn is_tool_call(path: &str, body: &[u8]) -> bool {
-    on_endpoint(path)
-        && serde_json::from_slice::<Value>(body).is_ok_and(|request| {
-            request.get("method").and_then(Value::as_str) == Some("tools/call")
-                && request.get("id").is_some_and(|id| !id.is_null())
-        })
-}
-
-/// The body of an MCP request without its JSON-RPC `id`, for the idempotency fingerprint: a client numbers every
-/// attempt anew, so the `id` says nothing about whether two attempts are the same command. `None`: not an MCP
-/// endpoint, or not JSON (the caller hashes the bytes as they are).
-pub(super) fn fingerprint_body(path: &str, body: &[u8]) -> Option<Vec<u8>> {
-    if !on_endpoint(path) {
-        return None;
-    }
-    let mut request: Value = serde_json::from_slice(body).ok()?;
-    match &mut request {
-        Value::Object(object) => {
-            object.remove("id");
-        }
-        Value::Array(items) => {
-            for item in items.iter_mut().filter_map(Value::as_object_mut) {
-                item.remove("id");
-            }
-        }
-        _ => return None,
-    }
-    serde_json::to_vec(&request).ok()
-}
-
-/// A stored MCP answer for a retry: the `id` of the stored response is the first attempt's; the retry's own
-/// `id` replaces it, so the client matches the answer to the request it just sent. Anything else is returned
-/// as stored.
-pub(super) fn stored_for_request(path: &str, request: &[u8], stored: Vec<u8>) -> Vec<u8> {
-    if !on_endpoint(path) {
-        return stored;
-    }
-    let id = serde_json::from_slice::<Value>(request)
-        .ok()
-        .and_then(|request| request.get("id").filter(|id| !id.is_null()).cloned());
-    let (Some(id), Ok(Value::Object(mut answer))) = (id, serde_json::from_slice::<Value>(&stored))
-    else {
-        return stored;
-    };
-    if !answer.contains_key("id") {
-        return stored;
-    }
-    answer.insert("id".to_owned(), id);
-    serde_json::to_vec(&answer).unwrap_or(stored)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn key_trung_chi_ap_cho_tool_call_cua_endpoint_mcp() {
-        let call = br#"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"x.y"}}"#;
-        assert!(is_tool_call("/mcp/notes", call));
-        // Không phải tools/call, hay không phải endpoint MCP: để lớp REST trả 422.
-        let list = br#"{"jsonrpc":"2.0","id":7,"method":"tools/list"}"#;
-        assert!(!is_tool_call("/mcp", list));
-        assert!(!is_tool_call("/api/v1/notes", call));
-        assert!(!is_tool_call("/mcpx", call));
-    }
-
-    #[test]
-    fn dau_vet_bo_id_json_rpc_va_phat_lai_mang_id_moi() {
-        let first = br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"x"}}"#;
-        let again = br#"{"jsonrpc":"2.0","id":"abc","method":"tools/call","params":{"name":"x"}}"#;
-        assert_eq!(fingerprint_body("/mcp", first), fingerprint_body("/mcp", again));
-        let other = br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"y"}}"#;
-        assert_ne!(fingerprint_body("/mcp", first), fingerprint_body("/mcp", other));
-        assert!(fingerprint_body("/api/v1/x", first).is_none());
-        let stored = br#"{"jsonrpc":"2.0","id":1,"result":{}}"#.to_vec();
-        let replayed = stored_for_request("/mcp", again, stored.clone());
-        let replayed: Value = serde_json::from_slice(&replayed).unwrap();
-        assert_eq!(replayed["id"], "abc");
-        assert_eq!(stored_for_request("/api/v1/x", again, stored.clone()), stored);
-    }
 
     #[test]
     fn ket_qua_cung_envelope_voi_rest() {
