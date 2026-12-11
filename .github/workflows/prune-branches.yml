@@ -30,12 +30,26 @@ jobs:
           DEVELOP: ${{ github.sha }}
         run: |
           set -euo pipefail
-          gh api --paginate "repos/$REPO/branches?per_page=100" --jq '.[].name' | grep '^claude/' | while read -r branch; do
+          # Hai lượt chạy gần nhau (push liên tiếp vào develop) có thể cùng nhắm một nhánh, hay lượt trước đã xoá
+          # hết: danh sách rỗng và nhánh "đã không còn" là kết quả mong muốn, không phải lỗi. `grep` không khớp dòng
+          # nào trả mã 1 nên lọc bằng `|| true`; xoá trả 404/422 ("Reference does not exist") thì coi như đã xoá.
+          # Lỗi khác (quyền, mạng) vẫn làm job đỏ.
+          branches=$(gh api --paginate "repos/$REPO/branches?per_page=100" --jq '.[].name' | { grep '^claude/' || true; })
+          failed=0
+          for branch in $branches; do
             case "$branch" in claude/lo-trinh|claude/batch-*) continue ;; esac
             status=$(gh api "repos/$REPO/compare/$DEVELOP...$branch" --jq .status 2>/dev/null || echo unknown)
-            if [ "$status" = "behind" ] || [ "$status" = "identical" ]; then
-              gh api -X DELETE "repos/$REPO/git/refs/heads/$branch" && echo "deleted $branch"
-            else
+            if [ "$status" != "behind" ] && [ "$status" != "identical" ]; then
               echo "kept $branch ($status)"
+              continue
+            fi
+            if output=$(gh api -X DELETE "repos/$REPO/git/refs/heads/$branch" 2>&1); then
+              echo "deleted $branch"
+            elif printf '%s' "$output" | grep -qE 'HTTP (404|422)|Reference does not exist'; then
+              echo "already gone $branch"
+            else
+              echo "::error::cannot delete $branch: $output"
+              failed=1
             fi
           done
+          exit "$failed"

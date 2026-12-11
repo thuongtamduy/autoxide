@@ -73,6 +73,10 @@ const FIXES: &[(&str, &str)] = &[
         "Write `///` and `//!` lines of public items in English; put Vietnamese notes in plain `//` comments.",
     ),
     (
+        "doc-links",
+        "Point the link at a file tracked by git (relative to the Markdown file, or `/…` from the repository root) and the `#anchor` at an existing heading, written as GitHub makes it: lower case, punctuation removed, spaces turned into `-`, `-1`, `-2`… for repeated headings; web links are not checked.",
+    ),
+    (
         "docs-required",
         "Add the missing document the message names (module guides need an English and a Vietnamese file).",
     ),
