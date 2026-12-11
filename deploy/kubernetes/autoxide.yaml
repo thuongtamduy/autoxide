@@ -1,4 +1,4 @@
-# Autoxide on Kubernetes: a minimal example (docs/DEPLOY.md, "Kubernetes").
+# Autoxide on Kubernetes: a minimal example (docs/OPERATIONS.md, "Kubernetes").
 #
 # PostgreSQL 16 or newer runs outside this file (a managed database or your own operator), files go to
 # S3 and mail to SMTP: the pods keep nothing on disk, so any of them can be replaced at any time.

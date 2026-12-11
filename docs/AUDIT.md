@@ -60,7 +60,7 @@ Entries of a tenant form a **hash chain**: each entry carries an HMAC-SHA256 of 
 entry before it, under a key of the tenant that the database does not hold in clear. Changing, removing or
 inserting an entry breaks the chain from that point. When `AUTOXIDE_AUDIT_ANCHOR_DIR` (or a connector
 module) is set, a job signs a **checkpoint** of every chain every 15 minutes and stores it outside the
-database, so even rebuilding the whole chain is detected (see [DEPLOY](DEPLOY.md)).
+database, so even rebuilding the whole chain is detected (see [OPERATIONS](OPERATIONS.md#keys-for-encrypted-data-and-the-audit-log)).
 
 Three ways to check:
 

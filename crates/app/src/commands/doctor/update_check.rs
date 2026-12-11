@@ -72,7 +72,7 @@ fn judge(latest: &str, current: &str) -> Finding {
         ))
         .with_hint(format!(
             "Read the upgrade notes of the releases after {current} ({}), then run `autoxide upgrade` with the \
-             new release (docs/DEPLOY.md, \"Upgrading\"). Set AUTOXIDE_UPDATE_CHECK=false to stop this check.",
+             new release (docs/OPERATIONS.md, \"Upgrading and rolling back\"). Set AUTOXIDE_UPDATE_CHECK=false to stop this check.",
             concat!(env!("CARGO_PKG_REPOSITORY"), "/releases")
         )),
         _ => Finding::ok(format!("This is the newest release ({current}).")),

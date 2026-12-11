@@ -112,7 +112,7 @@ The steps the maintainers follow, so that reporters know what happens and a seco
    CVE from GitHub in the same advisory ("Request CVE ID") for accepted reports that affect a released version.
 6. **Learn.** Search the code for the same mistake elsewhere, add a gate rule or a test that keeps it from coming back, and
    fix the runbook or the documentation if it misled someone. For exposure of personal data, the operators' duties are in
-   [`docs/DEPLOY.md`](../docs/DEPLOY.md#personal-data-breaches).
+   [`docs/RUNBOOK.md`](../docs/RUNBOOK.md#personal-data-breaches).
 
 ## Verifying a release
 

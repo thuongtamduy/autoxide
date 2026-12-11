@@ -3,7 +3,7 @@
 For people who write a module in their own repository ([guide](writing-a-module.md)) and want to build it on a
 newer release of the core. It covers the Rust side: what changed in the API your module compiles against, and how
 to adapt. Running the new server (backups, migrations, Docker Compose, Kubernetes) is in
-[`docs/DEPLOY.md`](../DEPLOY.md).
+[`docs/DEPLOY.md`](../DEPLOY.md) and [`docs/OPERATIONS.md`](../OPERATIONS.md#upgrading-and-rolling-back).
 
 ## What can change
 
