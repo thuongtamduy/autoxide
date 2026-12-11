@@ -11,8 +11,8 @@ bytes go to a parser, which fails on a panic, overflow or hang. Own Cargo worksp
 | `currency`      | ISO 4217 currency codes                                                         |
 | `timestamp`     | RFC 3339 timestamps and clock times                                             |
 
-Not covered yet: the `Idempotency-Key` header and JSON bodies (private functions of the HTTP layer, exercised by its
-property tests; they become targets once that parsing is public).
+Not covered: the `Idempotency-Key` header and JSON bodies (private functions of the HTTP layer, exercised by its
+property tests). Only public functions can be targets.
 
 ## Run
 

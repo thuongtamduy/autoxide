@@ -1,29 +1,14 @@
 # Autoxide
 
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/18018/badge)](https://www.bestpractices.dev/projects/18018)
+
 [English](README.md) · **Tiếng Việt**
 
-<<<<<<< HEAD
-Autoxide là một lõi backend mã nguồn mở viết bằng Rust: core và một bộ module nền. Bạn viết
-module nghiệp vụ của sản phẩm mình lên trên. Một bộ code chạy được trên **cả SQLite và
-PostgreSQL**, có REST API mô tả bằng OpenAPI, và được thiết kế để AI agent dùng
-được như con người.
-
-Autoxide là nền cho sản phẩm mới. Nó không gắn với một công ty hay một ngành nào:
-core không chứa khái niệm nghiệp vụ — những thứ đó thuộc về module của bạn.
-
-**Có gì.** Một core đa khách (khách, cây tổ chức, cài đặt theo khách và theo đơn vị), tài khoản và phân quyền
-(mật khẩu, đăng nhập hai bước, passkey, API key, OpenID Connect, SCIM), REST API kèm hợp đồng OpenAPI, endpoint
-MCP để AI agent làm việc với cùng permission như con người, GraphQL chiếu từ cùng API, cùng job queue, event,
-webhook, lưu file, mail, thông báo bảo mật và giao dịch, audit, tuân thủ dữ liệu cá nhân (đồng ý,
-yêu cầu của chủ thể dữ liệu, sổ sự cố), backup và restore — thêm danh mục đơn vị hành
-chính Việt Nam chính thức. Không có module nghiệp vụ nào (không danh mục sản phẩm, đơn hàng, bài viết hay thanh
-toán): core cho bạn hợp đồng và công cụ để tự viết chúng ([`docs/MODULE_GUIDE.md`](docs/MODULE_GUIDE.md)).
-=======
 Lõi backend mã nguồn mở viết bằng Rust: kernel đa khách cùng các module nền (tài khoản và phân quyền, tổ chức, file,
 mail, thông báo, webhook, audit, tuân thủ dữ liệu cá nhân, đơn vị hành chính Việt Nam). Một bộ code chạy trên **cả SQLite
-và PostgreSQL**; REST kèm OpenAPI, MCP cho AI agent, GraphQL. Không có module nghiệp vụ: bạn tự viết. Danh sách đầy đủ:
+và PostgreSQL**; REST kèm OpenAPI, MCP và GraphQL, dùng được cho AI agent cũng như con người. Không gắn với công ty hay
+ngành nào: core không có khái niệm nghiệp vụ và không có module nghiệp vụ — bạn tự viết. Danh sách đầy đủ:
 [`docs/MODULES.md`](docs/MODULES.md).
->>>>>>> origin/develop
 
 ## Chạy thử bằng một lệnh
 
