@@ -80,6 +80,10 @@ impl EventHandler for LegacyPrivacy {
 /// Người dùng có ghi chú "chặn": hook trước khi xoá khách báo lỗi (như bản ghi còn ở nhà cung cấp mà bộ nối tắt).
 const BLOCKER: Uuid = Uuid::from_u128(0xB10C);
 
+/// Người dùng có ghi chú "nhận lease": hook ghi lease của khách (như khách bị mở lại, một lượt gieo lại nhận lease, rồi
+/// khách bị tạm khoá lại — giữa lúc xoá hẳn).
+const LEASER: Uuid = Uuid::from_u128(0x1EA5E);
+
 #[async_trait::async_trait]
 impl autoxide_kernel::unstable::tenancy::BeforeTenantErased for LegacyPrivacy {
     async fn before_erase(&self, tenant: &TenantContext) -> Result<(), Error> {
@@ -89,6 +93,16 @@ impl autoxide_kernel::unstable::tenancy::BeforeTenantErased for LegacyPrivacy {
                 "legacy.outside_copy",
                 "A copy is still kept outside; try again later.",
             ));
+        }
+        if notes(tenant, LEASER).await > 0 {
+            // Mốc năm 2100 (mili giây): còn hạn theo bất kỳ đồng hồ database nào.
+            let update = Query::update()
+                .table(Alias::new("kernel_tenants"))
+                .value(Alias::new("lease_holder"), Uuid::now_v7())
+                .value(Alias::new("lease_until"), 4_102_444_800_000_i64)
+                .and_where(Expr::col(Alias::new("id")).eq(tenant.id().as_uuid()))
+                .to_owned();
+            tenant.database().write().execute(&update).await?;
         }
         Ok(())
     }
@@ -597,6 +611,40 @@ async fn xoa_khach_chay_hook_cua_module_nghi_truoc() {
         let (status, body) = erase(&app, id, "a").await;
         assert_eq!(status, 200, "{body}");
         assert_eq!(count(app.database(), a.id(), None).await, 0);
+    })
+    .await
+    .unwrap();
+}
+
+/// Một lượt gieo lại nhận lease của khách giữa lúc xoá hẳn (sau lần kiểm lease đầu): lần ghi bia mộ kiểm lại, chưa ghi
+/// (409 `tenant_erase_provisioning`, khách vẫn `suspended`); lease trả thì xoá tiếp được.
+#[tokio::test]
+async fn xoa_han_kiem_lai_lease_khi_ghi_bia_mo() {
+    TestDatabase::run(async |test| {
+        let (app, _) = app(test).await;
+        install_legacy(&app).await;
+        let a = app.tenant("a").await.unwrap();
+        add_note(&a, LEASER).await;
+        let id = a.id().as_uuid();
+        let (status, body) = suspend_and_erase(&app, id, "a").await;
+        assert_eq!(
+            (status, body["code"].as_str()),
+            (409, Some("tenant_erase_provisioning")),
+            "{body}"
+        );
+        let admin = app.api::<autoxide_kernel::unstable::tenancy::TenantAdmin>().unwrap();
+        assert_eq!(admin.get("a").await.unwrap().status, "suspended");
+
+        let update = Query::update()
+            .table(Alias::new("kernel_tenants"))
+            .value(Alias::new("lease_holder"), Option::<Uuid>::None)
+            .value(Alias::new("lease_until"), Option::<i64>::None)
+            .and_where(Expr::col(Alias::new("id")).eq(id))
+            .to_owned();
+        app.database().write().execute(&update).await.unwrap();
+        let (status, body) = erase(&app, id, "a").await;
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(admin.get("a").await.unwrap().status, "deleted");
     })
     .await
     .unwrap();

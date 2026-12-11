@@ -31,6 +31,7 @@ pub(crate) mod dormant_seeds;
 pub(crate) mod erasure;
 pub(crate) mod errors;
 pub(crate) mod exports;
+pub(crate) mod lease;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub(crate) mod link_token;
 pub(crate) mod migration_runs;

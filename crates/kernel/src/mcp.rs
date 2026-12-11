@@ -468,6 +468,14 @@ impl Tool {
             || self.alternative.is_some_and(|permission| principal.has(&permission))
     }
 
+    /// Whether `tools/list` shows the tool to the caller: [`allows`](Self::allows), and for a read-only caller (a
+    /// read-only API key, an OAuth token with only read scopes) only read-only tools — [`authorize`](Self::authorize)
+    /// refuses it a write tool, whatever permission the tool needs (`signed_in` included), so listing one only
+    /// invites a call that fails.
+    pub(crate) fn listed_for(&self, principal: &Principal) -> bool {
+        self.allows(principal) && (self.is_read_only() || !principal.is_read_only())
+    }
+
     /// The tool is only for password sessions ([`not_for_api_keys`](Self::not_for_api_keys)) and `principal` came
     /// with an API key or an OAuth token: no permission or scope would open it.
     pub(crate) fn session_only_for(&self, principal: &Principal) -> bool {

@@ -519,3 +519,178 @@ async fn nguoi_cau_hinh_co_quyen_hep_hon_thi_nha_cung_cap_khong_tu_gop() {
     .await
     .unwrap();
 }
+
+#[tokio::test]
+async fn so_role_cua_tai_khoan_dich_doc_ban_moi_nhat() {
+    // Role tài khoản đích đang giữ vừa được mở rộng (thêm permission người cấu hình không có) sau khi bản đọc trễ
+    // (`freeze_reads`) dừng lại: phần so role (`grant_problems`) đọc bản mới nhất, nên nhà cung cấp không tự gộp.
+    TestDatabase::run(async |test| {
+        let fake = fake_server().await;
+        let (app, services, _) = app(test, true).await;
+        let tenant = services.tenant.clone();
+        let role = |name: &str, permissions: &[&str]| crate::role::RoleInput {
+            denies: Vec::new(),
+            requires_mfa: false,
+            name: name.to_owned(),
+            description: String::new(),
+            permissions: permissions.iter().map(|permission| (*permission).to_owned()).collect(),
+            grants: Vec::new(),
+        };
+        let sso = services
+            .roles
+            .create(&tenant, Actor::system(), role("sso", &["auth.oidc.manage", "notes.read"]))
+            .await
+            .unwrap();
+        let reader = services
+            .roles
+            .create(&tenant, Actor::system(), role("reader", &["notes.read"]))
+            .await
+            .unwrap();
+        let manager = NewUser {
+            email: "sso@example.com".to_owned(),
+            name: "SSO".to_owned(),
+            password: Some(PASSWORD.to_owned()),
+        };
+        let manager = services.users.create(&tenant, Actor::system(), manager).await.unwrap();
+        services
+            .roles
+            .set_user_roles(&tenant, Actor::system(), manager.id, vec![sso.id])
+            .await
+            .unwrap();
+        let manager_token = token(&app, "sso@example.com").await;
+        provider(&app, &manager_token, oidc_body(&fake, "idp", false)).await;
+        let ada = services.users.find_by_email(&tenant, "ada@example.com").await.unwrap().unwrap();
+        services
+            .roles
+            .set_user_roles(&tenant, Actor::system(), ada.id, vec![reader.id])
+            .await
+            .unwrap();
+        let transaction = tenant.db().begin_write().await.unwrap();
+        services
+            .users
+            .apply_verified_email(&transaction, ada.id, &ada.email, Timestamp::now())
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+
+        test.freeze_reads(app.database()).await.unwrap();
+        services
+            .roles
+            .update(
+                &tenant,
+                Actor::system(),
+                reader.id,
+                role("reader", &["notes.read", "auth.users.read"]),
+                None,
+            )
+            .await
+            .unwrap();
+        let (status, body) =
+            sign_in(&app, &fake, "idp", claims(&fake, "idp", "s-ada", "ada@example.com", true))
+                .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        assert_eq!(body["code"], "auth.oidc_link_required", "{body}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Người cấu hình chỉ có `auth.oidc.manage`, đã dựng nhà cung cấp `idp` (không cho đăng ký); Ada (chưa có role) đã xác
+/// minh email. Trả app, service và id của Ada.
+async fn idp_with_plain_ada(
+    test: &TestDatabase,
+    fake: &super::tests::Fake,
+) -> (autoxide_testkit::TestApp, crate::testing::Services, uuid::Uuid) {
+    let (app, services, _) = app(test, true).await;
+    let tenant = services.tenant.clone();
+    let sso = crate::role::RoleInput {
+        denies: Vec::new(),
+        requires_mfa: false,
+        name: "sso".to_owned(),
+        description: String::new(),
+        permissions: vec!["auth.oidc.manage".to_owned()],
+        grants: Vec::new(),
+    };
+    let sso = services.roles.create(&tenant, Actor::system(), sso).await.unwrap();
+    let manager = NewUser {
+        email: "sso@example.com".to_owned(),
+        name: "SSO".to_owned(),
+        password: Some(PASSWORD.to_owned()),
+    };
+    let manager = services.users.create(&tenant, Actor::system(), manager).await.unwrap();
+    services
+        .roles
+        .set_user_roles(&tenant, Actor::system(), manager.id, vec![sso.id])
+        .await
+        .unwrap();
+    let manager_token = token(&app, "sso@example.com").await;
+    provider(&app, &manager_token, oidc_body(fake, "idp", false)).await;
+    let ada = services.users.find_by_email(&tenant, "ada@example.com").await.unwrap().unwrap();
+    let transaction = tenant.db().begin_write().await.unwrap();
+    services
+        .users
+        .apply_verified_email(&transaction, ada.id, &ada.email, Timestamp::now())
+        .await
+        .unwrap();
+    transaction.commit().await.unwrap();
+    (app, services, ada.id)
+}
+
+#[tokio::test]
+async fn tai_khoan_dich_vua_duoc_gan_role_doc_ban_moi_nhat() {
+    // Ada chưa có role (người cấu hình "bao" được) thì nhận role `editor` ngay sau khi bản đọc trễ dừng lại: quyền của
+    // tài khoản đích đọc bản mới nhất, nên nhà cung cấp của người không có `notes.write` không tự gộp.
+    TestDatabase::run(async |test| {
+        let fake = fake_server().await;
+        let (app, services, ada) = idp_with_plain_ada(test, &fake).await;
+        let tenant = services.tenant.clone();
+        let editor = crate::role::RoleInput {
+            denies: Vec::new(),
+            requires_mfa: false,
+            name: "editor".to_owned(),
+            description: String::new(),
+            permissions: vec!["notes.write".to_owned()],
+            grants: Vec::new(),
+        };
+        let editor = services.roles.create(&tenant, Actor::system(), editor).await.unwrap();
+        test.freeze_reads(app.database()).await.unwrap();
+        services
+            .roles
+            .set_user_roles(&tenant, Actor::system(), ada, vec![editor.id])
+            .await
+            .unwrap();
+        let (status, body) =
+            sign_in(&app, &fake, "idp", claims(&fake, "idp", "s-ada", "ada@example.com", true))
+                .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        assert_eq!(body["code"], "auth.oidc_link_required", "{body}");
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn email_vua_doi_khong_tra_ra_chu_cu_tren_ban_sao() {
+    // Ada vừa đổi email sang địa chỉ khác sau khi bản đọc trễ dừng lại: nhà cung cấp khai địa chỉ cũ thì không tìm ra
+    // Ada (tra email đọc bản mới nhất) — không liên kết nhầm; nhà cung cấp không cho đăng ký nên bị từ chối.
+    TestDatabase::run(async |test| {
+        let fake = fake_server().await;
+        let (app, services, ada) = idp_with_plain_ada(test, &fake).await;
+        let tenant = services.tenant.clone();
+        test.freeze_reads(app.database()).await.unwrap();
+        let transaction = tenant.db().begin_write().await.unwrap();
+        services
+            .users
+            .apply_verified_email(&transaction, ada, "ada.new@example.com", Timestamp::now())
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+        let (status, body) =
+            sign_in(&app, &fake, "idp", claims(&fake, "idp", "s-old", "ada@example.com", true))
+                .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+        assert_eq!(body["code"], "auth.oidc_signup_closed", "{body}");
+    })
+    .await
+    .unwrap();
+}

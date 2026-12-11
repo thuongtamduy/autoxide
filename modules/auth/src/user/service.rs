@@ -386,9 +386,11 @@ impl UserService {
         if email.is_empty() {
             return Ok(None);
         }
+        // Bản vừa commit: mọi bên gọi dựa vào kết quả để ghi hay gửi thư (liên kết đăng nhập ngoài, thư đặt lại mật khẩu,
+        // đổi email) — bản sao trễ còn thấy địa chỉ cũ của người vừa đổi email thì tra nhầm người.
         let row = tenant
             .db()
-            .read()
+            .read_latest()
             .find::<UserRow>()
             .filter(UserRow::REALM.eq(entity::realm_str(realm).to_owned()))
             .filter(UserRow::EMAIL.eq(email))

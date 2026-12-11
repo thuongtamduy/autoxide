@@ -200,24 +200,44 @@ async fn trang_thai_cuoi_va_trang_thai_do_quy_trinh_giu() {
     .unwrap();
 }
 
-/// Khách thường còn `provisioning`: lượt dựng đóng dấu `updated_at`; dấu còn mới (dưới 10 phút) thì xoá hẳn chờ
-/// (409 `tenant_erase_provisioning`, không đổi gì); dấu cũ (lượt dựng đã dừng) thì xoá được — khách bị bỏ dở trước
-/// (`suspended`), lượt dựng sau đó không kích hoạt nó nữa.
+/// Đặt thẳng lease của khách `slug` (người giữ, hạn theo mili giây kể từ 1970) và `updated_at`.
+async fn set_lease(
+    world: &World,
+    slug: &str,
+    until: Option<i64>,
+    updated_at: jiff::SignedDuration,
+) {
+    let write = autoxide_testkit::all_tenants(world.app.database()).begin_write().await.unwrap();
+    write
+        .sql(
+            "UPDATE kernel_tenants SET lease_holder = :holder, lease_until = :until, updated_at = :at \
+             WHERE slug = :slug",
+        )
+        .bind("holder", until.map(|_| uuid::Uuid::now_v7()))
+        .bind("until", until)
+        .bind("at", autoxide_kernel::time::Timestamp::now() + updated_at)
+        .bind("slug", slug.to_owned())
+        .execute()
+        .await
+        .unwrap();
+    write.commit().await.unwrap();
+}
+
+/// Mốc năm 2100 và mốc 1970, theo mili giây: hạn lease còn rất xa / đã qua theo BẤT KỲ đồng hồ database nào.
+const FAR_FUTURE: i64 = 4_102_444_800_000;
+const LONG_AGO: i64 = 0;
+
+/// Khách thường còn `provisioning`: lượt dựng giữ lease (hạn theo đồng hồ database điều khiển). Lease còn hạn thì xoá
+/// hẳn chờ (409 `tenant_erase_provisioning`, không đổi gì) — kể cả khi `updated_at` cũ như do một máy chủ đồng hồ
+/// chậm ghi; lease hết hạn thì xoá được dù `updated_at` vừa mới (máy chủ đồng hồ nhanh) — khách bị bỏ dở trước,
+/// lượt dựng sau đó không kích hoạt nó nữa.
 #[tokio::test]
-async fn xoa_han_khach_dang_dung_cho_het_dau_cua_luot_dung() {
+async fn xoa_han_khach_dang_dung_cho_het_lease_theo_dong_ho_database() {
     TestDatabase::run(async |test| {
         let world = world(test).await;
         let b = world.tenant("b").await.id();
         set_status(&world, "b", "provisioning").await;
-        let write =
-            autoxide_testkit::all_tenants(world.app.database()).begin_write().await.unwrap();
-        write
-            .sql("UPDATE kernel_tenants SET updated_at = :at WHERE slug = 'b'")
-            .bind("at", autoxide_kernel::time::Timestamp::now())
-            .execute()
-            .await
-            .unwrap();
-        write.commit().await.unwrap();
+        set_lease(&world, "b", Some(FAR_FUTURE), -jiff::SignedDuration::from_mins(60)).await;
         let (code, body) = erase(&world, b, "b").await;
         assert_eq!(
             (code, body["code"].as_str()),
@@ -226,22 +246,45 @@ async fn xoa_han_khach_dang_dung_cho_het_dau_cua_luot_dung() {
         );
         let admin = world.app.api::<autoxide_kernel::unstable::tenancy::TenantAdmin>().unwrap();
         assert_eq!(admin.get("b").await.unwrap().status, "provisioning");
+        // Lượt dựng khác cũng không nhận được khách khi lease còn hạn.
+        let busy = admin.provision(Actor::system(), "b").await.unwrap_err();
+        assert_eq!(busy.code(), "tenant_provisioning_busy");
 
-        // Lượt dựng dừng từ lâu: xoá được.
-        let write =
-            autoxide_testkit::all_tenants(world.app.database()).begin_write().await.unwrap();
-        let old = autoxide_kernel::time::Timestamp::now() - jiff::SignedDuration::from_mins(11);
-        write
-            .sql("UPDATE kernel_tenants SET updated_at = :at WHERE slug = 'b'")
-            .bind("at", old)
-            .execute()
-            .await
-            .unwrap();
-        write.commit().await.unwrap();
+        // Lease hết hạn (lượt dựng đã dừng), `updated_at` vừa ghi: xoá được.
+        set_lease(&world, "b", Some(LONG_AGO), jiff::SignedDuration::from_mins(60)).await;
         let (code, body) = erase(&world, b, "b").await;
         assert_eq!(code, 200, "{body}");
         let refused = admin.provision(Actor::system(), "b").await.unwrap_err();
         assert_eq!(refused.code(), "tenant_status_final");
+    })
+    .await
+    .unwrap();
+}
+
+/// Khách `suspended` mà lease còn hạn (một lượt gieo lại bắt đầu khi khách còn `active`, chưa thấy lần tạm khoá): xoá
+/// hẳn chờ, không xoá gì; lease trả / hết hạn thì xoá được.
+#[tokio::test]
+async fn xoa_han_khach_tam_khoa_cho_lease_dang_giu() {
+    TestDatabase::run(async |test| {
+        let world = world(test).await;
+        world.seed().await;
+        let b = world.tenant("b").await;
+        let (code, body) = patch(&world, b.id(), json!({"status": "suspended"})).await;
+        assert_eq!(code, 200, "{body}");
+        set_lease(&world, "b", Some(FAR_FUTURE), jiff::SignedDuration::ZERO).await;
+        let before = rows(b.database(), "shop_items", b.id()).await;
+        assert!(before > 0);
+        let (code, body) = erase(&world, b.id(), "b").await;
+        assert_eq!(
+            (code, body["code"].as_str()),
+            (409, Some("tenant_erase_provisioning")),
+            "{body}"
+        );
+        assert_eq!(rows(b.database(), "shop_items", b.id()).await, before, "nothing deleted");
+        set_lease(&world, "b", None, jiff::SignedDuration::ZERO).await;
+        let (code, body) = erase(&world, b.id(), "b").await;
+        assert_eq!(code, 200, "{body}");
+        assert_eq!(rows(b.database(), "shop_items", b.id()).await, 0);
     })
     .await
     .unwrap();

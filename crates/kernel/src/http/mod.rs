@@ -78,6 +78,7 @@ mod openapi_modules;
 pub(crate) mod output;
 mod permission_gate;
 mod problem;
+mod query_gate;
 mod rate_limit;
 pub(crate) mod rate_limit_headers;
 mod rate_limit_store;

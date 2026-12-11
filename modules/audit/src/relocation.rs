@@ -146,8 +146,12 @@ impl RelocateTable for AuditRelocation {
         lock(&self.sources).insert(source, known);
         let tenant = context.target_tenant();
         let keys = self.keys.get()?.relocation_target(context);
-        let key = chain::active_key(&keys).await?;
-        let target_keys = chain::keys_of(&keys).await?;
+        // Khoá đang hoạt động lấy từ danh sách vừa nạp (bản nhớ đệm có thể là khoá vừa nghỉ).
+        let mut target_keys = chain::keys_of(&keys).await?;
+        let key = chain::signing_key(&keys, &target_keys).await?;
+        if !target_keys.contains_key(&key.id()) {
+            target_keys = chain::keys_of(&keys).await?;
+        }
         lock(&self.prepared).insert(tenant, (key, target_keys));
         Ok(())
     }
@@ -172,6 +176,10 @@ impl RelocateTable for AuditRelocation {
                 "the audit log of the target tenant was tampered with at entry #{sequence} ({reason}): \
                  nothing is copied; run `autoxide doctor`"
             )));
+        }
+        // Lượt xoay khoá chuỗi của khách nhận chưa xong: không nối (bằng chứng chưa ký lại sẽ không còn được nhận).
+        if crate::forgotten::handover_pending(target, tenant, &locked, &target_keys).await? {
+            return Err(crate::forgotten::rotation_unfinished(tenant));
         }
         let mut head = locked.clone();
         let mut written = 0;
@@ -210,7 +218,7 @@ impl RelocateTable for AuditRelocation {
             target.insert(linked).exec().await?;
             written += 1;
         }
-        chain::remember_forgotten(target, tenant, &key, forgotten).await?;
+        crate::forgotten::remember(target, tenant, &key, forgotten).await?;
         chain::advance(target, tenant, &key, &target_keys, &locked, head.sequence, &head.hash)
             .await?;
         Ok(written)

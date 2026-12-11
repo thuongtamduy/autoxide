@@ -90,8 +90,11 @@ mới không có test như vậy làm CI đỏ. Kiểm trên máy: `cargo xtask 
 Gate đỏ thì sửa code. Đừng nới gate, tắt lint hay bỏ qua test.
 
 Thay đổi chỉ chạm file có trong [`scripts/rust-free-paths.txt`](../scripts/rust-free-paths.txt) (tài liệu, SDK
-TypeScript, file mảnh changelog, quyết định) không thể đổi kết quả Rust nào: `--quick` bỏ Clippy, và ở pull request CI
-bỏ phần biên dịch và test Rust (các job vẫn báo xanh). File không có trong danh sách thì chạy đủ.
+TypeScript, file mảnh changelog, quyết định) không thể đổi kết quả Rust nào: `--quick` bỏ Clippy, `cargo fmt`,
+`cargo xtask api-diff` và `cargo deny` (vẫn chạy `cargo xtask check`, kiểm SDK và quét secret, rồi in các bước đã bỏ),
+và ở pull request CI bỏ phần biên dịch và test Rust (các job vẫn báo xanh). File không có trong danh sách thì chạy đủ.
+`--quick` so với `origin/develop` (không có thì `origin/main`; `GATE_BASE` đè). File Rust đọc (`include_str!`, hay test
+đọc lúc chạy, liệt kê ở `xtask/src/affected/readers.rs`) không bao giờ được nằm trong danh sách: `cargo xtask check` chặn.
 
 ## Những luật quan trọng nhất
 

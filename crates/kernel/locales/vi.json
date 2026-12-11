@@ -29,6 +29,7 @@
   "field:give the file in exactly one of `content`, `content_base64` and `file_id`": "hãy đưa file vào đúng một trong `content`, `content_base64` và `file_id`",
   "field:has no row attached to a unit outside the tree": "không có dòng nào gắn đơn vị ngoài cây",
   "field:importer has no column `{column}`": "importer không có cột `{column}`",
+  "field:is not a query parameter of this endpoint": "không phải tham số query của endpoint này",
   "field:is not a readable .xlsx file: {detail}": "không phải file .xlsx đọc được: {detail}",
   "field:is not valid base64": "không phải base64 hợp lệ",
   "field:must be 1 to 64 lower-case letters, digits, `_` and `-`": "phải gồm 1 đến 64 chữ thường, chữ số, `_` và `-`",
@@ -359,6 +360,7 @@
   "too_many_requests": "Quá nhiều request. Hãy chờ rồi thử lại.",
   "unauthenticated": "Bạn cần đăng nhập để làm việc này.",
   "unavailable": "Máy chủ tạm thời không xử lý được request. Hãy thử lại sau.",
+  "unknown_query_parameter": "Tham số query không có: {unknown}. Endpoint này nhận: {allowed}. Hãy sửa tên (tham số lạ không bị bỏ qua), hay xem endpoint trong tài liệu OpenAPI.",
   "unsupported_media_type": "Kiểu nội dung không được hỗ trợ. Gửi JSON với `content-type: application/json`.",
   "uri_too_long": "Đường dẫn của request quá dài.",
   "validation_failed": "Request có giá trị không hợp lệ. Xem `errors` để biết từng trường sai gì.",
@@ -435,5 +437,7 @@
   "text:Set the platform-wide default and rollout percentage of a feature flag, for every tenant (platform staff only).": "Đặt mặc định toàn hệ thống và phần trăm rollout của một feature flag cho mọi khách (chỉ nhân sự nền tảng).",
   "text:The platform-wide default or rollout percentage of a feature flag changed (`before`, `after`).": "Mặc định toàn hệ thống hay phần trăm rollout của một feature flag đã đổi (`before`, `after`).",
   "text:Turn the feature flags of the installed modules on or off for your tenant.": "Bật hay tắt feature flag của các module đã cài cho khách của bạn.",
-  "text:See the feature flags of the installed modules, their platform-wide rollout and your tenant's overrides.": "Xem feature flag của các module đã cài, rollout toàn hệ thống và ghi đè của khách bạn."
+  "text:See the feature flags of the installed modules, their platform-wide rollout and your tenant's overrides.": "Xem feature flag của các module đã cài, rollout toàn hệ thống và ghi đè của khách bạn.",
+  "tenant_provisioning_busy": "Một lượt dựng (hay gieo lại) khác của khách này đang chạy. Hãy thử lại khi lượt đó xong; lượt dừng giữa chừng trả khách sau 10 phút kể từ lần cuối nó tiến triển.",
+  "tenant_provisioning_lost": "Lượt dựng không giữ được khách (không tới được database để gia hạn kịp) nên đã dừng. Hãy chạy lại: dựng khách chạy lại an toàn."
 }
