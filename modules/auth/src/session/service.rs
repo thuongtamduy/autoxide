@@ -177,9 +177,11 @@ impl SessionService {
         &self,
         tenant: &TenantContext,
     ) -> Result<(Duration, Duration), Error> {
-        let ttl = self.policy.session_ttl(tenant, self.refresh_token_ttl).await?;
-        let max = self.policy.session_max(tenant, self.session_max).await?;
-        Ok((ttl, max))
+        // Hai lần đọc nhỏ độc lập: chạy song song, đường đăng nhập / refresh chỉ chờ một vòng.
+        tokio::try_join!(
+            self.policy.session_ttl(tenant, self.refresh_token_ttl),
+            self.policy.session_max(tenant, self.session_max),
+        )
     }
 
     /// Đăng nhập bằng email và mật khẩu. Tài khoản chưa bật MFA: mở một họ refresh

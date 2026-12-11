@@ -63,6 +63,35 @@ async fn start_session_at(tenant: &TenantContext, session: &str, started: Option
     transaction.commit().await.unwrap();
 }
 
+/// Claim `exp` (giây Unix) của access token trong `tokens`.
+fn access_exp(tokens: &Value) -> i64 {
+    use base64::Engine as _;
+    let token = tokens["access_token"].as_str().unwrap();
+    let payload = token.split('.').nth(1).unwrap();
+    let payload = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(payload).unwrap();
+    serde_json::from_slice::<Value>(&payload).unwrap()["exp"].as_i64().unwrap()
+}
+
+/// Đặt lúc bắt đầu và hạn của mọi dòng của phiên `session`.
+async fn age_session(
+    tenant: &TenantContext,
+    session: &str,
+    started: Timestamp,
+    expires: Timestamp,
+) {
+    let family: uuid::Uuid = session.parse().unwrap();
+    let transaction = tenant.db().begin_write().await.unwrap();
+    transaction
+        .update::<RefreshTokenRow>()
+        .set(RefreshTokenRow::SESSION_STARTED_AT, Some(started))
+        .set(RefreshTokenRow::EXPIRES_AT, expires)
+        .filter(RefreshTokenRow::FAMILY_ID.eq(family))
+        .exec()
+        .await
+        .unwrap();
+    transaction.commit().await.unwrap();
+}
+
 fn days_ago(days: i64) -> Timestamp {
     Timestamp::now() - Duration::from_days(days)
 }
@@ -128,6 +157,9 @@ async fn access_token_khong_song_qua_tran_cua_phien() {
         let renewed = renewed["data"].clone();
         let expires_in = renewed["expires_in"].as_u64().unwrap();
         assert!(expires_in <= 120, "{renewed}");
+        // Claim `exp` của chính JWT cũng dừng ở mốc.
+        let exp = access_exp(&renewed);
+        assert!(exp <= (started + Duration::from_days(30)).as_unix_seconds(), "{exp}");
         assert!(refresh_expiry(&renewed) <= started + Duration::from_days(30), "{renewed}");
     })
     .await
@@ -177,8 +209,15 @@ async fn dong_cu_khong_co_luc_bat_dau_tinh_tu_luc_cap() {
         let session = tokens["session_id"].as_str().unwrap().to_owned();
         let family: uuid::Uuid = session.parse().unwrap();
         start_session_at(&tenant, &session, None).await;
-        let issued =
-            tenant.db().read_latest().find::<RefreshTokenRow>().one().await.unwrap().unwrap();
+        let issued = tenant
+            .db()
+            .read_latest()
+            .find::<RefreshTokenRow>()
+            .filter(RefreshTokenRow::FAMILY_ID.eq(family))
+            .one()
+            .await
+            .unwrap()
+            .unwrap();
         let (status, renewed) = refresh(&app, &tokens).await;
         assert_eq!(status, StatusCode::OK, "{renewed}");
         let live = tenant
@@ -212,6 +251,86 @@ async fn dong_cu_khong_co_luc_bat_dau_tinh_tu_luc_cap() {
             (status, refused["code"].as_str()),
             (StatusCode::UNAUTHORIZED, Some("auth.session_expired")),
             "{refused}"
+        );
+    })
+    .await
+    .unwrap();
+}
+
+/// Hết mốc tự nhiên: token cuối của phiên đã hết hạn đúng ở mốc. Refresh sau đó vẫn nhận mã riêng và phiên kết thúc; access
+/// token của phiên không còn dùng được dù chưa tới `exp`.
+#[tokio::test]
+async fn het_moc_tu_nhien_bao_session_expired_va_access_token_dung_theo() {
+    TestDatabase::run(async |test| {
+        let (app, tenant, _) = setup(test).await;
+        let tokens = login(&app).await;
+        let session = tokens["session_id"].as_str().unwrap().to_owned();
+        age_session(&tenant, &session, days_ago(31), days_ago(1)).await;
+        // Token cuối đã hết hạn: access token cấp kèm cũng không được coi là của phiên còn sống.
+        let (status, ended) = me(&app, &tokens).await;
+        assert_eq!(
+            (status, ended["code"].as_str()),
+            (StatusCode::UNAUTHORIZED, Some("auth.session_ended")),
+            "{ended}"
+        );
+        let (status, refused) = refresh(&app, &tokens).await;
+        assert_eq!(
+            (status, refused["code"].as_str()),
+            (StatusCode::UNAUTHORIZED, Some("auth.session_expired")),
+            "{refused}"
+        );
+        let family: uuid::Uuid = session.parse().unwrap();
+        let rows = tenant
+            .db()
+            .read_latest()
+            .find::<RefreshTokenRow>()
+            .filter(RefreshTokenRow::FAMILY_ID.eq(family))
+            .all()
+            .await
+            .unwrap();
+        assert!(rows.iter().all(|row| row.revoked_at.is_some()), "{rows:?}");
+    })
+    .await
+    .unwrap();
+}
+
+async fn reauth(app: &TestApp, tokens: &Value) -> (StatusCode, Value) {
+    let bearer = format!("Bearer {}", tokens["access_token"].as_str().unwrap());
+    let body = json!({"method": "password", "password": PASSWORD});
+    let (status, _, answer) = call(app, "POST", "/me/reauth", Some(&bearer), Some(body)).await;
+    (status, answer)
+}
+
+/// Xác nhận lại không kéo dài phiên: sát mốc thì access token mới dừng ở mốc; khách siết hạn khi phiên đã quá mốc mới
+/// thì xác nhận lại kết thúc phiên.
+#[tokio::test]
+async fn xac_nhan_lai_khong_keo_dai_phien() {
+    TestDatabase::run(async |test| {
+        let (app, tenant, orgs) = setup(test).await;
+        let tokens = login(&app).await;
+        let session = tokens["session_id"].as_str().unwrap().to_owned();
+        let started = days_ago(30) + Duration::from_secs(120);
+        age_session(&tenant, &session, started, started + Duration::from_days(30)).await;
+        let (status, confirmed) = reauth(&app, &tokens).await;
+        assert_eq!(status, StatusCode::OK, "{confirmed}");
+        let exp = access_exp(&confirmed["data"]);
+        assert!(exp <= (started + Duration::from_days(30)).as_unix_seconds(), "{confirmed}");
+
+        // Phiên mở 2 ngày (token còn hạn 28 ngày), rồi khách siết còn 1 ngày.
+        let tokens = login(&app).await;
+        let session = tokens["session_id"].as_str().unwrap().to_owned();
+        start_session_at(&tenant, &session, Some(days_ago(2))).await;
+        orgs.set(tenant.id(), "auth.session_max_days", json!(1));
+        let (status, refused) = reauth(&app, &tokens).await;
+        assert_eq!(
+            (status, refused["code"].as_str()),
+            (StatusCode::UNAUTHORIZED, Some("auth.session_expired")),
+            "{refused}"
+        );
+        let (status, ended) = me(&app, &tokens).await;
+        assert_eq!(
+            (status, ended["code"].as_str()),
+            (StatusCode::UNAUTHORIZED, Some("auth.session_ended"))
         );
     })
     .await
