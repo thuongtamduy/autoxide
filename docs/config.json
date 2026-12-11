@@ -1459,6 +1459,15 @@
       "tier": "advanced"
     },
     {
+      "default": "2",
+      "description": "How many deliveries to one webhook endpoint may be in flight at once, over all worker processes (1 to 64). Keep it below `AUTOXIDE_JOBS_CONCURRENCY`, so a slow receiver never holds every worker slot of the module; deliveries over the limit wait in the queue without using an attempt.",
+      "name": "AUTOXIDE_WEBHOOKS_ENDPOINT_CONCURRENCY",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
       "default": "30",
       "description": "How many days the history of each attempt to send a webhook (time, HTTP status, duration, short error) is kept, 1 to 30. Deliveries themselves are kept 30 days, and their attempts go with them.",
       "name": "AUTOXIDE_WEBHOOKS_KEEP_ATTEMPTS_DAYS",

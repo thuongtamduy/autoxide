@@ -245,6 +245,8 @@ impl WebhookService {
             failing_since: None,
             header_names: crate::headers::names_json(&headers),
             headers: sealed_headers,
+            failures: 0,
+            retry_after: None,
         };
         transaction.insert(row.clone()).exec().await?;
         let endpoint = Endpoint::from_row(row)?;
@@ -403,8 +405,11 @@ impl WebhookService {
                 .set(EndpointRow::OWNER_ID, owner.id)
                 .set(EndpointRow::OWNER_CREDENTIAL, owner.credential)
                 .set(EndpointRow::OWNER_LIMIT, owner.limit)
-                // Địa chỉ / event mới hay bật lại: đếm lại thời gian hỏng từ đầu, không tạm dừng ngay vì chuỗi lỗi cũ.
-                .set(EndpointRow::FAILING_SINCE, None);
+                // Địa chỉ / event mới hay bật lại: đếm lại thời gian hỏng từ đầu, không tạm dừng ngay vì chuỗi lỗi cũ;
+                // các lần gửi đang chờ vì chuỗi lỗi cũ (`load`) gửi lại ngay.
+                .set(EndpointRow::FAILING_SINCE, None)
+                .set(EndpointRow::FAILURES, 0)
+                .set(EndpointRow::RETRY_AFTER, None);
         }
         // Địa chỉ sang máy khác (scheme, host, port) mà không khai lại header: bỏ header cũ, như trình duyệt bỏ
         // `Authorization` khi chuyển sang origin khác — token của bên nhận cũ không bao giờ tới máy mới, kể cả của

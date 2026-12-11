@@ -110,3 +110,62 @@
     column locked_until timestamp_with_timezone_text NULL
     UNIQUE index (auto) (tenant_id, key)
     index webhooks_throttle_window_sweep_idx (window_started_at)
+
+## m0002_endpoint_load
+~ table webhooks_delivery
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column endpoint_id uuid_text NOT NULL
+    column event_id uuid_text NOT NULL
+    column event_name varchar(200) NOT NULL
+    column body text NOT NULL
+    column status varchar(16) NOT NULL
+    column attempts integer NOT NULL
+    column response_status integer NULL
+    column last_error text NULL
+    column response_body text NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column last_attempt_at timestamp_with_timezone_text NULL
+    column delivered_at timestamp_with_timezone_text NULL
+    column retry_from timestamp_with_timezone_text NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index webhooks_delivery_endpoint_event_unique (tenant_id, endpoint_id, event_id)
+    index webhooks_delivery_created_sweep_idx (created_at)
+    index webhooks_delivery_endpoint_created_idx (tenant_id, endpoint_id, created_at)
+    index webhooks_delivery_endpoint_idx (tenant_id, endpoint_id, id)
+    FOREIGN KEY (endpoint_id) REFERENCES webhooks_endpoint(id) ON DELETE CASCADE
+~ table webhooks_endpoint
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column url varchar(2048) NOT NULL
+    column description varchar(200) NOT NULL
+    column secret text NOT NULL
+    column events text NOT NULL
+    column disabled_at timestamp_with_timezone_text NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column updated_at timestamp_with_timezone_text NOT NULL
+    column org_id uuid_text NULL
+    column owner_id uuid_text NULL
+    column owner_credential uuid_text NULL
+    column owner_limit text NULL
+    column paused_reason varchar NULL
+    column previous_secret text NULL
+    column previous_secret_expires_at timestamp_with_timezone_text NULL
+    column failing_since timestamp_with_timezone_text NULL
+    column header_names text NOT NULL
+    column headers text NULL
+    column failures integer NOT NULL DEFAULT 0
+    column retry_after timestamp_with_timezone_text NULL
+    UNIQUE index (auto) (id)
+    index webhooks_endpoint_org_idx (tenant_id, org_id, id)
+    index webhooks_endpoint_tenant_list_idx (tenant_id, id)
++ table webhooks_send_slot
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column endpoint_id uuid_text NOT NULL
+    column slot integer NOT NULL
+    column holder uuid_text NOT NULL
+    column held_until timestamp_with_timezone_text NOT NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index webhooks_send_slot_unique (tenant_id, endpoint_id, slot)
+    FOREIGN KEY (endpoint_id) REFERENCES webhooks_endpoint(id) ON DELETE CASCADE
