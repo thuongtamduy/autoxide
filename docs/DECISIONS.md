@@ -1137,8 +1137,14 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   biết gán cho ai. Tách job thì gửi, thử lại, hạn mức (mỗi người nhận một lượt), sổ dội, nhật ký (`copy`) đều đúng từng
   địa chỉ, và bcc chỉ nằm trong job của chính nó. Sandbox (kernel `GuardedMailer`) giữ CẢ thư khi một người nhận bất kỳ
   không được phép; hộp thư giả chỉ đếm bcc.
-  Giới hạn: n người nhận = n lần gửi SMTP (pool của `lettre` dùng lại kết nối); dòng nhật ký `bcc` thấy được với người
-  có `mail.messages.read` (người vận hành của khách), không với người nhận.
+  Các bản chung một `Message-ID`; bản cc / bcc không mang `List-Unsubscribe*` (dựng cho `to`). Khoá chống trùng của
+  bản cc / bcc là `mail:{key}:{băm địa chỉ}` (không theo vai hay tên hiển thị; khoá dài thì băm, ≤ 200 ký tự).
+  Địa chỉ phải là địa chỉ thường theo `autoxide_kernel::unstable::email::is_valid` sau khi `lettre` đọc (không local
+  part trong nháy): lớp sandbox và sổ dội tách địa chỉ theo cùng luật — hai lớp hiểu khác nhau là đường lách sandbox.
+  Giới hạn: n người nhận = n lần gửi SMTP (pool của `lettre` dùng lại kết nối), và mỗi bản đọc lại đính kèm (tối đa
+  `AUTOXIDE_MAIL_MAX_ATTACHMENT_BYTES` trong bộ nhớ mỗi job đang chạy); dòng nhật ký `bcc` thấy được với người có
+  `mail.messages.read` (người vận hành của khách), không với người nhận. Nâng cấp cuốn chiếu: worker bản cũ gặp job
+  cc / bcc thì gửi cho `to` (bỏ qua trường mới) — dừng hết worker cũ trước khi gửi thư có cc / bcc.
 - **Địa chỉ đang chặn trong cc / bcc**: chỉ người đó không nhận (dòng `skipped`), người nhận khác vẫn nhận — áp như
   `to`, từng địa chỉ một. Vì: chặn bảo vệ uy tín gửi của khách với ĐỊA CHỈ đó; người nhận khác không liên quan.
 - **Đính kèm** là ID file của `files`, đọc qua `autoxide_files::api::Files` (`find` lúc xếp hàng, `open` lúc gửi) bằng
@@ -1149,7 +1155,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   hạn `AUTOXIDE_MAIL_MAX_ATTACHMENTS` (10), `AUTOXIDE_MAIL_MAX_ATTACHMENT_BYTES` (10 MiB tổng). `files` và module tài
   khoản đăng ký sau `mail` nên lấy bằng `StartContext::later`. Tên file làm sạch (bỏ ký tự điều khiển, nháp, `\`, `/`,
   `<`, `>`); Content-Type đọc không được thì `application/octet-stream`.
-  Giới hạn: không có module tài khoản thì không kiểm lại được quyền lúc gửi (chỉ có bản chụp).
+  Đóng khi không chắc: không có bộ xác thực (module tài khoản), bản chụp của khách khác hay người vào từ khách khác
+  (uỷ quyền, hỗ trợ) → không đính kèm được (`mail.attachment_not_found`).
 
 ### files
 - **Nơi lưu** qua trait kernel `Storage` do `files` cung cấp (module khác bọc `TenantStorage`): ổ đĩa tự viết hoặc S3 /

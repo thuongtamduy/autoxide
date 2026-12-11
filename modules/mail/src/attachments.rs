@@ -7,6 +7,8 @@
 //! - Quyền được kiểm HAI lần: lúc xếp hàng và lúc gửi. Lúc gửi dùng quyền HIỆN TẠI của người đó (bộ xác thực,
 //!   `acting_principal_of`) GIỚI HẠN bởi bản chụp lúc xếp hàng (`bounded_by`): quyền bị thu hồi giữa chừng thì thư
 //!   thất bại, quyền được nới sau đó không tới thư. Key / OAuth đã thu hồi (`credential_active`) cũng làm thư thất bại.
+//! - Đóng khi không chắc: không có bộ xác thực (module tài khoản), bản chụp của khách khác hay người đi vào từ khách khác
+//!   → coi như không xem được.
 //! - Đọc nội dung file NGOÀI transaction ghi (luật: transaction ghi không làm IO dài).
 //! - Tên file đặt trong header đã làm sạch (không ký tự điều khiển, không xuống dòng, không dấu nháy); Content-Type
 //!   không đọc được thì `application/octet-stream`.
@@ -78,7 +80,12 @@ impl Attachments {
         snapshot: &PrincipalSnapshot,
     ) -> Result<Option<Principal>, Error> {
         let limit = snapshot.restore();
-        let Some(authenticator) = self.authenticator.get()? else { return Ok(Some(limit)) };
+        // Bản chụp của khách khác (hay đi vào từ khách khác: uỷ quyền, hỗ trợ) không đọc file của khách này.
+        if limit.tenant_id() != tenant.id() || limit.operator_from().is_some() {
+            return Ok(None);
+        }
+        // Không có bộ xác thực thì không kiểm lại được quyền hiện tại: đóng (như webhooks), không tin bản chụp.
+        let Some(authenticator) = self.authenticator.get()? else { return Ok(None) };
         if let Some(credential) = limit.credential_id()
             && !authenticator.credential_active(tenant, credential).await?
         {

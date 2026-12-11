@@ -57,9 +57,12 @@ struct SendMail {
     /// ID file của module `files`.
     #[serde(default)]
     attachments: Vec<uuid::Uuid>,
-    /// Người gửi: đính kèm đọc bằng quyền của họ (kiểm lại lúc gửi).
+    /// Người gửi: đính kèm đọc bằng quyền của họ (kiểm lại lúc gửi). Chỉ có khi có đính kèm.
     #[serde(default)]
     on_behalf_of: Option<PrincipalSnapshot>,
+    /// Message-ID chung của mọi bản của thư; `None`: job cũ, `lettre` tự sinh.
+    #[serde(default)]
+    message_id: Option<uuid::Uuid>,
     subject: String,
     text: String,
     html: Option<String>,
@@ -82,33 +85,33 @@ impl SendMail {
         self.rcpt.as_deref().unwrap_or(&self.to)
     }
 
-    fn copy(&self) -> Copy {
-        Copy::parse(self.copy.as_deref())
+    fn copy(&self) -> Role {
+        Role::parse(self.copy.as_deref())
     }
 }
 
 /// Người nhận là `to`, `cc` hay `bcc` của thư.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Copy {
+pub(crate) enum Role {
     To,
     Cc,
     Bcc,
 }
 
-impl Copy {
+impl Role {
     pub(crate) const fn as_str(self) -> &'static str {
         match self {
-            Copy::To => "to",
-            Copy::Cc => "cc",
-            Copy::Bcc => "bcc",
+            Role::To => "to",
+            Role::Cc => "cc",
+            Role::Bcc => "bcc",
         }
     }
 
-    fn parse(raw: Option<&str>) -> Copy {
+    fn parse(raw: Option<&str>) -> Role {
         match raw {
-            Some("cc") => Copy::Cc,
-            Some("bcc") => Copy::Bcc,
-            _ => Copy::To,
+            Some("cc") => Role::Cc,
+            Some("bcc") => Role::Bcc,
+            _ => Role::To,
         }
     }
 }
@@ -240,7 +243,34 @@ impl MailService {
 
 /// Một địa chỉ đọc được và không mang ký tự xuống dòng (chống chèn header: `lettre` cũng từ chối, đây là lớp thứ hai).
 fn mailbox_ok(raw: &str) -> bool {
-    !raw.chars().any(|c| matches!(c, '\r' | '\n' | '\0')) && raw.parse::<Mailbox>().is_ok()
+    if raw.chars().any(|c| matches!(c, '\r' | '\n' | '\0')) {
+        return false;
+    }
+    // Địa chỉ `lettre` đọc ra phải là địa chỉ thường theo luật email của kernel (không local part trong nháy, không ký
+    // tự đặc biệt): lớp cách ly sandbox và sổ dội tách địa chỉ theo cùng luật đó, nên mọi lớp hiểu MỘT địa chỉ như nhau.
+    raw.parse::<Mailbox>().is_ok_and(|mailbox| {
+        let email = autoxide_kernel::unstable::email::normalize(mailbox.email.as_ref());
+        autoxide_kernel::unstable::email::is_valid(&email)
+    })
+}
+
+/// Khoá chống trùng của job cho người nhận `address` (đã chuẩn hoá) của thư có khoá `key`: `to` giữ khoá cũ
+/// `mail:{key}`; người nhận khác thêm mã băm địa chỉ (không theo vai cc / bcc hay tên hiển thị: gửi lại cùng thư với
+/// cùng người nhận không gửi lần hai). Khoá dài thì băm cả khoá, để không vượt 200 ký tự của job queue.
+fn unique_key(key: &str, role: Role, address: &str) -> String {
+    use sha2::Digest as _;
+    let short = |text: &str| -> String {
+        sha2::Sha256::digest(text.as_bytes())
+            .iter()
+            .take(12)
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
+    };
+    let head = if key.len() > 150 { format!("#{}", short(key)) } else { key.to_owned() };
+    match role {
+        Role::To => format!("mail:{head}"),
+        _ => format!("mail:{head}:{}", short(address)),
+    }
 }
 
 fn not_an_address(field: String) -> FieldError {
@@ -268,11 +298,11 @@ impl Mailer for MailService {
         // Mỗi địa chỉ một lần, ưu tiên `to` rồi `cc` rồi `bcc`: trùng thì bỏ bản sau (một địa chỉ vừa cc vừa bcc nhận một
         // thư, và vẫn hiện trong `Cc` như người gọi đã cho mọi người thấy).
         let mut seen = std::collections::HashSet::new();
-        let mut recipients: Vec<(Copy, String)> = Vec::new();
+        let mut recipients: Vec<(Role, String)> = Vec::new();
         for (copy, list) in [
-            (Copy::To, std::slice::from_ref(&mail.to)),
-            (Copy::Cc, mail.cc.as_slice()),
-            (Copy::Bcc, mail.bcc.as_slice()),
+            (Role::To, std::slice::from_ref(&mail.to)),
+            (Role::Cc, mail.cc.as_slice()),
+            (Role::Bcc, mail.bcc.as_slice()),
         ] {
             for raw in list {
                 let key =
@@ -283,18 +313,28 @@ impl Mailer for MailService {
             }
         }
         if recipients.len() > self.limits.recipients {
+            let field = if !mail.bcc.is_empty() {
+                "bcc"
+            } else if !mail.cc.is_empty() {
+                "cc"
+            } else {
+                "to"
+            };
             problems.push(
                 FieldError::new(
-                    "bcc",
+                    field,
                     "too_many",
                     "`to`, `cc` and `bcc` together must name at most {max} addresses",
                 )
                 .with_param("max", self.limits.recipients),
             );
         }
-        let mut attachments = mail.attachments.clone();
-        attachments.sort();
-        attachments.dedup();
+        let mut attachments: Vec<uuid::Uuid> = Vec::new();
+        for id in &mail.attachments {
+            if !attachments.contains(id) {
+                attachments.push(*id);
+            }
+        }
         if attachments.len() > self.limits.attachments {
             problems.push(
                 FieldError::new("attachments", "too_many", "must name at most {max} files")
@@ -318,6 +358,9 @@ impl Mailer for MailService {
             self.attachments.check(tenant, snapshot, &attachments).await?;
         }
         let dedupe = mail.dedupe_key.as_deref();
+        // Một Message-ID cho mọi bản của thư: trả lời từ người nhận nào cũng nối vào cùng một luồng.
+        let message_id = uuid::Uuid::now_v7();
+        let on_behalf_of = if attachments.is_empty() { None } else { mail.on_behalf_of.clone() };
         let mut jobs = Vec::new();
         for (copy, recipient) in recipients {
             // Địa chỉ đang chặn ở khách này: người nhận đó không nhận (để dấu vết trên sổ dội và nhật ký); người nhận khác
@@ -334,11 +377,8 @@ impl Mailer for MailService {
             // Khoá chống trùng của bên gửi thành `unique_key` của job: chạy lại không gửi hai lần — cho từng người nhận.
             let mut options = EnqueueOptions::default();
             if let Some(key) = dedupe {
-                let unique = match copy {
-                    Copy::To => format!("mail:{key}"),
-                    other => format!("mail:{key}:{}:{}", other.as_str(), recipient.to_lowercase()),
-                };
-                options = options.unique_key(unique);
+                let address = crate::bounces::address_of(&recipient).unwrap_or_default();
+                options = options.unique_key(unique_key(key, copy, &address));
             }
             // Dòng nhật ký tính trước khi mở transaction (mã băm người nhận đọc khoá của khách).
             let entry =
@@ -352,10 +392,21 @@ impl Mailer for MailService {
                 text: mail.text.clone(),
                 html: mail.html.clone(),
                 reply_to: mail.reply_to.clone(),
-                headers: mail.headers.clone(),
+                // `List-Unsubscribe*` dựng cho `to`: bản cc / bcc không mang, để hộp thư của họ (một chạm huỷ đăng ký)
+                // không huỷ thay người `to`.
+                headers: mail
+                    .headers
+                    .iter()
+                    .filter(|(name, _)| {
+                        copy == Role::To
+                            || !name.to_ascii_lowercase().starts_with("list-unsubscribe")
+                    })
+                    .cloned()
+                    .collect(),
                 dedupe_key: mail.dedupe_key.clone(),
                 attachments: attachments.clone(),
-                on_behalf_of: mail.on_behalf_of.clone(),
+                on_behalf_of: on_behalf_of.clone(),
+                message_id: Some(message_id),
             };
             jobs.push((job, options, entry));
         }
@@ -592,8 +643,13 @@ fn compose(
 ) -> Result<Message, Error> {
     let envelope = Envelope::new(Some(from.email.clone()), vec![rcpt.email])
         .map_err(|error| Error::internal(format!("cannot build the envelope: {error}")))?;
-    let mut builder =
-        Message::builder().from(from).to(to).subject(mail.subject.clone()).envelope(envelope);
+    let message_id = mail.message_id.map(|id| format!("<{id}@{}>", from.email.domain()));
+    let mut builder = Message::builder()
+        .from(from)
+        .to(to)
+        .subject(mail.subject.clone())
+        .envelope(envelope)
+        .message_id(message_id);
     for cc in &mail.cc {
         let cc = cc
             .parse()
@@ -728,6 +784,21 @@ mod unit_tests {
     use super::*;
 
     #[test]
+    fn dia_chi_la_bi_tu_choi_va_khoa_chong_trung() {
+        assert!(mailbox_ok("Ada <ada@example.com>"));
+        assert!(!mailbox_ok("\"<owner@shop.example>\"@evil.com"));
+        assert!(!mailbox_ok("ada@example.com\r\nBcc: x@example.com"));
+        let long = "k".repeat(400);
+        let key = unique_key(&long, Role::Bcc, "ada@example.com");
+        assert!(key.len() <= 200, "{key}");
+        assert_eq!(unique_key("x:1", Role::To, "ada@example.com"), "mail:x:1");
+        assert_eq!(
+            unique_key("x:1", Role::Cc, "ada@example.com"),
+            unique_key("x:1", Role::Bcc, "ada@example.com")
+        );
+    }
+
+    #[test]
     fn bcc_chi_o_envelope_khong_o_header() {
         let mail = SendMail {
             to: "Ada <ada@example.com>".to_owned(),
@@ -742,6 +813,7 @@ mod unit_tests {
             dedupe_key: None,
             attachments: Vec::new(),
             on_behalf_of: None,
+            message_id: Some(uuid::Uuid::nil()),
         };
         let loaded = vec![Loaded {
             name: crate::attachments::safe_name("in\r\nBcc: eve@example.com.pdf"),
@@ -763,6 +835,10 @@ mod unit_tests {
         assert!(!text.to_lowercase().contains("\nbcc:"), "{text}");
         assert!(text.contains("Cc: bob@example.com"), "{text}");
         assert!(text.contains("application/octet-stream"), "{text}");
-        assert_eq!((mail.recipient(), mail.copy()), ("spy@example.com", Copy::Bcc));
+        assert!(
+            text.contains("Message-ID: <00000000-0000-0000-0000-000000000000@shop.example>"),
+            "{text}"
+        );
+        assert_eq!((mail.recipient(), mail.copy()), ("spy@example.com", Role::Bcc));
     }
 }

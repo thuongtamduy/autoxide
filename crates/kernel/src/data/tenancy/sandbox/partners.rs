@@ -122,14 +122,23 @@ impl PartnerGuard {
     }
 }
 
-/// The email in `Ada <ada@example.com>` or `ada@example.com`, lowercase.
+/// The email in `Ada <ada@example.com>` or `ada@example.com`, lowercase; `None` unless it is a plain valid address
+/// (`crate::values::email::is_valid`) with nothing after the closing `>`.
+// Chặt: địa chỉ lạ (vd `"<owner@shop.example>"@evil.com` — local part trong nháy) thì bộ gửi thư có thể hiểu thành MỘT
+// ĐỊA CHỈ KHÁC địa chỉ lớp này tách ra; không tách được chắc chắn thì coi là không được phép (giữ thư lại).
 fn address_of(to: &str) -> Option<String> {
     let raw = match (to.rfind('<'), to.rfind('>')) {
-        (Some(start), Some(end)) if start < end => &to[start + 1..end],
-        _ => to,
+        (Some(start), Some(end)) if start < end => {
+            if !to[end + 1..].trim().is_empty() {
+                return None;
+            }
+            &to[start + 1..end]
+        }
+        (None, None) => to,
+        _ => return None,
     };
-    let email = raw.trim().to_lowercase();
-    email.contains('@').then_some(email)
+    let email = crate::values::email::normalize(raw);
+    crate::values::email::is_valid(&email).then_some(email)
 }
 
 /// Records a simulated partner call in the fake mailbox.
@@ -304,5 +313,8 @@ mod tests {
         assert_eq!(address_of("Ada <Ada@Example.com>").as_deref(), Some("ada@example.com"));
         assert_eq!(address_of(" bob@example.com ").as_deref(), Some("bob@example.com"));
         assert_eq!(address_of("not an address"), None);
+        // Local part trong nháy: bộ gửi thư hiểu là một địa chỉ ở evil.com — không bao giờ coi là owner@shop.example.
+        assert_eq!(address_of("\"<owner@shop.example>\"@evil.com"), None);
+        assert_eq!(address_of("Owner <owner@shop.example> x@evil.com"), None);
     }
 }

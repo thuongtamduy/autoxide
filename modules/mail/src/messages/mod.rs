@@ -125,7 +125,7 @@ pub(crate) struct MessageFilter {
 
 /// Một dòng nhật ký đã tính xong, chờ ghi ([`MessageLog::entry`]).
 pub(crate) struct Entry {
-    copy: crate::service::Copy,
+    copy: crate::service::Role,
     recipient: String,
     recipient_hash: String,
     template: Option<String>,
@@ -227,7 +227,7 @@ impl MessageLog {
         to: &str,
         dedupe_key: Option<&str>,
         status: Status,
-        copy: crate::service::Copy,
+        copy: crate::service::Role,
     ) -> Result<Entry, Error> {
         let address = crate::bounces::address_of(to).unwrap_or_else(|| to.trim().to_lowercase());
         Ok(Entry {
@@ -272,7 +272,7 @@ impl MessageLog {
         tenant: &TenantContext,
         to: &str,
         dedupe_key: Option<&str>,
-        copy: crate::service::Copy,
+        copy: crate::service::Role,
     ) -> Result<(), Error> {
         let entry = self.entry(tenant, to, dedupe_key, Status::Skipped, copy).await?;
         let transaction = tenant.db().begin_write().await?;
