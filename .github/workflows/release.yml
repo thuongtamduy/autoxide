@@ -334,6 +334,29 @@ jobs:
       # Chứng thực nguồn gốc build (SLSA), ký và lưu ở GitHub lẫn registry:
       # `gh attestation verify oci://ghcr.io/<owner>/autoxide:X.Y.Z --owner <owner>`.
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        id: attest1_1
+        continue-on-error: true
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.index.outputs.digest }}
+          push-to-registry: true
+      - name: Wait before retrying (attest1, attempt 2)
+        if: steps.attest1_1.outcome == 'failure'
+        run: sleep 30
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        id: attest1_2
+        if: steps.attest1_1.outcome == 'failure'
+        continue-on-error: true
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.index.outputs.digest }}
+          push-to-registry: true
+      - name: Wait before retrying (attest1, attempt 3)
+        if: steps.attest1_2.outcome == 'failure'
+        run: sleep 90
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        id: attest1_3
+        if: steps.attest1_2.outcome == 'failure'
         with:
           subject-name: ${{ env.IMAGE }}
           subject-digest: ${{ steps.index.outputs.digest }}
@@ -346,7 +369,19 @@ jobs:
       - name: Sign the image with cosign (keyless)
         env:
           DIGEST: ${{ steps.index.outputs.digest }}
-        run: cosign sign --yes "$IMAGE@$DIGEST"
+        run: |
+          # Sigstore (Rekor) đôi khi trả lỗi tạm thời (HTTP 500); cosign chỉ tự thử 2 lần. Ký lại cùng digest/file là
+          # an toàn (thêm một chữ ký, không đổi gì đã có), nên thử lại tối đa 5 lần, chờ 15s, 30s, 60s, 120s.
+          for attempt in 1 2 3 4 5; do
+            echo "cosign attempt $attempt/5"
+            if cosign sign --yes "$IMAGE@$DIGEST"; then exit 0; fi
+            [ "$attempt" -lt 5 ] || break
+            wait=$((15 * 2 ** (attempt - 1)))
+            echo "::warning::cosign failed (attempt $attempt/5); retrying in ${wait}s"
+            sleep "$wait"
+          done
+          echo "::error::cosign failed after 5 attempts"
+          exit 1
       # Danh sách thành phần (SPDX) của image, cũng ký thành chứng thực và đính vào bản phát hành.
       - uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
@@ -358,6 +393,31 @@ jobs:
           upload-artifact: false
           upload-release-assets: false
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        id: attest2_1
+        continue-on-error: true
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.index.outputs.digest }}
+          sbom-path: dist/sbom.spdx.json
+          push-to-registry: true
+      - name: Wait before retrying (attest2, attempt 2)
+        if: steps.attest2_1.outcome == 'failure'
+        run: sleep 30
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        id: attest2_2
+        if: steps.attest2_1.outcome == 'failure'
+        continue-on-error: true
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.index.outputs.digest }}
+          sbom-path: dist/sbom.spdx.json
+          push-to-registry: true
+      - name: Wait before retrying (attest2, attempt 3)
+        if: steps.attest2_2.outcome == 'failure'
+        run: sleep 90
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        id: attest2_3
+        if: steps.attest2_2.outcome == 'failure'
         with:
           subject-name: ${{ env.IMAGE }}
           subject-digest: ${{ steps.index.outputs.digest }}
@@ -480,11 +540,42 @@ jobs:
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        id: attest3_1
+        continue-on-error: true
+        with:
+          subject-path: ${{ steps.subjects.outputs.paths }}
+      - name: Wait before retrying (attest3, attempt 2)
+        if: steps.attest3_1.outcome == 'failure'
+        run: sleep 30
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        id: attest3_2
+        if: steps.attest3_1.outcome == 'failure'
+        continue-on-error: true
+        with:
+          subject-path: ${{ steps.subjects.outputs.paths }}
+      - name: Wait before retrying (attest3, attempt 3)
+        if: steps.attest3_2.outcome == 'failure'
+        run: sleep 90
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        id: attest3_3
+        if: steps.attest3_2.outcome == 'failure'
         with:
           subject-path: ${{ steps.subjects.outputs.paths }}
       - name: Sign the checksums with cosign (keyless)
         working-directory: dist
-        run: cosign sign-blob --yes --bundle SHA256SUMS.sigstore.json SHA256SUMS
+        run: |
+          # Sigstore (Rekor) đôi khi trả lỗi tạm thời (HTTP 500); cosign chỉ tự thử 2 lần. Ký lại cùng digest/file là
+          # an toàn (thêm một chữ ký, không đổi gì đã có), nên thử lại tối đa 5 lần, chờ 15s, 30s, 60s, 120s.
+          for attempt in 1 2 3 4 5; do
+            echo "cosign attempt $attempt/5"
+            if cosign sign-blob --yes --bundle SHA256SUMS.sigstore.json SHA256SUMS; then exit 0; fi
+            [ "$attempt" -lt 5 ] || break
+            wait=$((15 * 2 ** (attempt - 1)))
+            echo "::warning::cosign failed (attempt $attempt/5); retrying in ${wait}s"
+            sleep "$wait"
+          done
+          echo "::error::cosign failed after 5 attempts"
+          exit 1
       - name: Create the GitHub release
         working-directory: dist
         env:

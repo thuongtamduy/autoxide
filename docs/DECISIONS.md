@@ -1424,6 +1424,10 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
 - **Image** `linux/amd64` + `linux/arm64` (máy ARM gốc), thẻ `X.Y.Z`, `X.Y`; chỉ bản chính thức cao nhất nhận `latest`.
 - **Ký không khoá** (Sigstore OIDC): chứng thực SLSA + SBOM + cosign cho image; binary, SDK, SBOM có chứng thực,
   `SHA256SUMS` ký `cosign sign-blob` (`docs/VERIFYING.md`).
+- **Ký chịu lỗi tạm thời của Sigstore:** Rekor thỉnh thoảng trả HTTP 500. Bước `cosign` (`release.yml`,
+  `release-image.yml`) bọc trong vòng thử lại tối đa 5 lần, chờ 15s → 2 phút; bước `actions/attest` (không có input
+  thử lại ở v4.2.2) lặp tối đa 3 lần bằng `continue-on-error` + `if: steps.<id>.outcome == 'failure'`, lần cuối không
+  `continue-on-error` nên hết lượt thì job đỏ. Ký lại cùng digest/file chỉ thêm một chữ ký, không đổi gì đã có.
 - **Binary:** Linux x86_64 / aarch64, macOS arm64 / x86_64, Windows x86_64; job `native` không chặn phát hành.
   Giới hạn: chưa ký chứng chỉ Apple / Microsoft (cần chứng chỉ trả phí của chủ dự án).
 - **Giấy phép bên thứ ba:** `THIRD-PARTY-LICENSES.html` (`cargo-about`, cùng danh sách với `deny.toml`) trong tarball,
