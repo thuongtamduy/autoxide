@@ -108,6 +108,28 @@ impl Migration for AddNote {
     }
 }
 
+/// Tạo bảng rồi đổi kiểu cột: Postgres làm được, SQLite thì không.
+struct WidenTitle;
+
+impl Migration for WidenTitle {
+    fn name(&self) -> &'static str {
+        "m0001_widen_title"
+    }
+
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new("widen_item")
+                .column(schema::pk_uuid("id"))
+                .column(schema::string_len("title", 50)),
+        )
+        .alter_table(Alter::table("widen_item").modify_column(schema::string_len("title", 200)));
+    }
+
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table("widen_item");
+    }
+}
+
 /// Bước dữ liệu hỏng giữa chừng.
 struct Fails;
 
@@ -268,4 +290,51 @@ fn migration_theo_plan_giu_ten_va_irreversible_qua_bo_chay() {
     assert!(migration.irreversible());
     let reversible: Box<dyn Migration> = Box::new(CreateItems);
     assert!(!reversible.irreversible());
+}
+
+#[tokio::test]
+async fn doi_kieu_cot_la_loi_ro_tren_sqlite_va_chay_duoc_tren_postgres() {
+    TestDatabase::run(async |database| {
+        let db = connect(database).await;
+        let migrator =
+            Migrator::new(vec![ModuleMigrations::new("widen", vec![Box::new(WidenTitle)])])
+                .unwrap();
+
+        let result = migrator.up(&db).await;
+
+        let read = all_tenants(&db).read();
+        match db.backend() {
+            DatabaseBackend::Sqlite => {
+                // Lỗi trả về (không panic), nói rõ thao tác nào; kế hoạch bị chặn trước bước đầu nên
+                // bảng cũng chưa được tạo.
+                let message = result.unwrap_err().to_string();
+                assert!(message.contains("SQLite cannot change"), "{message}");
+                assert!(
+                    message.contains("`title`") && message.contains("`widen_item`"),
+                    "{message}"
+                );
+                let count = read
+                    .sql("SELECT COUNT(*) FROM sqlite_master WHERE name = 'widen_item'")
+                    .all::<(i64,)>()
+                    .await
+                    .unwrap();
+                assert_eq!(count, vec![(0,)]);
+            }
+            DatabaseBackend::Postgres => {
+                result.unwrap();
+                let width = read
+                    .sql(
+                        "SELECT character_maximum_length::bigint FROM information_schema.columns \
+                         WHERE table_schema = CURRENT_SCHEMA() AND table_name = 'widen_item' \
+                         AND column_name = 'title'",
+                    )
+                    .all::<(i64,)>()
+                    .await
+                    .unwrap();
+                assert_eq!(width, vec![(200,)]);
+            }
+        }
+    })
+    .await
+    .unwrap();
 }

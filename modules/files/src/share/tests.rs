@@ -15,6 +15,11 @@ use crate::testing::upload_http;
 
 async fn app(test: &TestDatabase) -> TestApp {
     let dir = std::env::temp_dir().join(format!("autoxide-files-{}", Uuid::now_v7()));
+    app_in(test, &dir).await
+}
+
+/// Như [`app`], với nơi lưu file ở `dir` (test cần chạm vào nội dung đã lưu).
+async fn app_in(test: &TestDatabase, dir: &std::path::Path) -> TestApp {
     TestApp::builder(test)
         .setting("AUTOXIDE_FILES_DIR", dir.to_str().unwrap())
         .setting("AUTOXIDE_FILES_SHARE_LINK_MAX_DAYS", "7")
@@ -378,6 +383,49 @@ async fn token_khong_luu_lai_va_head_khong_tinh_luot() {
         let link =
             app.get(&format!("/api/v1/files/{id}/download-url")).token("ada").send().await.unwrap();
         assert_eq!(link.header("cache-control"), "no-store");
+    })
+    .await
+    .unwrap();
+}
+
+/// Xoá mọi file thường dưới `dir` (nội dung đã lưu); dòng database còn nguyên.
+fn wipe_stored_content(dir: &std::path::Path) -> usize {
+    let mut removed = 0;
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            removed += wipe_stored_content(&path);
+        } else {
+            std::fs::remove_file(path).unwrap();
+            removed += 1;
+        }
+    }
+    removed
+}
+
+/// Mở nội dung lỗi (nội dung đã lưu mất) thì không mất lượt của link giới hạn lượt: lượt chỉ tính khi mở thành công.
+#[tokio::test]
+async fn mo_file_loi_khong_mat_luot_cua_link() {
+    TestDatabase::run(async |test| {
+        let dir = std::env::temp_dir().join(format!("autoxide-files-{}", Uuid::now_v7()));
+        let app = app_in(test, &dir).await;
+        let id = uploaded(&app, "ada", b"lost").await;
+        let (link, url) = created(&app, &id, Some(1)).await;
+        assert!(wipe_stored_content(&dir) > 0, "expected stored content under {dir:?}");
+        let failed = app.get(&url).send().await.unwrap();
+        assert_eq!(failed.status_code(), StatusCode::INTERNAL_SERVER_ERROR, "{}", failed.text());
+        let tenant = app.tenant("a").await.unwrap();
+        let row = tenant
+            .db()
+            .read_latest()
+            .find::<ShareLinkRow>()
+            .filter(ShareLinkRow::ID.eq(Uuid::parse_str(&link).unwrap()))
+            .one()
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(row.downloads, 0, "a failed open must not use a download");
+        assert!(!event_names(&app).await.iter().any(|name| name == "files.share_link_downloaded"));
     })
     .await
     .unwrap();

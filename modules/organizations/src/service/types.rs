@@ -155,7 +155,7 @@ impl OrgService {
         if used > 0 {
             return Err(Error::conflict(
                 "organizations.unit_type_in_use",
-                "The unit type `{code}` is used by {count} units; change their type first.",
+                "The unit type `{code}` is used by {count} units, so it cannot be deleted; a type that units use stays in place.",
             )
             .with_param("code", code)
             .with_param("count", used));

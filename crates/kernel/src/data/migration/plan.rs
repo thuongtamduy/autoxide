@@ -91,7 +91,7 @@ pub struct Plan {
 
 enum Step {
     CreateTable(Box<TableCreateStatement>),
-    AlterTable(Box<TableAlterStatement>),
+    AlterTable(Box<AlterStep>),
     DropTable(String),
     RenameTable(String, String),
     CreateIndex(Box<IndexCreateStatement>),
@@ -126,7 +126,10 @@ impl Plan {
         self.push(Step::CreateTable(Box::new(table.0)))
     }
 
-    /// Changes a table. SQLite changes one column per statement: one [`Alter`] per column.
+    /// Changes a table. SQLite takes one operation per statement: one [`Alter`] per operation. Changing the type or
+    /// nullability of a column ([`Alter::modify_column`]) is Postgres only. A migration that SQLite cannot run fails
+    /// with a `kernel.migration_alter_*` error before its first step runs; on SQLite rebuild the table instead
+    /// (create the new table, copy the rows with a [`DataStep`] or [`sql`](Self::sql), drop the old one, rename).
     pub fn alter_table(&mut self, alter: Alter) -> &mut Self {
         self.push(Step::AlterTable(Box::new(alter.0)))
     }
@@ -176,10 +179,13 @@ impl Plan {
     /// as it is (its `code` stays, and the database error under it stays as its source); a failing statement is the
     /// database's error wrapped by `Error::from`.
     pub(crate) async fn run<C: ConnectionTrait>(self, connection: &C) -> Result<(), Error> {
+        // Kiểm cả kế hoạch trước khi chạy bước đầu: sea-query `panic!` khi dựng câu `ALTER TABLE` mà SQLite không
+        // hỗ trợ, nên phải trả lỗi từ đây, trước khi câu đó được dựng.
+        self.check_alters()?;
         for step in self.steps {
             match step {
                 Step::CreateTable(statement) => connection.execute(&*statement).await.map(drop)?,
-                Step::AlterTable(statement) => connection.execute(&*statement).await.map(drop)?,
+                Step::AlterTable(alter) => connection.execute(&alter.statement).await.map(drop)?,
                 Step::DropTable(table) => {
                     let statement = sea_query::Table::drop().table(Alias::new(table)).take();
                     connection.execute(&statement).await.map(drop)?;
@@ -204,6 +210,18 @@ impl Plan {
                     }
                 }
                 Step::Data(step) => step.run(&MigrationDb::of(connection)).await?,
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Plan {
+    /// Fails on the first `ALTER TABLE` step the database of this plan cannot run.
+    fn check_alters(&self) -> Result<(), Error> {
+        for step in &self.steps {
+            if let Step::AlterTable(alter) = step {
+                alter.check(self.backend)?;
             }
         }
         Ok(())
@@ -271,33 +289,95 @@ impl Table {
 }
 
 /// Changes to one table: `Alter::table("notes_note").add_column(schema::uuid_null("org_id"))`.
+///
+/// One operation per `Alter`: SQLite runs one operation per statement, so a second operation is an error there
+/// (`kernel.migration_alter_operations`), and an `Alter` with none is an error on both (`kernel.migration_alter_empty`).
 #[derive(Debug, Clone)]
 #[must_use = "an alter does nothing until it is passed to `Plan::alter_table`"]
-pub struct Alter(TableAlterStatement);
+pub struct Alter(AlterStep);
+
+#[derive(Debug, Clone)]
+struct AlterStep {
+    statement: TableAlterStatement,
+    table: String,
+    /// The columns `modify_column` was called on (SQLite cannot run them).
+    modified: Vec<String>,
+    operations: usize,
+}
+
+impl AlterStep {
+    /// Whether `backend` can run the statement; sea-query would `panic!` building it otherwise.
+    fn check(&self, backend: DatabaseBackend) -> Result<(), Error> {
+        if self.operations == 0 {
+            return Err(Error::bad_request(
+                "kernel.migration_alter_empty",
+                "`Alter::table(\"{table}\")` has no operation: add one (`add_column`, `rename_column`, \
+                 `drop_column` or `modify_column`)",
+            )
+            .with_param("table", &self.table));
+        }
+        if backend != DatabaseBackend::Sqlite {
+            return Ok(());
+        }
+        if let Some(column) = self.modified.first() {
+            return Err(Error::bad_request(
+                "kernel.migration_alter_unsupported",
+                "SQLite cannot change the type or nullability of column `{column}` of table `{table}` \
+                 (`Alter::modify_column`): on SQLite rebuild the table (create the new table, copy the rows, \
+                 drop the old table, rename the new one) and keep `modify_column` for Postgres with \
+                 `Plan::backend()`",
+            )
+            .with_param("table", &self.table)
+            .with_param("column", column));
+        }
+        if self.operations > 1 {
+            return Err(Error::bad_request(
+                "kernel.migration_alter_operations",
+                "SQLite runs one operation per `ALTER TABLE`, but `Alter::table(\"{table}\")` has {count}: \
+                 use one `Alter` (one `plan.alter_table`) per operation",
+            )
+            .with_param("table", &self.table)
+            .with_param("count", self.operations));
+        }
+        Ok(())
+    }
+}
 
 impl Alter {
     pub fn table(name: impl AsRef<str>) -> Self {
-        Alter(sea_query::Table::alter().table(Alias::new(name.as_ref())).take())
+        Alter(AlterStep {
+            statement: sea_query::Table::alter().table(Alias::new(name.as_ref())).take(),
+            table: name.as_ref().to_owned(),
+            modified: Vec::new(),
+            operations: 0,
+        })
     }
 
     pub fn add_column(mut self, column: Column) -> Self {
-        self.0.add_column(column);
+        self.0.statement.add_column(column);
+        self.0.operations += 1;
         self
     }
 
-    /// Changes the type or nullability of a column (Postgres; SQLite cannot: rebuild the table).
+    /// Changes the type or nullability of a column. Postgres only: on SQLite the migration fails with
+    /// `kernel.migration_alter_unsupported` (rebuild the table there; see [`Plan::alter_table`]).
     pub fn modify_column(mut self, column: Column) -> Self {
-        self.0.modify_column(column);
+        let column = sea_query::ColumnDef::from(column);
+        self.0.modified.push(column.get_column_name());
+        self.0.statement.modify_column(column);
+        self.0.operations += 1;
         self
     }
 
     pub fn rename_column(mut self, from: impl AsRef<str>, to: impl AsRef<str>) -> Self {
-        self.0.rename_column(Alias::new(from.as_ref()), Alias::new(to.as_ref()));
+        self.0.statement.rename_column(Alias::new(from.as_ref()), Alias::new(to.as_ref()));
+        self.0.operations += 1;
         self
     }
 
     pub fn drop_column(mut self, name: impl AsRef<str>) -> Self {
-        self.0.drop_column(Alias::new(name.as_ref()));
+        self.0.statement.drop_column(Alias::new(name.as_ref()));
+        self.0.operations += 1;
         self
     }
 }
@@ -416,5 +496,69 @@ impl ForeignKey {
             ForeignKeyAction::Restrict => sea_query::ForeignKeyAction::Restrict,
         });
         self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::migration::schema;
+
+    fn plan(backend: DatabaseBackend, alters: Vec<Alter>) -> Plan {
+        let mut plan = Plan::new(backend);
+        for alter in alters {
+            plan.alter_table(alter);
+        }
+        plan
+    }
+
+    fn code(plan: &Plan) -> Option<String> {
+        plan.check_alters().err().map(|error| error.code().to_owned())
+    }
+
+    #[test]
+    fn modify_column_la_loi_tren_sqlite_va_chay_duoc_tren_postgres() {
+        let alter = || Alter::table("t").modify_column(schema::string_len("name", 100));
+
+        let error = plan(DatabaseBackend::Sqlite, vec![alter()]).check_alters().unwrap_err();
+        assert_eq!(error.code(), "kernel.migration_alter_unsupported");
+        let message = error.message();
+        assert!(message.contains("`name`") && message.contains("`t`"), "{message}");
+        assert!(message.contains("rebuild the table"), "{message}");
+
+        assert_eq!(code(&plan(DatabaseBackend::Postgres, vec![alter()])), None);
+    }
+
+    #[test]
+    fn nhieu_thao_tac_trong_mot_alter_la_loi_tren_sqlite_va_chay_duoc_tren_postgres() {
+        let alter = || {
+            Alter::table("t").add_column(schema::text_null("a")).add_column(schema::text_null("b"))
+        };
+
+        let error = plan(DatabaseBackend::Sqlite, vec![alter()]).check_alters().unwrap_err();
+        assert_eq!(error.code(), "kernel.migration_alter_operations");
+        assert!(error.message().contains("one `Alter`"), "{}", error.message());
+
+        assert_eq!(code(&plan(DatabaseBackend::Postgres, vec![alter()])), None);
+    }
+
+    #[test]
+    fn alter_khong_co_thao_tac_nao_la_loi_tren_ca_hai_database() {
+        for backend in [DatabaseBackend::Sqlite, DatabaseBackend::Postgres] {
+            let result = code(&plan(backend, vec![Alter::table("t")]));
+            assert_eq!(result.as_deref(), Some("kernel.migration_alter_empty"), "{backend:?}");
+        }
+    }
+
+    #[test]
+    fn mot_thao_tac_moi_alter_hop_le_tren_ca_hai_database() {
+        for backend in [DatabaseBackend::Sqlite, DatabaseBackend::Postgres] {
+            let alters = vec![
+                Alter::table("t").add_column(schema::text_null("a")),
+                Alter::table("t").rename_column("a", "b"),
+                Alter::table("t").drop_column("b"),
+            ];
+            assert_eq!(code(&plan(backend, alters)), None, "{backend:?}");
+        }
     }
 }

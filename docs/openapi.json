@@ -49638,9 +49638,19 @@
     },
     "/api/v1/files": {
       "get": {
-        "description": "Requires `files.upload`. Newest first unless `order=asc`.",
+        "description": "Requires `files.upload` or `files.manage`. Your own files; with `files.manage`, every file of the tenant, and\n`owner_id` narrows them to one uploader. Newest first unless `order=asc`.",
         "operationId": "files_list_files",
         "parameters": [
+          {
+            "description": "Only the files uploaded by this user. Anyone may pass their own id; another user's id needs `files.manage`.",
+            "in": "query",
+            "name": "owner_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
           {
             "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
             "example": 50,
@@ -49709,7 +49719,7 @@
                 }
               }
             },
-            "description": "One page of your files."
+            "description": "One page of the files you may see."
           },
           "401": {
             "content": {
@@ -49729,7 +49739,7 @@
                 }
               }
             },
-            "description": "Missing permission `files.upload`; code `permission_denied`."
+            "description": "Missing permission `files.upload` (or `files.manage` when `owner_id` is another user's); code `permission_denied`."
           },
           "422": {
             "content": {
@@ -49739,7 +49749,7 @@
                 }
               }
             },
-            "description": "A paging parameter is invalid; see `errors`."
+            "description": "A paging or filter parameter is invalid; see `errors`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -49756,12 +49766,13 @@
             "apiKey": []
           }
         ],
-        "summary": "List your files.",
+        "summary": "List files.",
         "tags": [
           "files"
         ],
         "x-permissions": [
-          "files.upload"
+          "files.upload",
+          "files.manage"
         ]
       }
     },
@@ -70195,7 +70206,7 @@
                 }
               }
             },
-            "description": "Units still use this type (`organizations.unit_type_in_use`), or it is the type of the root (`organizations.unit_type_reserved`)."
+            "description": "Units still use this type, so it stays (`organizations.unit_type_in_use`), or it is the type of the root (`organizations.unit_type_reserved`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"

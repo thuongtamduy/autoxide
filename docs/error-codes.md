@@ -119,6 +119,9 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="kernel.job_not_failed"></a>`kernel.job_not_failed` | [409](#status-409) | Job `{id}` has not failed; only failed jobs run again. |
 | <a id="kernel.job_not_found"></a>`kernel.job_not_found` | [404](#status-404) | There is no job `{id}`. |
 | <a id="kernel.key_store_not_configured"></a>`kernel.key_store_not_configured` | [503](#status-503) | Tenant keys need a key store: set AUTOXIDE_KEY_STORE to a directory outside the database and its backups, then run `autoxide keys init`. |
+| <a id="kernel.migration_alter_empty"></a>`kernel.migration_alter_empty` | [400](#status-400) | `Alter::table("{table}")` has no operation: add one (`add_column`, `rename_column`, `drop_column` or `modify_column`) |
+| <a id="kernel.migration_alter_operations"></a>`kernel.migration_alter_operations` | [400](#status-400) | SQLite runs one operation per `ALTER TABLE`, but `Alter::table("{table}")` has {count}: use one `Alter` (one `plan.alter_table`) per operation |
+| <a id="kernel.migration_alter_unsupported"></a>`kernel.migration_alter_unsupported` | [400](#status-400) | SQLite cannot change the type or nullability of column `{column}` of table `{table}` (`Alter::modify_column`): on SQLite rebuild the table (create the new table, copy the rows, drop the old table, rename the new one) and keep `modify_column` for Postgres with `Plan::backend()` |
 | <a id="kernel.migration_run_busy"></a>`kernel.migration_run_busy` | [409](#status-409) | A migration run is already in progress (`{run}`); wait for it to finish. |
 | <a id="kernel.migration_run_not_found"></a>`kernel.migration_run_not_found` | [404](#status-404) | There is no migration run `{run}`. |
 | <a id="kernel.migrations_pending"></a>`kernel.migrations_pending` | [409](#status-409) | {count} migration(s) have not been applied to the database (first: {first}); run `autoxide migrate up` first, or `autoxide migrate status` to list them |
@@ -496,7 +499,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="organizations.setting_unknown"></a>`organizations.setting_unknown` | [404](#status-404) | There is no setting `{key}`; see `GET /api/v1/organizations/settings`. |
 | <a id="organizations.unit_code_taken"></a>`organizations.unit_code_taken` | [409](#status-409) | The code `{code}` is already used by another unit. Choose another code. |
 | <a id="organizations.unit_not_found"></a>`organizations.unit_not_found` | [404](#status-404) | There is no organization unit `{id}`. |
-| <a id="organizations.unit_type_in_use"></a>`organizations.unit_type_in_use` | [409](#status-409) | The unit type `{code}` is used by {count} units; change their type first. |
+| <a id="organizations.unit_type_in_use"></a>`organizations.unit_type_in_use` | [409](#status-409) | The unit type `{code}` is used by {count} units, so it cannot be deleted; a type that units use stays in place. |
 | <a id="organizations.unit_type_not_found"></a>`organizations.unit_type_not_found` | [404](#status-404) | There is no unit type `{code}`; see `GET /api/v1/organizations/unit-types`. |
 | <a id="organizations.unit_type_reserved"></a>`organizations.unit_type_reserved` | [409](#status-409) | The unit type `tenant` belongs to the root unit and cannot be deleted. |
 | <a id="organizations.unit_type_taken"></a>`organizations.unit_type_taken` | [409](#status-409) | The unit type `{code}` already exists. Choose another code. |

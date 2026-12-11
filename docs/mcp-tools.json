@@ -7330,10 +7330,10 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "List the files you uploaded, newest first; follow `pagination.next_cursor` for more.",
+      "description": "List files, newest first; follow `pagination.next_cursor` for more. Your own files; with `files.manage`, every file of the tenant, and `owner_id` narrows them to one uploader (another user's id needs `files.manage`).",
       "input_schema": {
         "additionalProperties": false,
-        "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
+        "description": "Paging and filter of `list_files`.",
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -7361,6 +7361,14 @@
           },
           "order": {
             "description": "`desc` (newest first, the default) or `asc` (oldest first).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "owner_id": {
+            "description": "Only the files uploaded by this user. Anyone may pass their own id; another user's id needs `files.manage`.",
+            "format": "uuid",
             "type": [
               "string",
               "null"
@@ -7497,7 +7505,8 @@
         "type": "object"
       },
       "permissions": [
-        "files.upload"
+        "files.upload",
+        "files.manage"
       ],
       "stability": "official",
       "title": "List files"

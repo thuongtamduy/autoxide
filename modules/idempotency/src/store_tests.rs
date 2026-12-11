@@ -5,7 +5,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::*;
 use autoxide_kernel::database::Database;
-use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::http::{State, ValidJson, Validate, endpoint};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::response::Created;

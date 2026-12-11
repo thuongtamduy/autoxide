@@ -570,7 +570,7 @@ async fn update_unit_type(
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `organizations.types.manage`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No such unit type; code `organizations.unit_type_not_found`.", body = Problem),
-        (status = 409, description = "Units still use this type (`organizations.unit_type_in_use`), or it is the type of the root (`organizations.unit_type_reserved`).", body = Problem),
+        (status = 409, description = "Units still use this type, so it stays (`organizations.unit_type_in_use`), or it is the type of the root (`organizations.unit_type_reserved`).", body = Problem),
     )
 )]
 async fn delete_unit_type(

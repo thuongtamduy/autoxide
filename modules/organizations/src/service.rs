@@ -518,7 +518,9 @@ impl OrgService {
         // Nút đang lưu trữ mà đổi sang trạng thái khác: lại được tính vào hạn mức.
         let revived = match archiving {
             true => None,
-            false => find(&tenant.db().read(), id)
+            // Bản mới nhất, không phải bản sao đọc có thể trễ: trễ thì nút vừa lưu trữ / vừa bỏ lưu trữ bị xét sai trạng
+            // thể, giữ chỗ hạn mức thừa hay thiếu.
+            false => find(&tenant.db().read_latest(), id)
                 .await
                 .ok()
                 .filter(|row| row.status == UnitStatus::Archived.as_str())
@@ -530,7 +532,16 @@ impl OrgService {
         let changed = self.set_status(tenant, principal, id, status, reason).await;
         match (&changed, &revived) {
             (Ok(_), Some(unit_type)) => self.keep(tenant, unit_type, &reference).await?,
-            (Err(_), Some(unit_type)) => self.give_back(tenant, unit_type, &reference).await?,
+            (Err(_), Some(unit_type)) => {
+                // Hai lệnh bỏ lưu trữ cùng lúc dùng chung một mã giữ chỗ: bên thua lỗi (đã `active`) không được trả
+                // chỗ mà bên thắng vừa giữ. Chỉ trả khi nút vẫn đang lưu trữ, tức không lệnh nào đổi được nó.
+                let still_archived = find(&tenant.db().read_latest(), id)
+                    .await
+                    .is_ok_and(|row| row.status == UnitStatus::Archived.as_str());
+                if still_archived {
+                    self.give_back(tenant, unit_type, &reference).await?;
+                }
+            }
             (Ok(row), None) if row.status == UnitStatus::Archived.as_str() => {
                 self.give_back(tenant, &row.unit_type, &reference).await?;
             }
