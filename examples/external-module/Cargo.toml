@@ -53,8 +53,12 @@ dbg_macro = "deny"
 [profile.dev]
 debug = "line-tables-only"
 
+# Every library, the Autoxide core included, is built unoptimized and without debug information. The
+# first build of a workspace compiles the whole core; optimizing it (`opt-level = 1`) made that build
+# almost twice as long (measured: 419 s against 222 s on 4 cores), while the tests of a module only
+# ran about one second faster. Your own crates rebuild just as fast either way.
 [profile.dev.package."*"]
-opt-level = 1
+opt-level = 0
 debug = false
 
 # Password hashing is slow on purpose; unoptimized it makes every sign-in in a test take seconds.
