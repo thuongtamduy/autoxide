@@ -211,25 +211,26 @@ fn main() -> ExitCode {
 
 ## 4. Chạy
 
-Chạy từ thư mục workspace. Lần build đầu biên dịch cả core vào thư mục `target/` riêng của workspace. Trong vòng dùng thử bản RC, build debug mất **khoảng 30 phút** trên máy 4 lõi (đo được 32 phút 08 giây, lúc đó máy còn chạy một lần build khác). Các lần build sau dùng lại phần đó và chỉ biên dịch lại crate của bạn. Để chỉ trả giá này một lần mỗi máy:
+Chạy từ thư mục workspace. Lần build đầu biên dịch cả core vào thư mục `target/` riêng của workspace; `./check.sh` làm việc đó cho bạn, và build luôn server, nên các lệnh bên dưới chạy ngay. Các lần build sau dùng lại phần đó và chỉ biên dịch lại crate của bạn. Để chỉ trả giá này một lần mỗi máy:
 
 - Giữ `target/` giữa các lần chạy: đừng chạy `cargo clean`, và trong CI hãy cache nó — `.github/workflows/ci.yml` được sinh sẵn đã làm việc này bằng `Swatinem/rust-cache`, nên chỉ lần CI đầu tiên chậm.
-- Bắt đầu build lần đầu trước khi đọc tiếp (`cargo build`, hoặc `cargo test --no-run`); các lệnh bên dưới sẽ chạy ngay.
+- Chạy `./check.sh` (hoặc `cargo build`) trước khi đọc tiếp.
 
-Số đo trên máy rảnh (4 lõi Intel Xeon 2,1 GHz, 15 GB RAM, Rust 1.100.0, `examples/external-module` với `Cargo.lock` của bản phát hành chép vào, tháng 12/2026), khi build server của workspace module:
+Số đo trên máy rảnh (4 lõi Intel Xeon 2,1 GHz, 15 GB RAM, Rust 1.100.1, workspace sinh bằng `cargo autoxide new bookmarks`, tháng 12/2026):
 
-| Cách build | Thời gian |
+| Bước | Thời gian |
 | --- | --- |
-| Debug, lần đầu (`target/` trống, 3,3 GB) | 23 phút (1380 giây) |
-| Debug, lại sau khi sửa module của bạn | 7 giây |
-| Debug, lần đầu với `sccache` (cache trống, 717 MB) | 24 phút 11 giây (1451 giây), chậm hơn khoảng 5% so với không dùng |
-| Debug, sau `rm -rf target` khi `sccache` đã đầy | 1 phút 18 giây (78 giây) |
-| Release, lần đầu (`cargo build --release`, 3,5 GB) | 32 phút 11 giây (1931 giây) |
-| Release, lại sau khi sửa module của bạn | 21 giây |
+| `./check.sh` trên SQLite, lần đầu (`target/` trống, sau đó 3,6 GB) | khoảng 11 phút (664 giây: luật của core 99 giây, lint 117 giây, build 240 giây, test 208 giây) |
+| `cargo run -p acme-server` sau `./check.sh` | chạy ngay (0,3 giây) |
+| Build lại sau khi sửa module của bạn | 4 giây |
+| Test lại sau khi sửa module của bạn | 8 giây |
 
-- Build release **không** giúp tiết kiệm thời gian: lần đầu lâu hơn build debug khoảng 40%. Dùng nó cho binary để triển khai, không dùng khi đang viết module.
-- `sccache` không làm lần build đầu trên một máy nhanh hơn, còn chậm hơn một chút. Nó có lợi khi `target/` bị bỏ đi mà cùng các thư viện phải build lại: sau `cargo clean`, ở một bản checkout thứ hai của workspace, hoặc ở runner CI giữ thư mục cache. Dùng bằng `RUSTC_WRAPPER=sccache` (cài một lần `cargo install sccache --locked`, `SCCACHE_DIR` để chọn thư mục cache); trong CI không có thư mục cache bền thì giữ `Swatinem/rust-cache`.
-- Module của bạn nhỏ: khi core đã build xong, sửa nó chỉ build lại trong vài giây.
+Máy cùng cỡ chênh nhau: lần đầu tính khoảng 10–15 phút. Core cố ý được biên dịch hai lần, một lần cho test (với feature của test kit) và một lần cho server (không có chúng, như khi chạy thật); luật `compile-alone` của `cargo autoxide check` thêm một lượt thứ ba, chỉ kiểm, cho phần module của bạn dùng.
+
+`Cargo.toml` sinh ra build mọi thư viện, kể cả core, không tối ưu (`opt-level = 0`, chỉ hàm băm mật khẩu được tối ưu). Tối ưu thư viện (`opt-level = 1`) làm cùng lần chạy đầu mất khoảng 18 phút, gồm `./check.sh` và `cargo run` đầu tiên (1094 giây), đổi lại test chỉ nhanh hơn khoảng một giây (1,7 giây so với 3,0 giây cho test của ví dụ). Module có bộ test lớn và chậm có thể đặt `opt-level = 1` trong `[profile.dev.package."*"]` và trả giá đó một lần.
+
+- Build release **không** giúp tiết kiệm thời gian: lần đầu lâu hơn build debug (khoảng 40% trong một lần đo trước). Dùng nó cho binary để triển khai, không dùng khi đang viết module.
+- `sccache` không làm lần build đầu trên một máy nhanh hơn (lần đo trước: chậm hơn khoảng 5%). Nó có lợi khi `target/` bị bỏ đi mà cùng các thư viện phải build lại: sau `cargo clean`, ở một bản checkout thứ hai của workspace, hoặc ở runner CI giữ thư mục cache (lần đo trước: từ 23 phút xuống 78 giây). Dùng bằng `RUSTC_WRAPPER=sccache` (cài một lần `cargo install sccache --locked`, `SCCACHE_DIR` để chọn thư mục cache); trong CI không có thư mục cache bền thì giữ `Swatinem/rust-cache`.
 
 ```bash
 cargo run -p acme-server -- config                # every setting, yours included; checks them

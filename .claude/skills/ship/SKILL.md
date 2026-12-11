@@ -17,7 +17,10 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
     changelog, quyết định, skill, SDK…) thì gate bỏ fmt, clippy, api-diff, deny (và file sinh, chữ ký ổn định), chỉ
     chạy `xtask check`, SDK, gitleaks (`on`: thêm test-affected, không crate đổi thì không build) và in bước đã bỏ.
     Commit chỉ sửa tài liệu vì thế mất vài phút. File Rust đọc lúc chạy thì khai ở `xtask/src/affected/readers.rs`
-    (`xtask check` đỏ nếu thiếu), và không bao giờ được vào danh sách. Agent chạy thêm
+    (`xtask check` đỏ nếu thiếu), và không bao giờ được vào danh sách.
+  - Chỉ sửa module (`modules/…`) hay crate ngoài cây phụ thuộc của kernel / testkit / `autoxide` / xtask: gate nhanh
+    bỏ `stable-signatures` (in lý do). Clippy, clippy `-p autoxide`, `regen --check` (khi `on`), SDK, api-diff vẫn chạy
+    đủ trên cả workspace: module đổi được OpenAPI / MCP, và clippy thu hẹp theo crate dựng bộ feature khác. Agent chạy thêm
     `cargo xtask regen --check` khi đổi API hay cấu hình, và chỉ các bài test vừa viết hay sửa (SQLite). Không chạy bộ
     test tổng (`cargo test -p autoxide`, toàn workspace) trên máy — CI chạy. **CI xanh thay "gate nhanh xanh"**.
 - Trên máy chỉ test crate đang sửa, trên SQLite; Postgres do CI kiểm. Muốn tự kiểm một bài trên Postgres:

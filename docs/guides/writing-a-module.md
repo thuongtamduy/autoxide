@@ -211,25 +211,26 @@ fn main() -> ExitCode {
 
 ## 4. Run it
 
-From the workspace directory. The first build compiles the whole core into your workspace's own `target/` directory. In the release trial it took **about 30 minutes** in a debug build on a 4-core machine (32 min 08 s measured, while a second build ran on the same machine). Later builds reuse that work and only recompile your own crates. To keep the cost to once per machine:
+From the workspace directory. The first build compiles the whole core into your workspace's own `target/` directory; `./check.sh` does it for you, and also builds the server, so the commands below start at once. Later builds reuse that work and only recompile your own crates. To keep the cost to once per machine:
 
 - Keep `target/` between runs: do not run `cargo clean`, and in CI cache it — the generated `.github/workflows/ci.yml` already does this with `Swatinem/rust-cache`, so only the first CI run is slow.
-- Start the first build before you read on (`cargo build`, or `cargo test --no-run`); the commands below then start at once.
+- Start `./check.sh` (or `cargo build`) before you read on.
 
-Measured on an idle machine (4 cores of an Intel Xeon at 2.1 GHz, 15 GB RAM, Rust 1.100.0, `examples/external-module` with the `Cargo.lock` of the release copied in, December 2026), building the server of a module workspace:
+Measured on an idle machine (4 cores of an Intel Xeon at 2.1 GHz, 15 GB RAM, Rust 1.100.1, a workspace made by `cargo autoxide new bookmarks`, December 2026):
 
-| Build | Time |
+| Step | Time |
 | --- | --- |
-| Debug, first build (empty `target/`, 3.3 GB) | 23 min (1380 s) |
-| Debug, again after changing your own module | 7 s |
-| Debug, first build with `sccache` (empty cache, 717 MB) | 24 min 11 s (1451 s), about 5% slower than without |
-| Debug, after `rm -rf target` with `sccache` already filled | 1 min 18 s (78 s) |
-| Release, first build (`cargo build --release`, 3.5 GB) | 32 min 11 s (1931 s) |
-| Release, again after changing your own module | 21 s |
+| `./check.sh` on SQLite, first run (empty `target/`, 3.6 GB after) | about 11 min (664 s: rules of the core 99 s, lints 117 s, build 240 s, tests 208 s) |
+| `cargo run -p acme-server` after `./check.sh` | starts at once (0.3 s) |
+| Build again after changing your own module | 4 s |
+| Tests again after changing your own module | 8 s |
 
-- A release build is **not** a way to save time: its first build is about 40% longer than a debug build. Use it for the binary you deploy, not for working on a module.
-- `sccache` does not speed up the first build on a machine, it is slightly slower. It pays off when `target/` is thrown away and the same dependencies are built again: after `cargo clean`, in a second checkout of your workspace, or in CI runners that keep the cache folder. Use it with `RUSTC_WRAPPER=sccache` (`cargo install sccache --locked` once, `SCCACHE_DIR` to choose the cache folder); keep `Swatinem/rust-cache` in CI if you do not set up a persistent cache folder.
-- Your own module is small: with the core already built, a change to it rebuilds in seconds.
+Machines of the same size vary: expect roughly 10–15 minutes for the first run. The core is compiled twice on purpose, once for the tests (with the features of the test kit) and once for the server (without them, as it runs in production); the rule `compile-alone` of `cargo autoxide check` adds a third, check-only pass of the parts your module uses.
+
+The generated `Cargo.toml` builds every library, the core included, without optimization (`opt-level = 0`, only password hashing optimized). Optimizing the libraries (`opt-level = 1`) made the same first run take about 18 minutes, `./check.sh` plus the first `cargo run` (1094 s), for tests that ran about one second faster (1.7 s against 3.0 s for the example's tests). A module with a large, slow test suite may set `opt-level = 1` in `[profile.dev.package."*"]` and pay that once.
+
+- A release build is **not** a way to save time: its first build is longer than a debug build (about 40% in an earlier measurement). Use it for the binary you deploy, not for working on a module.
+- `sccache` does not speed up the first build on a machine (an earlier measurement: about 5% slower). It pays off when `target/` is thrown away and the same libraries are built again: after `cargo clean`, in a second checkout of your workspace, or in CI runners that keep the cache folder (an earlier measurement: 23 minutes down to 78 seconds). Use it with `RUSTC_WRAPPER=sccache` (`cargo install sccache --locked` once, `SCCACHE_DIR` to choose the cache folder); keep `Swatinem/rust-cache` in CI if you do not set up a persistent cache folder.
 
 ```bash
 cargo run -p acme-server -- config                # every setting, yours included; checks them

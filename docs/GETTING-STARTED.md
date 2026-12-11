@@ -115,7 +115,7 @@ release page), then create and test the module. The command needs Rust 1.99 or n
 ```bash
 cargo install --git https://github.com/thuongtamduy/autoxide --tag vX.Y.Z autoxide-cli
 cargo autoxide new bookmarks     # module `bookmarks`, a server `acme` that runs it, tests, CI, README, AGENTS.md
-cd bookmarks && ./check.sh       # format, lints, every test on SQLite (the first build takes roughly 5–25 minutes on a 4-core machine: an outside module recompiles the whole core)
+cd bookmarks && ./check.sh       # format, lints, every test on SQLite (the first run takes about 10–15 minutes on a 4-core machine: it compiles the whole core and builds the server; later runs take seconds)
 cargo autoxide check             # the rules of the core, with how to fix each finding
 ```
 

@@ -55,8 +55,33 @@ pub enum Affected {
     Crates(BTreeSet<String>),
 }
 
-/// Crate bị ảnh hưởng bởi các file `changed` (đường dẫn tương đối so với gốc repo, dùng `/`).
+/// Crate bị ảnh hưởng bởi các file `changed` (đường dẫn tương đối so với gốc repo, dùng `/`): crate bị chạm
+/// trực tiếp ([`touched`]) cộng mọi crate phụ thuộc vào chúng.
 pub fn affected(workspace: &Workspace, changed: &[String]) -> Affected {
+    let Affected::Crates(mut crates) = touched(workspace, changed, true) else {
+        return Affected::All;
+    };
+    // Thêm crate phụ thuộc, lặp tới khi không thêm được nữa. Tính mọi loại dependency: crate
+    // dùng `testkit` ở `[dev-dependencies]` vẫn phải chạy lại test khi `testkit` đổi.
+    loop {
+        let before = crates.len();
+        for package in &workspace.packages {
+            if !crates.contains(&package.name)
+                && package.deps.iter().any(|dep| crates.contains(&dep.name))
+            {
+                crates.insert(package.name.clone());
+            }
+        }
+        if crates.len() == before {
+            return Affected::Crates(crates);
+        }
+    }
+}
+
+/// Crate bị chạm TRỰC TIẾP bởi các file `changed`, chưa tính crate phụ thuộc: crate chứa file, crate nhúng file
+/// (`include_str!`), và khi `runtime_reads` thì cả crate có test đọc file lúc chạy ([`readers::READERS`]) — bỏ
+/// phần này khi chỉ cần biết cái gì được biên dịch vào crate (rustdoc). `All` khi đổi file dùng chung.
+pub fn touched(workspace: &Workspace, changed: &[String], runtime_reads: bool) -> Affected {
     let mut included = included_files(workspace);
     included.extend(symlinked_files(workspace));
     let mut crates = BTreeSet::new();
@@ -69,6 +94,7 @@ pub fn affected(workspace: &Workspace, changed: &[String]) -> Affected {
         // Crate có test đọc (bảng `readers::READERS`) hay nhúng file này dù file nằm ngoài thư mục của nó.
         let readers = readers::READERS
             .iter()
+            .filter(|_| runtime_reads)
             .filter(|reader| {
                 reader.reads.iter().any(|path| {
                     if path.ends_with('/') { file.starts_with(path) } else { file == path }
@@ -90,21 +116,7 @@ pub fn affected(workspace: &Workspace, changed: &[String]) -> Affected {
             crates.insert(package.name.clone());
         }
     }
-    // Thêm crate phụ thuộc, lặp tới khi không thêm được nữa. Tính mọi loại dependency: crate
-    // dùng `testkit` ở `[dev-dependencies]` vẫn phải chạy lại test khi `testkit` đổi.
-    loop {
-        let before = crates.len();
-        for package in &workspace.packages {
-            if !crates.contains(&package.name)
-                && package.deps.iter().any(|dep| crates.contains(&dep.name))
-            {
-                crates.insert(package.name.clone());
-            }
-        }
-        if crates.len() == before {
-            return Affected::Crates(crates);
-        }
-    }
+    Affected::Crates(crates)
 }
 
 /// Crate có thư mục dài nhất chứa `file`; `None` với file ngoài mọi crate.
@@ -709,7 +721,7 @@ fn default_base(root: &Path) -> String {
 }
 
 /// File đã đổi kể từ chỗ rẽ nhánh với `base`: đã commit, đã stage, chưa stage và file mới.
-fn changed_files(root: &Path, base: &str) -> Result<Vec<String>, String> {
+pub fn changed_files(root: &Path, base: &str) -> Result<Vec<String>, String> {
     let merge_base = git(root, &["merge-base", "HEAD", base])?;
     let mut files: Vec<String> = git(root, &["diff", "--name-only", merge_base.trim()])?
         .lines()
