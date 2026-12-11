@@ -50,7 +50,7 @@ curl -fsSLO https://raw.githubusercontent.com/thuongtamduy/autoxide/main/deploy/
 printf 'AUTOXIDE_AUTH_TOKEN_SECRET=%s\nAUTOXIDE_SECRET_KEY=%s\n' \
   "$(openssl rand -base64 48 | tr -d '\n')" "$(openssl rand -base64 48 | tr -d '\n')" > .env
 
-docker compose -f compose.quickstart.yml up -d
+docker compose -f compose.quickstart.yml up -d --wait
 # The administrator's generated password (see below)
 docker compose -f compose.quickstart.yml exec autoxide autoxide initial-password
 ```
@@ -165,6 +165,8 @@ a reverse proxy with HTTPS, updates and restore, see [`docs/DEPLOY.md`](docs/DEP
 `autoxide migrate up` runs before `autoxide serve`, and `AUTOXIDE_HTTP_ADDRESS` changes the address.
 
 ## Your own module
+
+Needs Rust 1.99 or newer (`rustup update stable`).
 
 ```bash
 cargo install --git https://github.com/thuongtamduy/autoxide --tag vX.Y.Z autoxide-cli

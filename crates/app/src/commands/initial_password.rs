@@ -70,8 +70,9 @@ fn remove(path: &Path) -> Result<(), String> {
 fn explain(path: &Path, error: &std::io::Error) -> String {
     if error.kind() == std::io::ErrorKind::NotFound {
         format!(
-            "{} does not exist: an administrator existed before the server first started, you set \
-             AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD yourself, or the file was already removed",
+            "{} does not exist: the server has not finished its first start yet (wait a few seconds \
+             and run this again), an administrator existed before the server first started, you \
+             set AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD yourself, or the file was already removed",
             path.display()
         )
     } else {
