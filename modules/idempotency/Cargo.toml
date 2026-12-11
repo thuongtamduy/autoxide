@@ -13,6 +13,7 @@ publish.workspace = true
 
 [dependencies]
 autoxide-kernel = { workspace = true, features = ["unstable"] }
+metrics.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 tracing.workspace = true

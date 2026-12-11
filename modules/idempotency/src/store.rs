@@ -15,8 +15,11 @@ use uuid::Uuid;
 use crate::batch::{Batcher, Claim, Done, Work};
 use crate::entity::IdempotencyRecord as Row;
 
-/// Giữ một key chừng này: gửi lại trong khoảng đó nhận lại kết quả cũ.
-pub(crate) const KEEP: Duration = Duration::from_hours(24);
+/// Số ngày giữ một key: gửi lại trong khoảng đó nhận lại kết quả cũ. Một nguồn: `KEEP` (ghi `expires_at`) và thời hạn
+/// lưu khai ở `Manifest::retention` đều suy từ số này.
+pub(crate) const KEEP_DAYS: u32 = 1;
+/// `KEEP_DAYS` dưới dạng khoảng thời gian.
+pub(crate) const KEEP: Duration = Duration::from_hours(24 * KEEP_DAYS as i64);
 /// Loại job dọn key hết hạn (cũng là tên lịch).
 pub(crate) const CLEANUP: &str = "idempotency.cleanup";
 
@@ -107,6 +110,7 @@ pub(crate) struct Cleanup;
 impl JobHandler for Cleanup {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let removed = remove_expired(job, now(), CLEANUP_BATCH).await?;
+        metrics::counter!("idempotency_records_removed_total").increment(removed);
         tracing::info!(removed, "expired idempotency keys removed");
         Ok(())
     }
