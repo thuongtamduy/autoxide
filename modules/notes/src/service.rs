@@ -17,7 +17,7 @@ use autoxide_kernel::access::{OrgTarget, Principal, Scope};
 use autoxide_kernel::db::trash::{Purge, Trash};
 use autoxide_kernel::db::{Queries as _, TenantKey, is_unique_violation};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::event::{Actor, Delivered, EventHandler, Outbox};
+use autoxide_kernel::event::{Actor, Change, Delivered, EventHandler, Outbox};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::privacy::{PersonalData, deleted_user};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
@@ -29,7 +29,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::api::{NoteSummary, Notes};
-use crate::events::{self, Change};
+use crate::events::{self, NoteRef};
 use crate::permissions::{NOTE_SHARES, NOTES_READ, NOTES_WRITE};
 
 pub(crate) use crate::entity::Note;
@@ -225,7 +225,7 @@ impl NoteService {
             .exec()
             .await
             .map_err(|error| title_conflict(error, &title))?;
-        let event = events::NoteCreated(Change { before: None, after: Some(snapshot(&note)) });
+        let event = events::NoteCreated(Change::created(snapshot(&note)));
         self.outbox
             .record(
                 transaction,
@@ -357,7 +357,7 @@ impl NoteService {
                 before.updated_at,
             ));
         };
-        let change = Change { before: Some(snapshot(&before)), after: Some(snapshot(&after)) };
+        let change = Change::updated(snapshot(&before), snapshot(&after));
         let event = events::NoteUpdated(change);
         self.outbox.record(&transaction, tenant, actor, events::note_subject(id), &event).await?;
         self.sync.changed(&transaction, tenant, &NOTES_SYNC, id, target(tenant, &after)).await?;
@@ -391,7 +391,7 @@ impl NoteService {
             transaction.rollback().await?;
             return Err(not_found(id));
         }
-        let event = events::NoteDeleted(Change { before: Some(snapshot(&note)), after: None });
+        let event = events::NoteDeleted(Change::deleted(snapshot(&note)));
         self.outbox.record(&transaction, tenant, actor, events::note_subject(id), &event).await?;
         // App ngoại tuyến thấy ghi chú trong thùng rác như đã xoá; khôi phục thì nhận lại như ghi chú đổi.
         self.sync.deleted(&transaction, tenant, &NOTES_SYNC, id, target(tenant, &note)).await?;
@@ -444,7 +444,7 @@ impl NoteService {
             transaction.rollback().await?;
             return Err(not_found(id));
         };
-        let event = events::NoteRestored(Change { before: None, after: Some(snapshot(&after)) });
+        let event = events::NoteRestored(Change::created(snapshot(&after)));
         self.outbox.record(&transaction, tenant, actor, events::note_subject(id), &event).await?;
         self.sync.changed(&transaction, tenant, &NOTES_SYNC, id, target(tenant, &after)).await?;
         transaction.commit().await?;
@@ -489,7 +489,7 @@ impl NoteService {
         note: &Note,
     ) -> Result<(), Error> {
         Shares::forget_object(transaction, tenant, &NOTE_SHARES, note.id).await?;
-        let event = events::NotePurged(Change { before: Some(snapshot(note)), after: None });
+        let event = events::NotePurged(Change::deleted(snapshot(note)));
         self.outbox.record(transaction, tenant, actor, events::note_subject(note.id), &event).await
     }
 }
@@ -756,9 +756,9 @@ fn not_found(id: Uuid) -> Error {
     Error::not_found("notes.note_not_found", "You have no note `{id}`.").with_param("id", id)
 }
 
-/// Những gì audit cần biết về một ghi chú.
-fn snapshot(note: &Note) -> Value {
-    json!({"org_id": note.org_id, "title": note.title, "body": note.body})
+/// Những gì bên nhận event cần biết về một ghi chú: chỉ id và nút, không nội dung.
+fn snapshot(note: &Note) -> NoteRef {
+    NoteRef { id: note.id, org_id: note.org_id }
 }
 
 /// Bây giờ, cắt tới micro giây: Postgres lưu tới micro giây, SQLite lưu nguyên. Cắt

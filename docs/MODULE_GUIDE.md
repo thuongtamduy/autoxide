@@ -298,7 +298,7 @@ type is left only in experimental modules). Example: `modules/auth/src/events.rs
 
 ```rust
 #[derive(Debug, Serialize, Schema)]
-pub(crate) struct NoteCreated(pub Change<NoteSnapshot>); // {"before": …, "after": …}; never a secret
+pub(crate) struct NoteCreated(pub Change<NoteRef>); // {"before": …, "after": …}; ids only, never content or a secret
 
 impl Event for NoteCreated {
     const NAME: &'static str = "notes.note_created";
@@ -307,6 +307,9 @@ impl Event for NoteCreated {
 pub(crate) const NOTE_CREATED: EventInfo = EventInfo::of::<NoteCreated>("A note was created.").about_unit();
 ```
 
+- Keep the payload to ids and the few fields receivers need: it goes into the outbox, the audit log and webhooks. User
+  content (a note's title or body) stays in the module's table. A payload that does carry personal data (an email, a
+  name) is declared `.personal(<MODULE>_READ_PERSONAL)`, as in `auth`.
 - Subscribers (`context.subscribe`) must accept the same event twice. Each module is retried on its own (2, 4, 8…
   seconds, at most an hour apart; after 10 attempts to the dead-letter queue, except `privacy::USER_DELETED`, retried
   hourly until it succeeds); an error, panic or run past 50 seconds does not stop other modules.

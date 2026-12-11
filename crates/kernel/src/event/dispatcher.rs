@@ -12,7 +12,8 @@
 //! retried alone, with its own backoff and dead-letter.
 //!
 //! Multiple databases: each pass walks every assigned database (`DatabaseRegistry::databases`,
-//! filtered by `AUTOXIDE_WORKER_PLACEMENTS`); an event carries its tenant (`tenant_id`) and the subscriber
+//! filtered by `AUTOXIDE_WORKER_PLACEMENTS`); a placement whose own database fails is skipped for a while and the
+//! others go on; an event carries its tenant (`tenant_id`) and the subscriber
 //! gets that tenant's context in [`Delivered::tenant`].
 
 use crate::time::Timestamp;
@@ -155,24 +156,32 @@ impl Dispatcher {
     /// Delivers one pass of every pending event and every due per-subscriber retry; returns the number of
     /// events and retries processed (delivered or rescheduled).
     pub async fn run_once(&self) -> Result<usize, Error> {
-        let databases = self.databases.databases().await?;
+        let databases = self.databases.work_databases().await?;
         self.cleanup(&databases).await?;
         let mut handled = 0;
         let mut tables: Vec<String> =
             self.modules.iter().map(|module| table_name(module)).collect();
         tables.push(deliveries::TABLE.to_owned());
-        for (placement, _, database) in &databases {
-            // Một câu hỏi bảng nào có event chờ, rồi chỉ đọc các bảng đó: lượt rảnh là một câu mỗi database thay vì
-            // một câu mỗi module (PT nền). Bảng thử lại theo bên nhận cùng điều kiện "chờ".
-            let busy = crate::data::busy::tables_with(database, &tables, &pending(now())).await?;
-            for (module, busy) in self.modules.iter().zip(&busy) {
-                if *busy {
-                    handled += self.run_table(*placement, database, module).await?;
+        for target in &databases {
+            let (placement, _, database) = target;
+            // Khối `async` mượn `handled`: lỗi ở database riêng của placement này chỉ dừng khối (placement bị bỏ qua
+            // một lúc), các placement khác vẫn được giao.
+            let work = async {
+                // Một câu hỏi bảng nào có event chờ, rồi chỉ đọc các bảng đó: lượt rảnh là một câu mỗi database thay
+                // vì một câu mỗi module (PT nền). Bảng thử lại theo bên nhận cùng điều kiện "chờ".
+                let busy =
+                    crate::data::busy::tables_with(database, &tables, &pending(now())).await?;
+                for (module, busy) in self.modules.iter().zip(&busy) {
+                    if *busy {
+                        handled += self.run_table(*placement, database, module).await?;
+                    }
                 }
-            }
-            if busy.last() == Some(&true) {
-                handled += self.run_retries(*placement, database).await?;
-            }
+                if busy.last() == Some(&true) {
+                    handled += self.run_retries(*placement, database).await?;
+                }
+                Ok(())
+            };
+            self.databases.isolate(target, work).await?;
         }
         Ok(handled)
     }
@@ -207,7 +216,7 @@ impl Dispatcher {
 
     /// Deletes events delivered more than [`KEEP_DELIVERED`] ago, once an hour, except those a subscriber still
     /// has to receive. Permanently failed events and retries are kept [`KEEP_FAILED`] for operators to inspect.
-    async fn cleanup(&self, databases: &[(PlacementId, String, Database)]) -> Result<(), Error> {
+    async fn cleanup(&self, databases: &[crate::tenancy::WorkPlacement]) -> Result<(), Error> {
         {
             let mut last = self.last_cleanup.lock().map_err(|_| Error::internal("cleanup lock"))?;
             if last.is_some_and(|at| at.elapsed() < CLEANUP_EVERY) {
@@ -217,12 +226,16 @@ impl Dispatcher {
         }
         let before = now() - KEEP_DELIVERED;
         let failed_before = now() - KEEP_FAILED;
-        for (_, _, database) in databases {
-            for module in &self.modules {
-                let table = table_name(module);
-                deliveries::cleanup(database, &table, module, before, failed_before).await?;
-            }
-            deliveries::cleanup_retries(database, before, failed_before).await?;
+        for target in databases {
+            let database = &target.2;
+            let work = async {
+                for module in &self.modules {
+                    let table = table_name(module);
+                    deliveries::cleanup(database, &table, module, before, failed_before).await?;
+                }
+                deliveries::cleanup_retries(database, before, failed_before).await
+            };
+            self.databases.isolate(target, work).await?;
         }
         Ok(())
     }

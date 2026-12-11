@@ -40,21 +40,12 @@ const EMAIL: &str = "admin@example.com";
 const PASSWORD: &str = "correct horse battery staple";
 /// Nội dung file mẫu của module `files`: vài byte nhị phân (không phải UTF-8), để so từng byte sau khi nâng.
 const CONTENT: &[u8] = b"\x89autoxide upgrade sample\x00\xff\r\n";
-/// Token để so dữ liệu sau nâng cấp: dùng lại `old` nếu bản mới còn nhận; nếu bản mới từ chối đúng
-/// `401 auth.invalid_token` (token cũ thiếu `sid` / `tid`, cố ý không còn được chấp nhận) thì đăng nhập
-/// lại bằng tài khoản cũ và đòi token mới dùng được. Mọi trả lời khác là lỗi.
+/// Access token bản cũ cấp phải còn dùng được ở bản mới (từ 0.0.1 token đã mang `sid`): người dùng không bị đăng
+/// xuất vì nâng cấp. Trả lại chính token đó.
 async fn access_after_upgrade(api: &Api, old: &str) -> String {
     let probe = api.get("/api/v1/auth/me", old).await;
-    match (probe.status, probe.body["code"].as_str()) {
-        (200, _) => old.to_owned(),
-        (401, Some("auth.invalid_token")) => {
-            let (fresh, _) = api.login().await;
-            let again = api.get("/api/v1/auth/me", &fresh).await;
-            assert_eq!(again.status, 200, "the new token after signing in again: {}", again.body);
-            fresh
-        }
-        _ => panic!("old access token after the upgrade: {} {}", probe.status, probe.body),
-    }
+    assert_eq!(probe.status, 200, "old access token after the upgrade: {}", probe.body);
+    old.to_owned()
 }
 
 /// Thư mục làm việc của một lần chạy: `data/` của nó là `/var/lib/autoxide/data` trong container,
@@ -380,19 +371,6 @@ fn contained(old: &Value, new: &Value, path: &str, problems: &mut Vec<String>) {
                 if key == "last_delivery" {
                     continue;
                 }
-                // Migration `m0009_endpoint_scope` cố ý tạm dừng mọi endpoint webhook đang bật có từ
-                // trước, để người quản lý cả khách rà lại. Chỉ chấp nhận đúng thay đổi đó: endpoint
-                // đang bật (null) thành tạm dừng, và bản mới ghi lý do `review_after_upgrade`.
-                // Endpoint đổi `disabled_at` với lý do khác vẫn là lỗi.
-                if path.starts_with("/api/v1/webhooks/")
-                    && matches!(key.as_str(), "disabled_at" | "paused_reason")
-                    && value.is_null()
-                    && new.get("paused_reason").and_then(Value::as_str)
-                        == Some("review_after_upgrade")
-                    && new.get("disabled_at").is_some_and(|disabled| !disabled.is_null())
-                {
-                    continue;
-                }
                 match new.get(key) {
                     Some(other) => contained(value, other, &format!("{path}.{key}"), problems),
                     None => problems.push(format!("{path}.{key}: missing after the upgrade")),
@@ -409,45 +387,6 @@ fn contained(old: &Value, new: &Value, path: &str, problems: &mut Vec<String>) {
     }
 }
 
-/// Bản cũ đọc lại sau nâng cấp không biết `paused_reason`, nên chưa tự xác nhận được endpoint webhook
-/// bị tạm dừng chờ rà (migration `m0009_endpoint_scope`). Hàm này bỏ riêng `disabled_at` khỏi cả hai
-/// bên khi và chỉ khi đó là webhook đổi từ null sang có giá trị, và ghi đường dẫn vào `pending`; nơi gọi
-/// PHẢI đọc lại các đường dẫn đó qua bản mới và assert `paused_reason == "review_after_upgrade"`
-/// (xem `assert_paused_for_review`). Mọi khác biệt khác vẫn đi qua `contained` như thường.
-fn except_review_pause(
-    old: &Value,
-    new: &Value,
-    path: &str,
-    pending: &mut Vec<String>,
-) -> (Value, Value) {
-    let (mut old, mut new) = (old.clone(), new.clone());
-    if path.starts_with("/api/v1/webhooks/")
-        && old["data"]["disabled_at"].is_null()
-        && !new["data"]["disabled_at"].is_null()
-    {
-        for body in [&mut old, &mut new] {
-            if let Some(data) = body["data"].as_object_mut() {
-                data.remove("disabled_at");
-            }
-        }
-        pending.push(path.to_owned());
-    }
-    (old, new)
-}
-
-/// Webhook đang bật ở bản cũ phải ở trạng thái tạm dừng chờ rà (bản mới trả lý do), không phải bị tắt vì
-/// lý do khác.
-async fn assert_paused_for_review(api: &Api, access: &str, path: &str) {
-    let answer = api.get(path, access).await;
-    assert_eq!(answer.status, 200, "{path} after the upgrade: {}", answer.body);
-    assert_eq!(
-        answer.body["data"]["paused_reason"], "review_after_upgrade",
-        "{path} must wait for review: {}",
-        answer.body
-    );
-    assert!(!answer.body["data"]["disabled_at"].is_null(), "{path}: {}", answer.body);
-}
-
 /// Dữ liệu mẫu bản cũ ghi: đường dẫn để đọc lại, role sẽ sửa sau khi nâng, file có nội dung để so.
 struct Sample {
     paths: Vec<String>,
@@ -456,7 +395,7 @@ struct Sample {
 }
 
 /// Ghi dữ liệu mẫu qua API của bản cũ, chỉ ở module bản hiện tại còn có.
-async fn write_sample(api: &Api, token: &str, version: (u64, u64, u64)) -> Sample {
+async fn write_sample(api: &Api, token: &str) -> Sample {
     let mut paths = Vec::new();
     let created = |answer: Answer, what: &str| -> String {
         assert_eq!(answer.status, 201, "{what}: {}", answer.body);
@@ -486,34 +425,32 @@ async fn write_sample(api: &Api, token: &str, version: (u64, u64, u64)) -> Sampl
         .await;
     paths.push(format!("/api/v1/webhooks/{}", created(webhook, "webhook")));
 
-    // Module `organizations` có từ 0.15.0: một loại nút và một nút dưới nút gốc của khách.
-    if version >= (0, 15, 0) {
-        let kind = api
-            .post(
-                "/api/v1/organizations/unit-types",
-                Some(token),
-                json!({"code": "store", "name": "Store"}),
-            )
-            .await;
-        assert_eq!(kind.status, 201, "unit type: {}", kind.body);
-        let units = api.get("/api/v1/organizations/units", token).await;
-        assert_eq!(units.status, 200, "units: {}", units.body);
-        let root = units.body["data"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|unit| unit["unit_type"] == "tenant")
-            .unwrap_or_else(|| panic!("the tenant's root unit: {}", units.body))["id"]
-            .clone();
-        let unit = api
-            .post(
-                "/api/v1/organizations/units",
-                Some(token),
-                json!({"parent_id": root, "unit_type": "store", "name": "Store 1", "code": "s1"}),
-            )
-            .await;
-        paths.push(format!("/api/v1/organizations/units/{}", created(unit, "unit")));
-    }
+    // Module `organizations`: một loại nút và một nút dưới nút gốc của khách.
+    let kind = api
+        .post(
+            "/api/v1/organizations/unit-types",
+            Some(token),
+            json!({"code": "store", "name": "Store"}),
+        )
+        .await;
+    assert_eq!(kind.status, 201, "unit type: {}", kind.body);
+    let units = api.get("/api/v1/organizations/units", token).await;
+    assert_eq!(units.status, 200, "units: {}", units.body);
+    let root = units.body["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|unit| unit["unit_type"] == "tenant")
+        .unwrap_or_else(|| panic!("the tenant's root unit: {}", units.body))["id"]
+        .clone();
+    let unit = api
+        .post(
+            "/api/v1/organizations/units",
+            Some(token),
+            json!({"parent_id": root, "unit_type": "store", "name": "Store 1", "code": "s1"}),
+        )
+        .await;
+    paths.push(format!("/api/v1/organizations/units/{}", created(unit, "unit")));
     Sample { paths, role, file }
 }
 
@@ -583,7 +520,7 @@ async fn nang_cap_tu_ban_phat_hanh_truoc_giu_nguyen_du_lieu() {
             .await;
         assert_eq!(key.status, 201, "api key: {}", key.body);
         let api_key = key.body["data"]["key"].as_str().unwrap().to_owned();
-        let sample = write_sample(&api, &access, old_version).await;
+        let sample = write_sample(&api, &access).await;
         let paths = &sample.paths;
         let mut before = Vec::new();
         for path in paths {
@@ -630,8 +567,32 @@ async fn nang_cap_tu_ban_phat_hanh_truoc_giu_nguyen_du_lieu() {
         // --- backup trước khi nâng ---
         // Binary mới backup database còn ở bản cũ: không đòi migrate trước, giữ đúng schema nguồn. Bản cũ phải
         // restore được bản backup đó vào một database trống — đường quay về khi nâng cấp hỏng.
-        let backup = current(directory.path(), &environment, &["backup", "data/before-upgrade"]);
+        // Bảng có dữ liệu của module đã bỏ không chép được (không có migration dựng lại): mặc định `backup` dừng, kể
+        // tên bảng và cách đi tiếp; người nâng cấp chọn `--leave-out-unowned` (bảng vẫn nằm nguyên trong database
+        // nguồn, `backup.json` ghi nó bị bỏ lại).
+        let refused = current(directory.path(), &environment, &["backup", "data/refused"]);
+        assert!(!refused.status.success(), "new `backup` must stop on unowned tables: {}", text(&refused));
+        let refusal = text(&refused);
+        assert!(
+            refusal.contains("retired_items (1 rows)") && refusal.contains("--leave-out-unowned"),
+            "the refusal names the table and the way on: {refusal}"
+        );
+        assert!(!directory.path().join("data/refused/backup.json").exists(), "a refused backup is no backup");
+        let backup = current(
+            directory.path(),
+            &environment,
+            &["backup", "data/before-upgrade", "--leave-out-unowned"],
+        );
         assert!(backup.status.success(), "new `backup` before migrating: {}", text(&backup));
+        let manifest: Value = serde_json::from_slice(
+            &std::fs::read(directory.path().join("data/before-upgrade/backup.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            manifest["left_out"],
+            json!([{"table": "retired_items", "rows": 1}]),
+            "the backup lists the table it left out"
+        );
         let restored_url = match test.backend() {
             DatabaseBackend::Sqlite => "sqlite://data/restored.sqlite?mode=rwc".to_owned(),
             DatabaseBackend::Postgres => test.extra_database().await.unwrap(),
@@ -693,8 +654,7 @@ async fn nang_cap_tu_ban_phat_hanh_truoc_giu_nguyen_du_lieu() {
         );
         api.wait_ready(|| "the current `serve` did not answer /health/ready".to_owned()).await;
 
-        // Access token do bản cũ cấp có thể không còn hợp lệ theo luật xác thực của bản mới (thiếu `sid` / `tid`):
-        // khi đó người dùng đăng nhập lại bằng tài khoản đã tạo ở bản cũ — mật khẩu giữ nguyên.
+        // Access token do bản cũ cấp vẫn dùng được ở bản mới.
         let old_access = access;
         let access = access_after_upgrade(&api, &old_access).await;
 
@@ -715,19 +675,7 @@ async fn nang_cap_tu_ban_phat_hanh_truoc_giu_nguyen_du_lieu() {
         let roles = api.get("/api/v1/auth/roles", &access).await;
         assert_eq!(roles.status, 200, "roles after the upgrade: {}", roles.body);
 
-        // Webhook mẫu đang bật ở bản cũ phải nằm ở trạng thái tạm dừng chờ rà sau nâng cấp
-        // (hành vi có chủ đích của migration `m0009_endpoint_scope`), không phải bị tắt vì lý do khác.
-        let webhook_path = paths.iter().find(|path| path.starts_with("/api/v1/webhooks/")).unwrap();
-        assert_paused_for_review(&api, &access, webhook_path).await;
-
         // Token cũ còn dùng được: access token, refresh token, API key, mật khẩu.
-        // Access token cũ: còn dùng được, hoặc bị từ chối đúng một cách (`auth.invalid_token`) — ngoại lệ hẹp.
-        let me = api.get("/api/v1/auth/me", &old_access).await;
-        assert!(
-            me.status == 200 || (me.status == 401 && me.body["code"] == "auth.invalid_token"),
-            "old access token: {}",
-            me.body
-        );
         let refreshed = api.post("/api/v1/auth/refresh", None, json!({"refresh_token": refresh})).await;
         assert_eq!(refreshed.status, 200, "old refresh token: {}", refreshed.body);
         let listed = api.get("/api/v1/auth/users", &api_key).await;
