@@ -446,7 +446,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   (không phải danh sách lớn dần), ghi ở `xtask/api-shape-allow.txt` (chủ dự án).
 - **Một cách chia trang:** `Find::page` / `page_by` / `page_by_keyed` / `page_tiers`; `limit` 1–200 (mặc định 50); chỉ
   đếm khi `count=true`, ở trang đầu, không ước lượng. `page_of` chỉ cho danh sách bị chặn trên theo cấu trúc. Thứ tự
-  chữ do collation quyết; chỉ cam kết không trùng / sót trong một lần duyệt. Hướng dẫn: `docs/guides/pagination.md`.
+  chữ do collation quyết; chỉ cam kết không trùng / sót trong một lần duyệt.
 - **Con trỏ gắn với `order` đã phát ra nó:** con trỏ theo id mang tiền tố `a-` / `d-`, con trỏ theo cột / khoá mang `o`;
   gửi với `order` khác → 422 `validation_failed` với `errors[].code` `order_mismatch` trên `cursor` (đổi giữa chừng từng làm
   mất dòng im lặng); đổi `sort` vốn đã là 422. UUID trần không còn là con trỏ hợp lệ.
@@ -466,7 +466,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 ### Idempotency và chống ghi đè
 - **`Idempotency-Key` cho `POST/PUT/PATCH/DELETE` mọi endpoint, ở lớp HTTP, chỉ request đã xác thực;** phạm vi = khách +
   người gọi (user, API key) + key; giữ 24 giờ qua trait `IdempotencyStore` của module `idempotency`. 5xx, 429 / 408, lệnh agent đang chờ duyệt và response
-  `no-store` không lưu; lỗi 4xx được lưu và phát lại 24 giờ (sửa nguyên nhân thì dùng key mới). Chi tiết: `http/idempotency.rs`, `docs/guides/retries.md`.
+  `no-store` không lưu; lỗi 4xx được lưu và phát lại 24 giờ (sửa nguyên nhân thì dùng key mới). Chi tiết: `http/idempotency.rs`, `docs/guides/web-app.md#saving-errors-retries`.
 - **Key bắt buộc với `POST` của người đã đăng nhập** (`400 idempotency_key_required`) ở thao tác có `x-permissions`;
   endpoint công khai (SCIM, OAuth, webhook…) giữ key tuỳ chọn. SDK tự sinh key cho mỗi `POST`.
   Vì: `POST` là method duy nhất không idempotent (RFC 9110 §9.2.2); `PATCH` ở đây đặt giá trị và nhận `If-Match`.
