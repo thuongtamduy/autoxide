@@ -306,7 +306,8 @@ impl StreamHub {
             // dòng có cột NULL (ghi khi event chưa khai `to_recipient`, hay chèn không qua Outbox) hay hai bên vênh
             // nhau thì không ai nhận - phát trực tiếp lẫn đọc bù (đọc bù lọc theo cột) xử như nhau, không lộ tin.
             let column: Option<Uuid> = row.try_get("", "recipient_user_id")?;
-            let recipient = super::super::outbox::recipient_of(&payload).filter(|named| column == Some(*named));
+            let recipient =
+                super::super::outbox::recipient_of(&payload).filter(|named| column == Some(*named));
             if let Some(object) = payload.as_object_mut() {
                 object.remove("recipient");
                 object.remove("audience");

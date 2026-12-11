@@ -78,7 +78,8 @@ impl Frames {
                 return Some(Frame::TooSlow);
             }
             // Khoá (`std`) chỉ giữ trong một lần `poll_recv`, không qua `await`.
-            let frame = std::future::poll_fn(|context| lock(&self.queue).poll_recv(context)).await?;
+            let frame =
+                std::future::poll_fn(|context| lock(&self.queue).poll_recv(context)).await?;
             // Khoá chỉ giữ trong câu này (bản sao `Arc`), không qua `await`.
             let filter = lock(&self.current).clone()?;
             match &frame {
@@ -208,7 +209,8 @@ impl Connection {
         let names = self.names();
         let recipient = self.filter.recipient();
         let tenant = self.filter.tenant;
-        let window = Window { tenant: Some(tenant), names: &names, from, until: None, after, recipient };
+        let window =
+            Window { tenant: Some(tenant), names: &names, from, until: None, after, recipient };
         let mut cursor = None;
         let mut theirs = 0;
         let mut scanned = 0;
