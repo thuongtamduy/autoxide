@@ -373,7 +373,8 @@ impl Worker {
             let work = async {
                 // Một câu hỏi bảng nào có job tới hạn, rồi chỉ nhận ở các bảng đó: lượt rảnh là một câu mỗi database thay
                 // vì một câu mỗi module.
-                let busy = crate::data::busy::tables_with(database, &tables, &pending(now())).await?;
+                let busy =
+                    crate::data::busy::tables_with(database, &tables, &pending(now())).await?;
                 let mut due: Vec<&'static str> = open
                     .iter()
                     .zip(busy)
@@ -381,15 +382,21 @@ impl Worker {
                     .map(|(module, _)| *module)
                     .collect();
                 // Module tắt: một câu riêng, chỉ job dọn theo hạn của nó; lỗi ở bảng của nó không dừng lượt.
-                let dormant: Vec<&'static str> =
-                    self.dormant_on(*placement, database).await?.into_iter().filter(has_room).collect();
+                let dormant: Vec<&'static str> = self
+                    .dormant_on(*placement, database)
+                    .await?
+                    .into_iter()
+                    .filter(has_room)
+                    .collect();
                 if !dormant.is_empty() {
                     let dormant_tables: Vec<String> =
                         dormant.iter().map(|module| table_name(module)).collect();
                     let kinds: Vec<&'static str> =
                         self.dormant.iter().flat_map(|(_, kinds)| kinds.iter().copied()).collect();
                     let condition = super::claim::pending_of(now(), Some(&kinds));
-                    match crate::data::busy::tables_with(database, &dormant_tables, &condition).await {
+                    match crate::data::busy::tables_with(database, &dormant_tables, &condition)
+                        .await
+                    {
                         Ok(busy) => due.extend(
                             dormant
                                 .iter()
@@ -423,8 +430,14 @@ impl Worker {
                         let Ok(permit) = Arc::clone(slots).try_acquire_owned() else { break };
                         claimed += 1;
                         let (id, kind) = (job.id, job.kind.clone());
-                        let task =
-                            self.job_task(*placement, database, module, job, claimed_at, Some(permit));
+                        let task = self.job_task(
+                            *placement,
+                            database,
+                            module,
+                            job,
+                            claimed_at,
+                            Some(permit),
+                        );
                         running.spawn(task, database, table_name(module), id, kind);
                     }
                 }
@@ -598,7 +611,6 @@ impl Worker {
         .with_param("module", module)
         .with_param("modules", self.modules.join(", ")))
     }
-
 }
 
 /// Tenants that have due jobs in table `table` (at most [`MAX_TENANTS_PER_ROUND`]).

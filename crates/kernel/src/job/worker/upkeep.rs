@@ -41,8 +41,7 @@ impl Worker {
             let slot = now.as_unix_seconds().div_euclid(every);
             let key = (placement, schedule.name);
             {
-                let last =
-                    self.last_slots.lock().map_err(|_| Error::internal("schedule lock"))?;
+                let last = self.last_slots.lock().map_err(|_| Error::internal("schedule lock"))?;
                 if last.get(&key) == Some(&slot) {
                     continue;
                 }
@@ -56,9 +55,7 @@ impl Worker {
                 .chain(self.dormant.iter().map(|(module, _)| module))
                 .find(|known| **known == module)
                 .copied()
-                .ok_or_else(|| {
-                    Error::internal(format!("module `{module}` has no job queue"))
-                })?;
+                .ok_or_else(|| Error::internal(format!("module `{module}` has no job queue")))?;
             // Module tắt: chỉ ở database có bảng của nó.
             let dormant = self.kinds_of(module).is_some();
             if dormant && !self.dormant_on(placement, database).await?.contains(&module) {
@@ -87,10 +84,7 @@ impl Worker {
                 }
                 Err(error) => return Err(error),
             }
-            self.last_slots
-                .lock()
-                .map_err(|_| Error::internal("schedule lock"))?
-                .insert(key, slot);
+            self.last_slots.lock().map_err(|_| Error::internal("schedule lock"))?.insert(key, slot);
         }
         Ok(())
     }
@@ -212,4 +206,3 @@ impl Worker {
             .collect()
     }
 }
-
