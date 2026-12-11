@@ -83,7 +83,7 @@ The guides in [`docs/guides/`](docs/guides/README.md) write the same request sho
 
 To choose them yourself, add `AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL=…` and
 `AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD=…` to `.env` before the first start. Next: connect an AI agent
-over MCP ([`docs/guides/mcp.md`](docs/guides/mcp.md#6-from-the-quickstart-to-a-working-agent)). For
+over MCP ([`docs/guides/mcp.md`](docs/guides/mcp.md#client-configuration)). For
 PostgreSQL, several servers and HTTPS, see
 [`docs/DEPLOY.md`](docs/DEPLOY.md).
 

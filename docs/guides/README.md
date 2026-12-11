@@ -15,13 +15,9 @@ images often lack it), the header goes out empty and the API answers `idempotenc
 - [Signing in with Google, Microsoft, GitHub or OpenID Connect](oidc.md): providers per tenant, linking accounts safely
 - [Syncing staff from your identity provider (SCIM 2.0)](scim.md): Entra ID, Okta and Google Workspace create, change and disable staff accounts
 - [API keys for programs and AI agents](api-keys.md): least permissions, rate limit, revoking
-- [Retrying safely](retries.md): `Idempotency-Key`
-- [Reading long lists](pagination.md): `limit`, `cursor`, `order`
 - [Reading errors](errors.md): `code`, `errors`, `Retry-After`
-- [Connecting an AI agent over MCP](mcp.md): a key for the agent, client setup, the tools
+- [Connecting an AI agent over MCP](mcp.md): an API key or OAuth sign-in, client setup, the consent page, approvals
 - [Untrusted content: agents that data cannot steer](untrusted-content.md): `_meta` `autoxide/untrusted`, `x-autoxide-untrusted`, least permissions, approvals
-- [Connecting MCP clients with OAuth sign-in](mcp-oauth.md): Claude, ChatGPT and other clients without a key, the consent page, revoking
-- [Querying the API with GraphQL](graphql.md): one request for several reads, connections, errors with the REST `code`, limits
 - [Receiving events in real time](realtime-events.md): Server-Sent Events, `Last-Event-ID`, limits
 - [Sending events to other systems with webhooks](webhooks.md): signatures, test events, delivery history, retries and pausing, sending again, replacing the secret without downtime
 - [Uploading files](files.md): one way for disk, S3 and R2 — start, send the bytes to the given address, complete; large files in parts, resuming, real-type checks

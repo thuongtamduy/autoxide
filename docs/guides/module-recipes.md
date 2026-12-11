@@ -20,7 +20,7 @@ code in this repository that the gate builds and tests: copy the shape from ther
    [`modules/notes/src/service.rs`](../../modules/notes/src/service.rs). The sort column needs a matching index.
 2. Handler: take `Query<PageQuery>`, return `Page<T>` (every list is a page) — `list_notes` in
    [`modules/notes/src/http.rs`](../../modules/notes/src/http.rs).
-3. Guide for callers: [pagination.md](pagination.md).
+3. Guide for callers: [OpenAPI conventions](../openapi.json).
 
 ## Add a permission
 

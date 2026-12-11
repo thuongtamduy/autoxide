@@ -79,7 +79,7 @@ Các hướng dẫn trong [`docs/guides/`](docs/guides/README.md) viết request
 
 Muốn tự chọn thì thêm `AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL=…` và `AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD=…`
 vào `.env` trước lần chạy đầu. Tiếp theo: nối một AI agent qua MCP
-([`docs/guides/mcp.md`](docs/guides/mcp.md#6-from-the-quickstart-to-a-working-agent)). Với
+([`docs/guides/mcp.md`](docs/guides/mcp.md#client-configuration)). Với
 PostgreSQL, nhiều máy chủ và HTTPS, xem
 [`docs/DEPLOY.md`](docs/DEPLOY.md).
 

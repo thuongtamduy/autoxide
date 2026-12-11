@@ -1,23 +1,24 @@
 # Signing in with Google, Microsoft, GitHub or OpenID Connect
 
-Examples use `curl` with `API` set to your server (`export API=https://api.example.com`). They run as tests against every build, so they match the server of this version.
-
-People can sign in with an outside identity provider instead of a password: Google, Microsoft (Entra ID), GitHub, or any OpenID Connect issuer. Each tenant adds its own providers. Autoxide is only the *client* of the provider; your interface drives the browser.
-
-It is **off by default**. The server operator turns it on with `AUTOXIDE_AUTH_OIDC=true`. Providers can be managed while it is off; signing in then answers `404 auth.oidc_disabled`.
+Read when: letting people sign in with an outside identity provider. Autoxide is the OAuth *client*; your interface
+drives the browser. Server switch: `AUTOXIDE_AUTH_OIDC=true` (while off, providers can be managed but sign-in
+answers `404 auth.oidc_disabled`).
 
 ## 1. Register the application at the provider
 
-Register a web application at the provider and note its client id and client secret. Give it your interface's callback page as the redirect (return) address, e.g. `https://app.example.com/sign-in/callback`.
+Register a web application, note client id and secret, set your interface's callback page as redirect URI.
 
-- **Google** — Google Cloud console, *APIs & Services → Credentials → OAuth client ID* (type *Web application*). Scopes `openid email profile`.
-- **Microsoft** — Microsoft Entra admin center, *App registrations → New registration*, platform *Web*. Create a client secret under *Certificates & secrets*. To trust the email of work accounts, add the optional claim `xms_edov` to the ID token (*Token configuration*): without it, Autoxide never links by email for Microsoft, because Entra lets the email be changed without verifying it.
-- **GitHub** — *Settings → Developer settings → OAuth Apps → New OAuth App*. GitHub has no OpenID Connect: Autoxide reads the user's id and their primary, verified email from the GitHub API.
-- **Any OpenID Connect issuer** (Keycloak, Auth0, Okta, Zitadel…) — the issuer must publish `/.well-known/openid-configuration` and sign ID tokens with `RS256` or `ES256`.
+| Provider | Where | Notes |
+| --- | --- | --- |
+| Google | Cloud console → APIs & Services → Credentials → OAuth client ID (Web) | Scopes `openid email profile` |
+| Microsoft | Entra admin center → App registrations (platform Web), secret under Certificates & secrets | Add optional ID-token claim `xms_edov`, else Autoxide never links Microsoft accounts by email (Entra emails can change unverified) |
+| GitHub | Settings → Developer settings → OAuth Apps | No OIDC: Autoxide reads the user id and primary verified email from the GitHub API |
+| Any OIDC issuer | — | Must publish `/.well-known/openid-configuration` and sign ID tokens `RS256` or `ES256` |
 
 ## 2. Add the provider to the tenant
 
-Needs the permission `auth.oidc.manage` (`auth.oidc.read` to only list them) and, to add or change a provider, a signed-in session: an API key cannot (`auth.session_required`). The client secret is stored encrypted and never shown again (`has_secret` tells whether one is stored).
+Needs `auth.oidc.manage` (`auth.oidc.read` to list) and a signed-in session (API key: `auth.session_required`). The
+secret is stored encrypted, never shown again (`has_secret`).
 
 <!-- example: sign-in -->
 ```bash
@@ -33,17 +34,19 @@ curl -sS "$API/api/v1/auth/oidc-providers" -H "Authorization: Bearer $TOKEN" -H 
 # expect: 201
 ```
 
-- `kind` `oidc` needs `issuer`. `microsoft` defaults to any work or school account (`https://login.microsoftonline.com/organizations/v2.0`); give `https://login.microsoftonline.com/<tenant id>/v2.0` to allow only your company. `github` with an `issuer` is a GitHub Enterprise Server.
-- `redirect_uris`: the exact pages the provider may send the browser back to. They are compared character by character.
-- `allowed_email_domains`: only these email domains may sign in.
-- `allow_signup`: someone without an account gets one on first sign-in — only if self-registration is open too (`AUTOXIDE_AUTH_SELF_REGISTRATION` for staff, the setting `auth.end_user_registration` for `realm` `end_user`), **or** the provider gives new accounts a role (`default_role_id`, at `default_org_id`), which is how a company lets its staff in with its own Entra ID. Whoever saves a provider that gives a role must be able to give that role themselves, on every save. At each sign-up the server checks again that the person who last saved the provider is still active, still holds `auth.oidc.manage` and can still give that role; otherwise sign-up is refused (`auth.oidc_default_role_unavailable`) until an administrator saves the provider again.
-- The provider address must be public: addresses on private networks are refused unless the operator sets `AUTOXIDE_AUTH_OIDC_ALLOW_PRIVATE_NETWORKS=true` (for tests only).
-
-Change it with `PATCH /api/v1/auth/oidc-providers/{id}` and remove it with `DELETE` (every account link to it goes too).
+- `kind` `oidc` needs `issuer`. `microsoft` defaults to any work/school account; set
+  `issuer` `https://login.microsoftonline.com/<tenant id>/v2.0` for your company only. `github` with `issuer` = GitHub
+  Enterprise Server.
+- `redirect_uris` are compared exactly. `allowed_email_domains` restricts who may sign in.
+- `allow_signup` creates accounts on first sign-in only if self-registration is open (`AUTOXIDE_AUTH_SELF_REGISTRATION`
+  for staff, setting `auth.end_user_registration` for `realm` `end_user`) **or** the provider gives a role
+  (`default_role_id` at `default_org_id`). The saver must be able to give that role; at every sign-up the server
+  rechecks that the last saver is active, holds `auth.oidc.manage` and can still give it, else
+  `auth.oidc_default_role_unavailable` until someone saves the provider again.
+- Provider addresses on private networks are refused (`AUTOXIDE_AUTH_OIDC_ALLOW_PRIVATE_NETWORKS=true` for tests only).
+- `PATCH` / `DELETE /api/v1/auth/oidc-providers/{id}`; deleting removes every account link to it.
 
 ## 3. Sign in
-
-The interface lists the buttons from `GET /api/v1/auth/oidc/providers` (public). This example server has outside sign-in off:
 
 <!-- example: list-providers -->
 ```bash
@@ -51,26 +54,31 @@ curl -sS "$API/api/v1/auth/oidc/providers"
 # expect: 404
 ```
 
-Then, with outside sign-in on:
+(`404` here because this example server has outside sign-in off; the list is public.)
 
-1. `POST /api/v1/auth/oidc/{slug}/start` with `{"redirect_uri": "https://app.example.com/sign-in/callback"}` answers `authorization_url`. Open it in the browser. The server keeps the PKCE verifier, `state` and `nonce` for 10 minutes; they never leave it.
-2. The provider sends the browser back to your page with `code` and `state` in the query.
-3. `POST /api/v1/auth/oidc/{slug}/callback` with `{"code": "…", "state": "…"}` answers exactly like `POST /api/v1/auth/login`: tokens, or `202` with an `mfa_token` when the account has two-step sign-in (continue with `POST /api/v1/auth/login/mfa`). The `state` works once.
+1. `POST /api/v1/auth/oidc/{slug}/start` `{"redirect_uri"}` → `authorization_url`; open it. PKCE verifier, `state`
+   and `nonce` stay on the server (10 minutes).
+2. The provider returns the browser with `code` and `state`.
+3. `POST /api/v1/auth/oidc/{slug}/callback` `{"code", "state"}` answers like `/api/v1/auth/login` (tokens, or `202`
+   `mfa_token`). `state` works once.
 
 Which account signs in:
 
-- the account already linked to this provider identity;
-- otherwise the account with the same email — **only when both the provider and Autoxide have verified it**; if either has not, the answer is `409 auth.oidc_link_required`: sign in the usual way and link the provider (below). This stops someone from taking over an account created in advance with another person's email;
-- otherwise a new account, when allowed (see `allow_signup`), else `403 auth.oidc_signup_closed`. An unverified email never creates an account (`403 auth.oidc_email_unverified`).
+1. the account already linked to this identity;
+2. else the account with the same email — **only if both the provider and Autoxide verified it**, otherwise
+   `409 auth.oidc_link_required` (sign in normally and link, below) — this blocks takeover of an account
+   pre-created with someone else's email;
+3. else a new account if `allow_signup` permits, otherwise `403 auth.oidc_signup_closed`; an unverified email never
+   creates one (`403 auth.oidc_email_unverified`).
 
-Errors: `400 auth.oidc_state_invalid` (start again), `401 auth.oidc_token_invalid` with `reason` (`signature`, `issuer`, `audience`, `expired`, `nonce`, `unknown_key`, `algorithm`…), `403 auth.oidc_email_domain_not_allowed`, `503 auth.oidc_provider_unavailable`.
+Other errors: `400 auth.oidc_state_invalid` (start again), `401 auth.oidc_token_invalid` (`reason`),
+`403 auth.oidc_email_domain_not_allowed`, `503 auth.oidc_provider_unavailable`.
 
-## 4. Link and unlink in the account
+## 4. Link and unlink
 
-- `GET /api/v1/auth/me/identities` lists the linked providers.
-- `POST /api/v1/auth/me/identities/{slug}/start` with `redirect_uri` and your `current_password` (or a `reauth_token` from `POST /api/v1/auth/me/reauth`), then `POST /api/v1/auth/me/identities/{slug}/callback` with `code` and `state`, signed in with the same session.
-- `DELETE /api/v1/auth/me/identities/{id}` removes a link, but not your last way to sign in (`409 auth.identity_last_method`): set a password or add a passkey first.
-
-Linked identities (provider subject and email) are part of the account's personal data export and are deleted with the account.
-
-Signing in with Google or GitHub does not replace the phone-number verification some modules require for posting content (Vietnamese Decree 147/2024/ND-CP).
+- `GET /api/v1/auth/me/identities` lists links.
+- Link: `POST /api/v1/auth/me/identities/{slug}/start` with `redirect_uri` and [proof that it is
+  you](authentication.md#your-account), then `…/{slug}/callback` with `code`, `state`, in the same session.
+- `DELETE /api/v1/auth/me/identities/{id}` unlinks, except the last way to sign in (`409 auth.identity_last_method`).
+- Links are part of the account's data export and are deleted with it. Outside sign-in does not replace the phone
+  verification some modules require for posting content (Decree 147/2024/ND-CP).
