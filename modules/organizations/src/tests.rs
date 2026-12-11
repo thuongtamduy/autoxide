@@ -587,6 +587,8 @@ async fn xoa_loai_cho_lenh_them_nut_dang_giu_khoa() {
             created_by: None,
             created_at: now,
             updated_at: now,
+            quota_slot: None,
+            type_slot: None,
         };
         holder.insert(row).exec().await.unwrap();
         let commit_later = async {
@@ -709,6 +711,7 @@ mod groups;
 mod moves;
 mod pages;
 mod quota;
+mod retype;
 mod settings;
 mod statements;
 

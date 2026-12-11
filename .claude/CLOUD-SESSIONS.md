@@ -48,7 +48,7 @@ Test upload của `files` (và tool MCP tương ứng) cần một dịch vụ S
 `motoserver/moto`) chạy được bằng Python, không cần tài khoản thật:
 
 ```bash
-python3 -m venv /tmp/moto-venv && /tmp/moto-venv/bin/pip install -q 'moto[server]==5.1.9'
+python3 -m venv /tmp/moto-venv && /tmp/moto-venv/bin/pip install -q 'moto[server]==5.2.5'
 /tmp/moto-venv/bin/moto_server -p 5000 &                   # chạy nền
 curl -X PUT http://127.0.0.1:5000/autoxide-test             # tạo bucket
 export TEST_S3_ENDPOINT=http://127.0.0.1:5000 TEST_S3_BUCKET=autoxide-test

@@ -47,6 +47,67 @@ pub(crate) struct BreachRule {
     pub basis: String,
 }
 
+/// Mọi loại hồ sơ theo luật của bên kiểm soát.
+pub(crate) const DOSSIER_KINDS: [&str; 3] =
+    ["processing_activities", "processing_impact", "transfer_impact"];
+
+/// Nguồn dữ liệu core để điền sẵn một trường hồ sơ (`prefill` trong `rules/vn.json`).
+pub(crate) const PREFILL_SOURCES: [&str; 7] = [
+    "purposes",
+    "data_kinds",
+    "sensitive_data",
+    "recipients",
+    "processors_abroad",
+    "destination_countries",
+    "retention",
+];
+
+/// One item a dossier must (or may) contain.
+#[derive(Debug, Clone, Deserialize, Serialize, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DossierField {
+    /// Key of the item in `content`, e.g. `purposes`.
+    #[schema(example = "purposes")]
+    pub key: String,
+    /// The item as the legal text names it (Vietnamese).
+    pub label: String,
+    /// What to write, in English.
+    pub description: String,
+    /// `true`: the dossier cannot be completed (`final`) without it.
+    pub required: bool,
+    /// `true`: a list of lines; `false`: one text.
+    pub list: bool,
+    /// Where `prefill: true` takes a first draft of it from: `purposes` (the tenant's declared purposes),
+    /// `data_kinds` (kinds of personal data in the purposes' notices and the processors register), `sensitive_data`,
+    /// `recipients` (the processors register), `processors_abroad`, `destination_countries` (processors outside
+    /// Vietnam), `retention` (the retention periods of every module); `null`: written by hand.
+    pub prefill: Option<String>,
+    /// The legal basis (Vietnamese citation).
+    pub basis: String,
+}
+
+/// What one kind of dossier must contain and when it is made, updated and filed.
+#[derive(Debug, Clone, Deserialize, Serialize, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DossierRule {
+    /// The dossier as the legal text names it (Vietnamese).
+    pub name: String,
+    /// Who must make it, when, when it is updated and where it is filed (Vietnamese, from the legal text).
+    pub obligations: String,
+    /// Days, from the start of the processing or transfer, to file it with the authority; `null`: kept, not filed.
+    pub submit_within_days: Option<i64>,
+    /// The items, in the order of the legal form.
+    pub fields: Vec<DossierField>,
+    /// The legal basis (Vietnamese citation).
+    pub basis: String,
+}
+
+impl DossierRule {
+    pub(crate) fn field(&self, key: &str) -> Option<&DossierField> {
+        self.fields.iter().find(|field| field.key == key)
+    }
+}
+
 /// How long before a deadline the reminder event is sent.
 #[derive(Debug, Clone, Deserialize, Serialize, Schema)]
 #[serde(deny_unknown_fields)]
@@ -68,6 +129,8 @@ pub(crate) struct RuleVersion {
     pub requests: BTreeMap<String, RequestRule>,
     pub breach: BreachRule,
     pub reminders: Reminders,
+    /// What each dossier kind (`processing_activities`, `processing_impact`, `transfer_impact`) must contain.
+    pub dossiers: BTreeMap<String, DossierRule>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -127,6 +190,13 @@ impl Rules {
             .map_or(&self.oldest, |(_, version)| version)
     }
 
+    /// Phiên bản có ngày hiệu lực `effective_from` (`YYYY-MM-DD`), nếu có.
+    pub(crate) fn version(&self, effective_from: &str) -> Option<&RuleVersion> {
+        std::iter::once(&self.oldest)
+            .chain(self.later.iter().map(|(_, version)| version))
+            .find(|version| version.effective_from == effective_from)
+    }
+
     /// Mọi phiên bản, cũ tới mới (cho `GET /privacy/rules`).
     pub(crate) fn all(&self) -> Vec<RuleVersion> {
         std::iter::once(&self.oldest)
@@ -163,6 +233,7 @@ fn check(version: &RuleVersion) -> Result<(), Error> {
             version.effective_from
         )));
     }
+    check_dossiers(version)?;
     let breach = &version.breach;
     let reminders = &version.reminders;
     let numbers = [
@@ -177,6 +248,50 @@ fn check(version: &RuleVersion) -> Result<(), Error> {
             "privacy rules {}: breach and reminder numbers must be positive",
             version.effective_from
         )));
+    }
+    Ok(())
+}
+
+/// Đủ ba loại hồ sơ, khoá trường không trùng, chữ thường / số / `_`, nguồn điền sẵn đúng tên.
+fn check_dossiers(version: &RuleVersion) -> Result<(), Error> {
+    let fail = |message: String| {
+        Err(Error::internal(format!("privacy rules {}: {message}", version.effective_from)))
+    };
+    for kind in DOSSIER_KINDS {
+        let Some(rule) = version.dossiers.get(kind) else {
+            return fail(format!("dossier kind `{kind}` is missing"));
+        };
+        if rule.fields.is_empty()
+            || rule.submit_within_days.is_some_and(|days| !(1..=365).contains(&days))
+        {
+            return fail(format!(
+                "dossier `{kind}` needs fields and a filing period of 1 to 365 days"
+            ));
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        for field in &rule.fields {
+            let valid = (1..=50).contains(&field.key.len())
+                && field
+                    .key
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
+            if !valid || !seen.insert(field.key.as_str()) {
+                return fail(format!(
+                    "dossier `{kind}`: field key `{}` is invalid or repeated",
+                    field.key
+                ));
+            }
+            if let Some(source) = &field.prefill
+                && !PREFILL_SOURCES.contains(&source.as_str())
+            {
+                return fail(format!("dossier `{kind}`: unknown prefill source `{source}`"));
+            }
+        }
+    }
+    if let Some(unknown) =
+        version.dossiers.keys().find(|kind| !DOSSIER_KINDS.contains(&kind.as_str()))
+    {
+        return fail(format!("unknown dossier kind `{unknown}`"));
     }
     Ok(())
 }

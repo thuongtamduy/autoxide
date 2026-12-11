@@ -15,7 +15,7 @@ sự thật**. Thêm / đổi thư viện: kiểm bản mới nhất và độ t
 | Database     | SQLite và Postgres, đổi bằng `DATABASE_URL`                                                   |
 | ID / tiền / giờ | UUIDv7 sinh trong ứng dụng (thứ tự ID = thứ tự tạo, dùng cho pagination); số nguyên đơn vị nhỏ nhất + mã tiền tệ (VND 0, USD 2 chữ số lẻ); lưu UTC, một múi giờ cấu hình để hiển thị |
 | Multi-tenant | Mặt điều khiển + `tenant_id`; dữ liệu chung hay riêng theo khách                               |
-| Deploy       | Docker trên VPS (image multi-stage chỉ một binary; `compose.yml` gồm app, Postgres, backup / restore). So với Deno: chạy đơn giản hơn (không runtime, image nhỏ), build lâu hơn (cần cache) |
+| Deploy       | Docker trên VPS (image multi-stage chỉ một binary; `compose.yml` gồm app, Postgres, dịch vụ `upgrade`; backup / restore bằng lệnh `autoxide`). So với Deno: chạy đơn giản hơn (không runtime, image nhỏ), build lâu hơn (cần cache) |
 | License      | `MIT OR Apache-2.0`                                                                           |
 
 ## Database
@@ -43,7 +43,7 @@ Rust không có sẵn HTTP server, async runtime hay driver database trong thư 
 | Gọi router | `tower` (`util`) | 0.5 | Gửi request thẳng vào router: test, lô ghi đồng bộ |
 | Phục vụ kết nối | `hyper` + `hyper-util` (`server-auto`, `tokio`) | 1.12 / 0.1 | Thay `axum::serve` để gắn timeout đọc header 30 s, ping HTTP/2; đã có qua axum |
 | ORM | `sea-orm` | 2.0 | Một bộ code cho cả hai database; module truy vấn qua `autoxide_kernel::db`, không khai SeaORM (luật `wrapped-libraries`). TLS bằng `rustls` (`runtime-tokio-rustls`), không OpenSSL |
-| Câu đọc chạy thẳng sqlx | `sea-query-sqlx` (`sqlx-postgres`, `sqlx-sqlite`, `with-json`, `with-uuid`) | 0.9 | Chỉ kernel (`db/direct.rs`): `read_latest()` trên Postgres có bản sao trong một `BEGIN READ ONLY` (SeaORM 2 tốn thêm một lượt khứ hồi) và đọc có trần thời gian; đã có trong cây qua SeaORM, cùng bản |
+| Câu đọc chạy thẳng sqlx | `sea-query-sqlx` (`sqlx-postgres`, `sqlx-sqlite`, `with-json`, `with-uuid`) | 0.9 | Chỉ kernel (`data/db/bounded.rs`): `read_latest()` trên Postgres có bản sao trong một `BEGIN READ ONLY` (SeaORM 2 tốn thêm một lượt khứ hồi) và đọc có trần thời gian; đã có trong cây qua SeaORM, cùng bản |
 | `sqlx` (gián tiếp) | `sqlx` | ≥ 0.9.1 | SQLite kèm `libsqlite3-sys` 0.40, đã vá RUSTSEC-2026-0459; build với `SQLITE_ENABLE_QPSG` (`.cargo/config.toml`, cả `examples/external-module`) để dùng lại câu đã biên dịch, `autoxide doctor` cảnh báo khi thiếu |
 | Migration | Kernel tự chạy (`autoxide_kernel::migration`) | — | Mỗi migration một transaction trên cả hai database; không `sea-orm-migration` vì nó bật feature mặc định của SeaORM, kéo `chrono`; bảng lịch sử cùng cột với nó |
 | Macro | `syn` + `quote` + `proc-macro2` (crate `autoxide-macros`) | 3.0 / 1.0 / 1.0 | `#[derive(Record)]`, `#[endpoint]`, `#[derive(Schema/Params/Validate)]`; module dùng qua `autoxide_kernel::db` / `::http`, không khai crate này |
@@ -54,7 +54,7 @@ Rust không có sẵn HTTP server, async runtime hay driver database trong thư 
 | Tên miền Unicode | `idna` | 1.1 | Kiểm email (UTS 46); đã có qua `url` |
 | ID | `uuid` (v7) | 1.29 | |
 | Thời gian, múi giờ | `jiff` qua `autoxide_kernel::time` | 1.0 | Múi giờ IANA nhúng trong binary; không `chrono` / `chrono-tz` (giá trị đối chiếu `crates/kernel/src/values/time/golden.json`) |
-| CLI | `clap` | 4.6 | `serve`, `migrate`, `user`, `db copy`… |
+| CLI | `clap` | 4.6 | `serve`, `migrate`, `user`, `copy`… |
 | `.env` | `dotenvy` | 0.15 | Chỉ đọc cặp tên / giá trị; biến môi trường thật thắng |
 | Trait `async` qua `dyn` | `async-trait` | 0.1 | Hợp đồng giữa module (`api`); đã có qua SeaORM |
 | Bộ cấp phát | `tikv-jemallocator` | 0.8 | Chỉ binary `autoxide`, không kernel / module (binary của người viết module tự chọn): ít tranh lock hơn glibc khi tải cao (`docs/BENCHMARKS.md`); Windows MSVC dùng bộ cấp phát hệ điều hành |
@@ -70,7 +70,7 @@ Rust không có sẵn HTTP server, async runtime hay driver database trong thư 
 | Mã hoá khi lưu | `ring` (AES-256-GCM) + `zeroize` | 0.17 / 1 | `Sealer`: secret cần đọc lại lưu mã hoá; đã có trong cây |
 | MFA | `totp-rs` | 6.0 | TOTP + recovery code |
 | Passkey | `webauthn_rp` | 0.3 | Thuần Rust, không OpenSSL; test dùng `p256` làm authenticator phần mềm |
-| OIDC / OAuth 2.0 (bên dùng) | Tự viết trên `ring` (RS256), `p256` (ES256), `reqwest` | 0.17 / 0.13 / 0.13 | PKCE, `state` / `nonce`, kiểm `id_token` qua JWKS ~250 dòng; không `openidconnect` / `jsonwebtoken` / `rsa` (`ring`, `p256` đã có trong cây); gọi ra qua bộ lọc SSRF `autoxide_kernel::net` |
+| OIDC / OAuth 2.0 (bên dùng) | Tự viết trên `ring` (RS256), `p256` (ES256), `reqwest` | 0.17 / 0.13 / 0.13 | PKCE, `state` / `nonce`, kiểm `id_token` qua JWKS ~250 dòng; không `openidconnect` / `jsonwebtoken` / `rsa` (`ring`, `p256` đã có trong cây); gọi ra qua bộ lọc SSRF của kernel (`security/net.rs`) |
 | Rate limit | Tự viết (GCRA ~100 dòng) | — | Không `tower_governor`; login throttling đếm trong database (các tầng: `docs/DECISIONS.md`) |
 
 ### Dịch vụ của core
@@ -90,7 +90,7 @@ Rust không có sẵn HTTP server, async runtime hay driver database trong thư 
 | Ảnh thu nhỏ | `image` 0.25 (`gif`, `jpeg`, `png`, `webp`) | Job nền, trần pixel / bộ nhớ / thời gian; ảnh động bỏ qua |
 | Nhập .xlsx / CSV | `calamine` 0.40 + `zip` 9.9 (MIT); CSV tự viết ~150 dòng | Giải nén thử trước để chặn zip bomb; không thêm thư viện `csv` |
 | Tìm không dấu | `unicode-normalization` 0.1 | NFD để `search::fold` bỏ dấu; đã có qua `webauthn_rp` |
-| Mẫu do khách soạn | `minijinja` 3.1 (Apache-2.0; `builtins`, `debug`, `serde`, `fuel`) | MỘT ngôn ngữ mẫu cho cả dự án, hộp cát `autoxide_kernel::template` (không include / loader / `safe`, có trần, thoát HTML mặc định) |
+| Mẫu do khách soạn | `minijinja` 3.1 (Apache-2.0; `builtins`, `debug`, `serde`, `fuel`) | MỘT ngôn ngữ mẫu cho cả dự án, hộp cát `values/template.rs` của kernel (không include / loader / `safe`, có trần, thoát HTML mặc định) |
 | Khung mail HTML | `mrml` 7.0 (MIT; chỉ `parse` + `render`) | MJML chạy đúng trên Outlook / Gmail; không loader nên `mj-include` không đọc file / mạng; nội dung khách không qua MJML |
 | Email | `lettre` 0.11 (rustls + ring, không native-tls) | Sau trait `Mailer`, gửi qua job; chưa có SMTP thì ghi `.eml` |
 | Tra DNS TXT | `hickory-resolver` 0.26 (`tokio`, `system-config`; không DoT / DoH / QUIC / DNSSEC) | Xác minh tên miền riêng, sau trait `DnsTxtLookup`; thư viện chuẩn không tra được TXT; test dùng `FakeDns` |

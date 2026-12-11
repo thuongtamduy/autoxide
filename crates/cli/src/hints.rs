@@ -53,6 +53,10 @@ const FIXES: &[(&str, &str)] = &[
         "Build the module with `cargo check --lib -p <crate>`: it uses an item that only the test kit (`testing`) or the server (`host`) gets, which compiles inside a workspace where those are on. Take the tenant context you are handed, or `TenantDirectory` with a reason declared in `Manifest::cross_tenant`.",
     ),
     (
+        "conflict-markers",
+        "Keep the wanted text and delete the `<<<<<<<`, `=======` and `>>>>>>>` lines the message names (they are left by a merge), then commit; do not silence the rule.",
+    ),
+    (
         "cross-tenant",
         "Add the key of the new `CrossTenant` reason as one line of xtask/cross-tenant-baseline.txt (and have the change reviewed independently: it widens what the module reaches), or remove the line of a reason no module declares any more.",
     ),

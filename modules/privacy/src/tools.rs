@@ -13,11 +13,14 @@ use autoxide_kernel::tenancy::TenantContext;
 use serde::Deserialize;
 use uuid::Uuid;
 
+use crate::dossiers::{DossierChanges, DossierFilter};
 use crate::http::{
-    BreachRequest, BreachResponse, ConsentRequest, ConsentStateResponse, PurposeResponse,
-    RequestResponse, SubmitRequest,
+    BreachRequest, BreachResponse, ConsentRequest, ConsentStateResponse, DossierExport,
+    DossierRequest, DossierResponse, PurposeResponse, RequestResponse, SubmitRequest,
 };
-use crate::permissions::{BREACHES_MANAGE, BREACHES_READ, REQUESTS_MANAGE, REQUESTS_READ};
+use crate::permissions::{
+    BREACHES_MANAGE, BREACHES_READ, DOSSIERS_MANAGE, DOSSIERS_READ, REQUESTS_MANAGE, REQUESTS_READ,
+};
 use crate::requests::RequestFilter;
 use crate::service::PrivacyService;
 
@@ -93,6 +96,59 @@ pub(crate) struct NotificationInput {
     reference: Option<String>,
     /// For `subjects` (required): `individual` or `public`.
     method: Option<String>,
+}
+
+/// Which dossiers to list.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ListDossiersInput {
+    /// `processing_activities`, `processing_impact` or `transfer_impact`.
+    kind: Option<String>,
+    /// `draft`, `final` or `submitted`.
+    status: Option<String>,
+    /// Only the versions of this dossier (the id of its version 1).
+    series_id: Option<Uuid>,
+    /// Maximum number of items to return, 1 to 200. Defaults to 50.
+    limit: Option<u32>,
+    /// Where to continue: the `next_cursor` of the previous page.
+    cursor: Option<String>,
+    /// `desc` (newest first, the default) or `asc`.
+    order: Option<String>,
+    /// `true` to also get `pagination.total` on the first page.
+    count: Option<bool>,
+}
+
+/// One dossier version.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DossierIdInput {
+    /// Id of the dossier version.
+    id: Uuid,
+}
+
+/// Changes to a draft dossier.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct UpdateDossierInput {
+    /// Id of the draft.
+    id: Uuid,
+    /// 1 to 200 characters.
+    title: Option<String>,
+    /// Items to change by key: a value replaces the item, `null` (or an empty text or list) removes it.
+    #[schema(value_type = Option<Object>)]
+    content: Option<serde_json::Map<String, serde_json::Value>>,
+}
+
+/// The filing of a completed dossier.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DossierSubmissionInput {
+    /// Id of the completed version.
+    id: Uuid,
+    /// When it was filed; default now.
+    submitted_at: Option<autoxide_kernel::time::Timestamp>,
+    /// The receipt or file number the authority gave, up to 200 characters.
+    reference: Option<String>,
 }
 
 /// Phân trang như REST (cùng kiểm, cùng lỗi).
@@ -272,5 +328,124 @@ pub(crate) fn all(service: &Arc<PrivacyService>) -> Vec<Tool> {
             },
         )
         .requires(BREACHES_MANAGE),
+    ]
+    .into_iter()
+    .chain(dossier_tools(service))
+    .collect()
+}
+
+/// Tool của hồ sơ theo luật: cùng service, cùng permission với `/privacy/dossiers`.
+fn dossier_tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
+    let (list, create, update) = (service.clone(), service.clone(), service.clone());
+    let (finalize, submit, revise, export) =
+        (service.clone(), service.clone(), service.clone(), service.clone());
+    vec![
+        Tool::new(
+            "list_dossiers",
+            "List the processing register and impact assessment dossiers, every version, newest first.",
+            move |tenant: TenantContext, principal: Principal, input: ListDossiersInput| {
+                let service = list.clone();
+                async move {
+                    let filter = DossierFilter {
+                        kind: input.kind,
+                        status: input.status,
+                        series_id: input.series_id,
+                    };
+                    let page = paging(input.limit, input.cursor, input.order, input.count)?;
+                    let page = service.list_dossiers(&tenant, &principal, filter, &page).await?;
+                    Ok::<Page<DossierResponse>, Error>(page.map(DossierResponse::from))
+                }
+            },
+        )
+        .requires(DOSSIERS_READ)
+        .read_only(),
+        Tool::new(
+            "export_dossier",
+            "Export one dossier version item by item, with the legal name and basis of each item and the required \
+             items still missing.",
+            move |tenant: TenantContext, principal: Principal, input: DossierIdInput| {
+                let service = export.clone();
+                async move {
+                    let exported = service.export_dossier(&tenant, &principal, input.id).await?;
+                    Ok::<_, Error>(DossierExport::from(exported))
+                }
+            },
+        )
+        .requires(DOSSIERS_READ)
+        .read_only(),
+        Tool::new(
+            "create_dossier",
+            "Start a processing register or impact assessment dossier as a draft; `prefill: true` drafts items from \
+             the declared purposes, the processors register and retention periods.",
+            move |tenant: TenantContext, principal: Principal, input: DossierRequest| {
+                let service = create.clone();
+                async move {
+                    let dossier = service.create_dossier(&tenant, &principal, input.into()).await?;
+                    Ok::<_, Error>(DossierResponse::from(dossier))
+                }
+            },
+        )
+        .requires(DOSSIERS_MANAGE),
+        Tool::new(
+            "update_dossier",
+            "Edit the title or items of a draft dossier; `null` removes an item.",
+            move |tenant: TenantContext, principal: Principal, input: UpdateDossierInput| {
+                let service = update.clone();
+                async move {
+                    let changes = DossierChanges { title: input.title, content: input.content };
+                    let dossier =
+                        service.update_dossier(&tenant, &principal, input.id, changes).await?;
+                    Ok::<_, Error>(DossierResponse::from(dossier))
+                }
+            },
+        )
+        .requires(DOSSIERS_MANAGE),
+        Tool::new(
+            "finalize_dossier",
+            "Complete a draft dossier once every required item is filled in; it no longer changes afterwards.",
+            move |tenant: TenantContext, principal: Principal, input: DossierIdInput| {
+                let service = finalize.clone();
+                async move {
+                    let dossier = service.finalize_dossier(&tenant, &principal, input.id).await?;
+                    Ok::<_, Error>(DossierResponse::from(dossier))
+                }
+            },
+        )
+        .requires(DOSSIERS_MANAGE)
+        .requires_approval_for_agent(),
+        Tool::new(
+            "record_dossier_submission",
+            "Record that a completed dossier was filed with the personal data protection authority (the server \
+             never files it itself).",
+            move |tenant: TenantContext, principal: Principal, input: DossierSubmissionInput| {
+                let service = submit.clone();
+                async move {
+                    let dossier = service
+                        .record_dossier_submission(
+                            &tenant,
+                            &principal,
+                            input.id,
+                            input.submitted_at,
+                            input.reference,
+                        )
+                        .await?;
+                    Ok::<_, Error>(DossierResponse::from(dossier))
+                }
+            },
+        )
+        .requires(DOSSIERS_MANAGE)
+        .requires_approval_for_agent(),
+        Tool::new(
+            "revise_dossier",
+            "Draft the next version of a completed dossier, copying its content, to update it.",
+            move |tenant: TenantContext, principal: Principal, input: DossierIdInput| {
+                let service = revise.clone();
+                async move {
+                    let dossier = service.revise_dossier(&tenant, &principal, input.id).await?;
+                    Ok::<_, Error>(DossierResponse::from(dossier))
+                }
+            },
+        )
+        .requires(DOSSIERS_MANAGE),
     ]
 }

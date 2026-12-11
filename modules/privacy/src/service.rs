@@ -1,4 +1,4 @@
-//! Service của module: MỌI logic nằm ở đây (và ba file con theo việc: đồng ý, yêu cầu, sự cố). Handler REST và tool
+//! Service của module: MỌI logic nằm ở đây (và các file con theo việc: đồng ý, yêu cầu, sự cố, hồ sơ). Handler REST và tool
 //! MCP chỉ lấy dữ liệu vào rồi gọi service — nên hai đường cho cùng kết quả, cùng kiểm quyền.
 //!
 //! Quyền: việc của nhân sự (khai mục đích, xem sổ đồng ý, xử lý yêu cầu, sổ sự cố) đòi permission `privacy.*` ở NÚT
@@ -12,7 +12,9 @@ use std::collections::BTreeMap;
 use autoxide_kernel::access::{Permission, Principal};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Delivered, EventHandler, Outbox};
-use autoxide_kernel::privacy::{PersonalData, PersonalDataExport, deleted_user};
+use autoxide_kernel::privacy::{
+    DataProcessorRegistry, PersonalData, PersonalDataExport, RetentionCatalog, deleted_user,
+};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::{Duration, Timestamp};
 use serde_json::Value;
@@ -26,11 +28,23 @@ pub(crate) struct PrivacyService {
     /// Bản xuất dữ liệu cá nhân của mọi module (đường có sẵn của `GET /auth/me/export`), cho yêu cầu "xem" /
     /// "cung cấp".
     pub(crate) export: PersonalDataExport,
+    /// Sổ bên xử lý của mọi module (điền sẵn bên nhận, chuyển ra nước ngoài trong hồ sơ).
+    pub(crate) processors: DataProcessorRegistry,
+    /// Hạn lưu của mọi module (điền sẵn thời hạn lưu trong hồ sơ).
+    pub(crate) retention: RetentionCatalog,
+}
+
+/// Công cụ kernel service cần (sổ bên xử lý, hạn lưu, bản xuất dữ liệu cá nhân).
+pub(crate) struct KernelParts {
+    pub export: PersonalDataExport,
+    pub processors: DataProcessorRegistry,
+    pub retention: RetentionCatalog,
 }
 
 impl PrivacyService {
-    pub(crate) fn new(outbox: Outbox, rules: Rules, export: PersonalDataExport) -> Self {
-        PrivacyService { outbox, rules, export }
+    pub(crate) fn new(outbox: Outbox, rules: Rules, parts: KernelParts) -> Self {
+        let KernelParts { export, processors, retention } = parts;
+        PrivacyService { outbox, rules, export, processors, retention }
     }
 }
 
