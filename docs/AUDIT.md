@@ -73,11 +73,14 @@ Three ways to check:
 - `autoxide doctor`: checks every tenant and the latest checkpoint.
 - the task `audit.verify_anchors`: checks every tenant against every checkpoint.
 
-When a tenant's chain key is rotated (with no server writing), the next entry written — or the daily
-`audit.purge` job, whichever comes first — signs again with the new key the proofs kept for deleted
-accounts (the record, kept past the retention period, that their entries were erased on purpose), then
-adds an entry `audit.chain_key_changed` signed with the new key. From then on only proofs signed with the
-key in use count when the chain is checked.
+To rotate the chain key of every tenant, stop every server writing to the database, then run
+`autoxide task audit.rotate_chain_key confirm=true`. It first checks every chain and the latest
+checkpoint (and changes nothing if one does not match), then, for each tenant, retires the key, signs
+again with the new key the proofs kept for deleted accounts (the record, kept past the retention period,
+that their entries were erased on purpose) and adds an entry `audit.chain_key_changed`. From then on only
+proofs signed with the key in use count when the chain is checked. If the task stopped half way, new
+entries and the retention purge are refused and `autoxide doctor` reports it: run the task again with
+`resume=true` — only if you started that rotation yourself.
 
 ## Sensitive data in entries
 

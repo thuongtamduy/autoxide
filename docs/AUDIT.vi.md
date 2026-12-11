@@ -71,10 +71,13 @@ Ba cách kiểm:
 - `autoxide doctor`: kiểm mọi khách và checkpoint mới nhất.
 - task `audit.verify_anchors`: kiểm mọi khách với mọi checkpoint.
 
-Khi khoá chuỗi của một khách được xoay (lúc không máy chủ nào ghi), dòng ghi kế tiếp — hay job `audit.purge`
-hằng ngày, việc nào tới trước — ký lại bằng khoá mới các bằng chứng giữ cho tài khoản đã xoá (ghi nhận, giữ quá
-thời hạn lưu, rằng dữ liệu của các dòng về tài khoản đó được bỏ có chủ ý), rồi thêm dòng `audit.chain_key_changed`
-ký bằng khoá mới. Từ đó kiểm chuỗi chỉ nhận bằng chứng ký bằng khoá đang dùng.
+Muốn xoay khoá chuỗi của mọi khách: dừng mọi máy chủ đang ghi vào database, rồi chạy
+`autoxide task audit.rotate_chain_key confirm=true`. Task kiểm mọi chuỗi và checkpoint mới nhất trước (một chuỗi
+không khớp thì không đổi gì), rồi với từng khách: cho khoá cũ nghỉ, ký lại bằng khoá mới các bằng chứng giữ cho tài
+khoản đã xoá (ghi nhận, giữ quá thời hạn lưu, rằng dữ liệu của các dòng về tài khoản đó được bỏ có chủ ý) và thêm dòng
+`audit.chain_key_changed`. Từ đó kiểm chuỗi chỉ nhận bằng chứng ký bằng khoá đang dùng. Task dừng giữa chừng thì
+dòng mới và việc dọn theo thời hạn bị từ chối, `autoxide doctor` báo: chạy lại task với `resume=true` — chỉ khi chính
+bạn đã bắt đầu lượt xoay đó.
 
 ## Dữ liệu nhạy cảm trong dòng audit
 

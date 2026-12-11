@@ -388,7 +388,7 @@ pub(crate) fn head_state(head: &ChainHead, tenant: TenantKey, keys: &ChainKeys) 
 /// nghỉ tới số thứ tự ghi lúc nghỉ (mốc nằm trong AAD của khoá đã bọc: sửa cột trong database thì khoá không mở được).
 /// Khoá nghỉ không có mốc chỉ có thể do lượt lùi `u0001` của bản cũ (băm lại mọi dòng `v2` thành `v1`, rồi ký lại đầu
 /// chuỗi bằng khoá mới): nó không ký dòng hay đầu chuỗi `v2` nào. Khoá cũ bị lộ không ký thêm được gì.
-fn signs_up_to(key: &DataKey) -> i64 {
+pub(crate) fn signs_up_to(key: &DataKey) -> i64 {
     if !key.is_retired() {
         return i64::MAX;
     }

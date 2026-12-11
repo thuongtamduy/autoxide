@@ -177,23 +177,10 @@ impl RelocateTable for AuditRelocation {
                  nothing is copied; run `autoxide doctor`"
             )));
         }
-        // Khoá chuỗi của khách nhận vừa xoay mà còn bằng chứng ký bằng khoá cũ: bàn giao trước khi nối bằng khoá mới
-        // (mọi bằng chứng một lượt — transaction chép vốn chép cả audit log của khách trong một lượt).
-        let locked = if crate::forgotten::handover_pending(target, tenant, &locked, &key).await? {
-            crate::forgotten::hand_over_step(
-                target,
-                tenant,
-                &locked,
-                &key,
-                &target_keys,
-                None,
-                None,
-            )
-            .await?;
-            chain::lock_head(target, tenant).await?
-        } else {
-            locked
-        };
+        // Lượt xoay khoá chuỗi của khách nhận chưa xong: không nối (bằng chứng chưa ký lại sẽ không còn được nhận).
+        if crate::forgotten::handover_pending(target, tenant, &locked, &target_keys).await? {
+            return Err(crate::forgotten::rotation_unfinished(tenant));
+        }
         let mut head = locked.clone();
         let mut written = 0;
         // Subject của các dòng đã bỏ dữ liệu được chép: chuỗi nguồn vừa kiểm nhận chúng (tài khoản đã xoá), nên khách

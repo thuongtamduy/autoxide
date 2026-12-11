@@ -57,56 +57,33 @@ impl EventHandler for Recorder {
             chain_key_id: None,
         };
         // Khoá chuỗi lấy trước transaction: không gọi nhà cung cấp khoá khi đang giữ transaction ghi. Đầu chuỗi
-        // thường ký bằng chính khoá đang hoạt động; ký bằng khoá chưa nạp (vừa xoay khoá) thì đọc mọi khoá rồi chạy lại;
-        // ký bằng khoá cũ mà còn bằng chứng đã xoá ký bằng khoá đó thì bàn giao trước (`crate::forgotten`).
+        // thường ký bằng chính khoá đang hoạt động; ký bằng khoá khác (vừa xoay khoá) thì đọc mọi khoá rồi chạy lại.
         let keys = self.keys.for_tenant(&event.tenant);
-        let mut key = chain::active_key(&keys).await?;
+        let key = chain::active_key(&keys).await?;
         let mut known: chain::ChainKeys = [(key.id(), key.clone())].into_iter().collect();
-        // Mỗi lần thử sau lần đầu đã nạp lại khoá (và bàn giao nếu cần): ba lần là đủ, còn hỏng là đầu chuỗi hỏng thật.
-        for _ in 0..3 {
-            match self.append(event, row.clone(), &key, &known).await? {
-                Appended::Done => {
-                    if deleted_user(event).is_some() {
-                        self.forget(event).await?;
-                    }
-                    return Ok(());
-                }
-                Appended::UnknownKey => {}
-                Appended::HandOver => {
-                    crate::forgotten::hand_over(&event.tenant, &keys, crate::forgotten::BATCH)
-                        .await?;
-                }
-            }
+        if !self.append(event, row.clone(), &key, &known).await? {
             known = chain::keys_of(&keys).await?;
-            key = chain::signing_key(&keys, &known).await?;
-            if !known.contains_key(&key.id()) {
-                known = chain::keys_of(&keys).await?;
+            if !self.append(event, row.clone(), &key, &known).await? {
+                return Err(chain::head_refused(chain::HeadState::UnknownKey));
             }
         }
-        Err(chain::head_refused(chain::HeadState::UnknownKey))
+        if deleted_user(event).is_some() {
+            self.forget(event).await?;
+        }
+        Ok(())
     }
-}
-
-/// Kết quả một lần nối của [`Recorder::append`].
-enum Appended {
-    /// Đã nối (hay dòng đã có từ lần giao trước).
-    Done,
-    /// Đầu chuỗi ký bằng khoá không có trong khoá đã nạp; chưa ghi gì.
-    UnknownKey,
-    /// Đầu chuỗi ký bằng khoá khác khoá sẽ ký mà còn bằng chứng đã xoá ký bằng khoá đó: phải bàn giao trước; chưa ghi gì.
-    HandOver,
 }
 
 impl Recorder {
     /// Nối `row` vào chuỗi của khách mang `event`: khoá đầu chuỗi, kiểm chữ ký của nó, thêm dòng, dời đầu chuỗi — một
-    /// transaction; deadlock / bận thì chạy lại.
+    /// transaction; deadlock / bận thì chạy lại. `false`: đầu chuỗi ký bằng khoá không có trong `known` (chưa ghi gì).
     async fn append(
         &self,
         event: &Delivered,
         row: AuditEntry,
         key: &autoxide_kernel::unstable::security::DataKey,
         known: &chain::ChainKeys,
-    ) -> Result<Appended, Error> {
+    ) -> Result<bool, Error> {
         let tenant = row.tenant_id;
         let (row, db) = (&row, event.tenant.db());
         db.write_with_retry(move || async move {
@@ -146,14 +123,15 @@ impl Recorder {
             // vào lỗi trùng số thứ tự của câu thêm.
             match chain::head_state(&head, tenant, known) {
                 chain::HeadState::Signed(_) => {}
-                chain::HeadState::UnknownKey => return Ok(Appended::UnknownKey),
+                chain::HeadState::UnknownKey => return Ok(false),
                 // Đầu chuỗi chưa ký hay ký sai: không nối, không ký lại (ký lại là "rửa" chuỗi đã bị sửa).
                 state => return Err(chain::head_refused(state)),
             }
-            // Dời đầu chuỗi sang `key` trước khi ký lại bằng chứng của khoá cũ thì chúng không còn được nhận.
-            if crate::forgotten::handover_pending(&transaction, tenant, &head, key).await? {
+            // Lượt xoay khoá chuỗi chưa xong: nối dòng mới thì bằng chứng chưa ký lại không còn được nhận — không nối
+            // (event được giao lại sau khi người vận hành chạy xong task xoay khoá).
+            if crate::forgotten::handover_pending(&transaction, tenant, &head, known).await? {
                 transaction.rollback().await?;
-                return Ok(Appended::HandOver);
+                return Err(crate::forgotten::rotation_unfinished(tenant));
             }
             let linked = chain::link(key, tenant, &head, row);
             let (sequence, hash) = (
@@ -178,7 +156,7 @@ impl Recorder {
                     .await?;
                 transaction.rollback().await?;
                 return if ours {
-                    Ok(Appended::Done)
+                    Ok(true)
                 } else {
                     Err(Error::internal(format!(
                         "audit entry {} already exists in another tenant",
@@ -188,7 +166,7 @@ impl Recorder {
             }
             chain::advance(&transaction, tenant, key, known, &head, sequence, &hash).await?;
             transaction.commit().await?;
-            Ok(Appended::Done)
+            Ok(true)
         })
         .await
     }

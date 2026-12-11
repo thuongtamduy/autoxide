@@ -1,20 +1,18 @@
-//! Bằng chứng "tài khoản đã bị xoá" (`audit_forgotten`, [`ForgottenSubject`]) và việc ký lại chúng khi khoá chuỗi đổi.
+//! Bằng chứng "tài khoản đã bị xoá" (`audit_forgotten`, [`ForgottenSubject`]) và việc ký lại chúng khi xoay khoá chuỗi.
 //!
 //! Bằng chứng ký HMAC (khách, id khoá, subject) bằng khoá chuỗi của khách. Nó không gắn với vị trí nào trong chuỗi, nên
 //! khác dòng chuỗi (khoá đã nghỉ chỉ ký được tới mốc nghỉ của nó), một khoá đã nghỉ bị lộ ký được bằng chứng giả vào bất
-//! kỳ lúc nào. Vì vậy kiểm chuỗi chỉ nhận bằng chứng ký đúng bằng:
+//! kỳ lúc nào. Vì vậy kiểm chuỗi chỉ nhận bằng chứng ký đúng bằng khoá đang hoạt động, hay bằng khoá đã nghỉ mà còn ký
+//! được đầu chuỗi hiện tại (mốc nghỉ không trước số thứ tự của đầu chuỗi: lượt xoay khoá chưa xong — nhận nó không mở
+//! thêm gì, vì khoá đó vốn ký được đầu chuỗi ở đây).
 //!
-//! - khoá đang hoạt động, hay
-//! - khoá đang ký đầu chuỗi (đầu chuỗi ký đúng): ngay sau khi xoay khoá, đầu chuỗi còn ký bằng khoá cũ ở số thứ tự lúc
-//!   nghỉ — khoá cũ vẫn ký được đầu chuỗi ở đó, nên nhận bằng chứng của nó lúc này không mở thêm gì.
-//!
-//! **Bàn giao** ([`hand_over`]) khi khoá ký đầu chuỗi khác khoá đang hoạt động (vừa xoay khoá): ký lại bằng khoá mới mọi
-//! bằng chứng ký đúng bằng khoá cũ (theo lô, mỗi lô một transaction ngắn khoá đầu chuỗi), rồi nối một dòng
-//! [`KEY_CHANGED`] ký bằng khoá mới. Dòng đó đẩy đầu chuỗi qua mốc nghỉ của khoá cũ: từ đây khoá cũ không ký được đầu
-//! chuỗi nào được nhận, nên bằng chứng ký bằng nó không còn được nhận, cũng không bao giờ được ký lại. Bộ ghi (trước khi
-//! nối dòng bằng khoá mới mà còn bằng chứng của khoá cũ), job dọn theo thời hạn (hằng ngày, cả khách không có event) và
-//! tách / gộp (ở khách nhận) làm bàn giao. Chạy lại hay chạy đồng thời vô hại: mỗi lô đọc lại đầu chuỗi dưới khoá, bằng
-//! chứng đã ký lại thì không còn khớp khoá cũ, đầu chuỗi đã dời thì dừng.
+//! **Bàn giao** ([`hand_over`]) chỉ chạy trong task xoay khoá (`crate::rotation`), do người vận hành chạy: ký lại bằng
+//! khoá mới mọi bằng chứng ký đúng bằng khoá chờ bàn giao (theo lô, mỗi lô một transaction ngắn khoá đầu chuỗi), rồi nối
+//! một dòng [`KEY_CHANGED`] ký bằng khoá mới — đẩy đầu chuỗi qua mốc nghỉ, từ đó khoá cũ không còn được nhận. Không có
+//! đường tự động nào ký lại: trạng thái "vừa xoay khoá" (đầu chuỗi ký bằng khoá cũ ở mốc nghỉ) thì kẻ có khoá cũ cộng
+//! quyền ghi database dựng lại được bất kỳ lúc nào, nên một bước tự ký lại sẽ "rửa" bằng chứng giả. Bộ ghi, job dọn,
+//! tách / gộp gặp lượt xoay chưa xong thì từ chối ([`rotation_unfinished`]); doctor báo. Chạy lại hay chạy đồng thời vô
+//! hại: mỗi lô đọc lại đầu chuỗi dưới khoá, bằng chứng đã ký lại không còn khớp khoá cũ, xong thì không còn khoá chờ.
 
 use std::collections::HashSet;
 
@@ -82,16 +80,40 @@ where
     Ok(())
 }
 
-/// Khoá có bằng chứng được nhận ở khách `tenant` có đầu chuỗi `head`: khoá đang hoạt động, và khoá ký đầu chuỗi khi
-/// đầu chuỗi ký đúng (xem đầu file). Khoá đã nghỉ khác thì không.
-fn trusted(head: &ChainHead, tenant: TenantKey, keys: &ChainKeys) -> HashSet<Uuid> {
-    let mut trusted: HashSet<Uuid> =
-        keys.values().filter(|key| !key.is_retired()).map(DataKey::id).collect();
-    if matches!(chain::head_state(head, tenant, keys), HeadState::Signed(_) | HeadState::Downgraded)
-        && let Some(signer) = head.key_id
-    {
-        trusted.insert(signer);
+/// Khoá đã nghỉ còn ký được đầu chuỗi `head` (mốc nghỉ không trước số thứ tự của nó — xem `chain::signs_up_to`), khi
+/// đầu chuỗi ký đúng: ngay sau khi xoay khoá (một hay nhiều lần, chưa có dòng mới) là các khoá vừa nghỉ. Bằng chứng ký
+/// bằng chúng chờ bàn giao; khoá như vậy vốn ký được đầu chuỗi hiện tại, nên nhận bằng chứng của nó không mở thêm gì.
+fn handing_over(head: &ChainHead, tenant: TenantKey, keys: &ChainKeys) -> HashSet<Uuid> {
+    if !matches!(
+        chain::head_state(head, tenant, keys),
+        HeadState::Signed(_) | HeadState::Downgraded
+    ) {
+        return HashSet::new();
     }
+    let mut handing: HashSet<Uuid> = keys
+        .values()
+        .filter(|key| key.is_retired() && chain::signs_up_to(key) >= head.sequence)
+        .map(DataKey::id)
+        .collect();
+    // Dấu "đã lùi" ký bằng khoá nghỉ kiểu cũ (không mốc): chính khoá đó.
+    if let Some(signer) =
+        head.key_id.filter(|signer| keys.get(signer).is_some_and(DataKey::is_retired))
+    {
+        handing.insert(signer);
+    }
+    handing
+}
+
+/// Lượt xoay khoá chuỗi ở khách `tenant` có đầu chuỗi `head` chưa bàn giao xong: còn khoá đã nghỉ ký được đầu chuỗi.
+pub(crate) fn waiting(head: &ChainHead, tenant: TenantKey, keys: &ChainKeys) -> bool {
+    !handing_over(head, tenant, keys).is_empty()
+}
+
+/// Khoá có bằng chứng được nhận ở khách `tenant` có đầu chuỗi `head`: khoá đang hoạt động và các khoá đang chờ bàn giao
+/// ([`handing_over`]). Khoá đã nghỉ khác thì không.
+fn trusted(head: &ChainHead, tenant: TenantKey, keys: &ChainKeys) -> HashSet<Uuid> {
+    let mut trusted = handing_over(head, tenant, keys);
+    trusted.extend(keys.values().filter(|key| !key.is_retired()).map(DataKey::id));
     trusted
 }
 
@@ -145,27 +167,39 @@ where
     Ok(forgotten)
 }
 
-/// Đầu chuỗi `head` (đã khoá trong `transaction`) ký bằng khoá khác `key` mà còn bằng chứng ký bằng khoá đó: phải bàn
-/// giao ([`hand_over`]) trước khi dời đầu chuỗi sang `key` — dời trước thì các bằng chứng đó không còn được nhận. Chỉ
-/// tốn một câu khi hai khoá khác nhau (ngay sau khi xoay khoá).
-pub(crate) async fn handover_pending<A: Access>(
-    transaction: &Tx<A>,
+/// Còn bằng chứng ký bằng khoá đang chờ bàn giao ([`handing_over`]) ở khách `tenant` có đầu chuỗi `head`: lượt xoay
+/// khoá chưa xong. Nối dòng mới (đẩy đầu chuỗi qua mốc nghỉ) lúc này thì các bằng chứng đó không còn được nhận, nên bộ
+/// ghi, job dọn, tách / gộp từ chối ([`rotation_unfinished`]) — chỉ task xoay khoá ký lại. Chỉ tốn một câu ngay sau khi
+/// xoay khoá (khi có khoá chờ bàn giao).
+pub(crate) async fn handover_pending<H: Handle>(
+    handle: &H,
     tenant: TenantKey,
     head: &ChainHead,
-    key: &DataKey,
+    keys: &ChainKeys,
 ) -> Result<bool, Error>
 where
-    Tenant: AcceptedBy<A>,
+    Tenant: AcceptedBy<H::Access>,
 {
-    let Some(signer) = head.key_id.filter(|signer| *signer != key.id()) else {
+    let handing = handing_over(head, tenant, keys);
+    if handing.is_empty() {
         return Ok(false);
-    };
-    transaction
+    }
+    handle
         .find::<ForgottenSubject>()
         .filter(ForgottenSubject::TENANT_ID.eq(tenant))
-        .filter(ForgottenSubject::KEY_ID.eq(signer))
+        .filter(ForgottenSubject::KEY_ID.is_in(handing))
         .exists()
         .await
+}
+
+/// Lỗi khi lượt xoay khoá chuỗi của khách `tenant` chưa xong ([`handover_pending`]): không nối gì.
+pub(crate) fn rotation_unfinished(tenant: TenantKey) -> Error {
+    Error::internal(format!(
+        "the audit chain key of tenant {} was rotated but its account-deletion proofs are not signed again yet; \
+         nothing is appended — finish the rotation with `autoxide task audit.rotate_chain_key confirm=true \
+         resume=true`",
+        tenant.as_uuid()
+    ))
 }
 
 /// Kết quả một lô bàn giao.
@@ -173,14 +207,14 @@ where
 pub(crate) enum Step {
     /// Còn bằng chứng sau subject này.
     More(String),
-    /// Đầu chuỗi đã ký bằng khoá đang hoạt động (vừa bàn giao xong, hay không có gì phải bàn giao).
+    /// Không còn khoá nào chờ bàn giao (vừa bàn giao xong, hay không có gì phải bàn giao).
     Done,
 }
 
 /// Một lô bàn giao trong `transaction`, với `head` vừa khoá: ký lại bằng `key` (khoá đang hoạt động; `known` có nó và
-/// mọi khoá khác của khách) tối đa `limit` bằng chứng (`None`: mọi bằng chứng) ký đúng bằng khoá của đầu chuỗi, subject
-/// sau `after`. Hết bằng chứng thì nối dòng [`KEY_CHANGED`] ký bằng `key` và dời đầu chuỗi tới nó. Trả số bằng chứng đã
-/// ký lại. Đầu chuỗi không ký đúng thì từ chối (không ký lại gì: ký lại là "rửa" chuỗi đã bị sửa).
+/// mọi khoá khác của khách) tối đa `limit` bằng chứng ký đúng bằng một khoá chờ bàn giao, subject sau `after`. Hết bằng
+/// chứng thì nối dòng [`KEY_CHANGED`] ký bằng `key` và dời đầu chuỗi tới nó (qua mốc nghỉ của mọi khoá chờ bàn giao).
+/// Trả số bằng chứng đã ký lại. Đầu chuỗi không ký đúng thì từ chối (không ký lại gì: ký lại là "rửa" chuỗi đã bị sửa).
 pub(crate) async fn hand_over_step<A: Access>(
     transaction: &Tx<A>,
     tenant: TenantKey,
@@ -188,44 +222,39 @@ pub(crate) async fn hand_over_step<A: Access>(
     key: &DataKey,
     known: &ChainKeys,
     after: Option<&str>,
-    limit: Option<u64>,
+    limit: u64,
 ) -> Result<(u64, Step), Error>
 where
     Tenant: AcceptedBy<A>,
 {
     let state = chain::head_state(head, tenant, known);
     let HeadState::Signed(_) = state else { return Err(chain::head_refused(state)) };
-    let signer = head
-        .key_id
-        .and_then(|id| known.get(&id))
-        .ok_or_else(|| chain::head_refused(HeadState::UnknownKey))?;
-    if signer.id() == key.id() {
+    let handing = handing_over(head, tenant, known);
+    if handing.is_empty() {
         return Ok((0, Step::Done));
     }
     // Chỉ bàn giao cho khoá đang hoạt động (bản nhớ đệm cũ có thể là khoá vừa nghỉ: ký lại bằng nó là hỏng chuỗi).
     if known.get(&key.id()).is_none_or(DataKey::is_retired) {
         return Err(Error::internal(
-            "the audit chain key changed while the audit log was being written; retry",
+            "the audit chain key changed while it was being rotated; run the rotation again",
         ));
     }
     let mut query = transaction
         .find::<ForgottenSubject>()
         .filter(ForgottenSubject::TENANT_ID.eq(tenant))
-        .filter(ForgottenSubject::KEY_ID.eq(signer.id()));
+        .filter(ForgottenSubject::KEY_ID.is_in(handing.iter().copied()));
     if let Some(after) = after {
         query = query.filter(ForgottenSubject::SUBJECT.gt(after.to_owned()));
     }
-    query = query.order_asc(ForgottenSubject::SUBJECT);
-    if let Some(limit) = limit {
-        query = query.limit(limit);
-    }
-    let proofs = query.all().await?;
+    let proofs = query.order_asc(ForgottenSubject::SUBJECT).limit(limit).all().await?;
     let mut resigned = 0;
     for proof in &proofs {
         // Bằng chứng ký sai: không ký lại (kiểm chuỗi không nhận nó, trước hay sau bàn giao).
-        if !signed_by(signer, tenant, proof) {
+        let Some(signer) =
+            known.get(&proof.key_id).filter(|signer| signed_by(signer, tenant, proof))
+        else {
             continue;
-        }
+        };
         // Điều kiện trên khoá và chữ ký cũ: lượt bàn giao khác vừa ký lại dòng này thì không ghi đè.
         resigned += transaction
             .update::<ForgottenSubject>()
@@ -238,12 +267,14 @@ where
             .exec()
             .await?;
     }
-    if let (Some(limit), Some(last)) = (limit, proofs.last())
+    if let Some(last) = proofs.last()
         && proofs.len() as u64 >= limit
     {
         return Ok((resigned, Step::More(last.subject.clone())));
     }
-    let linked = chain::link(key, tenant, head, &key_changed(tenant, signer.id(), key.id()));
+    let mut previous: Vec<Uuid> = handing.into_iter().collect();
+    previous.sort_unstable();
+    let linked = chain::link(key, tenant, head, &key_changed(tenant, &previous, key.id()));
     let (sequence, hash) =
         (linked.sequence.unwrap_or_default(), linked.chain_hash.clone().unwrap_or_default());
     transaction.insert(linked).exec().await?;
@@ -251,10 +282,10 @@ where
     Ok((resigned, Step::Done))
 }
 
-/// Dòng [`KEY_CHANGED`] của khách `tenant`: khoá `previous` nhường cho khoá `next`. Không về tài khoản nào (không bị bỏ
-/// dữ liệu), thuộc nút gốc của khách.
-fn key_changed(tenant: TenantKey, previous: Uuid, next: Uuid) -> AuditEntry {
-    let details = serde_json::json!({ "previous_key_id": previous, "key_id": next }).to_string();
+/// Dòng [`KEY_CHANGED`] của khách `tenant`: các khoá `previous` nhường cho khoá `next`. Không về tài khoản nào (không
+/// bị bỏ dữ liệu), thuộc nút gốc của khách.
+fn key_changed(tenant: TenantKey, previous: &[Uuid], next: Uuid) -> AuditEntry {
+    let details = serde_json::json!({ "previous_key_ids": previous, "key_id": next }).to_string();
     let now = Timestamp::now().truncate_to(TimeUnit::Microsecond);
     AuditEntry {
         id: Uuid::now_v7(),
@@ -278,8 +309,9 @@ fn key_changed(tenant: TenantKey, previous: Uuid, next: Uuid) -> AuditEntry {
     }
 }
 
-/// Bàn giao ở khách `tenant` (xem đầu file), mỗi transaction tối đa `batch` bằng chứng. Trả số bằng chứng đã ký lại.
-/// Không có gì phải bàn giao thì chỉ tốn một transaction đọc đầu chuỗi.
+/// Bàn giao ở khách `tenant` (xem đầu file), mỗi transaction tối đa `batch` bằng chứng: chỉ task xoay khoá gọi
+/// (`crate::rotation`). Trả số bằng chứng đã ký lại. Không có gì phải bàn giao thì chỉ tốn một transaction đọc đầu
+/// chuỗi.
 pub(crate) async fn hand_over(
     tenant: &TenantContext,
     keys: &DataKeysOn,
@@ -304,8 +336,7 @@ pub(crate) async fn hand_over(
                 let transaction = db.begin_write().await?;
                 let head = chain::lock_head(&transaction, id).await?;
                 let outcome =
-                    hand_over_step(&transaction, id, &head, key, known, cursor, Some(batch))
-                        .await?;
+                    hand_over_step(&transaction, id, &head, key, known, cursor, batch).await?;
                 transaction.commit().await?;
                 Ok(outcome)
             })

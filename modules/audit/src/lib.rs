@@ -26,6 +26,7 @@ mod query_tests;
 mod recorder;
 mod relocation;
 mod retention;
+mod rotation;
 mod service;
 mod tools;
 
@@ -166,6 +167,22 @@ impl Module for AuditModule {
                 },
             }),
         ))?;
+        let mut rotate = autoxide_kernel::unstable::task::Task::new(
+            rotation::TASK,
+            rotation::DESCRIPTION,
+            Arc::new(rotation::RotateChainKeys {
+                probe: chain::ChainProbe {
+                    tenants: tenants.clone(),
+                    keys: keys.clone(),
+                    anchors: anchors.clone(),
+                    late: anchor::LATE,
+                },
+            }),
+        );
+        for argument in rotation::arguments() {
+            rotate = rotate.argument(argument);
+        }
+        context.task(rotate)?;
         context.check(
             autoxide_kernel::unstable::doctor::Check::new(
                 "chain",
