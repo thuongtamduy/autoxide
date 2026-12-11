@@ -5,8 +5,8 @@ Tiếng Anh: [`errors.md`](errors.md). Ví dụ dùng `curl` với biến `API` 
 Mọi lỗi theo RFC 9457 Problem Details (`application/problem+json`):
 
 - `code` — ổn định, cho chương trình: **rẽ nhánh theo nó**, không theo câu chữ. Mã của module bắt đầu bằng tên module (`auth.role_not_found`).
-- `type` — URI cố định sinh từ `code`: dòng của mã trong [danh mục lỗi](../error-codes.md) (`…/docs/error-codes.md#auth.role_not_found`), có trạng thái HTTP, câu báo và việc nên làm. Cùng mã thì cùng `type` trên mọi máy chủ; mã của module ngoài repo này không có dòng trong danh mục.
-- `detail` — câu cho người đọc, theo ngôn ngữ của `Accept-Language` (mặc định `en`, hoặc `vi`).
+- `type` — URI cố định sinh từ `code`: dòng của mã trong [danh mục lỗi](../error-codes.md) (`…/docs/error-codes.md#auth.role_not_found`), có trạng thái HTTP, câu báo và việc nên làm. Cùng mã thì cùng `type` trên mọi máy chủ. Module ngoài repo này tự viết tài liệu mã lỗi (`Manifest::error_docs`) thì `type` trỏ trang của nó (`https://example.com/docs/errors#shop.cart_empty`); không khai thì mã của nó không có dòng ở đâu cả.
+- `title` — cụm từ chuẩn của trạng thái HTTP (`Not Found`), và `detail` — câu cho người đọc; cả hai theo ngôn ngữ của `Accept-Language` (mặc định `en`, hoặc `vi`).
 - `errors` — với `422`, mỗi trường sai một mục: `field` (vd `items[0].url`), `code`, `detail`. Mọi lỗi của request được báo một lần.
 - header `X-Request-Id` — ghi kèm khi báo lỗi.
 - `Retry-After` (header) — với `429` (quá nhiều request) và `503` (máy chủ đang khởi động lại), số giây phải chờ.
@@ -43,6 +43,14 @@ Trường gõ sai tên hay không có trong thân request bị từ chối bằn
 curl -sS "$API/api/v1/auth/login" \
   --json '{"email":"admin@example.com","pasword":"correct horse battery staple"}'
 # expect: 422
+```
+
+Tham số query gõ sai tên hay không có cũng bị từ chối như vậy, bằng `400` (mã `unknown_query_parameter`; `detail` nêu các tham số lạ và các tham số endpoint nhận, `errors[]` mỗi tên lạ một mục), nên bộ lọc gõ sai không bao giờ trả cả danh sách chưa lọc. Endpoint công khai theo chuẩn khác hay nhận lời gọi từ hệ thống bên ngoài (OAuth, SCIM, webhook gửi vào, callback của nhà cung cấp) bỏ qua tham số thừa, như các chuẩn đó yêu cầu:
+
+<!-- example: unknown-query-parameter -->
+```bash
+curl -sS "$API/api/v1/auth/roles?limt=5" -H "Authorization: Bearer $TOKEN"
+# expect: 400
 ```
 
 Bản ghi không tồn tại:
@@ -110,6 +118,7 @@ người dùng (đã đúng ngôn ngữ của họ). Mã của module bắt đ�
 | 413 | `payload_too_large` | Thân request hay file lớn hơn máy chủ nhận | Báo giới hạn; file đi qua [lượt tải lên](files.vi.md), không bao giờ trong thân request |
 | 416 | `range_not_satisfiable`, `<module>.range_not_satisfiable` | Đoạn `Range` xin đọc nằm ngoài file; `Content-Range: bytes */<size>` cho biết cỡ file | Xin lại đoạn nằm trong cỡ file, hay bỏ `Range` |
 | 422 | `validation_failed` | Đầu vào sai; **mọi** trường sai nằm trong `errors[]` | Hiện từng `errors[].detail` cạnh `errors[].field` của nó |
+| 400 | `unknown_query_parameter` | Tham số query endpoint không nhận (bộ lọc gõ sai) | Lỗi của ứng dụng: sửa tên theo `detail` |
 | 422 | `invalid_body` | Trường lạ hay viết sai, sai kiểu JSON | Lỗi của ứng dụng: sửa request |
 | 422 | `idempotency_key_reused` | Cùng key gửi với một request khác | Lỗi của ứng dụng: mỗi thao tác một key mới |
 | 428 | `precondition_required` | Endpoint cần `If-Match` | Đọc bản ghi, gửi `ETag` của nó trong `If-Match` |

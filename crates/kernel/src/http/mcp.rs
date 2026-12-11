@@ -406,7 +406,8 @@ impl McpServer {
 
     async fn list_tools(&self, caller: &Caller) -> Vec<Value> {
         let mut listed = Vec::new();
-        for tool in self.tools.iter().filter(|tool| tool.allows(&caller.principal)) {
+        // Theo quyền thật của người gọi: key chỉ đọc không thấy tool ghi (gọi vẫn bị chặn ở `authorize`).
+        for tool in self.tools.iter().filter(|tool| tool.listed_for(&caller.principal)) {
             // Tool của module gói không có: không liệt kê (lỗi tra quyền dùng: cũng không).
             if matches!(self.plan_allows(tool, caller.tenant.id()).await, Ok((true, _))) {
                 listed.push(describe(tool));

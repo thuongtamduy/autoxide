@@ -5,7 +5,7 @@ Every error response is RFC 9457 Problem Details. Its `type` is a link to this p
 
 Tiếng Việt: mỗi mã có câu tiếng Việt ở cột cuối (server trả câu này khi request gửi `Accept-Language: vi`). Cách đọc lỗi: [`guides/errors.vi.md`](guides/errors.vi.md).
 
-A code that is not listed comes from a module outside this repository: see that module's documentation. The message of a row is the English text the server sends; `{name}` is filled from the request. _Varies with the cause_ marks a code whose text depends on where the error happened (often a library's own text); the sentence after it says what the status means.
+A code that is not listed comes from a module outside this repository: see that module's documentation (its `type` links to that module's own page when the module declares one with `Manifest::error_docs`). The message of a row is the English text the server sends; `{name}` is filled from the request. _Varies with the cause_ marks a code whose text depends on where the error happened (often a library's own text); the sentence after it says what the status means.
 
 ## What to do, by HTTP status
 
@@ -254,6 +254,7 @@ A code that is not listed comes from a module outside this repository: see that 
 | <a id="too_many_requests"></a>`too_many_requests` | [429](#status-429) | _Varies with the cause._ Too many calls, or a quota is used up. | Quá nhiều request. Hãy chờ rồi thử lại. |
 | <a id="unauthenticated"></a>`unauthenticated` | [401](#status-401) | _Varies with the cause._ Sign in again or refresh the access token (`WWW-Authenticate` says how), then retry. | Bạn cần đăng nhập để làm việc này. |
 | <a id="unavailable"></a>`unavailable` | [503](#status-503) | _Varies with the cause._ Temporarily unavailable. | Máy chủ tạm thời không xử lý được request. Hãy thử lại sau. |
+| <a id="unknown_query_parameter"></a>`unknown_query_parameter` | [400](#status-400) | Unknown query parameter {unknown}: this endpoint accepts {allowed}. Fix the name (it is not ignored), or see the endpoint in the OpenAPI document. | Tham số query không có: {unknown}. Endpoint này nhận: {allowed}. Hãy sửa tên (tham số lạ không bị bỏ qua), hay xem endpoint trong tài liệu OpenAPI. |
 | <a id="unsupported_media_type"></a>`unsupported_media_type` | [415](#status-415) | The content type is not supported. Send JSON with `content-type: application/json`. | Kiểu nội dung không được hỗ trợ. Gửi JSON với `content-type: application/json`. |
 | <a id="uri_too_long"></a>`uri_too_long` | [414](#status-414) | _Varies with the cause._ The URL is too long. | Đường dẫn của request quá dài. |
 | <a id="validation_failed"></a>`validation_failed` | [422](#status-422) | The request contains invalid values. See `errors` for each field. | Request có giá trị không hợp lệ. Xem `errors` để biết từng trường sai gì. |

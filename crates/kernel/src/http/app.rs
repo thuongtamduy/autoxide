@@ -221,6 +221,15 @@ pub fn build(
             routes = routes.merge(sync::routes(sync_state.clone()));
         }
         openapi::label_module(name, routes.get_openapi_mut());
+        // Tham số query không khai trong OpenAPI: `400 unknown_query_parameter` (lớp trong cùng — sau permission,
+        // gói và duyệt của agent: người không có quyền không học được endpoint nhận tham số nào).
+        let queries = query_gate::rules(name, routes.get_openapi());
+        if !queries.is_empty() {
+            let queries = Arc::new(queries);
+            routes = routes.layer(middleware::from_fn(move |request: Request, next: Next| {
+                query_gate::check(queries.clone(), request, next)
+            }));
+        }
         // Gói của khách: đếm request ở mọi module; chặn ở module bị gói chi phối.
         if name != crate::user_flags::ME {
             let always = extras.entitlements.catalog().is_always_enabled(name);
