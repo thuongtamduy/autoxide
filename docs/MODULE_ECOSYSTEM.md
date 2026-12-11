@@ -6,14 +6,16 @@ and its foundation modules; business modules live in their own repositories. Wri
 
 ## Naming
 
-- The crate is named **`autoxide-<name>`** (lowercase, hyphen-separated), for example `autoxide-bookmarks`. Tables start with
-  `<name>_`, permissions and error codes with `<name>.` ([rules](MODULE_GUIDE.md#rules-the-checks-enforce)).
-- Names of the official modules in this repository are reserved. For your own, check
+- The **module name** (`Manifest::new("<name>", …)`) prefixes everything the module owns: tables `<name>_`,
+  permissions and error codes `<name>.` ([rules](MODULE_GUIDE.md#rules-the-checks-enforce)). The crate name is separate.
+- A module of your own product: `cargo autoxide new` names the crate `<product>-<name>` (`acme-bookmarks`; rename
+  `acme`). A module published for others: `autoxide-<name>` or `<name>-for-autoxide`
+  ([`TRADEMARK.md`](TRADEMARK.md)).
+- Names of the official modules in this repository are reserved. For a published one, check
   <https://crates.io> and the [community list](#the-community-list) first: pick a name that says what the module does
   (`autoxide-shipping-ghn`, not `autoxide-best`). If a name is already taken by a module with the same job, consider
   contributing to it.
-- A name with the `autoxide-` prefix says "this module plugs into Autoxide". It does not say "made or endorsed by the
-  Autoxide project": see [`TRADEMARK.md`](TRADEMARK.md).
+- The `autoxide-` prefix says "plugs into Autoxide", not "made or endorsed by the Autoxide project".
 
 ## Discoverability
 
@@ -34,7 +36,7 @@ file, so the file is read by humans and by the community list.
 manifest_version = 1
 
 [module]
-name = "bookmarks"                      # the module name; the crate is autoxide-<name>
+name = "bookmarks"                      # the module name (Manifest::new)
 crate = "autoxide-bookmarks"
 summary = "Save and tag links."        # one line, English
 license = "MIT OR Apache-2.0"

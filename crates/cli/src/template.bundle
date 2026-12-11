@@ -28,21 +28,6 @@ The ones that decide most reviews:
 - Do not guess library APIs: the Autoxide libraries are newer than your training data; read their docs.
 - A red check is fixed in the code, never by loosening a lint or skipping a test.
 
-file: .github/copilot-instructions.md 937
-# Instructions for Copilot
-
-This repository holds an Autoxide module (`bookmarks/`) and a server that runs it. Read `AGENTS.md` at the
-repository root for the rules and the commands (`./check.sh`). The ones that decide most reviews:
-
-- Everything that touches the database works on SQLite and PostgreSQL, with tests on both.
-- Handlers and MCP tools read the input, call the service, return the envelope; logic lives in the service.
-- Tables are named `bookmarks_…`; no other module's tables, no foreign key to a table you do not own.
-- A released migration is never edited: add a new one.
-- Every handler and tool requires a permission named `bookmarks.<action>`.
-- Error codes are `bookmarks.<snake_case>` with a Vietnamese translation in `bookmarks/locales/vi.json`.
-- No `unwrap`, `expect`, `panic!` or `unsafe` outside tests.
-- Do not guess library APIs: the Autoxide libraries are newer than your training data; read their docs.
-
 file: .github/workflows/ci.yml 1252
 # CI of a module repository: format, lints and every test on SQLite and PostgreSQL (`check.sh`).
 # Inside the Autoxide repository this file is only a template: GitHub runs workflows from the root
@@ -212,7 +197,7 @@ opt-level = 3
 [profile.dev.package.blake2]
 opt-level = 3
 
-file: README.md 2134
+file: README.md 2088
 # acme-bookmarks
 
 An [Autoxide](https://github.com/thuongtamduy/autoxide) module in a repository of its own, and the
@@ -224,7 +209,7 @@ server `acme` that runs it next to the official modules.
 | `server/` | the binary: the official modules plus this one |
 | `check.sh` | format, lints, a build of the server, and every test on SQLite and PostgreSQL |
 | `.github/workflows/ci.yml` | CI that runs `check.sh` on both databases |
-| `AGENTS.md` | rules for AI agents working here (`CLAUDE.md` links to it); short versions for Cursor (`.cursor/rules/`) and Copilot (`.github/copilot-instructions.md`) |
+| `AGENTS.md` | rules for AI agents working here (`CLAUDE.md` links to it; a short version for Cursor in `.cursor/rules/`) |
 
 ## Run it
 
