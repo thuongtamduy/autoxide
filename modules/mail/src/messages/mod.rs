@@ -1,4 +1,4 @@
-//! Nhật ký từng thư: mỗi thư gửi đi một dòng — người nhận (đã che bớt, kèm mã băm để tra), mẫu, trạng thái, thời
+//! Nhật ký từng thư: mỗi người nhận của một thư gửi đi một dòng (`copy`: `to`, `cc` hay `bcc`) — người nhận (đã che bớt, kèm mã băm để tra), mẫu, trạng thái, thời
 //! điểm, mã nhà cung cấp. KHÔNG lưu tiêu đề hay thân thư.
 //!
 //! - **Trạng thái:** `queued` (vào hàng đợi) → `waiting` (chờ hạn mức gửi của khách) → `sent`; `failed` (hết lần thử),
@@ -49,6 +49,10 @@ pub(crate) mod entity {
         pub template: Option<String>,
         pub status: String,
         pub provider_code: Option<String>,
+        /// Người nhận là `to`, `cc` hay `bcc` của thư.
+        pub copy: String,
+        /// Mã lỗi khi thư thất bại vì phía mình (vd `mail.attachment_unavailable`).
+        pub failure: Option<String>,
         pub created_at: Timestamp,
         pub updated_at: Timestamp,
         pub sent_at: Option<Timestamp>,
@@ -121,6 +125,7 @@ pub(crate) struct MessageFilter {
 
 /// Một dòng nhật ký đã tính xong, chờ ghi ([`MessageLog::entry`]).
 pub(crate) struct Entry {
+    copy: crate::service::Copy,
     recipient: String,
     recipient_hash: String,
     template: Option<String>,
@@ -222,9 +227,11 @@ impl MessageLog {
         to: &str,
         dedupe_key: Option<&str>,
         status: Status,
+        copy: crate::service::Copy,
     ) -> Result<Entry, Error> {
         let address = crate::bounces::address_of(to).unwrap_or_else(|| to.trim().to_lowercase());
         Ok(Entry {
+            copy,
             recipient: mask(&address),
             recipient_hash: self.recipient_hash(tenant, &address).await?,
             template: template_of(dedupe_key),
@@ -249,6 +256,8 @@ impl MessageLog {
             template: entry.template,
             status: entry.status.as_str().to_owned(),
             provider_code: None,
+            copy: entry.copy.as_str().to_owned(),
+            failure: None,
             created_at: at,
             updated_at: at,
             sent_at: None,
@@ -263,8 +272,9 @@ impl MessageLog {
         tenant: &TenantContext,
         to: &str,
         dedupe_key: Option<&str>,
+        copy: crate::service::Copy,
     ) -> Result<(), Error> {
-        let entry = self.entry(tenant, to, dedupe_key, Status::Skipped).await?;
+        let entry = self.entry(tenant, to, dedupe_key, Status::Skipped, copy).await?;
         let transaction = tenant.db().begin_write().await?;
         self.record(&transaction, tenant, Uuid::now_v7(), entry).await?;
         transaction.commit().await
@@ -293,6 +303,26 @@ impl MessageLog {
         }
         update.exec().await?;
         Ok(())
+    }
+
+    /// Thư `id` (còn mở) thất bại vì phía mình, mã lỗi `failure`, trong transaction riêng.
+    pub(crate) async fn fail(
+        &self,
+        tenant: &TenantContext,
+        id: Uuid,
+        failure: &str,
+    ) -> Result<(), Error> {
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .update::<Row>()
+            .set(Row::STATUS, Status::Failed.as_str().to_owned())
+            .set(Row::FAILURE, Some(failure.to_owned()))
+            .set(Row::UPDATED_AT, now())
+            .filter(Row::ID.eq(id))
+            .filter(Row::STATUS.is_in(Status::OPEN.map(|open| open.as_str().to_owned())))
+            .exec()
+            .await?;
+        transaction.commit().await
     }
 
     /// Như [`mark_in`](Self::mark_in), trong transaction riêng.

@@ -135,6 +135,11 @@ async fn isolation(dedicated: bool) {
         mailer.send(&sandbox, stranger).await.unwrap();
         let staff = Mail::new("owner@shop.example", "Sandbox ready", "Hello");
         mailer.send(&sandbox, staff).await.unwrap();
+        // Người ngoài ở bcc hay cc: giữ CẢ thư (không gửi riêng phần cho nhân viên); hộp thư giả không ghi địa chỉ bcc.
+        let blind = Mail::new("owner@shop.example", "Invoice", "Hello").bcc("spy@example.com");
+        mailer.send(&sandbox, blind).await.unwrap();
+        let copied = Mail::new("owner@shop.example", "Invoice", "Hello").cc("someone@example.com");
+        mailer.send(&sandbox, copied).await.unwrap();
 
         // Hộp thư giả qua REST: hai thứ bị giữ, mới nhất trước; lọc theo kênh.
         let (status, held) =
@@ -143,12 +148,15 @@ async fn isolation(dedicated: bool) {
         let items = held["data"].as_array().unwrap();
         let channels: Vec<&str> =
             items.iter().map(|item| item["channel"].as_str().unwrap()).collect();
-        assert_eq!(channels, ["mail", "sms"], "{held}");
+        assert_eq!(channels, ["mail", "mail", "mail", "sms"], "{held}");
         assert_eq!(items[0]["reason"], "recipient_not_allowed");
-        assert_eq!(items[0]["recipient"], "Someone <someone@example.com>");
-        assert_eq!(items[1]["provider"], "fake");
-        assert_eq!(items[1]["reason"], "simulated");
-        assert_eq!(items[1]["recipient"], "+84901234567");
+        assert_eq!(items[0]["recipient"], "owner@shop.example");
+        assert!(items[0].to_string().contains("someone@example.com"), "{held}");
+        assert!(!held.to_string().contains("spy@example.com"), "{held}");
+        assert_eq!(items[2]["recipient"], "Someone <someone@example.com>");
+        assert_eq!(items[3]["provider"], "fake");
+        assert_eq!(items[3]["reason"], "simulated");
+        assert_eq!(items[3]["recipient"], "+84901234567");
         let (_, only) =
             call(&app, Method::GET, "/kernel/sandbox/messages?channel=sms", &token, &id, None)
                 .await;

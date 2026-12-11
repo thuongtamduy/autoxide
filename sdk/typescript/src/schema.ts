@@ -2173,12 +2173,22 @@ export type Data_LoginLinkResponse = {
 /** Envelope of a single result. */
 export type Data_MailMessageResponse = {
   /**
-   * One outgoing mail of this tenant: who it went to (masked), what it was, and what happened to it. Its subject and
-   * body are never kept.
+   * One recipient of an outgoing mail of this tenant: who it went to (masked), what it was, and what happened to it.
+   * Its subject and body are never kept.
    */
   data: {
+    /**
+     * Which recipient of the mail this row is: `to`, `cc` or `bcc`. A mail with copies has one row per recipient;
+     * a `bcc` row is visible only to holders of `mail.messages.read`, never to the other recipients.
+     */
+    copy: string;
     /** When the mail was queued. */
     created_at: string;
+    /**
+     * Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or
+     * the sender may no longer view it); `null` otherwise.
+     */
+    failure?: string | null;
     /** Id of the mail (also the id of the job that sends it). */
     id: string;
     /** The status the receiving server or the mail provider gave, e.g. `550 5.1.1`; `null` when none was given. */
@@ -4688,12 +4698,22 @@ export type LoginRequest = {
 };
 
 /**
- * One outgoing mail of this tenant: who it went to (masked), what it was, and what happened to it. Its subject and
- * body are never kept.
+ * One recipient of an outgoing mail of this tenant: who it went to (masked), what it was, and what happened to it.
+ * Its subject and body are never kept.
  */
 export type MailMessageResponse = {
+  /**
+   * Which recipient of the mail this row is: `to`, `cc` or `bcc`. A mail with copies has one row per recipient;
+   * a `bcc` row is visible only to holders of `mail.messages.read`, never to the other recipients.
+   */
+  copy: string;
   /** When the mail was queued. */
   created_at: string;
+  /**
+   * Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or
+   * the sender may no longer view it); `null` otherwise.
+   */
+  failure?: string | null;
   /** Id of the mail (also the id of the job that sends it). */
   id: string;
   /** The status the receiving server or the mail provider gave, e.g. `550 5.1.1`; `null` when none was given. */
@@ -6751,8 +6771,18 @@ export type Page_LoggedRequest = {
 export type Page_MailMessageResponse = {
   /** The items of this page, in the requested order. */
   data: {
+    /**
+     * Which recipient of the mail this row is: `to`, `cc` or `bcc`. A mail with copies has one row per recipient;
+     * a `bcc` row is visible only to holders of `mail.messages.read`, never to the other recipients.
+     */
+    copy: string;
     /** When the mail was queued. */
     created_at: string;
+    /**
+     * Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or
+     * the sender may no longer view it); `null` otherwise.
+     */
+    failure?: string | null;
     /** Id of the mail (also the id of the job that sends it). */
     id: string;
     /** The status the receiving server or the mail provider gave, e.g. `550 5.1.1`; `null` when none was given. */

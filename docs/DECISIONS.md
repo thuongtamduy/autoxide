@@ -1120,6 +1120,27 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Nhật ký từng thư** (`mail_messages`) không lưu tiêu đề / thân; người nhận che bớt + HMAC khoá riêng từng khách.
   Vì sao: nguyên tắc tối thiểu hoá dữ liệu cá nhân của Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 (thay Nghị định 13/2023)
   — giữ đủ để tra soát giao thư, không giữ nội dung.
+- **cc / bcc: mỗi người nhận một job** (chủ dự án duyệt làm cc/bcc và đính kèm, 11/12/2026): `Mail` của kernel có
+  `cc`, `bcc`; `MailService` bỏ địa chỉ trùng (ưu tiên to → cc → bcc), xếp một job `mail.send` cho mỗi người nhận — cùng
+  header `To` / `Cc`, envelope SMTP chỉ có người nhận đó, không bao giờ có header `Bcc`. Tổng người nhận ≤
+  `AUTOXIDE_MAIL_MAX_RECIPIENTS` (50).
+  Vì: SMTP từ chối một RCPT thì `lettre` hỏng cả lần gửi — gửi chung thì một cc hỏng chặn thư tới `to` và lỗi dội không
+  biết gán cho ai. Tách job thì gửi, thử lại, hạn mức (mỗi người nhận một lượt), sổ dội, nhật ký (`copy`) đều đúng từng
+  địa chỉ, và bcc chỉ nằm trong job của chính nó. Sandbox (kernel `GuardedMailer`) giữ CẢ thư khi một người nhận bất kỳ
+  không được phép; hộp thư giả chỉ đếm bcc.
+  Giới hạn: n người nhận = n lần gửi SMTP (pool của `lettre` dùng lại kết nối); dòng nhật ký `bcc` thấy được với người
+  có `mail.messages.read` (người vận hành của khách), không với người nhận.
+- **Địa chỉ đang chặn trong cc / bcc**: chỉ người đó không nhận (dòng `skipped`), người nhận khác vẫn nhận — áp như
+  `to`, từng địa chỉ một. Vì: chặn bảo vệ uy tín gửi của khách với ĐỊA CHỈ đó; người nhận khác không liên quan.
+- **Đính kèm** là ID file của `files`, đọc qua `autoxide_files::api::Files` (`find` lúc xếp hàng, `open` lúc gửi) bằng
+  quyền của `Mail::on_behalf_of` — bắt buộc khi có đính kèm. Lúc gửi lấy quyền HIỆN TẠI (`Authenticator::
+  acting_principal_of`, key thu hồi qua `credential_active`) giới hạn bởi bản chụp (`bounded_by`), như webhooks: thu hồi
+  quyền, xoá file, file nhiễm virus khi thư còn trong hàng → thư `failed`, `failure` = `mail.attachment_unavailable`, không
+  thử lại; chưa quét xong / kho lưu lỗi → thử lại. Không xem được = `mail.attachment_not_found` như không tồn tại. Giới
+  hạn `AUTOXIDE_MAIL_MAX_ATTACHMENTS` (10), `AUTOXIDE_MAIL_MAX_ATTACHMENT_BYTES` (10 MiB tổng). `files` và module tài
+  khoản đăng ký sau `mail` nên lấy bằng `StartContext::later`. Tên file làm sạch (bỏ ký tự điều khiển, nháp, `\`, `/`,
+  `<`, `>`); Content-Type đọc không được thì `application/octet-stream`.
+  Giới hạn: không có module tài khoản thì không kiểm lại được quyền lúc gửi (chỉ có bản chụp).
 
 ### files
 - **Nơi lưu** qua trait kernel `Storage` do `files` cung cấp (module khác bọc `TenantStorage`): ổ đĩa tự viết hoặc S3 /

@@ -264,13 +264,33 @@ impl Mailer for GuardedMailer {
         // Như các đối tác khác, tra sổ khách: ngữ cảnh dựng tay cho khách không có trong sổ bị từ chối
         // (`tenant_not_found`), không gửi thật.
         let sandbox = tenant.is_sandbox() || self.guard.sandbox(tenant.id()).await?.is_some();
-        if !sandbox || self.guard.mail_allowed(tenant, &mail.to).await? {
+        if !sandbox {
             return self.inner.send(tenant, mail).await;
         }
+        // Thư chỉ ra ngoài khi MỌI người nhận (to, cc, bcc) đều được phép: một người nhận lạ là giữ cả thư — gửi riêng
+        // phần được phép thì người nhận thật thấy thư thiếu người, còn bỏ lặng lẽ người lạ thì người thử không biết.
+        let mut allowed = true;
+        for recipient in mail.recipients() {
+            if !self.guard.mail_allowed(tenant, recipient).await? {
+                allowed = false;
+                break;
+            }
+        }
+        if allowed {
+            return self.inner.send(tenant, mail).await;
+        }
+        // Hộp thư giả ghi `to` và `cc` (người nhận đều thấy) nhưng chỉ ĐẾM `bcc`: địa chỉ bcc không lộ cho ai đọc hộp
+        // thư giả, như nó không lộ trong thư thật.
         let message = HeldMessage::new(HeldChannel::Mail, "mail", HeldReason::RecipientNotAllowed)
             .recipient(mail.to.clone())
             .subject(mail.subject.clone())
-            .body(json!({"text": mail.text, "html": mail.html.is_some()}));
+            .body(json!({
+                "text": mail.text,
+                "html": mail.html.is_some(),
+                "cc": mail.cc,
+                "bcc_count": mail.bcc.len(),
+                "attachments": mail.attachments,
+            }));
         hold_back(tenant, message).await
     }
 }

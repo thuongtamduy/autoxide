@@ -21,8 +21,8 @@ pub(crate) fn routes(service: Arc<MessageLog>) -> Routes {
     routes![list_mail_messages, get_mail_message].with_state(service)
 }
 
-/// One outgoing mail of this tenant: who it went to (masked), what it was, and what happened to it. Its subject and
-/// body are never kept.
+/// One recipient of an outgoing mail of this tenant: who it went to (masked), what it was, and what happened to it.
+/// Its subject and body are never kept.
 #[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct MailMessageResponse {
     /// Id of the mail (also the id of the job that sends it).
@@ -42,6 +42,13 @@ pub(crate) struct MailMessageResponse {
     /// The status the receiving server or the mail provider gave, e.g. `550 5.1.1`; `null` when none was given.
     #[schema(example = "550 5.1.1")]
     provider_code: Option<String>,
+    /// Which recipient of the mail this row is: `to`, `cc` or `bcc`. A mail with copies has one row per recipient;
+    /// a `bcc` row is visible only to holders of `mail.messages.read`, never to the other recipients.
+    #[schema(example = "to")]
+    copy: String,
+    /// Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or
+    /// the sender may no longer view it); `null` otherwise.
+    failure: Option<String>,
     /// When the mail was queued.
     created_at: Timestamp,
     /// When the status last changed.
@@ -58,6 +65,8 @@ impl From<MailMessage> for MailMessageResponse {
             template: row.template,
             status: row.status,
             provider_code: row.provider_code,
+            copy: row.copy,
+            failure: row.failure,
             created_at: row.created_at,
             updated_at: row.updated_at,
             sent_at: row.sent_at,

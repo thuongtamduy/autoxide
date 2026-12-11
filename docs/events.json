@@ -8890,7 +8890,7 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "A mail was refused for good because of its recipient address (SMTP enhanced status 5.1.x or 5.2.x); `to` is the address, `dedupe_key` the sender's key, `enhanced` the enhanced status, `hard` whether the address itself does not work (5.1.1, 5.1.2, 5.1.3, 5.1.6, 5.1.10): stop mailing it only when `hard` is true.",
+      "description": "A mail was refused for good because of its recipient address (SMTP enhanced status 5.1.x or 5.2.x); `to` is the address, `dedupe_key` the sender's key, `enhanced` the enhanced status, `hard` whether the address itself does not work (5.1.1, 5.1.2, 5.1.3, 5.1.6, 5.1.10): stop mailing it only when `hard` is true; `copy` says whether the address was the mail's `to`, a `cc` or a `bcc` (each recipient is sent on its own).",
       "module": "mail",
       "name": "mail.delivery_failed",
       "payload": {
@@ -8899,6 +8899,11 @@
         "properties": {
           "code": {
             "description": "The SMTP reply code.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "copy": {
+            "description": "Which recipient of the mail `to` was: `to`, `cc` or `bcc`.",
             "type": "string",
             "x-autoxide-untrusted": true
           },
@@ -8931,7 +8936,8 @@
         "required": [
           "to",
           "code",
-          "hard"
+          "hard",
+          "copy"
         ],
         "title": "DeliveryFailed",
         "type": "object"

@@ -3301,14 +3301,24 @@ input LoginRequestInput {
 }
 
 """
-One outgoing mail of this tenant: who it went to (masked), what it was, and what happened to it. Its subject and
-body are never kept.
+One recipient of an outgoing mail of this tenant: who it went to (masked), what it was, and what happened to it.
+Its subject and body are never kept.
 """
 type MailMessageResponse {
+	"""
+	Which recipient of the mail this row is: `to`, `cc` or `bcc`. A mail with copies has one row per recipient;
+	a `bcc` row is visible only to holders of `mail.messages.read`, never to the other recipients.
+	"""
+	copy: String
 	"""
 	When the mail was queued.
 	"""
 	created_at: String
+	"""
+	Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or
+	the sender may no longer view it); `null` otherwise.
+	"""
+	failure: String
 	"""
 	Id of the mail (also the id of the job that sends it).
 	"""

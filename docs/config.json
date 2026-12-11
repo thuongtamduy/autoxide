@@ -1081,6 +1081,33 @@
       "tier": "advanced"
     },
     {
+      "default": "10",
+      "description": "Most files attached to one mail, 0 to 100 (`0`: no attachments).",
+      "name": "AUTOXIDE_MAIL_MAX_ATTACHMENTS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "10485760",
+      "description": "Most bytes of all the files attached to one mail together, 0 to 52428800 (50 MiB). Encoding adds about a third on the wire; many mail servers refuse mail above 10 to 25 MB.",
+      "name": "AUTOXIDE_MAIL_MAX_ATTACHMENT_BYTES",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "50",
+      "description": "Most recipients of one mail, `to`, `cc` and `bcc` together, 1 to 1000. Each recipient is sent, counted against the tenant's sending limits and logged on its own.",
+      "name": "AUTOXIDE_MAIL_MAX_RECIPIENTS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
       "default": "90",
       "description": "Days a row of the mail log (masked recipient, template, status, provider code of one mail; never its subject or body) is kept after the mail was queued, 1 to 3650.",
       "name": "AUTOXIDE_MAIL_MESSAGE_RETENTION_DAYS",

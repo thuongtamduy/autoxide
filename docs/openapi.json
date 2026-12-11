@@ -5875,12 +5875,26 @@
         "description": "Envelope of a single result.",
         "properties": {
           "data": {
-            "description": "One outgoing mail of this tenant: who it went to (masked), what it was, and what happened to it. Its subject and\nbody are never kept.",
+            "description": "One recipient of an outgoing mail of this tenant: who it went to (masked), what it was, and what happened to it.\nIts subject and body are never kept.",
             "properties": {
+              "copy": {
+                "description": "Which recipient of the mail this row is: `to`, `cc` or `bcc`. A mail with copies has one row per recipient;\na `bcc` row is visible only to holders of `mail.messages.read`, never to the other recipients.",
+                "example": "to",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
               "created_at": {
                 "description": "When the mail was queued.",
                 "format": "date-time",
                 "type": "string"
+              },
+              "failure": {
+                "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it); `null` otherwise.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
               },
               "id": {
                 "description": "Id of the mail (also the id of the job that sends it).",
@@ -5935,6 +5949,7 @@
               "id",
               "recipient",
               "status",
+              "copy",
               "created_at",
               "updated_at"
             ],
@@ -13079,12 +13094,26 @@
         "type": "object"
       },
       "MailMessageResponse": {
-        "description": "One outgoing mail of this tenant: who it went to (masked), what it was, and what happened to it. Its subject and\nbody are never kept.",
+        "description": "One recipient of an outgoing mail of this tenant: who it went to (masked), what it was, and what happened to it.\nIts subject and body are never kept.",
         "properties": {
+          "copy": {
+            "description": "Which recipient of the mail this row is: `to`, `cc` or `bcc`. A mail with copies has one row per recipient;\na `bcc` row is visible only to holders of `mail.messages.read`, never to the other recipients.",
+            "example": "to",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
           "created_at": {
             "description": "When the mail was queued.",
             "format": "date-time",
             "type": "string"
+          },
+          "failure": {
+            "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it); `null` otherwise.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
           },
           "id": {
             "description": "Id of the mail (also the id of the job that sends it).",
@@ -13139,6 +13168,7 @@
           "id",
           "recipient",
           "status",
+          "copy",
           "created_at",
           "updated_at"
         ],
@@ -19319,12 +19349,26 @@
           "data": {
             "description": "The items of this page, in the requested order.",
             "items": {
-              "description": "One outgoing mail of this tenant: who it went to (masked), what it was, and what happened to it. Its subject and\nbody are never kept.",
+              "description": "One recipient of an outgoing mail of this tenant: who it went to (masked), what it was, and what happened to it.\nIts subject and body are never kept.",
               "properties": {
+                "copy": {
+                  "description": "Which recipient of the mail this row is: `to`, `cc` or `bcc`. A mail with copies has one row per recipient;\na `bcc` row is visible only to holders of `mail.messages.read`, never to the other recipients.",
+                  "example": "to",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
                 "created_at": {
                   "description": "When the mail was queued.",
                   "format": "date-time",
                   "type": "string"
+                },
+                "failure": {
+                  "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it); `null` otherwise.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
                 },
                 "id": {
                   "description": "Id of the mail (also the id of the job that sends it).",
@@ -19379,6 +19423,7 @@
                 "id",
                 "recipient",
                 "status",
+                "copy",
                 "created_at",
                 "updated_at"
               ],

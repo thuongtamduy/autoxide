@@ -1862,8 +1862,8 @@ class Data_LoginLinkResponse(TypedDict):
 class Data_MailMessageResponse(TypedDict):
     """Envelope of a single result."""
 
-    #: One outgoing mail of this tenant: who it went to (masked), what it was, and what happened to it. Its subject and
-    #: body are never kept.
+    #: One recipient of an outgoing mail of this tenant: who it went to (masked), what it was, and what happened to it.
+    #: Its subject and body are never kept.
     data: MailMessageResponse
 
 
@@ -3411,12 +3411,20 @@ class LoginRequest(TypedDict):
 
 
 class MailMessageResponse(TypedDict):
-    """One outgoing mail of this tenant: who it went to (masked), what it was, and what happened to it. Its subject and
-    body are never kept.
+    """One recipient of an outgoing mail of this tenant: who it went to (masked), what it was, and what happened to it.
+    Its subject and body are never kept.
     """
+
+    #: Which recipient of the mail this row is: `to`, `cc` or `bcc`. A mail with copies has one row per recipient;
+    #: a `bcc` row is visible only to holders of `mail.messages.read`, never to the other recipients.
+    copy: str
 
     #: When the mail was queued.
     created_at: str
+
+    #: Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or
+    #: the sender may no longer view it); `null` otherwise.
+    failure: NotRequired[str | None]
 
     #: Id of the mail (also the id of the job that sends it).
     id: str
