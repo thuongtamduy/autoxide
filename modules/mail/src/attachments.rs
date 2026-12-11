@@ -152,6 +152,14 @@ impl Attachments {
             }
             Err(error) => return Err(LoadError::Temporary(error)),
         };
+        // Giới hạn đọc lại theo cấu hình HIỆN TẠI: người vận hành hạ giới hạn khi thư còn trong hàng thì thư vượt mức
+        // không đi.
+        if ids.len() > self.limits.attachments {
+            return Err(LoadError::Permanent(Error::validation(vec![
+                FieldError::new("attachments", "too_many", "must name at most {max} files")
+                    .with_param("max", self.limits.attachments),
+            ])));
+        }
         let mut loaded = Vec::with_capacity(ids.len());
         let mut total: u64 = 0;
         for id in ids {

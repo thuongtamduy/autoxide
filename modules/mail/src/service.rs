@@ -359,6 +359,12 @@ impl Mailer for MailService {
         {
             self.attachments.check(tenant, snapshot, &attachments).await?;
         }
+        // Header `Cc`: danh sách ĐÃ bỏ trùng (đúng các địa chỉ được đếm vào giới hạn), không phải danh sách gốc.
+        let cc_header: Vec<String> = recipients
+            .iter()
+            .filter(|(role, _)| *role == Role::Cc)
+            .map(|(_, address)| address.clone())
+            .collect();
         let dedupe = mail.dedupe_key.as_deref();
         // Một Message-ID cho mọi bản của thư: trả lời từ người nhận nào cũng nối vào cùng một luồng.
         let message_id = uuid::Uuid::now_v7();
@@ -387,7 +393,7 @@ impl Mailer for MailService {
                 self.messages.entry(tenant, &recipient, dedupe, Status::Queued, copy).await?;
             let job = SendMail {
                 to: mail.to.trim().to_owned(),
-                cc: mail.cc.iter().map(|cc| cc.trim().to_owned()).collect(),
+                cc: cc_header.clone(),
                 rcpt: Some(recipient),
                 copy: Some(copy.as_str().to_owned()),
                 subject: mail.subject.clone(),

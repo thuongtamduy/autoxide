@@ -90,6 +90,8 @@ async fn cc_bcc_moi_nguoi_nhan_mot_job_bcc_khong_lo() {
         assert_eq!(written.len(), 3);
         for text in &written {
             assert!(text.contains("Cc: bob@example.com"), "{text}");
+            // Header `Cc` chỉ có địa chỉ đã bỏ trùng (bản `ADA@example.com` trùng `to` không vào).
+            assert!(!text.contains("ADA@example.com"), "{text}");
             assert!(!text.contains("spy@example.com"), "bcc lộ trong thư: {text}");
             assert!(!text.to_lowercase().contains("\nbcc:"), "{text}");
         }

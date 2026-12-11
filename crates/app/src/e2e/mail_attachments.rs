@@ -46,6 +46,7 @@ async fn app(test: &TestDatabase, dirs: &Dirs, extra: &[(&str, &str)]) -> TestAp
         builder = builder.setting(name, value);
     }
     builder
+        .tenant("other")
         .user("ada", ADA, &["files.upload"])
         .user("eve", 0xe7e, &["files.upload"])
         .user("reader", 0x4ead, &["mail.messages.read"])
@@ -207,6 +208,59 @@ async fn kiem_lai_quyen_va_file_luc_gui() {
         assert_eq!(rows[1]["status"], "failed", "{rows:?}");
         assert_eq!(rows[1]["failure"], "mail.attachment_unavailable");
         assert!(dirs.written().is_empty());
+    })
+    .await
+    .unwrap();
+}
+
+/// Bản chụp quyền thuộc khách khác (dù cùng người, đủ quyền ở khách đó): không đọc được file của khách này.
+#[tokio::test]
+async fn ban_chup_cua_khach_khac_bi_tu_choi() {
+    TestDatabase::run(async |test| {
+        let dirs = Dirs::new();
+        let app = app(test, &dirs, &[]).await;
+        let tenant = app.default_tenant();
+        let other = app.tenant("other").await.unwrap();
+        let mailer = app.api::<dyn Mailer>().unwrap();
+        let file = upload(&app, "ada", "a.txt", b"first file").await;
+        let foreign = Principal::with_all_permissions(Uuid::from_u128(ADA)).in_tenant(other.id());
+        let error = mailer
+            .send(
+                &tenant,
+                Mail::new("bob@example.com", "A", "x").attach(file).on_behalf_of(&foreign),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(error.code(), "mail.attachment_not_found");
+    })
+    .await
+    .unwrap();
+}
+
+/// Key của người gửi bị thu hồi khi thư còn trong hàng đợi: thư thất bại, không gửi.
+#[tokio::test]
+async fn key_thu_hoi_giua_chung_thi_thu_that_bai() {
+    TestDatabase::run(async |test| {
+        let dirs = Dirs::new();
+        let app = app(test, &dirs, &[]).await;
+        let tenant = app.default_tenant();
+        let mailer = app.api::<dyn Mailer>().unwrap();
+        let file = upload(&app, "ada", "a.txt", b"first file").await;
+        let key = Uuid::from_u128(0x4e7);
+        let via_key = ada().via_api_key(key);
+        mailer
+            .send(
+                &tenant,
+                Mail::new("bob@example.com", "A", "x").attach(file).on_behalf_of(&via_key),
+            )
+            .await
+            .unwrap();
+        app.users().revoke(key);
+        drain(&app).await;
+        let rows = log(&app).await;
+        assert_eq!(rows[0]["status"], "failed", "{rows:?}");
+        assert_eq!(rows[0]["failure"], "mail.attachment_unavailable");
+        assert!(dirs.written().is_empty(), "thư không được gửi");
     })
     .await
     .unwrap();
