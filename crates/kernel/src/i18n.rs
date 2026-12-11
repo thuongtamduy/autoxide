@@ -111,6 +111,9 @@ pub struct Translations {
     // Tiêu đề (`title`) của Problem theo mã trạng thái HTTP: file riêng của kernel (`locales/vi.status.json`), vì
     // khoá là mã trạng thái chứ không phải `code` lỗi hay câu mô tả trong source.
     status_vi: Arc<HashMap<u16, String>>,
+    // Mã lỗi của kernel (kể cả mã có dấu chấm như `tenancy.…`, `template.…`): luôn trỏ danh mục của Autoxide, module
+    // trùng tên tiền tố cũng không đổi được `type` của chúng.
+    kernel_codes: Arc<std::collections::HashSet<String>>,
 }
 
 impl Translations {
@@ -122,6 +125,7 @@ impl Translations {
     ) -> Result<Self, Vec<String>> {
         let mut vi = HashMap::new();
         let mut problems = Vec::new();
+        let mut kernel_codes = std::collections::HashSet::new();
         let kernel = ("kernel", vec![("vi", include_str!("../locales/vi.json"))]);
         for (module, files) in std::iter::once(kernel).chain(modules) {
             for (language, json) in files {
@@ -164,6 +168,9 @@ impl Translations {
                              (its codes start with `{module}.`)"
                         ));
                     }
+                    if module == "kernel" {
+                        kernel_codes.insert(code.clone());
+                    }
                     vi.insert(code, text);
                 }
             }
@@ -174,6 +181,7 @@ impl Translations {
                 vi: Arc::new(vi),
                 error_docs: Arc::default(),
                 status_vi: Arc::new(status_vi),
+                kernel_codes: Arc::new(kernel_codes),
             })
         } else {
             Err(problems)
@@ -309,6 +317,9 @@ impl Translations {
     /// The error page the module owning `code` declared, if any.
     pub(crate) fn module_docs(&self, code: &str) -> Option<&'static str> {
         let (module, _) = code.split_once('.')?;
+        if self.kernel_codes.contains(code) {
+            return None;
+        }
         self.error_docs.get(module).copied()
     }
 }
@@ -427,6 +438,14 @@ mod tests {
             translations.problem_type("shopping.x"),
             crate::response::problem_type("shopping.x")
         );
+        // Mã của kernel mang tiền tố trùng tên module: vẫn trỏ danh mục của Autoxide.
+        let tenancy = Translations::new(Vec::new())
+            .unwrap()
+            .with_error_docs([("tenancy", "https://tenancy.example/errors")])
+            .unwrap();
+        let kernel_code =
+            tenancy.kernel_codes.iter().find(|code| code.starts_with("tenancy.")).unwrap().clone();
+        assert_eq!(tenancy.problem_type(&kernel_code), crate::response::problem_type(&kernel_code));
         for bad in
             ["shop.example/errors", "ftp://shop.example/errors", "https://shop.example/errors#x"]
         {

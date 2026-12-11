@@ -27,30 +27,38 @@ use crate::error::{Error, FieldError};
 /// The query parameter names an operation accepts (sorted, for the message).
 type Accepted = Arc<[String]>;
 
-/// Full path template → its checked methods. Looked up once per request by the matched path.
+/// A method of a path and the names it accepts (`None`: a declared `HEAD` that is public, so not checked and not
+/// borrowing the `GET` rule — like the permission layer).
+type MethodRule = (Method, Option<Accepted>);
+
+/// Full path template → its methods. Looked up once per request by the matched path.
 #[derive(Debug, Default)]
 pub(super) struct Rules {
-    operations: HashMap<String, Vec<(Method, Accepted)>>,
+    operations: HashMap<String, Vec<MethodRule>>,
 }
 
 impl Rules {
     pub(super) fn is_empty(&self) -> bool {
-        self.operations.is_empty()
+        !self.operations.values().flatten().any(|(_, accepted)| accepted.is_some())
     }
 
     fn find(&self, method: &Method, path: &str) -> Option<&Accepted> {
         let methods = self.operations.get(path)?;
         let exact = |wanted: &Method| {
-            methods.iter().find(|(known, _)| known == wanted).map(|(_, accepted)| accepted)
+            methods.iter().find(|(known, _)| known == wanted).map(|(_, accepted)| accepted.as_ref())
         };
-        // axum chạy handler `get` cho `HEAD` khi route không khai `head` riêng: cùng tham số như `GET`.
-        exact(method).or_else(|| if method == Method::HEAD { exact(&Method::GET) } else { None })
+        match exact(method) {
+            Some(accepted) => accepted,
+            // axum chạy handler `get` cho `HEAD` khi route không khai `head` riêng: cùng tham số như `GET`.
+            None if method == Method::HEAD => exact(&Method::GET).flatten(),
+            None => None,
+        }
     }
 }
 
 /// The checked operations of module `module` (full path `/api/v1/<module>…`): those that list `x-permissions`.
 pub(super) fn rules(module: &str, openapi: &OpenApi) -> Rules {
-    let mut operations: HashMap<String, Vec<(Method, Accepted)>> = HashMap::new();
+    let mut operations: HashMap<String, Vec<MethodRule>> = HashMap::new();
     let components = openapi.components.as_ref().map(|components| &components.parameters);
     for (path, item) in &openapi.paths.paths {
         let methods = [
@@ -65,7 +73,13 @@ pub(super) fn rules(module: &str, openapi: &OpenApi) -> Rules {
         ];
         for (method, operation) in methods {
             let Some(operation) = operation else { continue };
+            let tail = if path == "/" { "" } else { path.as_str() };
+            let full = format!("{}/{module}{tail}", super::API_PREFIX);
             if !guarded(operation) {
+                // `HEAD` công khai khai riêng: ghi lại để nó không mượn quy tắc của `GET`.
+                if method == Method::HEAD {
+                    operations.entry(full).or_default().push((method, None));
+                }
                 continue;
             }
             // Tham số khai ở cấp path dùng chung cho mọi method của path đó (OpenAPI 3.1 §4.8.9).
@@ -88,9 +102,7 @@ pub(super) fn rules(module: &str, openapi: &OpenApi) -> Rules {
             }
             accepted.sort();
             accepted.dedup();
-            let tail = if path == "/" { "" } else { path.as_str() };
-            let full = format!("{}/{module}{tail}", super::API_PREFIX);
-            operations.entry(full).or_default().push((method, accepted.into()));
+            operations.entry(full).or_default().push((method, Some(accepted.into())));
         }
     }
     Rules { operations }
@@ -142,11 +154,33 @@ fn unknown_names(query: &str, accepted: &[String]) -> Vec<String> {
         if name.is_empty() || accepted.iter().any(|known| *known == name) {
             continue;
         }
-        if !unknown.iter().any(|seen| *seen == name) {
-            unknown.push(name.into_owned());
+        let name = shown(&name);
+        if !unknown.contains(&name) {
+            unknown.push(name);
+            // Câu lỗi có độ dài giới hạn: query dài không được chép nguyên vào lỗi và log.
+            if unknown.len() == MAX_UNKNOWN {
+                break;
+            }
         }
     }
     unknown
+}
+
+/// At most this many unknown names are reported.
+const MAX_UNKNOWN: usize = 10;
+
+/// A name longer than this many characters is cut.
+const MAX_NAME_CHARS: usize = 64;
+
+/// The name as it is echoed back: control characters (a decoded `%0A`) replaced by `?`, cut to
+/// [`MAX_NAME_CHARS`].
+fn shown(name: &str) -> String {
+    let mut shown: String =
+        name.chars().take(MAX_NAME_CHARS).map(|c| if c.is_control() { '?' } else { c }).collect();
+    if name.chars().count() > MAX_NAME_CHARS {
+        shown.push('…');
+    }
+    shown
 }
 
 /// `400 unknown_query_parameter`, one entry in `errors` per unknown name.
@@ -202,11 +236,28 @@ mod tests {
     }
 
     #[test]
-    fn head_muon_tham_so_cua_get() {
+    fn head_muon_tham_so_cua_get_tru_khi_khai_rieng() {
         let mut operations = HashMap::new();
-        operations.insert("/a".to_owned(), vec![(Method::GET, Accepted::from(names(&["q"])))]);
+        operations
+            .insert("/a".to_owned(), vec![(Method::GET, Some(Accepted::from(names(&["q"]))))]);
+        operations.insert(
+            "/b".to_owned(),
+            vec![(Method::GET, Some(Accepted::from(names(&["q"])))), (Method::HEAD, None)],
+        );
         let rules = Rules { operations };
         assert_eq!(rules.find(&Method::HEAD, "/a").map(|accepted| accepted.len()), Some(1));
         assert!(rules.find(&Method::POST, "/a").is_none());
+        // `HEAD` công khai khai riêng: không kiểm, không mượn `GET`.
+        assert!(rules.find(&Method::HEAD, "/b").is_none());
+    }
+
+    #[test]
+    fn ten_la_bi_cat_va_bo_ky_tu_dieu_khien() {
+        let long = "x".repeat(200);
+        let unknown = unknown_names(&format!("a%0Ab=1&{long}=2"), &[]);
+        assert_eq!(unknown[0], "a?b");
+        assert_eq!(unknown[1].chars().count(), MAX_NAME_CHARS + 1);
+        let many: String = (0..50).map(|index| format!("p{index}=1&")).collect();
+        assert_eq!(unknown_names(&many, &[]).len(), MAX_UNKNOWN);
     }
 }

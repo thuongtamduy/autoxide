@@ -65,6 +65,18 @@ async fn callback() -> Data<String> {
     Data { data: "ok".to_owned() }
 }
 
+/// Run a probe; an AI agent's call waits for a person's approval.
+#[endpoint(
+    post,
+    path = "/run",
+    permission = "probe.read",
+    approval = "agent",
+    responses((status = 200, description = "Ran.", body = Data<String>))
+)]
+async fn run() -> Data<String> {
+    Data { data: "ran".to_owned() }
+}
+
 struct Probe {
     error_docs: Option<&'static str>,
 }
@@ -81,7 +93,7 @@ impl Module for Probe {
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        context.routes(routes![items, broken, callback])?;
+        context.routes(routes![items, broken, callback, run])?;
         context.tools([
             Tool::new(
                 "look",
@@ -270,6 +282,30 @@ async fn tools_list_chi_liet_ke_tool_goi_duoc() {
             .unwrap();
         assert_eq!(refused["isError"], true, "{refused}");
         assert!(refused.to_string().contains("read_only_access"), "{refused}");
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn lenh_can_duyet_sai_tham_so_khong_tao_yeu_cau_duyet() {
+    TestDatabase::run(async |test| {
+        let agent = Principal::new(uuid::Uuid::from_u128(3), ["probe.read".to_owned()])
+            .via_api_key(uuid::Uuid::from_u128(4))
+            .with_actor_kind(autoxide_kernel::access::ActorKind::Agent);
+        let app = TestApp::builder(test)
+            .principal("agent", agent)
+            .module(Probe { error_docs: None })
+            .build()
+            .await
+            .unwrap();
+        // Tham số sai bị từ chối TRƯỚC lớp duyệt: không có yêu cầu duyệt nào cho một lệnh không bao giờ chạy được.
+        let typo = app.post("/api/v1/probe/run?dry_rn=1").token("agent").send().await.unwrap();
+        assert_eq!(typo.status_code(), StatusCode::BAD_REQUEST, "{}", typo.text());
+        assert_eq!(typo.json()["code"], "unknown_query_parameter");
+        // Gọi đúng: lớp duyệt vẫn giữ lệnh lại như trước.
+        let asked = app.post("/api/v1/probe/run").token("agent").send().await.unwrap();
+        assert_eq!(asked.status_code(), StatusCode::ACCEPTED, "{}", asked.text());
     })
     .await
     .unwrap();
