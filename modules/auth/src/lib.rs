@@ -70,6 +70,8 @@ mod passkey;
 mod password;
 #[cfg(test)]
 mod password_change_tests;
+#[cfg(test)]
+mod password_race_tests;
 mod permissions;
 #[cfg(test)]
 mod personal_fields_tests;
@@ -86,6 +88,8 @@ pub(crate) mod registration_tests;
 mod relocation;
 mod reset;
 mod resource;
+#[cfg(test)]
+mod revocation_reads_tests;
 mod role;
 mod sandbox;
 mod scim;
@@ -241,13 +245,8 @@ impl Module for AuthModule {
         let secrets = context.require::<autoxide_kernel::secret::SecretKey>()?;
 
         let mfa = Arc::new(
-            MfaService::new(
-                secrets.as_ref().clone(),
-                config.totp_issuer.clone(),
-                LoginThrottle::new(config.login_max_failures, config.login_lock)?,
-                outbox.clone(),
-            )
-            .with_policy(policy.clone()),
+            MfaService::new(secrets.as_ref().clone(), config.totp_issuer.clone(), outbox.clone())
+                .with_policy(policy.clone()),
         );
         let sessions = Arc::new(
             SessionService::new(

@@ -185,7 +185,8 @@ async fn diagnose_local(settings: Settings) -> Vec<Line> {
         ));
         lines.extend(skipped(["secret_key"]));
     } else if migrated {
-        lines.push(line("secret_key", Some(probe_secret_key(&modules))));
+        let key = modules.api::<SecretKey>();
+        lines.push(line("secret_key", Some(probe_secret_key(key.as_deref()).await)));
         for (module, check) in modules.checks() {
             let name = format!("{module}.{}", check.name);
             lines.push(line(&name, Some(check.run().await)));
@@ -414,8 +415,16 @@ fn probe_rate_limit_store(config: &autoxide_kernel::unstable::config::Config) ->
     })
 }
 
-fn probe_secret_key(modules: &Modules) -> Finding {
-    match modules.api::<SecretKey>() {
+async fn probe_secret_key(key: Option<&SecretKey>) -> Finding {
+    match key {
+        // Khoá tự sinh đã bị gỡ sau khi đặt biến môi trường, rồi biến môi trường lại mất: mọi việc cần khoá đều lỗi.
+        Some(key) if !key.is_configured() && key.stored_key_removed().await.unwrap_or(false) => {
+            Finding::failed(
+                "AUTOXIDE_SECRET_KEY is not set, and the key generated earlier was removed from the database \
+                 after AUTOXIDE_SECRET_KEY replaced it: nothing that needs the root key works.",
+            )
+            .with_hint("Set AUTOXIDE_SECRET_KEY to the key this installation uses, on every server.")
+        }
         Some(key) if !key.is_configured() => Finding::warning(
             "AUTOXIDE_SECRET_KEY is not set: the root key is kept in the database, so a copy of \
              the database (a backup) holds the key too — it can open the secrets stored \
@@ -427,7 +436,23 @@ fn probe_secret_key(modules: &Modules) -> Finding {
              the server refuses to start without it once AUTOXIDE_HTTP_PUBLIC_URL is `https://` or \
              AUTOXIDE_TENANCY_MODE=multi.",
         ),
-        _ => Finding::ok("The signing key is configured outside the database."),
+        // Khoá đã đặt bằng biến môi trường nhưng khoá tự sinh trước đó vẫn nằm trong database: bản sao database vẫn
+        // mở được những gì khoá cũ đã mã hoá.
+        Some(key) => match key.has_stored_key().await {
+            Ok(false) => Finding::ok("The signing key is configured outside the database."),
+            Ok(true) => Finding::warning(
+                "AUTOXIDE_SECRET_KEY is set, but the root key generated earlier is still stored in the \
+                 database: a copy of the database (a backup) can still open what that key encrypted.",
+            )
+            .with_hint(
+                "Run `autoxide secrets reseal` (each module's re-encryption task) and `autoxide keys \
+                 rotate-kek`: they then remove the old key, or name the tables that still need it.",
+            ),
+            Err(error) => Finding::warning(format!(
+                "cannot tell whether a root key is still stored in the database: {error}"
+            )),
+        },
+        None => Finding::ok("The signing key is configured outside the database."),
     }
 }
 
@@ -508,6 +533,66 @@ mod tests {
         assert_eq!(probe(&[sqlite]), None);
         assert_eq!(probe(&[sqlite, shared]), Some(Status::Warning));
         assert_eq!(probe(&[("DATABASE_URL", "postgres://u:p@localhost/db"), shared]), None);
+    }
+
+    /// Khoá gốc: chưa đặt biến môi trường → cảnh báo; đã đặt mà khoá tự sinh trước đó còn nằm trong database →
+    /// cảnh báo kèm lệnh gỡ; không còn → ổn. Trên cả hai database.
+    #[tokio::test]
+    async fn canh_bao_khi_khoa_goc_con_luu_trong_database() {
+        TestDatabase::run(async |test| {
+            let dir =
+                std::env::temp_dir().join(format!("autoxide-doctor-{}", uuid::Uuid::now_v7()));
+            let setup = settings(test.url(), &dir);
+            let database = Database::connect(&setup.config.database).await.unwrap();
+            // Chỉ bảng của kernel (`kernel_secrets`).
+            let modules = Modules::new(Vec::new()).unwrap();
+            modules.migrator().unwrap().up(&database).await.unwrap();
+
+            let generated = SecretKey::new(database.clone(), None);
+            generated.derive("test/a").await.unwrap();
+            let finding = probe_secret_key(Some(&generated)).await;
+            assert_eq!(finding.status, Status::Warning);
+            assert!(finding.message.contains("is not set"), "{}", finding.message);
+
+            let configured = SecretKey::new(
+                database.clone(),
+                Some(b"a-configured-secret-that-is-long-enough-0123".to_vec()),
+            );
+            let finding = probe_secret_key(Some(&configured)).await;
+            assert_eq!(finding.status, Status::Warning);
+            assert!(finding.message.contains("still stored"), "{}", finding.message);
+            assert!(
+                finding
+                    .hint
+                    .as_deref()
+                    .is_some_and(|hint| hint.contains("autoxide secrets reseal")),
+                "{:?}",
+                finding.hint
+            );
+
+            let write = database.write();
+            let backend = write.get_database_backend();
+            let delete = "DELETE FROM kernel_secrets";
+            write
+                .execute_raw(autoxide_kernel::database::statement(backend, delete, []))
+                .await
+                .unwrap();
+            assert_eq!(probe_secret_key(Some(&configured)).await.status, Status::Ok);
+
+            // Khoá tự sinh đã gỡ (có dấu) mà máy chủ lại không đặt biến môi trường: lỗi, không phải cảnh báo.
+            let mark = "INSERT INTO kernel_secrets (name, value, created_at) \
+                        VALUES ('signing_key_retired', '', CURRENT_TIMESTAMP)";
+            write
+                .execute_raw(autoxide_kernel::database::statement(backend, mark, []))
+                .await
+                .unwrap();
+            let unset = SecretKey::new(database.clone(), None);
+            let finding = probe_secret_key(Some(&unset)).await;
+            assert_eq!(finding.status, Status::Failed, "{}", finding.message);
+            database.close().await.unwrap();
+        })
+        .await
+        .unwrap();
     }
 
     fn statuses(lines: &[Line]) -> Vec<(&str, &str)> {

@@ -4,8 +4,12 @@
 
 mod cascade;
 pub(crate) mod entity;
+mod guard;
 mod recovery;
 pub(crate) mod service;
 
 pub(crate) use cascade::{remove_in, totp_enabled_in};
 pub(crate) use service::{MfaService, MfaStatus, TotpSetup};
+
+#[cfg(test)]
+mod guard_tests;

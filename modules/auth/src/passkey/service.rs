@@ -369,9 +369,10 @@ impl PasskeyService {
             ])
         })?;
         let state = self.take_ceremony(tenant, ceremony_id, None).await?;
+        // Bản vừa commit: passkey vừa gỡ không được nhận (xác nhận lại không kiểm lại nó trong transaction ghi).
         let stored = tenant
             .db()
-            .read()
+            .read_latest()
             .find::<PasskeyRow>()
             .filter(PasskeyRow::CREDENTIAL_ID.eq(assertion.credential_id().to_vec()))
             .one()

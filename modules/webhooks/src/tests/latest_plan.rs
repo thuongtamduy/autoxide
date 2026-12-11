@@ -48,6 +48,7 @@ async fn lan_gui_moi_nhat_doc_qua_index() {
                 created_at: start + Duration::from_millis(i64::try_from(index).unwrap()),
                 last_attempt_at: None,
                 delivered_at: None,
+                retry_from: None,
             };
             transaction.insert(row).exec().await.unwrap();
         }

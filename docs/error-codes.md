@@ -119,6 +119,9 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="kernel.job_not_failed"></a>`kernel.job_not_failed` | [409](#status-409) | Job `{id}` has not failed; only failed jobs run again. |
 | <a id="kernel.job_not_found"></a>`kernel.job_not_found` | [404](#status-404) | There is no job `{id}`. |
 | <a id="kernel.key_store_not_configured"></a>`kernel.key_store_not_configured` | [503](#status-503) | Tenant keys need a key store: set AUTOXIDE_KEY_STORE to a directory outside the database and its backups, then run `autoxide keys init`. |
+| <a id="kernel.migration_alter_empty"></a>`kernel.migration_alter_empty` | [400](#status-400) | `Alter::table("{table}")` has no operation: add one (`add_column`, `rename_column`, `drop_column` or `modify_column`) |
+| <a id="kernel.migration_alter_operations"></a>`kernel.migration_alter_operations` | [400](#status-400) | SQLite runs one operation per `ALTER TABLE`, but `Alter::table("{table}")` has {count}: use one `Alter` (one `plan.alter_table`) per operation |
+| <a id="kernel.migration_alter_unsupported"></a>`kernel.migration_alter_unsupported` | [400](#status-400) | SQLite cannot change the type or nullability of column `{column}` of table `{table}` (`Alter::modify_column`): on SQLite rebuild the table (create the new table, copy the rows, drop the old table, rename the new one) and keep `modify_column` for Postgres with `Plan::backend()` |
 | <a id="kernel.migration_run_busy"></a>`kernel.migration_run_busy` | [409](#status-409) | A migration run is already in progress (`{run}`); wait for it to finish. |
 | <a id="kernel.migration_run_not_found"></a>`kernel.migration_run_not_found` | [404](#status-404) | There is no migration run `{run}`. |
 | <a id="kernel.migrations_pending"></a>`kernel.migrations_pending` | [409](#status-409) | {count} migration(s) have not been applied to the database (first: {first}); run `autoxide migrate up` first, or `autoxide migrate status` to list them |
@@ -126,6 +129,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="kernel.public_url_not_allowed"></a>`kernel.public_url_not_allowed` | [422](#status-422) | must start with `https://`<br>`{host}` is a verified domain of another tenant<br>`{host}` is not a verified domain of this tenant: add it with `POST /api/v1/kernel/domains` and verify it first<br>use `{host}` without a port: a verified domain is trusted on its default port only<br>must start with `https://` (`http://` only for `localhost` or `127.0.0.1`) |
 | <a id="kernel.record_history_unavailable"></a>`kernel.record_history_unavailable` | [404](#status-404) | This program keeps no audit log, so records have no activity; add the `audit` module. |
 | <a id="kernel.record_not_found"></a>`kernel.record_not_found` | [404](#status-404) | There is no `{kind}` record `{id}` for you. |
+| <a id="kernel.secret_key_required"></a>`kernel.secret_key_required` | [503](#status-503) | AUTOXIDE_SECRET_KEY is not set, and the key generated earlier was removed from the database after AUTOXIDE_SECRET_KEY replaced it: set AUTOXIDE_SECRET_KEY to the key this installation uses. |
 | <a id="kernel.setting_secret_rest_only"></a>`kernel.setting_secret_rest_only` | [403](#status-403) | Setting `{name}` is secret: set it with `PUT /api/v1/kernel/settings/{name}`, not through a tool. |
 | <a id="kernel.share_busy"></a>`kernel.share_busy` | [409](#status-409) | This record was being shared with the same subject at the same moment. Send the request again. |
 | <a id="kernel.share_escalation"></a>`kernel.share_escalation` | [403](#status-403) | You cannot share access you do not have yourself: you lack `{permission}` on this record. Choose a relation that gives only permissions you hold on it. |
@@ -133,6 +137,9 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="kernel.share_not_found"></a>`kernel.share_not_found` | [404](#status-404) | There is no share with this id that you can manage. |
 | <a id="kernel.share_object_not_found"></a>`kernel.share_object_not_found` | [404](#status-404) | There is no `{kind}` record `{id}` for you. |
 | <a id="kernel.share_self_temporary"></a>`kernel.share_self_temporary` | [403](#status-403) | Part of your permissions holds only from some addresses or at some hours; you cannot share a record with yourself, a role you hold or a unit of yours. Ask someone else to share it. |
+| <a id="kernel.stored_root_key_busy"></a>`kernel.stored_root_key_busy` | [409](#status-409) | {count} tenant move(s), split(s) or merge(s) are under way: the key generated earlier stays in the database until they finish or are aborted. Try again then. |
+| <a id="kernel.stored_root_key_current"></a>`kernel.stored_root_key_current` | [409](#status-409) | AUTOXIDE_SECRET_KEY is not set: the key stored in the database is the current key and cannot be removed. Set AUTOXIDE_SECRET_KEY on every server first. |
+| <a id="kernel.stored_root_key_in_use"></a>`kernel.stored_root_key_in_use` | [409](#status-409) | The key generated earlier stays in the database: {count} stored value(s) still need it ({places}). Encrypt them again with `autoxide secrets reseal` and `autoxide keys rotate-kek` (keep AUTOXIDE_SECRET_KEY set), then try again. |
 | <a id="kernel.stream_disabled"></a>`kernel.stream_disabled` | [404](#status-404) | Event streaming is not enabled on this server (`AUTOXIDE_EVENTS_STREAM`). |
 | <a id="kernel.stream_slow_client"></a>`kernel.stream_slow_client` | [503](#status-503) | The stream was closed because your client did not read events fast enough. Reconnect with `Last-Event-ID` set to the last event you received. |
 | <a id="kernel.stream_too_many"></a>`kernel.stream_too_many` | [429](#status-429) | Too many event streams are open ({limit}). Close some before opening another. |
@@ -323,6 +330,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="auth.login_link_passkey_required"></a>`auth.login_link_passkey_required` | [403](#status-403) | This account's email is not verified yet and a passkey is its only second step for a role requiring two-step sign-in: sign in with the passkey. |
 | <a id="auth.login_throttled"></a>`auth.login_throttled` | [429](#status-429) | Too many failed sign-in attempts for this email. Wait {seconds} seconds, then try again. |
 | <a id="auth.mfa_already_enabled"></a>`auth.mfa_already_enabled` | [409](#status-409) | Two-step sign-in is already on.<br>Two-step sign-in is already on. Turn it off first to set up a new device. |
+| <a id="auth.mfa_locked"></a>`auth.mfa_locked` | [429](#status-429) | Too many wrong codes for this account. Wait {seconds} seconds, then try again, or ask an administrator to reset two-step sign-in. |
 | <a id="auth.mfa_not_enabled"></a>`auth.mfa_not_enabled` | [409](#status-409) | Two-step sign-in is not on. |
 | <a id="auth.mfa_setup_not_started"></a>`auth.mfa_setup_not_started` | [409](#status-409) | There is no two-step sign-in setup to confirm. Start the setup again. |
 | <a id="auth.missing_token"></a>`auth.missing_token` | [401](#status-401) | You need to sign in. |
@@ -496,7 +504,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="organizations.setting_unknown"></a>`organizations.setting_unknown` | [404](#status-404) | There is no setting `{key}`; see `GET /api/v1/organizations/settings`. |
 | <a id="organizations.unit_code_taken"></a>`organizations.unit_code_taken` | [409](#status-409) | The code `{code}` is already used by another unit. Choose another code. |
 | <a id="organizations.unit_not_found"></a>`organizations.unit_not_found` | [404](#status-404) | There is no organization unit `{id}`. |
-| <a id="organizations.unit_type_in_use"></a>`organizations.unit_type_in_use` | [409](#status-409) | The unit type `{code}` is used by {count} units; change their type first. |
+| <a id="organizations.unit_type_in_use"></a>`organizations.unit_type_in_use` | [409](#status-409) | The unit type `{code}` is used by {count} units, so it cannot be deleted; a type that units use stays in place. |
 | <a id="organizations.unit_type_not_found"></a>`organizations.unit_type_not_found` | [404](#status-404) | There is no unit type `{code}`; see `GET /api/v1/organizations/unit-types`. |
 | <a id="organizations.unit_type_reserved"></a>`organizations.unit_type_reserved` | [409](#status-409) | The unit type `tenant` belongs to the root unit and cannot be deleted. |
 | <a id="organizations.unit_type_taken"></a>`organizations.unit_type_taken` | [409](#status-409) | The unit type `{code}` already exists. Choose another code. |
@@ -512,6 +520,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="privacy.breach_notification_pending"></a>`privacy.breach_notification_pending` | [409](#status-409) | Breach `{id}` cannot be closed before the authority (and the subjects, when required) are notified. |
 | <a id="privacy.notice_of_other_controller"></a>`privacy.notice_of_other_controller` | [409](#status-409) | The notice of `{key}` was published by another tenant that was merged into this one. Publish your own notice version before asking for consent. |
 | <a id="privacy.notice_outdated"></a>`privacy.notice_outdated` | [409](#status-409) | The notice of `{key}` is now version {version}. Show it to the person and send that version. |
+| <a id="privacy.notice_required"></a>`privacy.notice_required` | [409](#status-409) | The key of `{key}` changed after its notice was published. Publish a new notice version before asking for consent. |
 | <a id="privacy.purpose_active"></a>`privacy.purpose_active` | [409](#status-409) | Turn purpose `{key}` off before changing its key. |
 | <a id="privacy.purpose_inactive"></a>`privacy.purpose_inactive` | [409](#status-409) | The purpose `{key}` is turned off and takes no new consent. |
 | <a id="privacy.purpose_key_taken"></a>`privacy.purpose_key_taken` | [409](#status-409) | A purpose with key `{key}` already exists. Choose another key. |

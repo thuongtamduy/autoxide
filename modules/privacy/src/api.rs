@@ -9,7 +9,9 @@
 //!
 //! That module must be registered AFTER `privacy` in `crates/app/src/modules.rs`. A module that keeps processing
 //! running (a mailing list, a recurring export) also subscribes to [`CONSENT_RECORDED`] and stops when
-//! [`withdrawal`] returns the person and purpose.
+//! [`withdrawal`] returns the person and purpose; consent also stops counting for everyone at once when a purpose is
+//! turned off or a notice requiring consent again is published (`privacy.purpose_updated`), so it asks
+//! [`Consents::has_consent`] again before each run.
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Delivered;
@@ -40,10 +42,13 @@ pub fn withdrawal(event: &Delivered) -> Option<(Uuid, String)> {
 // `#[async_trait]`: Rust chưa cho gọi hàm `async` của trait qua `dyn Trait`.
 #[autoxide_kernel::async_trait]
 pub trait Consents: Send + Sync {
-    /// Whether user `user_id` of tenant `tenant` consents NOW to the purpose with key `purpose` (their latest
-    /// record is a grant). No record, or a withdrawal, is `false`: silence is not consent. A purpose the tenant
-    /// never declared is the error `privacy.purpose_not_found`, so a typo fails loudly. Reads the latest committed
-    /// state, never a lagging replica: a withdrawal counts at once.
+    /// Whether the consent of user `user_id` of tenant `tenant` to the purpose with key `purpose` counts NOW: their
+    /// latest answer is a consent, the purpose is on, its notice in use was published by this tenant, and the
+    /// consent was given to a notice version not replaced by a change that requires consent again
+    /// (`consent_from_version`). Anything else is `false`: no answer (silence is not consent), a withdrawal, a
+    /// purpose turned off, a consent to a replaced notice. The same rule as `effective` in the REST and MCP answers.
+    /// A purpose the tenant never declared is the error `privacy.purpose_not_found`, so a typo fails loudly. Reads
+    /// the latest committed state, never a lagging replica: a withdrawal counts at once.
     async fn has_consent(
         &self,
         tenant: &TenantContext,

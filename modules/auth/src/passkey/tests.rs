@@ -577,3 +577,27 @@ async fn tao_api_key_xac_nhan_bang_passkey_hay_ma_va_quan_tri_thu_hoi() {
     .await
     .unwrap();
 }
+
+/// Passkey vừa gỡ không xác nhận lại được (`/me/reauth`, tạo API key) dù bản đọc trễ còn thấy nó.
+#[tokio::test]
+async fn passkey_vua_go_khong_xac_nhan_lai_duoc_du_ban_doc_tre() {
+    TestDatabase::run(async |test| {
+        let services = crate::testing::services(test).await;
+        let tenant = services.tenant.clone();
+        let ada = user(&services, "ada@example.com").await;
+        // Không bộ đếm: lần ghi bộ đếm sau khi kiểm không bắt được passkey đã gỡ — chỉ bản đọc mới nhất bắt được.
+        let mut phone = SoftAuthenticator::new(7).without_counter();
+        let passkey = register(&services, ada, &mut phone).await;
+        let (ceremony, response) = sign_in(&services.passkeys, &tenant, &mut phone).await;
+        services.passkeys.reauthenticate(&tenant, ada, ceremony, &response).await.unwrap();
+
+        test.freeze_reads(&services.database).await.unwrap();
+        services.passkeys.delete(&tenant, ada, passkey.id).await.unwrap();
+        let (ceremony, response) = sign_in(&services.passkeys, &tenant, &mut phone).await;
+        let refused =
+            services.passkeys.reauthenticate(&tenant, ada, ceremony, &response).await.unwrap_err();
+        assert_eq!(refused.code(), "auth.passkey_sign_in_failed");
+    })
+    .await
+    .unwrap();
+}

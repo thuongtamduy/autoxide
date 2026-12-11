@@ -71,7 +71,9 @@ impl UserService {
         if password.chars().count() > password::MAX_LENGTH {
             return Err(invalid_credentials());
         }
-        let row = tenant.db().read().find::<UserRow>().filter(UserRow::ID.eq(id)).one().await?;
+        // Bản mới nhất, không bản sao có thể trễ: mật khẩu cũ vừa bị đổi không được nhận lại (xác nhận lại, tạo API key…).
+        let read = tenant.db().read_latest();
+        let row = read.find::<UserRow>().filter(UserRow::ID.eq(id)).one().await?;
         self.verify_row(tenant, row, password).await
     }
 
@@ -148,9 +150,9 @@ impl UserService {
         self.write_password(tenant, actor, id, "password", password, PasswordWrite::Change).await
     }
 
-    /// Chủ tài khoản lấy lại tài khoản bằng mail đặt lại mật khẩu: đặt mật khẩu mới, và trong
-    /// CÙNG transaction xoá mọi passkey, API key, token đặt lại khác — kẻ chiếm phiên không
-    /// giữ lại được cửa nào.
+    /// Như khi chủ tài khoản lấy lại tài khoản bằng mail đặt lại mật khẩu (`reset::PasswordResets::confirm` ghi
+    /// cùng transaction với việc dùng token): đặt mật khẩu mới, xoá mọi passkey, API key, token đang chờ.
+    #[cfg(test)]
     pub(crate) async fn recover_password(
         &self,
         tenant: &TenantContext,
@@ -190,8 +192,7 @@ impl UserService {
     /// `UPDATE` nên hai request đồng thời không cùng ghi được.
     ///
     /// Cùng transaction với việc đổi mật khẩu, mọi thứ đã mở bằng mật khẩu cũ hết dùng được:
-    /// phiên đăng nhập, quyền đã cấp cho client OAuth / MCP, lượt chờ mã MFA, nghi thức thêm passkey đang dở, token đổi
-    /// email đang chờ.
+    /// phiên đăng nhập, quyền đã cấp cho client OAuth / MCP, mọi token đang chờ ([`super::revoke_pending_in`]).
     pub(crate) async fn write_password(
         &self,
         tenant: &TenantContext,
@@ -201,73 +202,125 @@ impl UserService {
         password: String,
         mode: PasswordWrite,
     ) -> Result<(), Error> {
-        let only_if_unset = mode == PasswordWrite::Initial;
+        self.write_password_if(tenant, actor, id, field, password, mode, None).await
+    }
+
+    /// Như [`write_password`](Self::write_password); `current`: hash mật khẩu bên gọi vừa kiểm — chỉ ghi khi mật khẩu
+    /// đang lưu VẪN là nó (so ngay trong câu `UPDATE`), không thì `auth.wrong_password`. Lần đổi / đặt lại mật khẩu
+    /// khác commit giữa lúc kiểm và lúc ghi thì lần này không đè lên được bằng mật khẩu cũ đã kiểm.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn write_password_if(
+        &self,
+        tenant: &TenantContext,
+        actor: Actor,
+        id: Uuid,
+        field: &str,
+        password: String,
+        mode: PasswordWrite,
+        current: Option<&str>,
+    ) -> Result<(), Error> {
+        let hash = self.new_password_hash(tenant, field, password).await?;
+        let transaction = tenant.db().begin_write().await?;
+        if !self.apply_password_in(&transaction, tenant, actor, id, hash, mode, current).await? {
+            transaction.rollback().await?;
+            if current.is_some() {
+                // Khoá giữa lúc kiểm và lúc ghi: báo đúng lý do; không thì mật khẩu vừa bị đổi.
+                let latest = tenant.db().read_latest();
+                let row = latest.find::<UserRow>().filter(UserRow::ID.eq(id)).one().await?;
+                if row.is_some_and(|row| row.disabled_at.is_some()) {
+                    return Err(user_disabled());
+                }
+                return Err(wrong_password());
+            }
+            if mode == PasswordWrite::Initial && self.get(tenant, id).await?.is_some() {
+                return Err(password_already_set());
+            }
+            return Err(user_not_found(id));
+        }
+        transaction.commit().await?;
+        tracing::info!(user_id = %id, "password changed");
+        Ok(())
+    }
+
+    /// Kiểm luật mật khẩu của khách (lỗi ở trường `field`) rồi hash `password` — làm NGOÀI transaction ghi.
+    pub(crate) async fn new_password_hash(
+        &self,
+        tenant: &TenantContext,
+        field: &str,
+        password: String,
+    ) -> Result<String, Error> {
         if let Some(problem) = self.password_problem(tenant, field, &password).await? {
             return Err(Error::validation(vec![problem]));
         }
-        let hash = self.passwords.hash(password).await?;
+        self.passwords.hash(password).await
+    }
+
+    /// Lưu `hash` làm mật khẩu của `id` trong `transaction` của bên gọi, cùng mọi việc thu hồi đi kèm. `false` (không
+    /// đổi gì) khi không có tài khoản, khi `Initial` mà đã có mật khẩu, hay khi `current` không còn là mật khẩu đang
+    /// lưu — bên gọi rollback.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn apply_password_in(
+        &self,
+        transaction: &TenantTx,
+        tenant: &TenantContext,
+        actor: Actor,
+        id: Uuid,
+        hash: String,
+        mode: PasswordWrite,
+        current: Option<&str>,
+    ) -> Result<bool, Error> {
         // Đổi mật khẩu và thu hồi mọi phiên đăng nhập trong CÙNG một transaction: kẻ
         // giữ mật khẩu cũ (hay refresh token cũ) mất quyền ngay khi mật khẩu đổi.
-        let transaction = tenant.db().begin_write().await?;
         let mut update = transaction
             .update::<UserRow>()
             .set(UserRow::PASSWORD_HASH, Some(hash))
             .set(UserRow::UPDATED_AT, now())
             .filter(UserRow::ID.eq(id));
-        if only_if_unset {
+        if mode == PasswordWrite::Initial {
             update = update.filter(UserRow::PASSWORD_HASH.is_null());
         }
-        let updated = update.exec().await?;
-        if updated == 0 {
-            transaction.rollback().await?;
-            if only_if_unset && self.get(tenant, id).await?.is_some() {
-                return Err(password_already_set());
-            }
-            return Err(user_not_found(id));
+        if let Some(current) = current {
+            // Tự đổi: tài khoản bị khoá sau lúc kiểm mật khẩu thì không đổi (mở khoá lại không mang mật khẩu mới đó).
+            update = update
+                .filter(UserRow::PASSWORD_HASH.eq(Some(current.to_owned())))
+                .filter(UserRow::DISABLED_AT.is_null());
         }
-        SessionService::revoke_user(&transaction, id).await?;
-        SessionService::drop_mfa_challenges(&transaction, id).await?;
-        crate::passkey::drop_ceremonies_in(&transaction, id).await?;
-        let subject = id.to_string();
-        // Link đăng nhập và token xác nhận lại đang chờ: phát trước khi đổi mật khẩu, không còn
-        // hiệu lực sau đó.
-        for purpose in ["email_verification", "login_link", "reauth"] {
-            OneTimeTokens::new("auth").revoke(&transaction, tenant, purpose, &subject).await?;
+        if update.exec().await? == 0 {
+            return Ok(false);
         }
+        SessionService::revoke_user(transaction, id).await?;
+        // Mọi token đang chờ (đặt lại mật khẩu, link đăng nhập, xác nhận lại, lượt chờ mã MFA…): phát trước lần đổi
+        // này, không còn hiệu lực sau nó — ở MỌI chế độ, kể cả tự đổi mật khẩu.
+        super::revoke_pending_in(transaction, tenant, id).await?;
         // Client OAuth / MCP người dùng đã duyệt làm thay họ như một phiên: đổi mật khẩu (mọi chế độ) kết thúc chúng
         // cùng các phiên — access token và refresh token đã cấp hết dùng được ngay.
-        crate::oauth::revoke_user_grants_in(&transaction, tenant, &self.outbox, actor, id).await?;
+        crate::oauth::revoke_user_grants_in(transaction, tenant, &self.outbox, actor, id).await?;
         if matches!(mode, PasswordWrite::Recovery | PasswordWrite::ChangeRevokingAll) {
             // Đặt lại qua mail mà passkey là yếu tố thứ hai duy nhất của role đòi MFA: giữ passkey. Gỡ thì người
             // giữ hộp thư đăng nhập bằng mật khẩu vừa đặt (hết `auth.passkey_required`), tự bật TOTP rồi có lại
             // role đó — đặt lại mật khẩu thành đường vượt MFA (TOTP cũng được giữ vì cùng lý do).
             let keep = mode == PasswordWrite::Recovery
-                && crate::role::passkey_required_on(&transaction, id).await?;
+                && crate::role::passkey_required_on(transaction, id).await?;
             if !keep {
-                crate::passkey::remove_all_in(&transaction, tenant, &self.outbox, actor, id, false)
+                crate::passkey::remove_all_in(transaction, tenant, &self.outbox, actor, id, false)
                     .await?;
             }
-            crate::api_key::revoke_all_in(&transaction, tenant, &self.outbox, actor, id).await?;
-            OneTimeTokens::new("auth")
-                .revoke(&transaction, tenant, "password_reset", &subject)
-                .await?;
+            crate::api_key::revoke_all_in(transaction, tenant, &self.outbox, actor, id).await?;
             // Liên kết đăng nhập bằng nhà cung cấp ngoài cũng là một cửa: gỡ hết, chủ tài khoản
             // liên kết lại sau khi đã lấy lại tài khoản.
-            self.forget_identities(&transaction, tenant, actor, id).await?;
+            self.forget_identities(transaction, tenant, actor, id).await?;
             // Uỷ quyền bền tài khoản tạo (token SCIM, vai người cấu hình nhà cung cấp đăng nhập): kẻ
             // đã chiếm tài khoản có thể tạo chúng; chủ lấy lại tài khoản thì chúng mất theo.
             let reason = match mode {
                 PasswordWrite::Recovery => "recovered",
                 _ => "sessions_revoked",
             };
-            super::revoke_durable_grants_in(&transaction, tenant, &self.outbox, actor, id, reason)
+            super::revoke_durable_grants_in(transaction, tenant, &self.outbox, actor, id, reason)
                 .await?;
         }
         let event = events::PasswordChanged::default();
-        self.outbox.record(&transaction, tenant, actor, events::user_subject(id), &event).await?;
-        transaction.commit().await?;
-        tracing::info!(user_id = %id, "password changed");
-        Ok(())
+        self.outbox.record(transaction, tenant, actor, events::user_subject(id), &event).await?;
+        Ok(true)
     }
 }
 
@@ -298,6 +351,14 @@ impl UserService {
         }
         Ok(())
     }
+}
+
+/// Mật khẩu hiện tại bên gọi đưa không đúng (hay vừa bị đổi bởi request khác).
+pub(crate) fn wrong_password() -> Error {
+    Error::bad_request(
+        "auth.wrong_password",
+        "The current password is incorrect. If you forgot it, you can reset it by email.",
+    )
 }
 
 pub(super) fn password_already_set() -> Error {

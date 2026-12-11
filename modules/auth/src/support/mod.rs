@@ -460,7 +460,8 @@ impl SupportService {
     ) -> Result<Vec<SupportGrant>, Error> {
         let platform = self.platform()?;
         let now = now();
-        let read = platform.db().read();
+        // Bản vừa commit: lần cấp vừa thu hồi hết hiệu lực ngay ở request kế tiếp.
+        let read = platform.db().read_latest();
         let mut select = read
             .find::<SupportGrantRow>()
             .filter(SupportGrantRow::STAFF_USER_ID.eq(user_id))

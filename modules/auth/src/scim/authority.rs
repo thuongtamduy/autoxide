@@ -40,9 +40,9 @@ impl ScimService {
         let nobody =
             |id: Uuid| autoxide_kernel::access::Principal::new(id, []).in_tenant(tenant.id());
         let Some(user_id) = user_id else { return Ok(nobody(Uuid::nil())) };
-        // Bản vừa commit (`read_latest`), không bản sao có thể trễ: gỡ quyền hay khoá người tạo có hiệu lực ngay với
+        // Bản vừa commit (`user_principal_for` đọc `read_latest`): gỡ quyền hay khoá người tạo có hiệu lực ngay với
         // request kế tiếp của token.
-        let found = self.roles.latest_user_principal(tenant, user_id, facts).await?;
+        let found = self.roles.user_principal_for(tenant, user_id, facts).await?;
         Ok(match found {
             Some((user, principal))
                 if user.is_active()

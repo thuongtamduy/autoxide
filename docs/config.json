@@ -1271,7 +1271,7 @@
     },
     {
       "default": null,
-      "description": "Root key of the server: signs short-lived tokens of every module (form tokens, anti-spam challenges), keys stored hashes and encrypts stored secrets. At least 32 characters, random: generate one with `openssl rand -base64 48`, set the same value on every server and keep a copy apart from the database backups. Required in production (AUTOXIDE_HTTP_PUBLIC_URL starting with `https://`, or AUTOXIDE_TENANCY_MODE=multi): the server does not start without it. On a development server it may stay unset: one is then generated once and kept in the database. Changing it invalidates tokens already handed out (they live minutes, not days).",
+      "description": "Root key of the server: signs short-lived tokens of every module (form tokens, anti-spam challenges), keys stored hashes and encrypts stored secrets. At least 32 characters, random: generate one with `openssl rand -base64 48`, set the same value on every server and keep a copy apart from the database backups. Required in production (AUTOXIDE_HTTP_PUBLIC_URL starting with `https://`, or AUTOXIDE_TENANCY_MODE=multi): the server does not start without it. On a development server it may stay unset: one is then generated once and kept in the database; once this is set, `autoxide secrets reseal` removes that one when nothing needs it. Changing it invalidates tokens already handed out (they live minutes, not days) unless the old value stays in AUTOXIDE_SECRET_KEY_PREVIOUS.",
       "name": "AUTOXIDE_SECRET_KEY",
       "old_names": [],
       "required": false,
@@ -1453,6 +1453,15 @@
       "default": "false",
       "description": "Allow webhook addresses in private or local networks (`localhost`, `10.x`, `192.168.x`, `169.254.x`, `fd00::/8`…). Off by default, so whoever creates a webhook cannot make the server call services that are reachable only from inside your network. Turn on only when the receivers run in your own network. While on, receivers' answers are not kept in the delivery history.",
       "name": "AUTOXIDE_WEBHOOKS_ALLOW_PRIVATE_NETWORKS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "2",
+      "description": "How many deliveries to one webhook endpoint may be in flight at once, over all worker processes (1 to 64). Keep it below `AUTOXIDE_JOBS_CONCURRENCY`, so a slow receiver never holds every worker slot of the module; deliveries over the limit wait in the queue without using an attempt.",
+      "name": "AUTOXIDE_WEBHOOKS_ENDPOINT_CONCURRENCY",
       "old_names": [],
       "required": false,
       "secret": false,

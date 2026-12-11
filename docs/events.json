@@ -1819,6 +1819,54 @@
     {
       "audience": false,
       "deprecation": null,
+      "description": "Codes of a user's two-step sign-in are not checked for a while after too many wrong codes in a row (sign-in, confirmation, turning it off), each time the pause starts or grows; `after.locked_until` says until when. Tell the user: someone may know their password or hold one of their sessions. An administrator can reset two-step sign-in.",
+      "module": "auth",
+      "name": "auth.mfa_locked",
+      "payload": {
+        "$defs": {
+          "MfaLock": {
+            "description": "Second-factor checks of an account, paused after too many wrong codes in a row.",
+            "properties": {
+              "failed_attempts": {
+                "description": "Wrong codes in a row so far.",
+                "format": "int32",
+                "type": "integer"
+              },
+              "locked_until": {
+                "description": "When codes are checked again; each further wrong code doubles the wait, up to a day.",
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "failed_attempts",
+              "locked_until"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `auth.mfa_locked`.",
+        "properties": {
+          "after": {
+            "$ref": "#/$defs/MfaLock",
+            "description": "The pause."
+          }
+        },
+        "required": [
+          "after"
+        ],
+        "title": "MfaLocked",
+        "type": "object"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
       "description": "A person approved an MCP / OAuth client to act for them (`after`: grant_id, user_id, client_id, client_name, resource, permissions, days). The client name is what the client called itself.",
       "module": "auth",
       "name": "auth.oauth_granted",
@@ -10699,6 +10747,11 @@
                   "active": {
                     "type": "boolean"
                   },
+                  "consent_from_version": {
+                    "description": "Lowest notice version a consent still counts for. When it rises, consents to older versions stopped counting:\nstop processing for them until the person consents again.",
+                    "format": "int32",
+                    "type": "integer"
+                  },
                   "id": {
                     "format": "uuid",
                     "type": "string"
@@ -10722,6 +10775,7 @@
                   "key",
                   "name",
                   "version",
+                  "consent_from_version",
                   "active"
                 ],
                 "type": "object"
@@ -10732,6 +10786,11 @@
                   "active": {
                     "type": "boolean"
                   },
+                  "consent_from_version": {
+                    "description": "Lowest notice version a consent still counts for. When it rises, consents to older versions stopped counting:\nstop processing for them until the person consents again.",
+                    "format": "int32",
+                    "type": "integer"
+                  },
                   "id": {
                     "format": "uuid",
                     "type": "string"
@@ -10755,6 +10814,7 @@
                   "key",
                   "name",
                   "version",
+                  "consent_from_version",
                   "active"
                 ],
                 "type": "object"
@@ -10775,7 +10835,7 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "A processing purpose changed, or a new version of its notice was published.",
+      "description": "A processing purpose changed, or a new version of its notice was published. Consents stop counting when `after.active` is `false` or `after.consent_from_version` rose above the version they were given to (a notice requiring consent again, or a key change).",
       "module": "privacy",
       "name": "privacy.purpose_updated",
       "payload": {
@@ -10789,6 +10849,11 @@
                   "active": {
                     "type": "boolean"
                   },
+                  "consent_from_version": {
+                    "description": "Lowest notice version a consent still counts for. When it rises, consents to older versions stopped counting:\nstop processing for them until the person consents again.",
+                    "format": "int32",
+                    "type": "integer"
+                  },
                   "id": {
                     "format": "uuid",
                     "type": "string"
@@ -10812,6 +10877,7 @@
                   "key",
                   "name",
                   "version",
+                  "consent_from_version",
                   "active"
                 ],
                 "type": "object"
@@ -10822,6 +10888,11 @@
                   "active": {
                     "type": "boolean"
                   },
+                  "consent_from_version": {
+                    "description": "Lowest notice version a consent still counts for. When it rises, consents to older versions stopped counting:\nstop processing for them until the person consents again.",
+                    "format": "int32",
+                    "type": "integer"
+                  },
                   "id": {
                     "format": "uuid",
                     "type": "string"
@@ -10845,6 +10916,7 @@
                   "key",
                   "name",
                   "version",
+                  "consent_from_version",
                   "active"
                 ],
                 "type": "object"

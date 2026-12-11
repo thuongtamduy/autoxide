@@ -76,6 +76,56 @@ pub(crate) async fn events(database: &Database) -> Vec<String> {
     rows.into_iter().map(|(name,)| name).collect()
 }
 
+/// Payload event chỉ có id + nút; không có tiêu đề hay thân ghi chú (event đi vào audit và webhook). Trên cả hai database.
+#[tokio::test]
+async fn payload_event_khong_chua_noi_dung_ghi_chu() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let body = json!({"title": "Secret plan", "body": "Hidden text"});
+        let (status, created) = rest(&app, "POST", "", "ada", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        let id = created["data"]["id"].as_str().unwrap().to_owned();
+        let (status, _) =
+            rest(&app, "PATCH", &format!("/{id}"), "ada", Some(json!({"body": "Changed"}))).await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, _) = rest(&app, "DELETE", &format!("/{id}"), "ada", None).await;
+        assert!(status.is_success(), "{status}");
+
+        let sql = "SELECT payload FROM notes_events ORDER BY id";
+        let rows: Vec<(String,)> =
+            autoxide_testkit::all_tenants(app.database()).read().sql(sql).all().await.unwrap();
+        assert_eq!(rows.len(), 3);
+        for (payload,) in rows {
+            for secret in ["Secret plan", "Hidden text", "Changed", "\"title\"", "\"body\""] {
+                assert!(!payload.contains(secret), "payload mang nội dung: {payload}");
+            }
+            let value: serde_json::Value = serde_json::from_str(&payload).unwrap();
+            let side = value.get("after").or(value.get("before")).unwrap();
+            assert_eq!(side["id"], id.as_str());
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// Mọi event của notes khai schema payload (hợp đồng ở `docs/events.json`), schema không có trường nội dung.
+#[test]
+fn event_notes_cong_bo_schema_khong_co_noi_dung() {
+    for info in crate::events::all() {
+        let schema =
+            info.payload_schema().unwrap_or_else(|| panic!("{} thiếu schema", info.name()));
+        // Mỗi bên (`before` / `after`) chỉ có đúng hai trường: id và nút.
+        let defs = &schema["$defs"]["Change_NoteRef"]["properties"];
+        for side in ["before", "after"] {
+            let mut fields: Vec<&String> =
+                defs[side]["properties"].as_object().unwrap().keys().collect();
+            fields.sort();
+            assert_eq!(fields, ["id", "org_id"], "{}", info.name());
+        }
+        assert!(info.personal_permission().is_none(), "{}", info.name());
+    }
+}
+
 /// REST và MCP gọi cùng service: ghi bằng đường này, đọc được bằng đường kia.
 #[tokio::test]
 async fn rest_va_mcp_dung_chung_service() {

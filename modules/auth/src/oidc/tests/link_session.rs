@@ -20,12 +20,7 @@ async fn phien_ket_thuc_giua_chung_thi_khong_them_lien_ket() {
         let request = app.post("/api/v1/auth/me/identities/second/start").token(&access);
         let response = request.json(body).send().await.unwrap();
         assert_eq!(response.status_code(), StatusCode::OK, "{}", response.json());
-        let url = response.json()["data"]["authorization_url"].as_str().unwrap().to_owned();
-        let query: HashMap<String, String> = reqwest::Url::parse(&url)
-            .unwrap()
-            .query_pairs()
-            .map(|(name, value)| (name.into_owned(), value.into_owned()))
-            .collect();
+        let query = started(&response.json());
         let code = approve(&fake, &query, claims(&fake, "second", "z-1", "ada@example.com", true));
 
         test.freeze_reads(app.database()).await.unwrap();
@@ -36,7 +31,7 @@ async fn phien_ket_thuc_giua_chung_thi_khong_them_lien_ket() {
         let response = app
             .post("/api/v1/auth/me/identities/second/callback")
             .token(&access)
-            .json(json!({"code": code, "state": query["state"]}))
+            .json(finish_body(&code, &query))
             .send()
             .await
             .unwrap();
@@ -70,12 +65,7 @@ async fn tai_khoan_bi_khoa_giua_chung_thi_bao_bi_khoa() {
         let request = app.post("/api/v1/auth/me/identities/second/start").token(&access);
         let response = request.json(body).send().await.unwrap();
         assert_eq!(response.status_code(), StatusCode::OK, "{}", response.json());
-        let url = response.json()["data"]["authorization_url"].as_str().unwrap().to_owned();
-        let query: HashMap<String, String> = reqwest::Url::parse(&url)
-            .unwrap()
-            .query_pairs()
-            .map(|(name, value)| (name.into_owned(), value.into_owned()))
-            .collect();
+        let query = started(&response.json());
         let code = approve(&fake, &query, claims(&fake, "second", "z-1", "ada@example.com", true));
 
         test.freeze_reads(app.database()).await.unwrap();
@@ -87,7 +77,7 @@ async fn tai_khoan_bi_khoa_giua_chung_thi_bao_bi_khoa() {
         let response = app
             .post("/api/v1/auth/me/identities/second/callback")
             .token(&access)
-            .json(json!({"code": code, "state": query["state"]}))
+            .json(finish_body(&code, &query))
             .send()
             .await
             .unwrap();
@@ -129,17 +119,12 @@ async fn nguoi_dung_cuoi_tu_lien_ket_duoc() {
         let request = app.post("/api/v1/auth/me/identities/shop/start").token(&access);
         let response = request.json(body).send().await.unwrap();
         assert_eq!(response.status_code(), StatusCode::OK, "{}", response.json());
-        let url = response.json()["data"]["authorization_url"].as_str().unwrap().to_owned();
-        let query: HashMap<String, String> = reqwest::Url::parse(&url)
-            .unwrap()
-            .query_pairs()
-            .map(|(name, value)| (name.into_owned(), value.into_owned()))
-            .collect();
+        let query = started(&response.json());
         let code = approve(&fake, &query, claims(&fake, "shop", "b-1", "buyer@example.com", true));
         let response = app
             .post("/api/v1/auth/me/identities/shop/callback")
             .token(&access)
-            .json(json!({"code": code, "state": query["state"]}))
+            .json(finish_body(&code, &query))
             .send()
             .await
             .unwrap();

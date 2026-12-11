@@ -43,8 +43,9 @@ impl UserService {
             .exec()
             .await?;
         SessionService::revoke_user(transaction, id).await?;
-        SessionService::drop_mfa_challenges(transaction, id).await?;
-        crate::passkey::drop_ceremonies_in(transaction, id).await?;
+        // Link đăng nhập và token xác nhận lại đang chờ cũng là cửa vào của kẻ chiếm (link gửi tới email của nó trước
+        // khi bị khoá).
+        revoke_pending_in(transaction, tenant, id).await?;
         let outbox = &self.outbox;
         if !keep_second_factor {
             crate::mfa::remove_in(transaction, tenant, outbox, actor, id, false).await?;
@@ -54,18 +55,35 @@ impl UserService {
             crate::passkey::remove_all_in(transaction, tenant, outbox, actor, id, false).await?;
         }
         crate::api_key::revoke_all_in(transaction, tenant, outbox, actor, id).await?;
-        let subject = id.to_string();
-        // Link đăng nhập và token xác nhận lại đang chờ cũng là cửa vào của kẻ chiếm (link gửi tới
-        // email của nó trước khi bị khoá); liên kết nhà cung cấp ngoài nó đã gắn cũng vậy — gỡ như
-        // đặt lại mật khẩu kiểu `Recovery` (rà soát bảo mật 2026-11).
-        for purpose in ["email_verification", "password_reset", "login_link", "reauth"] {
-            OneTimeTokens::new("auth").revoke(transaction, tenant, purpose, &subject).await?;
-        }
+        // Liên kết nhà cung cấp ngoài kẻ chiếm đã gắn: gỡ như đặt lại mật khẩu kiểu `Recovery`.
         self.forget_identities(transaction, tenant, actor, id).await?;
         revoke_durable_grants_in(transaction, tenant, &self.outbox, actor, id, "locked_out")
             .await?;
         Ok(())
     }
+}
+
+/// Loại token một lần (`auth_tokens`) mà chủ (`subject`) là ID tài khoản và mở được một cửa vào: đặt lại mật khẩu,
+/// link đăng nhập, xác nhận lại, xác minh / đổi email.
+const PENDING_PURPOSES: [&str; 4] =
+    ["email_verification", "password_reset", "login_link", "reauth"];
+
+/// Thu hồi mọi thứ ĐANG CHỜ của tài khoản `id` trong `transaction` — đổi / đặt lại mật khẩu, khoá tài khoản: token
+/// một lần ([`PENDING_PURPOSES`]), lượt chờ mã MFA, nghi thức passkey đang dở, mã đồng ý "xem như" chưa dùng. Thứ
+/// phát trước lần đó không dùng được sau nó. Phiên và quyền đã cấp do bên gọi thu hồi theo chính sách của mình.
+pub(crate) async fn revoke_pending_in(
+    transaction: &TenantTx,
+    tenant: &TenantContext,
+    id: Uuid,
+) -> Result<(), Error> {
+    SessionService::drop_mfa_challenges(transaction, id).await?;
+    crate::passkey::drop_ceremonies_in(transaction, id).await?;
+    crate::view_as::drop_consents_in(transaction, id).await?;
+    let subject = id.to_string();
+    for purpose in PENDING_PURPOSES {
+        OneTimeTokens::new("auth").revoke(transaction, tenant, purpose, &subject).await?;
+    }
+    Ok(())
 }
 
 /// Khoá dòng `auth_user` của `id` trong `transaction` (`SELECT … FOR UPDATE`; SQLite ghi tuần tự sẵn): việc thêm

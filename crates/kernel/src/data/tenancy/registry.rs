@@ -39,7 +39,9 @@ use crate::secret::SecretKey;
 use crate::storage::{Storage, StorageLocation, StorageOpener, UnavailableStorage};
 
 mod chain;
+mod outages;
 pub use chain::ChildTenant;
+pub(crate) use outages::WorkPlacement;
 
 /// Purpose (AAD of `Sealer`) of the placement connection URL; the row is the placement ID.
 pub const PLACEMENT_URL: &str = "kernel.placement_url";
@@ -102,6 +104,8 @@ struct Inner {
     /// Only one party opens a placement pool at a time (if two requests need the same unopened placement,
     /// the later one uses the pool the earlier one just opened).
     opening: tokio::sync::Mutex<()>,
+    /// Placements whose own database failed recently: the worker and the event dispatcher skip them for a while.
+    outages: outages::Outages,
 }
 
 #[derive(Default)]
@@ -219,6 +223,7 @@ impl DatabaseRegistry {
             storage: OnceLock::new(),
             stores: Mutex::default(),
             opening: tokio::sync::Mutex::new(()),
+            outages: outages::Outages::default(),
         }))
     }
 
@@ -540,10 +545,6 @@ impl DatabaseRegistry {
         if let Some(database) = self.touch(id) {
             return Ok(database);
         }
-        let _opening = self.0.opening.lock().await;
-        if let Some(database) = self.touch(id) {
-            return Ok(database);
-        }
         let select = Query::select()
             .columns(["url_sealed", "read_url_sealed"].map(Alias::new))
             .from(Alias::new("kernel_placements"))
@@ -551,8 +552,26 @@ impl DatabaseRegistry {
             .to_owned();
         let row = self.0.control.read().query_one(&select).await?;
         let row = row.ok_or_else(|| errors::tenant_placement_not_found(&id.to_string()))?;
-        let url: Option<String> = row.try_get("", "url_sealed")?;
-        let read_url: Option<String> = row.try_get("", "read_url_sealed")?;
+        self.open_placement(id, row.try_get("", "url_sealed")?, row.try_get("", "read_url_sealed")?)
+            .await
+    }
+
+    /// The pool of placement `id` from its sealed URLs (already read from the control database); opens it if not
+    /// yet open. Errors here are about the placement itself (its stored URL, its database), not the control
+    /// database (the root key is loaded once at startup).
+    async fn open_placement(
+        &self,
+        id: PlacementId,
+        url: Option<String>,
+        read_url: Option<String>,
+    ) -> Result<Database, Error> {
+        if let Some(database) = self.touch(id) {
+            return Ok(database);
+        }
+        let _opening = self.0.opening.lock().await;
+        if let Some(database) = self.touch(id) {
+            return Ok(database);
+        }
         let Some(url) = url else {
             // Không có URL riêng: cùng database điều khiển.
             return Ok(self.0.control.clone());

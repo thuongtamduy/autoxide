@@ -61,11 +61,19 @@ pub(crate) struct StartRequest {
     #[validate(length(min = 1, max = 500))]
     #[schema(example = "https://app.example.com/sign-in/callback")]
     redirect_uri: String,
-    /// `true`: the sign-in can only be finished together with the `browser_secret` returned
-    /// here, so a leaked `code` and `state` cannot be used from another browser. Keep the secret
-    /// in the browser (for example in session storage) and send it to the callback. Recommended.
-    #[serde(default)]
+    /// `true` (the default): the sign-in can only be finished together with the `browser_secret`
+    /// returned here, so a leaked `code` and `state` cannot be used from another browser. Keep the
+    /// secret in the browser (for example in session storage) and send it to the callback. Send
+    /// `false` only when the callback cannot carry the secret.
+    #[serde(default = "bind_by_default")]
+    #[schema(default = true)]
     bind_browser: bool,
+}
+
+// Gắn trình duyệt là mặc định (an toàn mặc định): client không biết tới `browser_secret` thì callback bị từ chối và
+// phải sửa; ai thật sự không mang được secret thì gửi `false` rõ ràng.
+fn bind_by_default() -> bool {
+    true
 }
 
 /// Where to send the browser.
@@ -76,7 +84,7 @@ pub(crate) struct StartResponse {
     authorization_url: String,
     /// Seconds left to finish; after that, start again.
     expires_in: u64,
-    /// Only when `bind_browser` was `true`: send it back as `browser_secret` to the callback.
+    /// Present unless `bind_browser` was `false`: send it back as `browser_secret` to the callback.
     #[serde(skip_serializing_if = "Option::is_none")]
     browser_secret: Option<String>,
 }
@@ -101,7 +109,7 @@ pub(crate) struct CallbackRequest {
     /// The `state` query parameter, unchanged.
     #[validate(length(min = 1, max = 512))]
     state: String,
-    /// The `browser_secret` from the start call, when it asked to bind the browser.
+    /// The `browser_secret` from the start call (required unless it sent `bind_browser: false`).
     #[validate(length(max = 128))]
     browser_secret: Option<String>,
 }
@@ -113,8 +121,10 @@ pub(crate) struct LinkStartRequest {
     /// A page of the interface, exactly as listed in the provider's `redirect_uris`.
     #[validate(length(min = 1, max = 500))]
     redirect_uri: String,
-    /// `true`: the link can only be finished together with the `browser_secret` returned here.
-    #[serde(default)]
+    /// `true` (the default): the link can only be finished together with the `browser_secret`
+    /// returned here. Send `false` only when the callback cannot carry the secret.
+    #[serde(default = "bind_by_default")]
+    #[schema(default = true)]
     bind_browser: bool,
     /// Your current password.
     #[serde(default)]

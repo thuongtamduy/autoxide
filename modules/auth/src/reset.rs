@@ -201,17 +201,49 @@ impl PasswordResets {
         {
             return Err(Error::validation(vec![problem]));
         }
-        let consumed = crate::token::consume_once(&tokens(), tenant, PURPOSE, token).await?;
+        // Token lạ / đã dùng / hết hạn: từ chối TRƯỚC khi hash (hash tốn CPU; ai cũng gọi được endpoint này).
+        let latest = &tenant.db().read_latest();
+        if tokens().peek(latest, tenant, PURPOSE, token).await?.is_none() {
+            let why = tokens().rejection(latest, tenant, PURPOSE, token).await?;
+            return Err(invalid_token().with_reason(why.as_str()));
+        }
+        let hash = self.users.new_password_hash(tenant, "password", new_password).await?;
+        // MỘT transaction: dùng token, đặt mật khẩu mới, thu hồi phiên, passkey, API key, mọi token đang chờ. Lần đổi
+        // mật khẩu commit trước thì đã thu hồi token này (dùng không được); commit sau thì nó so mật khẩu vừa kiểm
+        // với bản đang lưu và thua — không lần nào đè lên lần kia bằng điều đã cũ.
+        let transaction = tenant.db().begin_write().await?;
+        // Khoá dòng người dùng TRƯỚC dòng token, cùng thứ tự với đổi mật khẩu / khoá tài khoản (ghi người dùng rồi thu
+        // hồi token) và link đăng nhập: ngược thứ tự thì deadlock trên Postgres.
+        let peeked = tokens().peek(&transaction, tenant, PURPOSE, token).await?;
+        if let Some(user_id) = peeked.and_then(|token| token.subject.parse::<Uuid>().ok()) {
+            crate::user::lock_row_in(&transaction, user_id).await?;
+        }
+        let consumed = tokens().consume(&transaction, tenant, PURPOSE, token).await?;
         let Some(user_id) = consumed.and_then(|consumed| consumed.subject.parse::<Uuid>().ok())
         else {
-            let read = &tenant.db().read();
-            let why = tokens().rejection(read, tenant, PURPOSE, token).await?;
+            transaction.rollback().await?;
+            let why = tokens().rejection(latest, tenant, PURPOSE, token).await?;
             return Err(invalid_token().with_reason(why.as_str()));
         };
         let actor = Actor::user(user_id);
-        // Một transaction: mật khẩu mới, thu hồi phiên, passkey, API key, token đặt lại và
-        // đổi email khác.
-        self.users.recover_password(tenant, actor, user_id, new_password).await
+        let recovery = crate::user::PasswordWrite::Recovery;
+        let applied = self.users.apply_password_in(
+            &transaction,
+            tenant,
+            actor,
+            user_id,
+            hash,
+            recovery,
+            None,
+        );
+        if !applied.await? {
+            // Tài khoản đã bị xoá (xoá tài khoản cũng xoá token, nên hiếm).
+            transaction.rollback().await?;
+            return Err(invalid_token().with_reason(TokenRejection::Unknown.as_str()));
+        }
+        transaction.commit().await?;
+        tracing::info!(user_id = %user_id, "password reset");
+        Ok(())
     }
 }
 

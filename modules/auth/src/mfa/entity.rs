@@ -16,6 +16,10 @@ pub(crate) struct TotpRow {
     pub confirmed_at: Option<Timestamp>,
     pub last_used_step: Option<i64>,
     pub created_at: Timestamp,
+    /// Số lần nhập sai lớp thứ hai liên tiếp (`guard`).
+    pub failed_attempts: i32,
+    /// Không kiểm mã nào tới lúc này (`guard`).
+    pub locked_until: Option<Timestamp>,
 }
 
 /// Một dòng của `auth_recovery_code`: SHA-256 của một mã khôi phục.

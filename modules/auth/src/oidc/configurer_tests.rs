@@ -440,7 +440,7 @@ async fn tu_dang_ky_loi_giua_chung_khong_de_lai_tai_khoan() {
 
         let query = start(&app, "staff", Some("alpha")).await;
         let code = approve(&fake, &query, claims(&fake, "staff", "s-1", "new@alpha.example", true));
-        let (status, body) = callback(&app, "staff", &code, &query["state"]).await;
+        let (status, body) = callback(&app, "staff", &code, &query).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
         assert_eq!(body["code"], "limit_exceeded", "{body}");
         assert!(

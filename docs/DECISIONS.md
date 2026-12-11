@@ -617,9 +617,13 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   before / after / details của người đó.
 - **Không mất quản trị viên cuối cùng** (`auth.last_admin`); đếm dưới khoá role toàn quyền để hai lệnh đồng thời không cùng
   lọt. Module `auth` có MỘT thứ tự khoá dòng (tránh deadlock Postgres), ghi ở `lock_admin_roles` (`role/service/admins.rs`).
-- **Ghi mật khẩu (mọi đường) kết thúc mọi cửa mở bằng mật khẩu cũ** trong cùng transaction: phiên khác, lượt chờ MFA,
-  token đang chờ, mọi grant OAuth / MCP; đặt lại qua mail gỡ thêm passkey, API key, liên kết OIDC.
+- **Ghi mật khẩu (mọi đường) kết thúc mọi cửa mở bằng mật khẩu cũ** trong cùng transaction: phiên khác, mọi grant OAuth /
+  MCP, mọi thứ đang chờ (`user::revoke_pending_in`: token đặt lại / link đăng nhập / xác nhận lại / xác minh email, lượt
+  chờ MFA, nghi thức passkey, mã đồng ý "xem như"); đặt lại qua mail gỡ thêm passkey, API key, liên kết OIDC. Khoá tài
+  khoản cũng gọi `revoke_pending_in`.
   Vì: grant cấp bằng mật khẩu cũ không được sống sau khi chủ đổi mật khẩu vì nghi lộ.
+- **Đổi và đặt lại mật khẩu không đè nhau:** tự đổi chỉ ghi khi hash đang lưu vẫn là hash vừa kiểm (`write_password_if`,
+  so trong câu `UPDATE`); đặt lại tiêu token trong CÙNG transaction ghi mật khẩu. Chạy song song thì đúng một bên thắng.
 - **Đường chỉ cần hộp thư không gỡ yếu tố thứ hai:** đặt lại mật khẩu, báo "không phải tôi" sau đổi email, link đăng nhập
   giữ TOTP, và giữ passkey khi nó là yếu tố thứ hai duy nhất của role đòi MFA (`role::passkey_required_on`).
   Vì: gỡ thì người giữ hộp thư (kẻ chiếm, hay người giữ hộp thư cũ) vào thẳng không cần mã — đường vượt MFA.
@@ -657,6 +661,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Giới hạn: khách mặc định ký bằng chính khoá cấu hình.
 - **Quyền không nằm trong token:** mỗi request nạp người dùng + role + permission + "phiên còn sống" bằng MỘT câu, nên đổi
   role / khoá / đăng xuất có hiệu lực ở request kế. `GET /me` tổng 3 câu (chủ dự án). Cache quyền chỉ khi đo thấy đáng.
+- **Đường xác thực đọc `read_latest()`**, không `read()`: phiên, API key, token OAuth / SCIM, uỷ quyền, lần cấp hỗ trợ,
+  mật khẩu hiện tại. Vì: thu hồi phải có hiệu lực ngay cả khi bản sao đọc trễ; cùng số câu, chỉ khác kết nối.
+  Giới hạn: đường nóng không giảm tải được sang bản sao đọc.
 - **Refresh token xoay vòng theo họ (họ = phiên):** gửi lại token đã dùng → thu hồi cả họ, không thời gian ân hạn.
 - **Token một lần dùng chung `OneTimeTokens`** (kernel; chỉ lưu SHA-256, tiêu bằng `UPDATE` có điều kiện); token trong link
   mail mang khách (`tenancy::link_token`).
@@ -664,6 +671,13 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 ### MFA, passkey, xác nhận lại
 
 - **TOTP bằng `totp-rs`**, mỗi mã dùng một lần, secret mã hoá bằng `Sealer`; core không vẽ QR.
+- **Trần lần sai lớp thứ hai theo tài khoản** (`mfa/guard.rs`, cột `failed_attempts` / `locked_until` của `auth_totp`):
+  mọi đường kiểm mã (đăng nhập, xác nhận lại, tắt TOTP, sinh lại recovery code) chung một bộ đếm, đếm trước khi kiểm dưới
+  khoá dòng; 5 lần sai liền thì ngừng kiểm 5 phút, mỗi lần sai sau gấp đôi tới 24 giờ (429 `auth.mfa_locked`, event
+  `auth.mfa_locked` mỗi lần khoá); đúng thì về 0; quản trị viên xoá MFA thì hết khoá.
+  Vì: giới hạn theo cửa sổ / theo lượt đăng nhập bị lách bằng lượt mới hay xen kẽ đường.
+  Giới hạn: người biết mật khẩu khoá được MFA của chủ tới 24 giờ; đặt lại mật khẩu không gỡ khoá (không thì hộp thư mở
+  thêm lượt đoán). Chưa gửi mail báo chủ tài khoản: module khác nghe event.
 - **Việc đổi cửa vào cần chứng minh lại** (bật TOTP, thêm passkey, tạo API key, đổi email, xoá tài khoản): đúng MỘT trong
   `current_password` / `reauth_token`, chỉ trong phiên — API key không làm được.
 - **Khôi phục do quản trị viên** (xoá MFA, gỡ passkey) không đổi mật khẩu, không đăng xuất; không có tool MCP cho khôi phục
@@ -793,8 +807,25 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   báo. Module chỉ dùng `derive(purpose)`; tên module `kernel`, `antispam` dành riêng.
   Vì: khoá nằm trong database thì đi theo mọi backup.
 - **Secret lưu database** mã hoá AES-256-GCM qua `ring` (`Sealer`); xoay bằng `AUTOXIDE_SECRET_KEY_PREVIOUS` + `autoxide
-  secrets reseal`.
-  Giới hạn: đổi khoá gốc làm token form, link tải bản xuất mất hiệu lực sớm; dấu IP, bộ đếm throttle bắt đầu lại.
+  secrets reseal`. Khoá gốc cũ (`_PREVIOUS`, khoá tự sinh còn trong database khi đã đặt biến môi trường) vẫn mở
+  (`Sealer`, KEK) và vẫn kiểm (`SecretKey::verification_keys[_for]`: token form, định danh webhook nhà cung cấp) tới
+  khi bị bỏ; ký luôn bằng khoá hiện tại. Danh sách khoá cũ đọc một lần mỗi tiến trình (đường nóng không thêm truy vấn).
+  Giới hạn: đổi khoá gốc làm link tải bản xuất mất hiệu lực sớm; dấu IP, bộ đếm throttle bắt đầu lại.
+- **Gỡ khoá gốc tự sinh khỏi database** sau khi đặt `AUTOXIDE_SECRET_KEY`: cuối `autoxide secrets reseal` và `autoxide
+  keys rotate-kek` (không lệnh riêng), qua `SecretKey::retire_stored_key`. Chỉ xoá khi kiểm được không còn gì cần nó:
+  quét mọi cột chữ của mọi database (điều khiển + mọi placement có URL riêng, cả giá trị lồng JSON) tìm
+  `sealed:v1:<id>:` / `kek:v1:<id>:` của khoá dẫn xuất từ khoá cũ, và mọi file trong kho khoá; còn thì
+  `kernel.stored_root_key_in_use` nêu bảng.cột / file và số lượng, lệnh vẫn thành công. Xoá thì ghi dấu
+  `signing_key_retired` trước, xoá đúng giá trị vừa kiểm sau; có dấu mà thiếu biến môi trường thì không sinh khoá mới
+  (`kernel.secret_key_required`). `doctor` cảnh báo khi khoá vẫn còn.
+  Vì: khoá nằm trong database thì đi theo mọi backup và bản sao; kiểm theo dấu `key_id` không cần module khai gì
+  (module ngoài repo cũng được tính). Quét toàn bộ chỉ chạy ở lệnh vận hành. Máy chủ chưa đặt biến môi trường mà vẫn
+  chạy cùng lúc có thể mã hoá bằng khoá cũ đang giữ trong bộ nhớ — vì vậy yêu cầu đặt trên mọi máy chủ trước. Khoá
+  của khách đã ghi nhận phải có file trong kho khoá của lệnh (thiếu kho / thư mục chưa gắn → từ chối); đang có lượt
+  chuyển / tách / gộp khách → `kernel.stored_root_key_busy`.
+  Giới hạn: giá trị niêm phong của module chỉ được mã hoá lại khi module khai task `reseal_secrets`; module chưa khai
+  thì giá trị của nó giữ khoá cũ lại (không mất dữ liệu). Giá trị băm có khoá không mang dấu `key_id` (định danh
+  webhook nhà cung cấp, `recipient_hash` của `mail`) không chặn việc gỡ: định danh webhook phải dán lại.
 - **Cây khoá dữ liệu lưu trữ** (`unstable::security`): KEK từ khoá gốc → tenant key ngoài database (`KeyProvider`,
   mặc định file trong `AUTOXIDE_KEY_STORE`, không bao giờ đè) → khoá dữ liệu `kernel_data_keys`. Kho thiếu / khác khoá
   → `db.tenant_key_missing`, không sinh lại; không tạo lười (provision khách hay `autoxide keys init`). Kho có bit quyền
@@ -855,8 +886,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 ### OIDC và SCIM
 
 - **OIDC trong `auth`, không thêm thư viện** (thư viện JWT kéo `rsa`, RUSTSEC mở): `id_token` chỉ `RS256` / `ES256`,
-  không bao giờ `none` / `HS*`; gọi qua bộ lọc SSRF. Giao diện nên luôn `bind_browser: true`. `private_key_jwt` để sau
-  1.x.
+  không bao giờ `none` / `HS*`; gọi qua bộ lọc SSRF. `bind_browser` mặc định bật (callback phải gửi `browser_secret`);
+  client không mang được secret thì gửi `false` rõ ràng. `private_key_jwt` để sau 1.x.
 - **Liên kết theo email** chỉ khi email đã xác minh ở CẢ nhà cung cấp lẫn Autoxide, VÀ tài khoản là người mua / không
   permission / được người cấu hình nhà cung cấp bao trùm quyền; email chưa xác minh không tạo tài khoản. Vì: chặn chiếm
   tài khoản dựng sẵn và tự nâng quyền qua nhà cung cấp.
@@ -1129,6 +1160,16 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Nâng cao** (do AI rà 09/12/2026, theo Standard Webhooks, Svix, Stripe): xoay secret có thời gian chồng ≤ 72 giờ;
   tự tạm dừng khi hỏng liên tục `webhooks.pause_after_days` ngày (mặc định 5); gửi thử, gửi lại hàng loạt. Thân phản hồi
   không giữ khi bật `AUTOXIDE_WEBHOOKS_ALLOW_PRIVATE_NETWORKS`, để tránh SSRF có đọc.
+- **Cách ly tải theo endpoint** (`modules/webhooks/src/load.rs`). Mọi lần gửi chung hàng đợi `webhooks`; job queue đã
+  chia chỗ trống đều giữa các khách, nên chỉ cần chặn một endpoint giữ worker lâu: (1) giới hạn đồng thời mỗi endpoint
+  (`AUTOXIDE_WEBHOOKS_ENDPOINT_CONCURRENCY`, mặc định 2, nhỏ hơn `AUTOXIDE_JOBS_CONCURRENCY` mặc định 4) bằng bảng
+  chỗ gửi `webhooks_send_slot` (index unique `(endpoint, slot)`, chỗ hết hạn khi tiến trình chết) — đúng trên mọi tiến
+  trình, cả hai database; (2) backoff theo endpoint: từ 3 lần thử lỗi liên tiếp, endpoint chờ 5 giây gấp đôi tới 5
+  phút (`failures`, `retry_after`). Hết chỗ / đang chờ thì job trả `Deferred` (job queue hoãn, không tính lần thử,
+  không giữ worker); hoãn vì hết chỗ dài dần theo thời gian đã chờ (1 giây tới 2 phút) để hàng chờ dài không bị lấy ra
+  liên tục. Không dùng hàng đợi riêng mỗi endpoint hay `unique_key` (không giới hạn được số chạy cùng lúc). Giữ hợp
+  đồng: thứ tự không hứa, chữ ký và `webhook-id` không đổi, hoãn không kéo dài lần gửi mãi — sắp hoãn mà đã quá cửa
+  sổ thử (khoảng hai giờ + 15 phút, tính từ `retry_from`: tạo, gửi lại, mở lại) thì thành `failed` không gửi.
 - **Header tuỳ biến** lưu mã hoá như secret, API / event chỉ nêu tên. Đổi URL sang origin khác mà không khai lại thì
   header cũ bị bỏ, như trình duyệt bỏ `Authorization` khi chuyển origin.
 
@@ -1185,6 +1226,23 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   được, lưu sự đồng ý, bên kiểm soát chứng minh, không mặc định đồng ý, báo khi là dữ liệu nhạy cảm); Điều 28 (nội
   dung thông báo vi phạm, Mẫu số 08); Điều 29 (dữ liệu vị trí / sinh trắc học: báo chủ thể trong 72 giờ, công khai khi
   không gửi kịp, giữ hồ sơ tối thiểu 5 năm).
+- **Đồng ý chỉ tính khi còn hiệu lực.** `has_consent`, `effective` (REST / MCP) cùng một quy tắc (`consent::counts`):
+  câu trả lời gần nhất là đồng ý, mục đích bật, thông báo do chính khách đăng, phiên bản đã đồng ý ≥
+  `consent_from_version`. Thông báo mới mặc định đòi xin lại (`reconsent`); `false` chỉ cho sửa câu chữ, bị chặn khi
+  thêm loại dữ liệu, thêm dữ liệu nhạy cảm hay đổi bên kiểm soát. Đổi khoá mục đích cũng chấm dứt mọi đồng ý (module
+  khác hỏi theo khoá). Dữ liệu có trước (migration `m0002_notice_reconsent`): mọi bản sau bản 1 tính là đổi trọng yếu,
+  vì không biết bản nào chỉ sửa câu chữ — chặt hơn là an toàn. Tên, mô tả mục đích là nhãn; điều được đồng ý là chữ
+  thông báo (đổi mục đích thì đăng bản mới).
+  Căn cứ (do AI rà 11/12/2026; đã đọc bản Công báo số 971+972 ngày 24/7/2025 của Luật 91/2025/QH15, hiệu lực
+  01/01/2026; NĐ 356/2025 Điều 6 qua luatvietnam.vn, chưa có bản Công báo đọc được lúc rà): Luật 91/2025 Điều 9
+  khoản 2 (đồng ý chỉ có hiệu lực khi tự nguyện và biết rõ loại dữ liệu, mục đích; bên kiểm soát; quyền, nghĩa vụ của
+  chủ thể), khoản 4 điểm a, c (theo từng mục đích; hiệu lực tới khi chủ thể thay đổi hay theo luật), Điều 3 khoản 2
+  (xử lý đúng phạm vi, mục đích cụ thể); NĐ 356 Điều 6 khoản 1 (kiểm chứng được thời điểm và nội dung đồng ý), khoản 4.
+  Điều 39 khoản 1 (đồng ý theo NĐ 13/2023 trước 01/01/2026 không phải xin lại) chỉ cho đồng ý trước luật, không cho
+  thông báo đổi sau đó.
+  Giới hạn: không văn bản nào nêu riêng "xin lại đồng ý" — suy từ Điều 9 khoản 2. Nội dung chữ trọng yếu hay không do
+  khách tự đánh giá khi đặt `reconsent: false`; máy chỉ chặn phần thấy được. Khoá đã đổi ở bản 0.0.1 (trước migration)
+  không còn dấu vết: đồng ý cho bản thông báo đang dùng dưới khoá cũ vẫn tính.
 - **Thời hạn là dữ liệu có ngày hiệu lực** (`modules/privacy/rules/vn.json`). Chỗ văn bản vênh, luôn chọn hạn chặt hơn:
   "cung cấp" có bên thứ ba giữ 10 ngày (khoản 3 chỉ cho thêm hạn khi cần bên thứ ba CHỈNH SỬA; khoản 4 nêu 30 ngày cho
   "cung cấp, xóa, hạn chế" qua bên thứ ba); "hạn chế" có bên thứ ba 20 ngày theo khoản 2 (thay vì 30 của khoản 4); "xem"
@@ -1366,6 +1424,10 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
 - **Image** `linux/amd64` + `linux/arm64` (máy ARM gốc), thẻ `X.Y.Z`, `X.Y`; chỉ bản chính thức cao nhất nhận `latest`.
 - **Ký không khoá** (Sigstore OIDC): chứng thực SLSA + SBOM + cosign cho image; binary, SDK, SBOM có chứng thực,
   `SHA256SUMS` ký `cosign sign-blob` (`docs/VERIFYING.md`).
+- **Ký chịu lỗi tạm thời của Sigstore:** Rekor thỉnh thoảng trả HTTP 500. Bước `cosign` (`release.yml`,
+  `release-image.yml`) bọc trong vòng thử lại tối đa 5 lần, chờ 15s → 2 phút; bước `actions/attest` (không có input
+  thử lại ở v4.2.2) lặp tối đa 3 lần bằng `continue-on-error` + `if: steps.<id>.outcome == 'failure'`, lần cuối không
+  `continue-on-error` nên hết lượt thì job đỏ. Ký lại cùng digest/file chỉ thêm một chữ ký, không đổi gì đã có.
 - **Binary:** Linux x86_64 / aarch64, macOS arm64 / x86_64, Windows x86_64; job `native` không chặn phát hành.
   Giới hạn: chưa ký chứng chỉ Apple / Microsoft (cần chứng chỉ trả phí của chủ dự án).
 - **Giấy phép bên thứ ba:** `THIRD-PARTY-LICENSES.html` (`cargo-about`, cùng danh sách với `deny.toml`) trong tarball,

@@ -30,7 +30,8 @@ impl ApiKeyService {
         facts: &crate::role::conditions::RequestFacts,
     ) -> Result<Principal, Error> {
         let now = now();
-        let read = tenant.db().read();
+        // Bản vừa commit, không bản sao có thể trễ: key vừa thu hồi (xoá dòng) bị từ chối ngay ở request kế tiếp.
+        let read = tenant.db().read_latest();
         // Key và permission của nó trong MỘT câu (đường nóng của mọi request bằng API key): mỗi dòng là dòng key kèm
         // một permission (LEFT JOIN: key không có permission nào vẫn ra một dòng, cột permission NULL). Trước đây là
         // hai câu — trên Postgres mỗi câu thêm một vòng mạng. Số dòng ≤ số permission tối đa của một key.

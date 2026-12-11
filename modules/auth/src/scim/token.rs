@@ -216,9 +216,10 @@ impl ScimService {
             Err(error) => return Err(error.into()),
         };
         ensure_serving(&tenant)?;
+        // Bản vừa commit: token vừa thu hồi bị từ chối ngay ở request kế tiếp.
         let row = tenant
             .db()
-            .read()
+            .read_latest()
             .find::<ScimTokenRow>()
             .filter(ScimTokenRow::TOKEN_HASH.eq(token::sha256(secret)))
             .one()

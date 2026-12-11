@@ -65,7 +65,9 @@ impl RoleService {
     }
 
     /// Người dùng `user_id` cùng quyền của họ trong MỘT câu — đường nóng của mọi request đã đăng
-    /// nhập (access token, API key): trước đây là hai câu, đọc dòng người dùng rồi mới đọc role.
+    /// nhập (access token, API key): trước đây là hai câu, đọc dòng người dùng rồi mới đọc role. Mọi biến thể
+    /// `user_principal…` / `session_principal` đọc bản vừa commit (`read_latest`), không bản sao có thể trễ: khoá tài
+    /// khoản, gỡ role, đăng xuất, đổi mật khẩu có hiệu lực ngay ở request kế tiếp (cùng số câu, chỉ khác kết nối).
     /// `None` khi không có người dùng đó ở khách `tenant`. Không kiểm tài khoản có bị
     /// khoá hay là người dùng cuối: bên gọi quyết.
     pub(crate) async fn user_principal(
@@ -114,18 +116,16 @@ impl RoleService {
         Ok(found.map(|(_, principal, _)| principal))
     }
 
-    /// Như [`Self::user_principal`] (`facts` `None`) / [`Self::user_principal_at`], đọc bản vừa commit
-    /// (`read_latest`) thay vì bản sao có thể trễ: cho quyền của việc chạy thay người dùng ngoài request (job nền,
-    /// luật tự động) — khoá tài khoản, gỡ role, gỡ MFA ngay trước khi job chạy phải có hiệu lực ở chính lần chạy đó.
-    /// Đường nóng của request giữ `read()`.
-    pub(crate) async fn latest_user_principal(
+    /// Như [`Self::user_principal`] (`facts` `None`) / [`Self::user_principal_at`]: cho quyền của việc chạy thay
+    /// người dùng ngoài request (job nền, luật tự động) — khoá tài khoản, gỡ role, gỡ MFA ngay trước khi job chạy có
+    /// hiệu lực ở chính lần chạy đó.
+    pub(crate) async fn user_principal_for(
         &self,
         tenant: &TenantContext,
         user_id: Uuid,
         facts: Option<&RequestFacts>,
     ) -> Result<Option<(User, Principal)>, Error> {
-        let latest = tenant.db().read_latest();
-        let found = self.user_principal_on(&latest, tenant, user_id, None, facts, false).await?;
+        let found = self.user_principal_in(tenant, user_id, None, facts).await?;
         Ok(found.map(|(user, principal, _)| (user, principal)))
     }
 
@@ -159,11 +159,11 @@ impl RoleService {
         facts: Option<&RequestFacts>,
         lasting: bool,
     ) -> Result<Option<(User, Principal, bool)>, Error> {
-        let read = tenant.db().read();
-        self.user_principal_on(&read, tenant, user_id, session, facts, lasting).await
+        let latest = tenant.db().read_latest();
+        self.user_principal_on(&latest, tenant, user_id, session, facts, lasting).await
     }
 
-    // Câu chung của mọi biến thể, trên `read`: bản sao (`read()`, đường nóng) hay bản vừa commit (`read_latest()`).
+    // Câu chung của mọi biến thể, trên `read`: bản vừa commit (`read_latest()`) hay transaction ghi của bên gọi.
     // Generic theo handle: hai kiểu handle khác nhau (`Read` / `Latest`), cùng trait `Handle`, nên viết một lần.
     async fn user_principal_on<H: Handle<Access = InTenant>>(
         &self,

@@ -159,3 +159,34 @@
     index privacy_request_remind_sweep_idx (remind_at, id)
     index privacy_request_status_idx (tenant_id, status, id)
     index privacy_request_user_idx (tenant_id, user_id, id)
+
+## m0002_notice_reconsent
+~ table privacy_notice
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column purpose_id uuid_text NOT NULL
+    column version integer NOT NULL
+    column text text NOT NULL
+    column data_kinds text NOT NULL
+    column sensitive boolean NOT NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column created_by uuid_text NULL
+    column reconsent boolean NOT NULL DEFAULT FALSE
+    UNIQUE index (auto) (id)
+    UNIQUE index privacy_notice_version_unique (tenant_id, purpose_id, version)
+    index privacy_notice_list_idx (tenant_id, purpose_id, id)
+~ table privacy_purpose
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column key varchar(100) NOT NULL
+    column name varchar(200) NOT NULL
+    column description text NOT NULL
+    column version integer NOT NULL
+    column active boolean NOT NULL
+    column controller_id uuid_text NOT NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column updated_at timestamp_with_timezone_text NOT NULL
+    column consent_from_version integer NOT NULL DEFAULT 1
+    UNIQUE index (auto) (id)
+    UNIQUE index privacy_purpose_key_unique (tenant_id, key)
+    index privacy_purpose_list_idx (tenant_id, id)

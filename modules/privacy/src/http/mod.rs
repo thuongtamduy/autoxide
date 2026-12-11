@@ -14,8 +14,8 @@ use autoxide_kernel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::consent::notice_kinds;
-use crate::entity::{Breach, Consent, ConsentState, Notice, Purpose, Request};
+use crate::consent::{CurrentConsent, notice_kinds};
+use crate::entity::{Breach, Consent, Notice, Purpose, Request};
 use crate::service::{PrivacyService, split_kinds};
 
 pub(crate) use breaches::BreachRequest;
@@ -69,6 +69,9 @@ pub(crate) struct NoticeResponse {
     pub data_kinds: Vec<String>,
     /// Sensitive personal data is processed; the person must be told.
     pub sensitive: bool,
+    /// This version changed what the person must know (data, purpose, controller or rights): consents to earlier
+    /// versions stopped counting and must be asked again. `false` for version 1 and for wording fixes.
+    pub reconsent: bool,
     pub created_at: Timestamp,
 }
 
@@ -81,6 +84,7 @@ impl From<Notice> for NoticeResponse {
             data_kinds: notice_kinds(&notice),
             text: notice.text,
             sensitive: notice.sensitive,
+            reconsent: notice.reconsent,
             created_at: notice.created_at,
         }
     }
@@ -103,6 +107,9 @@ pub(crate) struct PurposeResponse {
     pub inherited: bool,
     /// The notice in use; consent must be given to this version.
     pub notice: NoticeResponse,
+    /// Lowest notice version a consent still counts for; consents to older versions must be asked again. Above
+    /// `notice.version` after a key change: publish a new notice version before asking for consent.
+    pub consent_from_version: i32,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
@@ -117,19 +124,28 @@ impl From<(Purpose, Notice)> for PurposeResponse {
             active: purpose.active,
             inherited: purpose.controller_id != purpose.tenant_id.as_uuid(),
             notice: notice.into(),
+            consent_from_version: purpose.consent_from_version,
             created_at: purpose.created_at,
             updated_at: purpose.updated_at,
         }
     }
 }
 
-/// Whether a person consents to a purpose now.
+/// A person's latest answer to a purpose, and whether it counts now.
 #[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct ConsentStateResponse {
     pub user_id: Uuid,
     pub purpose_id: Uuid,
-    /// `true`: consents; `false`: refused or withdrew.
+    /// The latest answer: `true` consented, `false` refused or withdrew.
     pub granted: bool,
+    /// The consent counts now, the same answer other modules get before processing data: the latest answer is a
+    /// consent, given to version `consent_from_version` of the purpose or later, the purpose is on, and its notice in
+    /// use was published by this tenant (not `inherited`).
+    pub effective: bool,
+    /// The latest answer is a consent that no longer counts while the purpose is on: ask again with the notice in
+    /// use (if the purpose is `inherited` or `consent_from_version` is above its notice version, publish a new notice
+    /// version first).
+    pub reconsent_required: bool,
     /// The notice version of the latest answer.
     pub notice_version: i32,
     /// Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`.
@@ -137,12 +153,15 @@ pub(crate) struct ConsentStateResponse {
     pub updated_at: Timestamp,
 }
 
-impl From<ConsentState> for ConsentStateResponse {
-    fn from(state: ConsentState) -> Self {
+impl From<CurrentConsent> for ConsentStateResponse {
+    fn from(current: CurrentConsent) -> Self {
+        let state = current.state;
         ConsentStateResponse {
             user_id: state.user_id,
             purpose_id: state.purpose_id,
             granted: state.granted,
+            effective: current.effective,
+            reconsent_required: current.reconsent_required,
             notice_version: state.notice_version,
             channel: state.channel,
             updated_at: state.updated_at,
