@@ -628,30 +628,32 @@ async fn xoay_vong_chi_mien_tran_mot_lan() {
     .unwrap();
 }
 
-/// Còn đúng một chỗ dưới trần: nhiều lần tạo key cùng lúc thì chỉ một thành công (đếm trong transaction, sau khoá dòng
-/// người dùng). Cả hai database.
-#[tokio::test]
+/// Còn đúng một chỗ dưới trần: nhiều lần tạo key cùng lúc (nhiều thread) thì chỉ một thành công — đếm trong transaction,
+/// sau khoá dòng người dùng. Vài vòng, mỗi vòng gỡ key vừa tạo để lại còn một chỗ. Cả hai database.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn tao_key_dong_thoi_khong_vuot_tran() {
     TestDatabase::run(async |test| {
         let (services, ada) = setup(test).await;
         let tenant = services.tenant.clone();
         insert_rows(&services, ada.user_id(), "axk1_…abcd", MAX_KEYS_PER_USER - 1).await;
-        let keys = &services.api_keys;
-        let create = || keys.create(&tenant, &ada, new_key(&["auth.users.read"]));
-        let (a, b, c, d) = tokio::join!(create(), create(), create(), create());
-        let results = [a, b, c, d];
-        let made = results.iter().filter(|result| result.is_ok()).count();
-        assert_eq!(
-            made,
-            1,
-            "một chỗ: {:?}",
-            results
-                .iter()
-                .map(|r| r.as_ref().err().map(|e| e.code().to_owned()))
-                .collect::<Vec<_>>()
-        );
-        for error in results.into_iter().filter_map(Result::err) {
-            assert_eq!(error.code(), "auth.api_key_limit");
+        for round in 0..4 {
+            let mut tasks = Vec::new();
+            // Ba lần mỗi vòng: nhiều hơn thì chốt chống dò mật khẩu (`check_password`) chặn trước khi tới trần.
+            for _ in 0..3 {
+                let (keys, tenant, ada) = (services.api_keys.clone(), tenant.clone(), ada.clone());
+                tasks.push(tokio::spawn(async move {
+                    keys.create(&tenant, &ada, new_key(&["auth.users.read"])).await
+                }));
+            }
+            let mut made = Vec::new();
+            for task in tasks {
+                match task.await.unwrap() {
+                    Ok(created) => made.push(created.key.id),
+                    Err(error) => assert_eq!(error.code(), "auth.api_key_limit", "vòng {round}"),
+                }
+            }
+            assert_eq!(made.len(), 1, "vòng {round}: một chỗ");
+            services.api_keys.revoke(&tenant, &ada, made[0]).await.unwrap();
         }
     })
     .await
