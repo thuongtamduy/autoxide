@@ -224,6 +224,12 @@ impl UserService {
         if !self.apply_password_in(&transaction, tenant, actor, id, hash, mode, current).await? {
             transaction.rollback().await?;
             if current.is_some() {
+                // Khoá giữa lúc kiểm và lúc ghi: báo đúng lý do; không thì mật khẩu vừa bị đổi.
+                let latest = tenant.db().read_latest();
+                let row = latest.find::<UserRow>().filter(UserRow::ID.eq(id)).one().await?;
+                if row.is_some_and(|row| row.disabled_at.is_some()) {
+                    return Err(user_disabled());
+                }
                 return Err(wrong_password());
             }
             if mode == PasswordWrite::Initial && self.get(tenant, id).await?.is_some() {

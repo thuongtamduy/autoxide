@@ -585,7 +585,8 @@ async fn passkey_vua_go_khong_xac_nhan_lai_duoc_du_ban_doc_tre() {
         let services = crate::testing::services(test).await;
         let tenant = services.tenant.clone();
         let ada = user(&services, "ada@example.com").await;
-        let mut phone = SoftAuthenticator::new(7);
+        // Không bộ đếm: lần ghi bộ đếm sau khi kiểm không bắt được passkey đã gỡ — chỉ bản đọc mới nhất bắt được.
+        let mut phone = SoftAuthenticator::new(7).without_counter();
         let passkey = register(&services, ada, &mut phone).await;
         let (ceremony, response) = sign_in(&services.passkeys, &tenant, &mut phone).await;
         services.passkeys.reauthenticate(&tenant, ada, ceremony, &response).await.unwrap();

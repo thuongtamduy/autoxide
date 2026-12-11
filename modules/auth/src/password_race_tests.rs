@@ -249,7 +249,7 @@ async fn tai_khoan_vua_khoa_thi_khong_tu_doi_mat_khau() {
             )
             .await
             .unwrap_err();
-        assert_eq!(refused.code(), "auth.wrong_password");
+        assert_eq!(refused.code(), "auth.user_disabled");
         let enable = UserChanges { disabled: Some(false), ..UserChanges::default() };
         services.users.update(tenant, Actor::system(), user, enable, None).await.unwrap();
         services.sessions.check_password(tenant, user, PASSWORD).await.unwrap();
@@ -258,38 +258,33 @@ async fn tai_khoan_vua_khoa_thi_khong_tu_doi_mat_khau() {
     .unwrap();
 }
 
-/// Đặt lại mật khẩu đua với khoá tài khoản (cả hai ghi dòng người dùng và token): không bên nào gặp lỗi database
-/// (thứ tự khoá chung — không deadlock trên Postgres); khoá trước thì token hết dùng được.
+/// Đặt lại mật khẩu chen giữa một lần ghi dòng người dùng rồi thu hồi token (như khoá tài khoản, đổi mật khẩu): thứ tự
+/// khoá chung (người dùng trước, token sau) nên không deadlock trên Postgres — đặt lại chờ, rồi thấy token đã bị thu hồi.
 #[tokio::test]
-async fn dat_lai_mat_khau_dong_thoi_voi_khoa_tai_khoan() {
+async fn dat_lai_mat_khau_cho_lan_ghi_dang_giu_dong_nguoi_dung() {
     TestDatabase::run(async |test| {
         let services = Arc::new(crate::testing::services(test).await);
         let tenant = services.tenant.clone();
         let user = ada(&services).await;
-        for round in 0..8 {
-            let token = issue(&tenant, "password_reset", user).await;
-            let confirm = {
-                let (services, token) = (services.clone(), token.clone());
-                tokio::spawn(async move {
-                    let new = format!("{RESET} {round}");
-                    services.resets.confirm(Some(&services.tenant), &token, new).await
-                })
-            };
-            let lock = {
-                let services = services.clone();
-                tokio::spawn(async move {
-                    let disable = UserChanges { disabled: Some(true), ..UserChanges::default() };
-                    let tenant = &services.tenant;
-                    services.users.update(tenant, Actor::system(), user, disable, None).await
-                })
-            };
-            if let Err(error) = confirm.await.unwrap() {
-                assert_eq!(error.code(), "auth.invalid_reset_token", "round {round}: {error:?}");
-            }
-            lock.await.unwrap().unwrap();
-            let enable = UserChanges { disabled: Some(false), ..UserChanges::default() };
-            services.users.update(&tenant, Actor::system(), user, enable, None).await.unwrap();
-        }
+        let token = issue(&tenant, "password_reset", user).await;
+
+        // Lần ghi đang giữ dòng người dùng (như `UserService::update` khi khoá tài khoản).
+        let held = tenant.db().begin_write().await.unwrap();
+        crate::user::lock_row_in(&held, user).await.unwrap();
+        let confirm = {
+            let (services, token) = (services.clone(), token.clone());
+            tokio::spawn(async move {
+                services.resets.confirm(Some(&services.tenant), &token, RESET.to_owned()).await
+            })
+        };
+        // Để đặt lại băm xong mật khẩu và tới bước chờ khoá.
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        crate::user::revoke_pending_in(&held, &tenant, user).await.unwrap();
+        held.commit().await.unwrap();
+
+        let refused = confirm.await.unwrap().unwrap_err();
+        assert_eq!(refused.code(), "auth.invalid_reset_token", "{refused:?}");
+        services.sessions.check_password(&tenant, user, PASSWORD).await.unwrap();
     })
     .await
     .unwrap();

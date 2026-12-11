@@ -16,6 +16,8 @@ pub struct SoftAuthenticator {
     /// User handle máy chủ gửi lúc đăng ký (authenticator nhớ và gửi lại khi đăng nhập).
     pub user_handle: Vec<u8>,
     counter: u32,
+    /// Không có bộ đếm chữ ký (luôn 0), như passkey đồng bộ của nhiều nền tảng.
+    counterless: bool,
     pub origin: String,
     rp_id: String,
     /// Loại authenticator khai lúc đăng ký (mặc định toàn số 0: không khai).
@@ -34,10 +36,17 @@ impl SoftAuthenticator {
             credential_id: vec![seed; 16],
             user_handle: Vec::new(),
             counter: 0,
+            counterless: false,
             origin: "https://example.com".to_owned(),
             rp_id: "example.com".to_owned(),
             aaguid: [0; 16],
         }
+    }
+
+    /// Authenticator không có bộ đếm chữ ký (luôn gửi 0).
+    pub fn without_counter(mut self) -> Self {
+        self.counterless = true;
+        self
     }
 
     /// Authenticator của trang trên tên miền `rp_id` (RP ID và origin `https://<rp_id>`).
@@ -85,7 +94,9 @@ impl SoftAuthenticator {
 
     /// Câu trả lời cho tuỳ chọn đăng nhập `options`.
     pub fn sign_in(&mut self, options: &Value) -> Value {
-        self.counter += 1;
+        if !self.counterless {
+            self.counter += 1;
+        }
         let data = self.header(0x01 | 0x04);
         let client = self.client_data("webauthn.get", options);
         let mut signed = data.clone();
