@@ -231,7 +231,13 @@ async fn checked(
             "is too large for a command that needs approval",
         )])
     })?;
-    let target = parts.uri.path_and_query().map_or(parts.uri.path(), |path| path.as_str());
+    // Địa chỉ ĐẦY ĐỦ (`/api/v1/<module>/…`): `parts.uri` đã bị router lồng cắt tiền tố của module, nên hai module có
+    // cùng đuôi đường dẫn sẽ chung băm — duyệt lệnh của module này dùng được cho module kia.
+    let full = parts.extensions.get::<axum::extract::OriginalUri>().map(|original| &original.0);
+    let target = full
+        .unwrap_or(&parts.uri)
+        .path_and_query()
+        .map_or_else(|| parts.uri.path(), |path| path.as_str());
     let hash = crate::secret::sha256(&format!(
         "{}\n{target}\n{}",
         parts.method,
@@ -266,11 +272,7 @@ async fn checked(
         None => {
             let id = Uuid::now_v7();
             let now = now();
-            // `parts.uri` đã bị router lồng cắt tiền tố (`/api/v1/<module>`): người duyệt cần đường dẫn đầy đủ.
-            let path = parts
-                .extensions
-                .get::<axum::extract::OriginalUri>()
-                .map_or_else(|| parts.uri.path(), |original| original.0.path());
+            let path = target.split('?').next().unwrap_or(target);
             let summary = format!("{} {}", parts.method, path);
             let insert = SqlQuery::insert()
                 .into_table(Alias::new(TABLE))
@@ -307,16 +309,31 @@ async fn checked(
                     id
                 }
                 // Hai request song song cùng lệnh: chỉ mục duy nhất (một dòng `pending` cho mỗi lệnh và credential)
-                // để một bên thắng; bên thua nhận lại yêu cầu của bên thắng.
+                // để một bên thắng; bên thua nhận lại yêu cầu của bên thắng. Bên thắng quá hạn đúng giữa chừng
+                // (không đọc lại được): đánh `expired` rồi thử thêm một lần.
                 Err(error)
                     if matches!(
                         error.sql_err(),
                         Some(sea_orm::SqlErr::UniqueConstraintViolation(_))
                     ) =>
                 {
-                    pending_of(&tenant, principal.user_id(), api_key, &hash).await?.ok_or_else(
-                        || Error::internal("the pending approval of a command vanished"),
-                    )?
+                    match pending_of(&tenant, principal.user_id(), api_key, &hash).await? {
+                        Some(found) => found,
+                        None => {
+                            expire_stale(&tenant, principal.user_id(), api_key, &hash).await?;
+                            match tenant.database().write().execute(&insert).await {
+                                Ok(_) => id,
+                                Err(_) => pending_of(&tenant, principal.user_id(), api_key, &hash)
+                                    .await?
+                                    .ok_or_else(|| {
+                                        Error::unavailable(
+                                            "kernel.approval_busy",
+                                            "The approval request for this command is changing; send it again.",
+                                        )
+                                    })?,
+                            }
+                        }
+                    }
                 }
                 Err(error) => return Err(error.into()),
             }
