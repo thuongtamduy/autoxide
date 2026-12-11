@@ -158,6 +158,25 @@ pub(crate) fn tenant_moving() -> Error {
     )
 }
 
+/// Another provisioning (or reseeding) of the tenant holds it now.
+pub(crate) fn tenant_provisioning_busy() -> Error {
+    Error::conflict(
+        "tenant_provisioning_busy",
+        "Another provisioning of this tenant is running. Try again once it is over; one that \
+         stopped half-way gives the tenant up 10 minutes after it last made progress.",
+    )
+}
+
+/// A provisioning could not keep its hold on the tenant (renewing it kept failing), so it stopped: another
+/// provisioning or an erasure may have taken over.
+pub(crate) fn tenant_provisioning_lost() -> Error {
+    Error::unavailable(
+        "tenant_provisioning_lost",
+        "The provisioning lost its hold on the tenant (the database could not be reached to renew it \
+         in time) and stopped. Run it again: provisioning is safe to repeat.",
+    )
+}
+
 /// The tenant is deleted for good, merged into another tenant, or set aside to be deleted (`abandoned`): nothing about
 /// it changes any more.
 pub(crate) fn tenant_status_final(status: &str) -> Error {

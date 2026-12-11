@@ -1,30 +1,99 @@
-//! Provisioning a tenant: seeding its initial data while holding the provisioning lease, then activating it; split
-//! from `admin.rs` by responsibility.
+//! Provisioning a tenant: seeding its initial data while holding the tenant lease (`tenancy::lease`), then activating
+//! it; split from `admin.rs` by responsibility.
+
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Instant;
 
 use uuid::Uuid;
 
 use super::{Tenant, TenantAdmin, TenantChanged, TenantCreated, TenantRow, now, plane, subject};
+use crate::data::tenancy::lease::{self, LEASE};
 use crate::data::tenancy::{TenantId, TenantStatus, errors};
-use crate::db::Queries as _;
+use crate::db::{Cond, Queries as _};
 use crate::error::Error;
 use crate::event::Actor;
 
-/// How long a provisioning stamp (`updated_at` of a `provisioning` tenant) keeps an erasure away: longer than any
-/// seeding; a provisioning that stopped can be erased once it has passed.
-pub(crate) const PROVISION_LEASE: std::time::Duration = std::time::Duration::from_secs(600);
-
-/// How often a provisioning renews its stamp while seeding: well under [`PROVISION_LEASE`], so a live provisioning
-/// never looks stopped however long its seeding takes.
+/// How often a provisioning renews its lease while seeding: well under [`LEASE`], so a live provisioning never
+/// loses it however long its seeding takes.
 pub(super) const PROVISION_RENEW: std::time::Duration = std::time::Duration::from_secs(120);
 
-/// What stamping a provisioning lease found.
+/// The statuses a provisioning holds the lease in: `provisioning` (first provisioning) and `active` (seeding again).
+const LEASED: [&str; 2] = ["provisioning", "active"];
+
+/// What renewing the lease found.
 enum Renewed {
-    /// Still provisioning: stamped.
+    /// Still provisioning: renewed.
     Held,
-    /// Provisioned meanwhile (another provisioning finished), as it is now.
+    /// Active (provisioned before this run started: seeding again), as it is now; renewed.
     Active(Box<Tenant>),
-    /// Set aside or otherwise no longer provisioning: the refusal.
+    /// Set aside, suspended, taken by a split / merge, or the lease went to someone else: the refusal.
     Refused(Error),
+}
+
+/// The lease one provisioning run holds: its id, and when the last renewal that went through was sent (by the
+/// server's monotonic clock — a duration measured on one machine, never compared with another machine's clock).
+struct Hold {
+    holder: Uuid,
+    start: Instant,
+    /// Milliseconds from `start` to the sending of the last successful take / renewal.
+    renewed: AtomicU64,
+}
+
+impl Hold {
+    fn new(sent: Instant) -> Self {
+        Hold { holder: Uuid::now_v7(), start: sent, renewed: AtomicU64::new(0) }
+    }
+
+    fn renewed(&self, sent: Instant) {
+        let at = u64::try_from(sent.saturating_duration_since(self.start).as_millis())
+            .unwrap_or(u64::MAX);
+        self.renewed.fetch_max(at, Ordering::Relaxed);
+    }
+
+    /// Whether the lease may have expired by now, with `margin` to spare: past that point an erasure or another
+    /// provisioning may take the tenant, so this run must stop.
+    fn lapsing(&self, margin: std::time::Duration) -> bool {
+        let renewed =
+            self.start + std::time::Duration::from_millis(self.renewed.load(Ordering::Relaxed));
+        renewed + LEASE.saturating_sub(margin) <= Instant::now()
+    }
+}
+
+/// Gives the lease back when a provisioning ends: [`release`](Self::release) when it runs to its end (error or
+/// not); dropped before that — the provisioning was cancelled midway (request timed out, job out of time) — it gives
+/// the lease back in a task of its own, so the tenant can be provisioned again or erased at once.
+//
+// Rust không có `Drop` bất đồng bộ: lúc bị drop chỉ còn cách sinh một task riêng chạy câu lệnh trả lease.
+struct ReleaseOnDrop {
+    control: Option<crate::database::Database>,
+    tenant: Uuid,
+    holder: Uuid,
+}
+
+impl ReleaseOnDrop {
+    async fn release(mut self) {
+        if let Some(control) = self.control.take() {
+            give_back(&control, self.tenant, self.holder).await;
+        }
+    }
+}
+
+impl Drop for ReleaseOnDrop {
+    fn drop(&mut self) {
+        let (Some(control), Ok(runtime)) =
+            (self.control.take(), tokio::runtime::Handle::try_current())
+        else {
+            return;
+        };
+        let (tenant, holder) = (self.tenant, self.holder);
+        runtime.spawn(async move { give_back(&control, tenant, holder).await });
+    }
+}
+
+async fn give_back(control: &crate::database::Database, tenant: Uuid, holder: Uuid) {
+    if let Err(error) = lease::release(control.write(), tenant, holder).await {
+        tracing::warn!(tenant_id = %tenant, code = error.code(), "releasing a provisioning lease failed");
+    }
 }
 
 impl TenantAdmin {
@@ -32,7 +101,7 @@ impl TenantAdmin {
     /// and stays active). Any other status is refused: `tenant_status_final` (deleted, merged, abandoned) or
     /// `tenant_status_locked`; so is a tenant taking part in an unfinished split / merge
     /// (`tenancy.relocation_in_progress`; the new tenant of a split is provisioned by the split) or move
-    /// (`tenant_moving`).
+    /// (`tenant_moving`), and one another provisioning holds (`tenant_provisioning_busy`).
     pub async fn provision(&self, actor: Actor, id_or_slug: &str) -> Result<Tenant, Error> {
         let row = match id_or_slug.parse::<Uuid>() {
             Ok(id) => self.latest(id).await?,
@@ -48,22 +117,39 @@ impl TenantAdmin {
         // bỏ dở (tạm khoá để xoá hẳn) thì dòng mới của nó không còn ai xoá. Đọc bản vừa commit (quyết định một lần ghi).
         // Khách đã dựng xong (`active`) thì gieo lại được (seed chạy lại an toàn), như trước.
         self.provisioned(self.latest(id).await?).await?;
-        // Khách đang dựng: giữ "lease" (đóng dấu `updated_at`, làm mới định kỳ trong lúc gieo) — xoá hẳn không bỏ
-        // dở khách có dấu mới (`PROVISION_LEASE`), và lượt dựng không chạy tiếp khi khách đã bị bỏ dở. Khách nào cũng
-        // qua lần này trước khi gieo: nó kiểm (trong transaction ghi) khách không là đích của lượt tách / gộp còn dở.
-        match self.renew_provisioning(id).await? {
-            // Lượt dựng khác vừa xong (hay khách đã dựng xong từ trước): khách `active`, gieo lại như khách đã dựng xong.
-            Renewed::Held | Renewed::Active(_) => {}
-            Renewed::Refused(refused) => return Err(refused),
-        }
-        // Gieo trong lúc giữ lease (khách `active` thì lần làm mới chỉ kiểm trạng thái): khách bị tạm khoá / bỏ dở để
-        // xoá hẳn giữa lúc gieo thì dừng gieo ngay, không ghi tiếp dữ liệu vào khách sắp xoá.
+        // Giữ lease suốt lượt dựng / gieo lại: một lúc chỉ một lượt gieo một khách (hai lượt không giẫm lên nhau), và
+        // xoá hẳn chờ tới khi không ai giữ. Lease ghi kèm dòng khách, hạn tính bằng đồng hồ database điều khiển.
+        let hold = Hold::new(Instant::now());
+        self.take_lease(id, &hold).await?;
+        // Lượt bị huỷ giữa chừng (request quá hạn, job hết giờ: future bị drop) thì `guard` trả lease khi bị drop.
+        let guard = ReleaseOnDrop {
+            control: Some(self.control().clone()),
+            tenant: id,
+            holder: hold.holder,
+        };
+        let provisioned = self.provision_holding(actor, id, &hold).await;
+        // Trả lease dù xong hay lỗi (lần kích hoạt đã trả trong transaction của nó: lần này không đổi gì). Trả không
+        // được (database bận) thì lease tự hết hạn sau `LEASE`.
+        guard.release().await;
+        self.registry.invalidate(tenant_id);
+        provisioned
+    }
+
+    async fn provision_holding(
+        &self,
+        actor: Actor,
+        id: Uuid,
+        hold: &Hold,
+    ) -> Result<Tenant, Error> {
+        let tenant_id = TenantId::from_uuid(id);
+        // Gieo trong lúc giữ lease (làm mới định kỳ): khách bị tạm khoá / bỏ dở để xoá hẳn giữa lúc gieo thì dừng gieo
+        // ngay, không ghi tiếp dữ liệu vào khách sắp xoá.
         let context = self.registry.tenant(tenant_id).await?;
-        self.renewing(id, self.seeds.seed_tenant(&self.registry, &context, |_, error| error))
+        self.renewing(id, hold, self.seeds.seed_tenant(&self.registry, &context, |_, error| error))
             .await?;
-        // Gieo xong: đóng dấu lại trước khi tạo khoá (có thể gọi nhà cung cấp khoá qua mạng). Khách đã `active`
-        // (dựng xong từ trước, hay lượt dựng khác vừa xong) thì trả như hiện tại.
-        match self.renew_provisioning(id).await? {
+        // Gieo xong: làm mới lease trước khi tạo khoá (có thể gọi nhà cung cấp khoá qua mạng). Khách đã `active` từ
+        // trước (gieo lại) thì trả như hiện tại.
+        match self.renew_provisioning(id, hold).await? {
             Renewed::Held => {}
             Renewed::Active(done) => return Ok(*done),
             Renewed::Refused(refused) => return Err(refused),
@@ -74,32 +160,35 @@ impl TenantAdmin {
         if let Some(keys) = self.data_keys()
             && keys.store().is_some()
         {
-            self.renewing(id, keys.init_tenant(context.database(), tenant_id)).await?;
+            self.renewing(id, hold, keys.init_tenant(context.database(), tenant_id)).await?;
         }
         let tx = plane(self.control()).begin_write().await?;
-        // Lớp phòng thủ thêm (lần đóng dấu ngay trước đã kiểm): giữa hai lần, lúc tạo khoá có thể gọi mạng lâu.
+        // Lớp phòng thủ thêm (lần làm mới ngay trước đã kiểm): giữa hai lần, lúc tạo khoá có thể gọi mạng lâu.
         if let Some(refused) = taken_by_run(&tx, id).await? {
             return Err(refused);
         }
-        // Chỉ khi khách vẫn `provisioning`: bị tạm khoá rồi xoá hẳn trong lúc tạo khoá thì không ghi đè thành `active`.
+        // Chỉ khi khách vẫn `provisioning` và lease vẫn của lượt này: bị tạm khoá rồi xoá hẳn trong lúc tạo khoá thì
+        // không ghi đè thành `active`.
         let activated = tx
             .update::<TenantRow>()
             .set(TenantRow::STATUS, TenantStatus::Active.as_str().to_owned())
             .set(TenantRow::UPDATED_AT, now())
             .filter(TenantRow::ID.eq(id))
             .filter(TenantRow::STATUS.eq(TenantStatus::Provisioning.as_str().to_owned()))
+            .filter(Cond::wrap(lease::held_by(hold.holder)))
             .exec()
             .await?;
         if activated == 0 {
             drop(tx);
             self.registry.invalidate(tenant_id);
-            // Trạng thái đổi giữa chừng (khách bị bỏ dở để xoá hẳn, hay lượt dựng khác vừa kích hoạt): báo lỗi, hay trả
-            // khách như hiện tại — không ghi event lần nữa.
+            // Trạng thái đổi giữa chừng (khách bị bỏ dở để xoá hẳn) hay lease đã sang lượt khác: báo lỗi, hay trả khách
+            // như hiện tại — không ghi event lần nữa.
             return match self.provisioned(self.latest(id).await?).await? {
                 Some(done) => Ok(done),
-                None => Err(Error::internal("tenant still provisioning after activation")),
+                None => Err(errors::tenant_provisioning_lost()),
             };
         }
+        lease::release(&tx.transaction, id, hold.holder).await?;
         // Event cùng transaction với lần kích hoạt (outbox của khách nền tảng, ở database điều khiển — database của
         // khách mới có thể là database khác): tiến trình chết giữa chừng thì cả hai cùng không có, chạy lại `provision`
         // kích hoạt và ghi event đúng một lần (chỉ lượt đổi được `provisioning` → `active` ghi). Đọc dòng qua chính
@@ -127,35 +216,46 @@ impl TenantAdmin {
             )
             .await?;
         tx.commit().await?;
-        self.registry.invalidate(tenant_id);
         tracing::info!(tenant_id = %id, "tenant provisioned");
         Ok(tenant)
     }
 
-    /// Runs `work` while renewing the provisioning stamp of tenant `id` every `provision_renew`: an erasure waits for
-    /// a live provisioning however long it takes. A tenant already `active` is only checked. A renewal that finds the
-    /// tenant neither `provisioning` nor `active` (set aside to be erased, suspended…) stops `work` and returns the
-    /// refusal of [`Self::provisioned`]; one that fails for another reason (database busy) is retried at the next
-    /// tick — the lease lasts several ticks.
+    /// Runs `work` while renewing the lease of tenant `id` every `provision_renew`: an erasure, or another
+    /// provisioning, waits for a live provisioning however long it takes. A renewal that finds the tenant neither
+    /// `provisioning` nor `active` (set aside to be erased, suspended…) or the lease taken by someone else stops `work`
+    /// and returns the refusal; one that fails for another reason (database busy) is retried at the next tick, until
+    /// the lease may lapse (`tenant_provisioning_lost`).
     //
     // `select!` chạy song song cả hai: `work` vẫn được chạy tiếp trong lúc lần làm mới chờ kết nối ghi (SQLite chỉ có
     // một kết nối ghi — dừng `work` lúc nó đang giữ transaction thì lần làm mới chờ mãi). `work` xong thì trả kết quả;
     // lần làm mới thấy khách bị bỏ dở thì bỏ (drop) `work` — huỷ nó, transaction đang mở của nó tự rollback.
-    // `work` xong giữa lúc một lần làm mới còn dở thì lần đó bị bỏ: nó có thể vẫn ghi dấu sau đó — vô hại, vì không
-    // bước nào sau đây so `updated_at` (chỉ so trạng thái).
     async fn renewing<T>(
         &self,
         id: Uuid,
+        hold: &Hold,
         work: impl Future<Output = Result<T, Error>>,
     ) -> Result<T, Error> {
         let renew = async {
             loop {
                 tokio::time::sleep(self.provision_renew).await;
-                match self.renew_provisioning(id).await {
-                    // `Active`: đã dựng xong (từ trước hay do lượt dựng khác) — không còn gì để giữ, vẫn kiểm tiếp để
-                    // dừng khi khách bị tạm khoá rồi xoá hẳn giữa lúc gieo lại (gieo chạy lại an toàn).
+                // Có trần thời gian: lần làm mới treo (chờ lock, chờ kết nối) tính là lỗi, để còn xét lease sắp hết.
+                let renewed =
+                    tokio::time::timeout(self.provision_renew, self.renew_provisioning(id, hold))
+                        .await
+                        .unwrap_or_else(|_| {
+                            Err(Error::internal("renewing a provisioning lease timed out"))
+                        });
+                match renewed {
+                    // `Active`: khách đã dựng xong từ trước (gieo lại) — vẫn kiểm tiếp để dừng khi khách bị tạm khoá
+                    // rồi xoá hẳn giữa lúc gieo lại (gieo chạy lại an toàn).
                     Ok(Renewed::Held | Renewed::Active(_)) => {}
                     Ok(Renewed::Refused(error)) => return Err::<T, Error>(error),
+                    // Làm mới lỗi liên tục tới gần lúc lease có thể hết hạn: dừng trước, đừng gieo tiếp khi xoá hẳn hay
+                    // lượt khác có thể đã nhận khách (cách một kỳ làm mới).
+                    Err(error) if hold.lapsing(self.provision_renew) => {
+                        tracing::warn!(tenant_id = %id, code = error.code(), "a provisioning lease could not be renewed in time; stopping");
+                        return Err(errors::tenant_provisioning_lost());
+                    }
                     Err(error) => {
                         tracing::warn!(tenant_id = %id, code = error.code(), "renewing a provisioning lease failed; retrying");
                     }
@@ -168,37 +268,54 @@ impl TenantAdmin {
         }
     }
 
-    /// Stamps `updated_at` of tenant `id` while it is still `provisioning`, whoever stamped it last: a `PATCH` of its
-    /// name, or another provisioning of it, does not stop this one (seeding is safe to run again). Only the status
-    /// decides — an erasure sets the tenant aside by changing its status, so a provisioning never stamps (nor
-    /// activates) a tenant set aside.
-    //
-    // Không so `updated_at` đã đọc: một lần sửa tên hay một lần làm mới dấu (của lượt này hay lượt khác) chen giữa lúc
-    // đọc và lúc ghi không được làm hỏng một lượt dựng hợp lệ.
-    async fn renew_provisioning(&self, id: Uuid) -> Result<Renewed, Error> {
+    /// Takes the lease of tenant `id` for `hold`: refused when the tenant takes part in an unfinished move or split /
+    /// merge, is neither `provisioning` nor `active`, or another provisioning holds it (`tenant_provisioning_busy`).
+    async fn take_lease(&self, id: Uuid, hold: &Hold) -> Result<(), Error> {
         let tx = plane(self.control()).begin_write().await?;
         // Khách của lượt dời / tách / gộp còn dở (khách mới của lượt tách: lượt đó tự gieo và kích hoạt): gieo chen vào
         // làm lượt chép hỏng (dòng gieo trùng dòng chép sang, hay rơi vào placement sắp dọn), kích hoạt sớm thì khách mở
         // với dữ liệu chép dở.
         if let Some(refused) = taken_by_run(&tx, id).await? {
+            return Err(refused);
+        }
+        let taken = lease::take(&tx.transaction, id, hold.holder, &LEASED).await?;
+        tx.commit().await?;
+        if taken {
+            return Ok(());
+        }
+        // Trạng thái đổi (từ chối như lần kiểm đầu), hay lượt khác đang giữ.
+        self.provisioned(self.latest(id).await?).await?;
+        Err(errors::tenant_provisioning_busy())
+    }
+
+    /// Renews the lease `hold` has on tenant `id` while it is `provisioning` or `active`: a `PATCH` of its name does
+    /// not stop this run (the lease is apart from `updated_at`). Only the status and the holder decide — an erasure
+    /// sets the tenant aside by changing its status, so a provisioning never renews (nor activates) a tenant set aside.
+    async fn renew_provisioning(&self, id: Uuid, hold: &Hold) -> Result<Renewed, Error> {
+        let sent = Instant::now();
+        let tx = plane(self.control()).begin_write().await?;
+        if let Some(refused) = taken_by_run(&tx, id).await? {
             return Ok(Renewed::Refused(refused));
         }
-        let held = tx
-            .update::<TenantRow>()
-            .set(TenantRow::UPDATED_AT, now())
-            .filter(TenantRow::ID.eq(id))
-            .filter(TenantRow::STATUS.eq(TenantStatus::Provisioning.as_str().to_owned()))
-            .exec()
-            .await?;
+        let held = lease::renew(&tx.transaction, id, hold.holder, &LEASED).await?;
+        // Đọc trạng thái qua chính transaction (dòng vừa ghi, đã khoá trên Postgres): `provisioning` hay `active`.
+        let row = if held {
+            tx.find::<TenantRow>().filter(TenantRow::ID.eq(id)).one().await?
+        } else {
+            None
+        };
         tx.commit().await?;
-        if held > 0 {
-            return Ok(Renewed::Held);
+        if let Some(row) = row {
+            hold.renewed(sent);
+            return Ok(match TenantStatus::parse(&row.status) {
+                Some(TenantStatus::Provisioning) => Renewed::Held,
+                _ => Renewed::Active(Box::new(self.describe(row).await?)),
+            });
         }
         Ok(match self.provisioned(self.latest(id).await?).await {
-            Ok(Some(done)) => Renewed::Active(Box::new(done)),
-            // Lúc ghi không còn `provisioning` mà đọc lại thấy `provisioning`: không trạng thái nào quay về
-            // `provisioning`, nên đây là lỗi.
-            Ok(None) => return Err(Error::internal("tenant provisioning stamp not written")),
+            // Khách vẫn `provisioning` / `active` mà lease không còn của lượt này: lease đã hết hạn và lượt khác (hay
+            // lần xoá hẳn) đã nhận khách.
+            Ok(_) => Renewed::Refused(errors::tenant_provisioning_lost()),
             Err(refused) => Renewed::Refused(refused),
         })
     }

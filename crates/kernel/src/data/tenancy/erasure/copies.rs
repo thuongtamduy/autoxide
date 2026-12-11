@@ -130,24 +130,33 @@ pub(crate) async fn unfinished_run<C: ConnectionTrait>(
 }
 
 impl TenantAdmin {
-    /// Tenant `row` (still `provisioning`) becomes `abandoned`, only if nobody changed its status meanwhile; returns
+    /// Tenant `row` (still `provisioning`) becomes `abandoned`, only if nobody changed its status meanwhile (and, with
+    /// `wait_lease`, no provisioning holds its lease); returns
     /// the row as it is now. Provisioning activates a tenant only from `provisioning`, so it can never activate it
     /// again; `abandoned` cannot be reopened by hand either (an erasure that stops midway leaves it erasable only).
-    pub(super) async fn set_aside(&self, row: &TenantRow) -> Result<TenantRow, Error> {
+    pub(super) async fn set_aside(
+        &self,
+        row: &TenantRow,
+        wait_lease: bool,
+    ) -> Result<TenantRow, Error> {
         let tx = plane(self.registry().control()).begin_write().await?;
-        let changed = tx
+        let mut update = tx
             .update::<TenantRow>()
             .set(TenantRow::STATUS, TenantStatus::Abandoned.as_str().to_owned())
             .set(TenantRow::UPDATED_AT, crate::time::Timestamp::now())
             .filter(TenantRow::ID.eq(row.id))
-            .filter(TenantRow::STATUS.eq(TenantStatus::Provisioning.as_str().to_owned()))
-            .filter(TenantRow::UPDATED_AT.eq(row.updated_at))
-            .exec()
-            .await?;
+            .filter(TenantRow::STATUS.eq(TenantStatus::Provisioning.as_str().to_owned()));
+        // Trong cùng câu lệnh: lượt dựng nhận lease ngay trước thì lần đổi hỏng; sau lần đổi thì lượt dựng không nhận
+        // được lease (khách không còn `provisioning`), lượt đang giữ dừng ở lần làm mới kế tiếp.
+        if wait_lease {
+            let backend = tx.transaction.get_database_backend();
+            update = update.filter(crate::db::Cond::wrap(crate::tenancy::lease::free(backend)?));
+        }
+        let changed = update.exec().await?;
         tx.commit().await?;
         self.registry().invalidate(TenantId::from_uuid(row.id));
         if changed == 0 {
-            // Một lượt dựng vừa đóng dấu (hay trạng thái vừa đổi): chưa bỏ dở được.
+            // Một lượt dựng đang giữ lease (hay trạng thái vừa đổi): chưa bỏ dở được.
             return Err(tenant_erase_provisioning("provisioning"));
         }
         self.row(&row.id.to_string()).await
