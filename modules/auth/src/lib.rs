@@ -100,6 +100,8 @@ mod self_grant_race_tests;
 #[cfg(test)]
 mod self_service_tests;
 mod session;
+#[cfg(test)]
+mod session_lifetime_tests;
 mod settings;
 mod step_up;
 #[cfg(test)]
@@ -253,6 +255,7 @@ impl Module for AuthModule {
                 users.clone(),
                 access_tokens,
                 config.refresh_token_ttl,
+                config.session_max,
                 throttle,
                 mfa.clone(),
                 outbox.clone(),

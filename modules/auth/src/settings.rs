@@ -48,6 +48,17 @@ pub(crate) const SESSION_DAYS: OrgSetting = OrgSetting::new(
 .with_schema(r#"{"type":"integer"}"#)
 .checked(session_days);
 
+/// Hạn tuyệt đối của phiên đăng nhập ở khách, tính từ lần đăng nhập mở phiên.
+pub(crate) const SESSION_MAX_DAYS: OrgSetting = OrgSetting::new(
+    "auth.session_max_days",
+    "Longest a sign-in session lasts in this tenant, in days (1 to 365), counted from the sign-in \
+     that started it, however often it is refreshed. It can only shorten the server's \
+     AUTOXIDE_AUTH_SESSION_MAX_DAYS, never lengthen it; open sessions follow it at their next \
+     refresh. Read at the root unit.",
+)
+.with_schema(r#"{"type":"integer"}"#)
+.checked(session_days);
+
 /// Tên hiện cạnh tài khoản trong app xác thực của khách.
 pub(crate) const TOTP_ISSUER: OrgSetting = OrgSetting::new(
     "auth.totp_issuer",
@@ -60,7 +71,7 @@ pub(crate) const TOTP_ISSUER: OrgSetting = OrgSetting::new(
 .checked(totp_issuer);
 
 pub(crate) fn all() -> Vec<OrgSetting> {
-    vec![END_USER_REGISTRATION, STAFF_REGISTRATION, PASSWORD_MIN_LENGTH, SESSION_DAYS, TOTP_ISSUER]
+    vec![END_USER_REGISTRATION, STAFF_REGISTRATION, PASSWORD_MIN_LENGTH, SESSION_DAYS, SESSION_MAX_DAYS, TOTP_ISSUER]
 }
 
 fn password_length(value: &Value) -> Result<Value, String> {

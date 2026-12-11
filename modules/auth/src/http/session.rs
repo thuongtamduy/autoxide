@@ -112,7 +112,8 @@ pub(crate) struct TokenResponse {
     /// Exchange this for a new pair at `POST /api/v1/auth/refresh`. Each refresh
     /// token works once: always keep only the newest one. Store it securely.
     refresh_token: String,
-    /// When `refresh_token` expires; after that, sign in again.
+    /// When `refresh_token` expires; after that, sign in again. Never after the session's absolute lifetime
+    /// (`AUTOXIDE_AUTH_SESSION_MAX_DAYS`), however often it is refreshed.
     refresh_token_expires_at: Timestamp,
     /// The session these tokens belong to. It stays the same across refreshes; keep it
     /// to recognize this client in `GET /api/v1/auth/me/sessions`.
@@ -345,7 +346,7 @@ async fn login_mfa(
     request_body = RefreshRequest,
     responses(
         (status = 200, description = "A new pair of tokens.", body = Data<TokenResponse>),
-        (status = 401, description = "The refresh token is unknown, expired or revoked (code `auth.invalid_refresh_token`), or was already used (code `auth.refresh_token_reused`); sign in again with `POST /api/v1/auth/login`.", body = Problem),
+        (status = 401, description = "The refresh token is unknown, expired or revoked (code `auth.invalid_refresh_token`), was already used (code `auth.refresh_token_reused`), or the session reached its absolute lifetime `AUTOXIDE_AUTH_SESSION_MAX_DAYS` (code `auth.session_expired`); sign in again with `POST /api/v1/auth/login`.", body = Problem),
         (status = 403, description = "The account is disabled; code `auth.user_disabled`.", body = Problem),
         (status = 422, description = "The body is missing a field or a value is invalid.", body = Problem),
     )

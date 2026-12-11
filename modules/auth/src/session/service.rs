@@ -105,6 +105,8 @@ pub(crate) struct SessionService {
     users: Arc<UserService>,
     access_tokens: AccessTokens,
     refresh_token_ttl: Duration,
+    /// Hạn tuyệt đối của phiên tính từ lần đăng nhập mở phiên (`AUTOXIDE_AUTH_SESSION_MAX_DAYS`).
+    session_max: Duration,
     throttle: LoginThrottle,
     mfa: Arc<MfaService>,
     outbox: Outbox,
@@ -139,16 +141,19 @@ impl SessionService {
         users: Arc<UserService>,
         access_tokens: AccessTokens,
         refresh_token_ttl: std::time::Duration,
+        session_max: std::time::Duration,
         throttle: LoginThrottle,
         mfa: Arc<MfaService>,
         outbox: Outbox,
         tenants: TenantDirectory,
     ) -> Result<Self, Error> {
         let refresh_token_ttl = Duration::from_std(refresh_token_ttl);
+        let session_max = Duration::from_std(session_max);
         Ok(SessionService {
             users,
             access_tokens,
             refresh_token_ttl,
+            session_max,
             throttle,
             mfa,
             outbox,
@@ -163,12 +168,14 @@ impl SessionService {
         self
     }
 
-    /// Thời hạn của refresh token mới ở khách `tenant`.
-    pub(crate) async fn refresh_token_ttl(
+    /// Thời hạn của refresh token mới và hạn tuyệt đối của phiên ở khách `tenant` (khách chỉ siết được).
+    pub(super) async fn session_limits(
         &self,
         tenant: &TenantContext,
-    ) -> Result<Duration, Error> {
-        self.policy.session_ttl(tenant, self.refresh_token_ttl).await
+    ) -> Result<(Duration, Duration), Error> {
+        let ttl = self.policy.session_ttl(tenant, self.refresh_token_ttl).await?;
+        let max = self.policy.session_max(tenant, self.session_max).await?;
+        Ok((ttl, max))
     }
 
     /// Đăng nhập bằng email và mật khẩu. Tài khoản chưa bật MFA: mở một họ refresh
@@ -497,9 +504,10 @@ impl SessionService {
         user_agent: Option<&str>,
         proof: Proof,
     ) -> Result<Tokens, Error> {
-        let ttl = self.refresh_token_ttl(tenant).await?;
+        let (ttl, max) = self.session_limits(tenant).await?;
         let now = now();
-        let expires_at = now + ttl;
+        // Phiên mới: token đầu tiên cũng không sống quá hạn tuyệt đối của phiên.
+        let expires_at = now + ttl.min(max);
         let user_agent = user_agent
             .map(str::trim)
             .filter(|agent| !agent.is_empty())
@@ -544,7 +552,7 @@ impl SessionService {
         .await?;
         transaction.commit().await?;
         tracing::info!(user_id = %user_id, "signed in");
-        let session = Stamp { id: family_id, authenticated_at: now, multi_factor };
+        let session = Stamp { id: family_id, authenticated_at: now, multi_factor, ends_at: expires_at };
         self.tokens(tenant, user_id, session, &refresh_token, expires_at, now)
     }
 
@@ -613,7 +621,12 @@ impl SessionService {
         let access_token = self.access_tokens.issue(tenant.id(), user_id, now, session)?;
         Ok(Tokens {
             access_token,
-            expires_in: self.access_tokens.ttl().as_secs(),
+            // Access token không sống quá phiên (xem `AccessTokens::issue`): báo đúng thời gian còn lại.
+            expires_in: self
+                .access_tokens
+                .ttl()
+                .as_secs()
+                .min(u64::try_from((session.ends_at - now).as_secs()).unwrap_or(0)),
             refresh_token: link_token(tenant, refresh_token),
             refresh_token_expires_at,
             session_id: session.id,
@@ -638,6 +651,9 @@ pub(crate) struct Stamp {
     pub authenticated_at: Timestamp,
     /// Lần xác thực đó có yếu tố thứ hai hay passkey (`acr` = `mfa`).
     pub multi_factor: bool,
+    /// Hạn của refresh token đang sống của phiên (không quá hạn tuyệt đối của phiên): access token cấp kèm không sống
+    /// quá mốc này, để phiên hết hạn thì mọi token của nó cũng hết.
+    pub ends_at: Timestamp,
 }
 
 struct SessionDetails {

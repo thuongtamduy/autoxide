@@ -91,6 +91,7 @@ pub async fn services(test: &TestDatabase) -> Services {
             users.clone(),
             tokens,
             std::time::Duration::from_secs(30 * 24 * 60 * 60),
+            std::time::Duration::from_secs(30 * 24 * 60 * 60),
             crate::session::LoginThrottle::new(5, std::time::Duration::from_secs(15 * 60)).unwrap(),
             mfa.clone(),
             outbox.clone(),
