@@ -369,6 +369,9 @@ fn expired(before: Timestamp, now: Timestamp) -> Condition {
 }
 
 /// Rows deleted per statement of [`Throttle::purge`].
+//
+// Xoá theo lô tới khi hết, không trần số vòng (khác `job/runs.rs`, trần 10 lô): bảng throttle có thể sinh hơn 10 nghìn
+// dòng mỗi chu kỳ dọn, trần số vòng sẽ để bảng phình dần.
 const PURGE_BATCH: u64 = 1000;
 
 /// Where [`Throttle::purge`] deletes: a handle of `db` ([`Executor`](crate::db::Executor)) — the write transaction

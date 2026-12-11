@@ -147,7 +147,8 @@ impl Reach {
         let mut known = self.units.contains(&target.org) || self.owns.contains(&target.org);
         let mut allowed = self.everywhere || owned || self.units.contains(&target.org);
         if !allowed {
-            // Ghi bản ghi của mình: đích phải trong nhánh của nút grant `own` — tra cùng một câu với `subtree`.
+            // Ghi bản ghi của mình: đích phải trong nhánh của nút grant `own` — tra cùng một câu với `subtree`. Không thì
+            // `own` ở một nút cho tạo / dời bản ghi của mình tới bất kỳ nút nào trong khách.
             let own_branches: &[OrgId] =
                 if purpose == Purpose::Write && mine { &self.owns } else { &[] };
             let branches: Vec<OrgId> = self.subtrees.iter().chain(own_branches).copied().collect();

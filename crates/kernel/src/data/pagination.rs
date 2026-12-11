@@ -140,6 +140,8 @@ impl From<SortValue> for sea_orm::Value {
     }
 }
 
+// Con trỏ không ký, không gắn khách: chỉ là vị trí (giá trị cột + id) trong truy vấn đã lọc theo khách và quyền của
+// người gọi, nên client sửa nó hay dùng con trỏ của khách khác cũng không thấy dòng nào ngoài phạm vi của mình.
 /// Cursor of a list sorted by column `column`: the column value and the ID of the last row of the previous
 /// page. Sent to the client as base64url of JSON; the client treats it as an opaque string.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

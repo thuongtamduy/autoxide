@@ -608,6 +608,9 @@ fn request_timeout(reader: &ConfigReader<'_>) -> Option<u64> {
 
 /// The server runs in production: its public URL (`AUTOXIDE_HTTP_PUBLIC_URL`) is `https://` — the same test that turns
 /// HSTS on by default. A development machine has no public URL or an `http://` one.
+//
+// Đứng sau proxy (`AUTOXIDE_HTTP_CLIENT_IP_HEADER`) hay bind `0.0.0.0` không tính là production: test và ảnh Docker
+// `demo` dùng cả hai; đường triển khai chính thức (`compose.yml`, Secret Kubernetes, systemd) đã bắt buộc khoá.
 fn production(reader: &ConfigReader<'_>) -> bool {
     reader.configured(&crate::public_url::PUBLIC_URL).is_some_and(crate::public_url::is_https)
 }

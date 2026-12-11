@@ -52,6 +52,8 @@ pub(crate) struct WorkingHours {
     /// not supported).
     #[schema(example = "18:00")]
     pub to: String,
+    // Múi giờ ghi ngay trong điều kiện, không đọc `organizations.timezone` của nút: xác thực mỗi request không đọc
+    // cài đặt nút (thêm một câu mỗi request), và điều kiện giữ nguyên nghĩa khi nút bị dời / gộp sang khách khác.
     /// IANA time zone the hours are in.
     #[schema(example = "Asia/Ho_Chi_Minh")]
     pub time_zone: String,
