@@ -8,7 +8,7 @@ use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext};
 use autoxide_kernel::unstable::tenancy::root_immutable;
 use uuid::Uuid;
 
-use super::quota::{Held, unit_changed};
+use super::quota::{Held, after_write, unit_changed};
 use super::{
     OrgService, REASON_MAX, UnitRow, at, find, hidden, invalid_status, not_found, now, too_long,
 };
@@ -53,10 +53,12 @@ impl OrgService {
         match (&changed, &held) {
             // Chỗ của lần bỏ lưu trữ này là của riêng nó: lệnh thua (vd hai lệnh bỏ lưu trữ cùng lúc) chỉ trả chỗ của
             // chính mình, không đụng chỗ của bên thắng.
-            (_, Some(held)) => self.settle_revival(tenant, held, changed.as_ref().ok()).await?,
+            (_, Some(held)) => {
+                after_write(self.settle_revival(tenant, held, changed.as_ref().ok()).await);
+            }
             // Lưu trữ: trả đúng chỗ mà dòng nút (đọc trong transaction đã khoá) nói là đang tính.
             (Ok(row), None) if row.status == UnitStatus::Archived.as_str() => {
-                self.release_counted(tenant, row).await?;
+                after_write(self.release_counted(tenant, row).await);
             }
             _ => {}
         }

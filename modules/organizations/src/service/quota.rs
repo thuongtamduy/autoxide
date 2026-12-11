@@ -73,6 +73,18 @@ fn settled(result: Result<(), Error>, reference: &str) -> Result<(), Error> {
     }
 }
 
+/// Kết quả xác nhận / trả chỗ SAU lệnh ghi: chỉ ghi log. Lệnh đã commit thì báo lỗi sẽ nói "hỏng" cho thay đổi đã
+/// ghi; lệnh hỏng thì lỗi trả chỗ không được che lỗi nghiệp vụ của nó. Chỗ lệch (giữ thừa, chưa xác nhận) do job đối
+/// soát của gói sửa; chỗ chưa xác nhận tự hết hạn.
+pub(super) fn after_write(result: Result<(), Error>) {
+    if let Err(error) = result {
+        tracing::warn!(
+            code = error.code(),
+            "organization unit limit hold not settled; reconcile fixes it"
+        );
+    }
+}
+
 impl OrgService {
     /// Giữ chỗ hạn mức cho một nút loại `unit_type`: chỗ chung rồi chỗ theo loại, cùng mã; loại hết chỗ thì trả lại
     /// chỗ chung.

@@ -357,7 +357,7 @@ impl OrgService {
             self.write_update(tenant, principal, id, checked, expected, held.as_ref()).await;
         if let Some(held) = &held {
             let change = written.as_ref().ok().map(|(before, after)| (before, after));
-            self.settle_retype(tenant, held, change).await?;
+            quota::after_write(self.settle_retype(tenant, held, change).await);
         }
         written.map(|(_, after)| after)
     }
@@ -374,10 +374,17 @@ impl OrgService {
     ) -> Result<(UnitRow, UnitRow), Error> {
         let CheckedUnit { name, code, unit_type } = checked;
         let transaction = tenant.db().begin_write().await?;
+        // Thứ tự khoá như mọi lệnh đổi cây: dòng gốc của khách TRƯỚC, dòng nút sau. Khoá dòng nút trước rồi mới khoá
+        // (chia sẻ) dòng gốc trong `require_write_at` thì trên Postgres lệnh đổi tên và lệnh đổi loại (khoá gốc độc quyền
+        // trước) cùng nút chờ nhau thành deadlock.
+        hidden(principal.require_at(&transaction, &UNITS_WRITE, at(id)).await, id)?;
         if unit_type.is_some() {
             // Đổi loại kiểm loại đích có trong khách: khoá cây như lệnh thêm nút, để lệnh xoá loại (đếm nút dùng loại
-            // trong cùng khoá) không xoá loại mà nút sắp mang.
+            // trong cùng khoá) không xoá loại mà nút sắp mang. `_unlocked`: dòng gốc vừa khoá độc quyền (xem đầu file).
             OrgTree::lock(&transaction, tenant.id()).await?;
+            principal.require_write_at_unlocked(&transaction, &UNITS_WRITE, at(id)).await?;
+        } else {
+            principal.require_write_at(&transaction, &UNITS_WRITE, at(id)).await?;
         }
         // Khoá dòng ngay khi đọc: `search_text` ghép tên và mã, một bên có thể lấy từ `before`; không khoá thì trên
         // Postgres đổi tên và đổi mã song song ghi đè `search_text` của nhau.
@@ -388,13 +395,6 @@ impl OrgService {
             .one()
             .await?
             .ok_or_else(|| not_found(id))?;
-        hidden(principal.require_at(&transaction, &UNITS_WRITE, at(id)).await, id)?;
-        if unit_type.is_some() {
-            // `_unlocked`: dòng gốc đã khoá độc quyền ở trên (xem đầu file).
-            principal.require_write_at_unlocked(&transaction, &UNITS_WRITE, at(id)).await?;
-        } else {
-            principal.require_write_at(&transaction, &UNITS_WRITE, at(id)).await?;
-        }
         // Chỉ ghi cột lệnh này đổi (không ghi lại cả dòng đã đọc).
         let mut update = transaction
             .update::<UnitRow>()
@@ -634,6 +634,8 @@ fn check_unit(
     let unit_type = unit_type.map(str::trim);
     if unit_type == Some(ROOT_TYPE) {
         problems.push(root_type_reserved());
+    } else if unit_type == Some("") {
+        problems.push(FieldError::new("unit_type", "required", "must not be empty"));
     }
     if !problems.is_empty() {
         return Err(Error::validation(problems));

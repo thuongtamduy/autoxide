@@ -206,3 +206,33 @@ async fn doi_loai_song_song_luu_tru() {
     .await
     .unwrap();
 }
+
+/// Đổi tên và đổi loại cùng một nút cùng lúc: cả hai khoá dòng gốc trước dòng nút, nên trên Postgres không deadlock;
+/// cả hai đều được.
+#[tokio::test]
+async fn doi_ten_va_doi_loai_dong_thoi() {
+    TestDatabase::run(async |test| {
+        let slots = Slots::new(10, &[]);
+        let (app, root) = app_with(test, &slots).await;
+        let unit = id(&new_unit_of(&app, &root, "store", "One", StatusCode::CREATED).await);
+        for (round, target) in ["kiosk", "store", "kiosk", "store"].into_iter().enumerate() {
+            let rename = async {
+                let body = json!({"name": format!("Name {round}")});
+                call(&app, "PATCH", &format!("/units/{unit}"), "admin", Some(body)).await
+            };
+            let (renamed, changed) = tokio::join!(rename, retype(&app, "admin", &unit, target));
+            assert_eq!(renamed.0, StatusCode::OK, "{renamed:?}");
+            assert_eq!(changed.0, StatusCode::OK, "{changed:?}");
+            let (_, now) = call(&app, "GET", &format!("/units/{unit}"), "admin", None).await;
+            assert_eq!(now["data"]["unit_type"], target);
+            assert_eq!(now["data"]["name"], format!("Name {round}"));
+            assert_ledger(&app, &slots).await;
+        }
+        // Loại rỗng: lỗi kiểm đầu vào, không phải "không có loại ``".
+        let (status, body) = retype(&app, "admin", &unit, " ").await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert_eq!(body["errors"][0]["field"], "unit_type", "{body}");
+    })
+    .await
+    .unwrap();
+}
