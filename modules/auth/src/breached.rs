@@ -4,7 +4,7 @@
 //! Danh sách đi kèm binary (`data/common-passwords.txt`), kiểm hoàn toàn offline: không gửi mật khẩu hay
 //! một phần hash của nó ra ngoài. Nguồn: `xato-net-10-million-passwords.txt` của SecLists (giấy phép MIT), chỉ
 //! giữ mục dài 15 đến 128 ký tự (ngắn hơn đã bị luật độ dài chặn, giữ thì chỉ tốn chỗ), lấy theo thứ tự hay gặp
-//! nhất cho tới khi file đủ 1 MB, đổi sang chữ thường, bỏ trùng, sắp theo byte — cách dựng lại ghi ở quyết định.
+//! nhất cho tới khi file đủ 1 MB, đổi sang chữ thường, bỏ trùng, sắp theo byte; đổi `MIN_LENGTH` thì dựng lại đúng như vậy.
 //!
 //! So không phân biệt hoa thường: `Password123456` cũng bị chặn như `password123456` (NIST: đổi hoa thường
 //! không làm mật khẩu khó đoán hơn với kẻ thử theo danh sách).

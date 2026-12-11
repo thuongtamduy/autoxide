@@ -591,7 +591,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   từng khách, không có bảng tài khoản toàn nền tảng (chủ dự án, 09/12/2026). Realm `staff` / `end_user` (người dùng cuối
   của khách, B2B2C): cùng email là hai tài khoản; end user không có permission.
 - **Không đăng nhập bằng số điện thoại**, vì core không có bên gửi SMS; mọi tài khoản cần email (chủ dự án, 09/12/2026).
-- **Email trong core** (chủ dự án): SMTP qua job queue, đặt lại mật khẩu, xác minh email (không chặn đăng nhập).
+- **Email trong core** (chủ dự án): SMTP qua job queue, đặt lại mật khẩu, xác minh email. Xác minh email không chặn
+  đăng nhập.
 - **Một luật email cho cả repo:** `autoxide_kernel::unstable::email` (cả `#[validate(email)]`).
   Giới hạn: chữ trông giống Latin (Cyrillic) vẫn hợp lệ.
 - **Mật khẩu:** Argon2id (`argon2`, tham số OWASP); luật NIST SP 800-63B-4 — 15–128 code point, không luật ghép ký tự,
@@ -602,7 +603,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Không đặt được mật khẩu chỉ bằng access token:** tự đổi cần mật khẩu hiện tại, quên thì đặt lại qua thư; quản trị viên
   chỉ đặt mật khẩu ĐẦU cho tài khoản chưa có.
 - **Không lộ email đã đăng ký:** email lạ và mật khẩu sai cùng lỗi, sau cùng một lần Argon2; `auth.user_disabled` chỉ báo
-  khi mật khẩu đúng; đăng ký / đặt lại / link đăng nhập chỉ xếp job, trả lời như nhau.
+  khi mật khẩu đúng; đặt lại mật khẩu / link đăng nhập chỉ xếp job, trả lời như nhau; đăng ký luôn 202 như nhau và hash
+  mật khẩu ở cả hai nhánh.
 - **Khoá thay vì xoá; xoá là xoá hẳn:** module khác nhận `auth.user_deleted` (chỉ id) và tự xoá phần mình; audit bỏ
   before / after / details của người đó.
 - **Không mất quản trị viên cuối cùng** (`auth.last_admin`); đếm dưới khoá role toàn quyền để hai lệnh đồng thời không cùng
@@ -613,7 +615,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Đường chỉ cần hộp thư không gỡ yếu tố thứ hai:** đặt lại mật khẩu, báo "không phải tôi" sau đổi email, link đăng nhập
   giữ TOTP, và giữ passkey khi nó là yếu tố thứ hai duy nhất của role đòi MFA (`role::passkey_required_on`).
   Vì: gỡ thì người giữ hộp thư (kẻ chiếm, hay người giữ hộp thư cũ) vào thẳng không cần mã — đường vượt MFA.
-  Giới hạn: TOTP / passkey kẻ chiếm gắn còn lại — chủ nhờ quản trị viên gỡ, hay đăng nhập bằng passkey của mình rồi gỡ.
+  Giới hạn: TOTP của kẻ chiếm còn lại thì chủ nhờ quản trị viên tắt MFA; passkey của kẻ chiếm (trên tài khoản giữ role
+  đòi MFA) còn lại và kẻ chiếm VẪN đăng nhập được, tới khi chủ đăng nhập bằng passkey của mình rồi gỡ, hay nhờ quản trị
+  viên gỡ (`auth.passkeys.manage`).
 - **Đổi email báo địa chỉ cũ** kèm link "không phải tôi" 7 ngày: báo thì email về địa chỉ cũ, khoá mọi cửa vào (trừ yếu tố
   thứ hai), gửi mail đặt lại tới đó. Vì: kẻ biết mật khẩu đổi email thì chủ mất cả đường đặt lại.
 - **Chống chiếm trước (pre-hijacking):** mở link đăng nhập trên tài khoản chưa xác minh, chưa có yếu tố thứ hai thì xác
@@ -628,7 +632,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Credential tự mang khách** (token SCIM, link token, state OIDC) qua `ensure_writable_from_token` trước khi ghi. Token
   SCIM và lời mời dùng quyền của người tạo / người mời LÚC DÙNG (mất quyền hay bị khoá → từ chối).
 - **Khách chỉ đọc vẫn cho đăng nhập** theo mọi đường (kể cả ghi sổ của credential: phiên, `last_used_at`…), xác nhận
-  email, đặt lại mật khẩu; chặn việc đổi dữ liệu khách (tạo / nhận tài khoản, liên kết OIDC, nhận lời mời, SCIM).
+  email, đặt lại mật khẩu, báo "không phải tôi"; chặn việc đổi dữ liệu khách (tạo / nhận tài khoản, liên kết OIDC, nhận lời mời, SCIM).
   Vì: chặn đăng nhập thì người dùng không đọc hay xuất được dữ liệu — đúng điều chế độ chỉ đọc phải giữ.
 - **Tự đổi quyền của chính mình** (kích hoạt role, nhận uỷ quyền, tự gán role) kiểm quyền LÂU DÀI trong transaction ghi:
   quyền tạm không dùng để tự nâng lên quyền lâu dài.
@@ -675,6 +679,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   giờ có lần xác thực gần nên sẽ mất hẳn quyền đọc. Việc dưới nó mà trao quyền vào cho người / máy khác đòi rõ bằng
   `Principal::require_fresh` trong service; việc đó không bao giờ chạy qua luật tự động (`step_up_not_automatable`), vì
   lúc lưu luật chỉ thấy permission khai trên tool.
+  Giới hạn: xuất toàn bộ dữ liệu khách (`kernel.data.export`) cũng không tự đòi; bù bằng event
+  `kernel.tenant_export_accessed`, khách muốn chặt hơn thì đánh dấu ở `auth.step_up_permissions`.
 - **Duyệt MỌI lệnh của agent đòi step-up:** chương trình chạy lệnh không bao giờ bị hỏi, và kernel không biết lệnh nào trao
   quyền rủi ro cao. Luật tự động không quyết yêu cầu duyệt.
 - **Cài đặt nới step-up** (`auth.step_up`, `auth.step_up_permissions`, `auth.api_keys.require_approval`) đòi step-up theo
@@ -701,7 +707,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 
 - **Mô hình phân quyền** (chủ dự án): RBAC theo cây tổ chức có độ sâu + chia sẻ bản ghi + deny thắng allow + điều kiện
   ngữ cảnh; luật là dữ liệu có kiểu do module khai, không ngôn ngữ chính sách tự do, không thư viện chính sách ngoài.
-  Không ký tự đại diện, không role kế thừa.
+- **Không ký tự đại diện, không role kế thừa** trong permission / role.
 - **`money`** = trả / chuyển giá trị cho người khác hay duyệt việc đó (rà 05/12). Quyền làm cả ngày có dính tiền giữ
   `write`: đặt `money` sẽ bắt step-up cả ngày; kiểm soát của chúng là duyệt riêng / ngưỡng.
 - **Luật quyền trên bản ghi viết MỘT lần trong `Reach`:** SQL cho danh sách và kiểm từng bản ghi sinh từ nó; test ngẫu
@@ -709,8 +715,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Thứ tự quyết: rào khách → deny → allow → từ chối;** deny thắng cả `admin`. `admin` dựng sẵn, chỉ ở nút gốc, chỉ sửa
   `requires_mfa`.
 - **"Chỉ cấp cái mình có"** (chủ dự án): một chỗ quyết (`grant_problems`) cho mọi đường gán role, kể cả cho chính mình —
-  so cả tên permission lẫn độ sâu; vượt quyền → 403 `auth.role_beyond_you`. Gỡ / xoá role là bỏ lệnh cấm nên cần mọi
-  permission role cấm (`lifts_ban`).
+  so cả tên permission lẫn độ sâu; vượt quyền → 403 `auth.role_beyond_you`.
+- **Gỡ / xoá role là bỏ lệnh cấm** nên cần mọi permission role cấm, ở độ sâu `tenant`, không rào (`lifts_ban`).
+- **Tạo role mới không kiểm vượt quyền, không đòi step-up:** role chưa trao cho ai; mọi đường trao (gán, lời mời, luật
+  SCIM / OIDC) qua `grant_problems` và step-up.
 - **Không tác động lên người quyền cao hơn** (`require_covers`, `auth.target_has_more_permissions`).
 - **Giải thích quyền** (`POST /me/can`) không nêu gói nào mở được việc: mã / tên gói là nội bộ của nền tảng.
 - **Guardrail cho khách con:** quyền thật = quyền theo role ∩ mọi rào từ gốc, áp mọi role kể cả `admin` và người vào từ
@@ -719,12 +727,15 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Giới hạn: cache 30 s — máy khác thấy rào mới trễ tới 30 s.
 - **Điều kiện ngữ cảnh trên membership** (IP, khung giờ): kiểm mỗi request, áp mọi credential của người đó; không thoả thì
   bỏ grant, cấm vẫn áp; cột hỏng → không thoả. Người có membership có điều kiện không tự cấp role, không tự đổi điều kiện.
-  Giới hạn: là rào thao tác, không thay tách nhiệm vụ — tạo tài khoản thứ hai vẫn mở rộng được quyền (có audit). Việc
-  chạy thay (luật tự động) không xét IP; việc xét VỀ một người (người mời, chủ token SCIM, `require_covers`) tính là thoả.
+  Giới hạn: là rào thao tác, không thay tách nhiệm vụ — tạo tài khoản thứ hai vẫn mở rộng được quyền (có audit); người
+  gán được role thì đặt / gỡ được điều kiện cho người khác (không có permission riêng); `PUT` thiếu `conditions` là gỡ
+  điều kiện (có audit). Việc chạy thay (luật tự động): khung giờ xét theo lúc chạy, IP coi là thoả (không có địa chỉ);
+  việc xét VỀ một người (người mời, chủ token SCIM, `require_covers`) tính là thoả.
 - **Role đủ điều kiện (`eligible`, nâng quyền đúng lúc):** chỉ có hiệu lực trong lần kích hoạt còn hạn (phiên, step-up,
   lý do, có thể cần duyệt). Cấm của nó luôn áp; không mở uỷ quyền xuống khách con; người giữ membership giới hạn không tự
   cấp role, không sửa role mình giữ; khi so "bao trùm" người bị tác động thì tính như đang có. Không có tool MCP.
-- **Tài khoản khẩn cấp (break-glass):** chỉ người có mọi permission đánh dấu (step-up); mỗi lần đăng nhập ghi event cùng
+- **Tài khoản khẩn cấp (break-glass):** chỉ người có MỌI permission, trong phiên, vừa step-up mới đặt / bỏ dấu; tài
+  khoản phải giữ `admin` ở nút gốc; mỗi lần đăng nhập ghi event cùng
   transaction và báo mọi admin.
 - **Chia sẻ bản ghi** (`kernel_shares`): chỉ mở rộng BẢN GHI NÀO một permission với tới, không thêm permission (như
   Salesforce profile + sharing); deny, rào khách, rào nút của API key vẫn áp. Chỉ người tự với tới bản ghi bằng phạm vi
@@ -758,7 +769,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   hỗ trợ không tính, để còn hỗ trợ khách đang chạm trần. Lô ghi `/kernel/sync/batch` và GraphQL tính từng lệnh / field
   ở cả ba tầng (mô hình mối đe doạ 04/12).
 - **Bộ đếm `Throttle`** (`unstable::throttle`, bảng `<module>_throttle`): một câu `INSERT … ON CONFLICT DO UPDATE …
-  RETURNING count`, đếm trước rồi xét; lượt bị chặn chỉ một `SELECT` không khoá dòng (chủ dự án). Khoá đếm lưu HMAC
+  RETURNING count` (chủ dự án); đếm trước rồi xét; lượt bị chặn chỉ một `SELECT` không khoá dòng. Khoá đếm lưu HMAC
   theo khách (bản sao bảng không dò ngược IPv4 / số điện thoại); job worker tự dọn mọi bảng `*_throttle`.
 - **Khoá theo địa chỉ** chỉ dựng bằng `throttle::address_key` (một IPv4, khối /64 IPv6); gate `address-key`, ngoại lệ
   ghi `// address-key: <lý do>`. Không module nào lưu IP thô: dùng `ip_hash` (`fingerprint` / `bucket`).
@@ -830,7 +841,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Quyền tạm không tự kéo dài bằng chia sẻ bản ghi:** chia cho chính mình / role / nút của mình thì hạn không vượt
   hạn kích hoạt; membership có điều kiện IP / giờ → 403 `kernel.share_self_temporary`. Giới hạn hạn thay vì cấm để người
   đang kích hoạt vẫn làm việc được.
-  Giới hạn: kết thúc kích hoạt sớm không rút ngắn chia sẻ đã cắt; automation coi điều kiện IP / giờ là thoả.
+  Giới hạn: kết thúc kích hoạt sớm không rút ngắn chia sẻ đã cắt; automation coi điều kiện IP là thoả.
 - **Xuất dữ liệu, tạo sandbox khách khác** cần đã vào khách đó; mỗi lần ghi event vào outbox của khách bị xuất.
 
 ### OIDC và SCIM
@@ -858,6 +869,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   không vào khách khác.
 - **Client:** CIMD là đường chính; DCR deprecated, tắt được. Chỉ public client, `authorization_code` + PKCE `S256`.
   Code / refresh token dùng lại → thu hồi grant, không ân hạn.
+- **`/authorize` không chuyển hướng khi lỗi:** mọi lỗi tham số trả 400 tại chỗ, chỉ quyết định của người dùng mới
+  chuyển hướng (kèm `state`, `iss`).
+  Vì: client tự đăng ký (CIMD / DCR) tự chọn `redirect_uri`; chuyển hướng lỗi về đó biến máy chủ thành bộ chuyển hướng
+  mở (RFC 9700 §4.11.2).
 - **Consent ở giao diện** (`AUTOXIDE_AUTH_OAUTH_CONSENT_URL`, thiếu thì OAuth tắt) vì core chỉ có API; permission rủi
   ro cao chọn từng cái + step-up.
 - **Quyền token** = permission của grant ∩ quyền hiện tại, đọc mỗi request; scope = tên permission, không `*`. Grant
