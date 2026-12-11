@@ -236,3 +236,19 @@ async fn doi_ten_va_doi_loai_dong_thoi() {
     .await
     .unwrap();
 }
+
+/// Đổi loại mà xác nhận chỗ loại mới lỗi: chỗ loại cũ vẫn được trả (không đếm đôi), lệnh đã ghi vẫn thành công.
+#[tokio::test]
+async fn loi_xac_nhan_loai_moi_van_tra_loai_cu() {
+    TestDatabase::run(async |test| {
+        let slots = Slots::new(5, &[]);
+        let (app, root) = app_with(test, &slots).await;
+        let unit = id(&new_unit_of(&app, &root, "store", "One", StatusCode::CREATED).await);
+        slots.fail_next(&format!("confirm {GENERAL}.kiosk "));
+        let (status, body) = retype(&app, "admin", &unit, "kiosk").await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!((stores(&slots), kiosks(&slots)), (0, 1));
+    })
+    .await
+    .unwrap();
+}

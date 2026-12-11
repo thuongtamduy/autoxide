@@ -73,6 +73,20 @@ fn settled(result: Result<(), Error>, reference: &str) -> Result<(), Error> {
     }
 }
 
+/// Gộp kết quả của hai lời gọi hạn mức đã CHẠY CẢ HAI (chỗ chung và chỗ theo loại): lỗi đầu tiên được trả, lỗi thứ hai
+/// ghi log. Dừng ở lỗi đầu (`?`) thì lời gọi sau bị bỏ: chỗ theo loại không được xác nhận (hết hạn, đếm thiếu) hay chỗ
+/// loại cũ không được trả (đếm đôi).
+fn both(first: Result<(), Error>, second: Result<(), Error>) -> Result<(), Error> {
+    match (first, second) {
+        (Err(first), Err(second)) => {
+            tracing::warn!(code = second.code(), "second organization unit limit call failed too");
+            Err(first)
+        }
+        (Err(error), Ok(())) | (Ok(()), Err(error)) => Err(error),
+        (Ok(()), Ok(())) => Ok(()),
+    }
+}
+
 /// Kết quả xác nhận / trả chỗ SAU lệnh ghi: chỉ ghi log. Lệnh đã commit thì báo lỗi sẽ nói "hỏng" cho thay đổi đã
 /// ghi; lệnh hỏng thì lỗi trả chỗ không được che lỗi nghiệp vụ của nó. Chỗ lệch (giữ thừa, chưa xác nhận) do job đối
 /// soát của gói sửa; chỗ chưa xác nhận tự hết hạn.
@@ -101,7 +115,16 @@ impl OrgService {
         let part =
             entitlements.reserve_part(tenant.id(), &UNITS_LIMIT, unit_type, 1, reference).await;
         if let Err(error) = part {
-            entitlements.release(tenant.id(), &UNITS_LIMIT, reference).await?;
+            // Lỗi cần báo là lỗi giữ chỗ theo loại (vd `limit_exceeded`); trả chỗ chung hỏng thì chỉ ghi log — chỗ đó
+            // chưa xác nhận nên tự hết hạn.
+            if let Err(released) = entitlements.release(tenant.id(), &UNITS_LIMIT, reference).await
+            {
+                tracing::warn!(
+                    tenant_id = %tenant.id(),
+                    code = released.code(),
+                    "general limit hold not given back after the unit type was refused"
+                );
+            }
             return Err(error);
         }
         Ok(())
@@ -115,9 +138,9 @@ impl OrgService {
         reference: &str,
     ) -> Result<(), Error> {
         let entitlements = &self.entitlements;
-        settled(entitlements.confirm(tenant.id(), &UNITS_LIMIT, reference).await, reference)?;
+        let general = entitlements.confirm(tenant.id(), &UNITS_LIMIT, reference).await;
         let part = entitlements.confirm_part(tenant.id(), &UNITS_LIMIT, unit_type, reference).await;
-        settled(part, reference)
+        both(settled(general, reference), settled(part, reference))
     }
 
     /// Trả lại chỗ chung và chỗ theo loại cùng mã (lệnh hỏng).
@@ -127,8 +150,10 @@ impl OrgService {
         unit_type: &str,
         reference: &str,
     ) -> Result<(), Error> {
-        self.entitlements.release(tenant.id(), &UNITS_LIMIT, reference).await?;
-        self.entitlements.release_part(tenant.id(), &UNITS_LIMIT, unit_type, reference).await
+        let general = self.entitlements.release(tenant.id(), &UNITS_LIMIT, reference).await;
+        let part =
+            self.entitlements.release_part(tenant.id(), &UNITS_LIMIT, unit_type, reference).await;
+        both(general, part)
     }
 
     /// Giữ chỗ chung và theo loại cho lần bỏ lưu trữ nút `id`.
@@ -166,9 +191,11 @@ impl OrgService {
         row: &UnitRow,
     ) -> Result<(), Error> {
         let general = slot_reference(row.id, row.quota_slot);
-        self.entitlements.release(tenant.id(), &UNITS_LIMIT, &general).await?;
+        let general = self.entitlements.release(tenant.id(), &UNITS_LIMIT, &general).await;
         let part = slot_reference(row.id, row.type_slot);
-        self.entitlements.release_part(tenant.id(), &UNITS_LIMIT, &row.unit_type, &part).await
+        let part =
+            self.entitlements.release_part(tenant.id(), &UNITS_LIMIT, &row.unit_type, &part).await;
+        both(general, part)
     }
 
     /// Trước khi đổi loại nút `id` sang `unit_type`: nút đang được tính và đổi thật thì kiểm quyền và loại đích (lệnh
@@ -213,9 +240,11 @@ impl OrgService {
                 let kept = entitlements
                     .confirm_part(tenant.id(), &UNITS_LIMIT, &held.unit_type, &reference)
                     .await;
-                settled(kept, &reference)?;
                 let old = slot_reference(before.id, before.type_slot);
-                entitlements.release_part(tenant.id(), &UNITS_LIMIT, &before.unit_type, &old).await
+                let released = entitlements
+                    .release_part(tenant.id(), &UNITS_LIMIT, &before.unit_type, &old)
+                    .await;
+                both(settled(kept, &reference), released)
             }
             _ => {
                 entitlements
