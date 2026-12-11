@@ -380,7 +380,7 @@ to writes); a foundation module returns `true` from `Manifest::always_enabled`. 
   }
   ```
 
-  Release when the record goes away. Holds expire (`AUTOXIDE_PLANS_HOLD_MINUTES`); a daily job resets usage from the
+  Release when the record goes away. A hold that is never confirmed expires after 15 minutes; a daily job resets usage from the
   `UsageCounter` registered with `context.usage_counter`.
 - Limit with parts (`.per("unit type")`): `reserve_part` after the shared hold; implement `UsageCounter::count_parts`.
 - Metered (`Limit::metered`): `record_usage(tenant, &LIMIT, quantity, reference)`; over quota `429 quota_exhausted`.
