@@ -16,10 +16,10 @@ use crate::api::Notification;
 use crate::custom::Source;
 use crate::http_admin::{MessageResponse, RecipientRequest};
 use crate::http_me::{DeviceTokenResponse, KindResponse, kind_page};
-use crate::mail_extras::MailExtrasRequest;
 use crate::http_templates::{
     DraftRequest, DraftResponse, PreviewResponse, SchemaResponse, describe_schema, parse_source,
 };
+use crate::mail_extras::MailExtrasRequest;
 use crate::messages::MessageFilter;
 use crate::permissions::{MESSAGES_READ, SEND, TEMPLATES_MANAGE, TEMPLATES_READ};
 use crate::service::NotificationsService;

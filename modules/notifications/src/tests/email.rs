@@ -15,8 +15,11 @@ const THEIRS: Uuid = Uuid::from_u128(0xf00d);
 /// `files` giả: admin (ID 1) chỉ xem được `MINE`; file khác như không tồn tại.
 struct FakeFiles;
 
+/// Mã lỗi của module `files` (bản giả trả đúng mã đó; khai hằng để `xtask check` không coi là mã của `notifications`).
+const FILES_NOT_FOUND: &str = "files.file_not_found";
+
 fn file_not_found() -> Error {
-    Error::not_found("files.file_not_found", "There is no such file.")
+    Error::not_found(FILES_NOT_FOUND, "There is no such file.")
 }
 
 #[autoxide_kernel::async_trait]

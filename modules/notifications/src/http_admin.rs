@@ -30,8 +30,12 @@ pub(crate) fn routes(service: Arc<NotificationsService>) -> Routes {
     routes![
         send_notification,
         send_notification_email,
-        list_messages, get_message, retry_message, send_platform_notice,]
-        .with_state(service)
+        list_messages,
+        get_message,
+        retry_message,
+        send_platform_notice,
+    ]
+    .with_state(service)
 }
 
 // ---- Gửi và nhật ký ------------------------------------------------------------------------------
@@ -211,8 +215,7 @@ async fn send_notification_email(
         dedupe_key: input.dedupe_key,
         reason: None,
     };
-    let extras =
-        MailExtrasRequest { cc: input.cc, bcc: input.bcc, attachments: input.attachments };
+    let extras = MailExtrasRequest { cc: input.cc, bcc: input.bcc, attachments: input.attachments };
     Ok(Data { data: service.send_email_manual(&tenant, &principal, notification, extras).await? })
 }
 

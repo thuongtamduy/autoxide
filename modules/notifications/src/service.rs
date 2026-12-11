@@ -435,7 +435,9 @@ impl NotificationsService {
         };
         let mut plans = Vec::new();
         let stored_extras = extras.map(MailExtras::stored).transpose()?.flatten();
-        for channel in kind.channels.iter().copied().filter(|c| extras.is_none() || *c == Channel::Email) {
+        for channel in
+            kind.channels.iter().copied().filter(|c| extras.is_none() || *c == Channel::Email)
+        {
             let address = match channel {
                 Channel::Email => who.email.clone(),
                 Channel::Sms => who.phone.clone(),
