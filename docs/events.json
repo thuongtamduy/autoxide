@@ -1819,7 +1819,7 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "Codes of a user's two-step sign-in are not checked for a while after too many wrong codes in a row (sign-in, confirmation, turning it off); `after.locked_until` says until when. Tell the user: someone may know their password. An administrator can reset two-step sign-in.",
+      "description": "Codes of a user's two-step sign-in are not checked for a while after too many wrong codes in a row (sign-in, confirmation, turning it off), each time the pause starts or grows; `after.locked_until` says until when. Tell the user: someone may know their password or hold one of their sessions. An administrator can reset two-step sign-in.",
       "module": "auth",
       "name": "auth.mfa_locked",
       "payload": {
