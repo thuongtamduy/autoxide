@@ -95,8 +95,11 @@ When the gate is red, fix the code. Do not loosen the gate, turn off a lint or s
 
 A change that only touches files listed in [`scripts/rust-free-paths.txt`](../scripts/rust-free-paths.txt)
 (documentation, the TypeScript SDK, changelog fragments, decisions) cannot change any Rust result: `--quick` skips
-Clippy for it, and on a pull request CI skips the Rust build and tests (the jobs still report success). Anything not
-in that list runs everything.
+Clippy, `cargo fmt`, `cargo xtask api-diff` and `cargo deny` for it (it still runs `cargo xtask check`, the SDK checks
+and the secret scan, and prints the steps it skipped), and on a pull request CI skips the Rust build and tests (the
+jobs still report success). Anything not in that list runs everything. `--quick` compares with `origin/develop`
+(`origin/main` when there is none; `GATE_BASE` overrides). A file that Rust reads (`include_str!`, or a test that
+reads it at run time, listed in `xtask/src/affected/readers.rs`) can never be in the list: `cargo xtask check` blocks it.
 
 ## The rules that matter most
 
