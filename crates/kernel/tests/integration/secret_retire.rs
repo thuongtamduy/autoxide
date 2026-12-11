@@ -453,6 +453,35 @@ async fn quet_ca_placement_va_tu_choi_khi_dang_chuyen_khach() {
         let error = key.retire_stored_key(registry, None).await.unwrap_err();
         assert_eq!(error.code(), "kernel.stored_root_key_busy");
         execute(app.database(), "DELETE FROM kernel_tenant_moves").await;
+
+        // Tách / gộp mới chỉ là yêu cầu (chưa lập kế hoạch): không dòng nào đang đi, không chặn.
+        let requested = Query::insert()
+            .into_table(Alias::new("kernel_relocations"))
+            .columns(
+                [
+                    "id",
+                    "kind",
+                    "state",
+                    "source_tenant_id",
+                    "options",
+                    "tables",
+                    "created_at",
+                    "updated_at",
+                ]
+                .map(Alias::new),
+            )
+            .values_panic([
+                uuid::Uuid::now_v7().into(),
+                "split".into(),
+                "requested".into(),
+                uuid::Uuid::now_v7().into(),
+                "{}".into(),
+                "[]".into(),
+                now.into(),
+                now.into(),
+            ])
+            .to_owned();
+        connection.execute(&requested).await.unwrap();
         assert!(key.retire_stored_key(registry, None).await.unwrap());
     })
     .await

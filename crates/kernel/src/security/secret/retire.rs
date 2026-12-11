@@ -63,15 +63,7 @@ impl SecretKey {
             ];
             // Chuyển / tách / gộp khách chép dòng giữa các database trong lúc quét từng database một: một giá trị có
             // thể rời database chưa quét sang database đã quét. Không gỡ khi có lượt đang chạy.
-            let busy = unfinished_moves(control).await?;
-            if busy > 0 {
-                return Err(Error::conflict(
-                    "kernel.stored_root_key_busy",
-                    "{count} tenant move(s), split(s) or merge(s) are under way: the key generated earlier stays \
-                     in the database until they finish. Try again then.",
-                )
-                .with_param("count", busy));
-            }
+            refuse_while_moving(control).await?;
             let mut uses = Uses::new();
             let mut tenant_keys = Vec::new();
             for (name, database) in every_database(registry).await? {
@@ -87,6 +79,8 @@ impl SecretKey {
             if !uses.is_empty() {
                 return Err(in_use(&uses));
             }
+            // Lượt chuyển bắt đầu trong lúc quét: kiểm lại trước khi xoá.
+            refuse_while_moving(control).await?;
         }
         // Dấu trước, xoá sau: dừng giữa chừng thì khoá vẫn còn (gọi lại là xong), không bao giờ có lúc không khoá
         // mà cũng không dấu. Chỉ xoá đúng giá trị vừa kiểm.
@@ -167,15 +161,36 @@ async fn scan_database(database: &Database, markers: &[String]) -> Result<Uses, 
     Ok(uses)
 }
 
-/// Lượt chuyển khách và lượt tách / gộp chưa xong (`finished_at` trống), ở database điều khiển.
+/// `kernel.stored_root_key_busy` while a tenant move, split or merge copies rows between databases.
+async fn refuse_while_moving(control: &Database) -> Result<(), Error> {
+    let busy = unfinished_moves(control).await?;
+    if busy > 0 {
+        return Err(Error::conflict(
+            "kernel.stored_root_key_busy",
+            "{count} tenant move(s), split(s) or merge(s) are under way: the key generated earlier stays in the \
+             database until they finish or are aborted. Try again then.",
+        )
+        .with_param("count", busy));
+    }
+    Ok(())
+}
+
+/// Tenant moves not finished (`finished_at` empty), and splits / merges between planning and their end, on the
+/// control database: they copy rows between databases. A split / merge only requested (not planned yet) moves
+/// nothing.
 async fn unfinished_moves(control: &Database) -> Result<u64, Error> {
     let mut busy = 0;
-    for table in ["kernel_tenant_moves", "kernel_relocations"] {
+    let relocating = crate::tenancy::relocate::UNFINISHED_STATES;
+    let tables = [
+        ("kernel_tenant_moves", Expr::col(Alias::new("finished_at")).is_null()),
+        ("kernel_relocations", Expr::col(Alias::new("state")).is_in(relocating)),
+    ];
+    for (table, unfinished) in tables {
         // tenant-scope: đếm lượt đang chạy của mọi khách.
         let select = Query::select()
             .expr_as(Expr::cust("COUNT(*)"), Alias::new("rows"))
             .from(Alias::new(table))
-            .and_where(Expr::col(Alias::new("finished_at")).is_null())
+            .and_where(unfinished)
             .to_owned();
         let rows: i64 = match control.write().query_one(&select).await? {
             Some(row) => row.try_get("", "rows")?,
@@ -186,8 +201,8 @@ async fn unfinished_moves(control: &Database) -> Result<u64, Error> {
     Ok(busy)
 }
 
-/// Khách có khoá (chưa huỷ) do kho khoá mặc định giữ, ghi nhận ở `database`: mỗi khoá là một file trong kho, bọc bằng
-/// KEK — có thể còn là KEK dẫn xuất từ khoá cũ.
+/// Tenants whose key (not destroyed) the default key store keeps, as recorded on `database`: each key is a file in
+/// the key store, wrapped with the KEK (maybe still the one derived from the old master key).
 async fn local_tenant_keys(database: &Database) -> Result<Vec<TenantId>, Error> {
     // tenant-scope: đối chiếu khoá của mọi khách với kho khoá.
     let select = Query::select()

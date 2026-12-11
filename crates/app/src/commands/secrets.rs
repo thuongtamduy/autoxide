@@ -106,7 +106,15 @@ pub(super) async fn retire_stored_key(modules: &Modules) -> Result<Option<String
                 .to_owned(),
         )),
         Ok(false) => Ok(None),
-        Err(error) if error.code() == "kernel.stored_root_key_in_use" => Ok(Some(error.message())),
+        // Từ chối (còn giá trị cần khoá, đang chuyển khách): khoá ở lại, lệnh vẫn thành công — `doctor` còn cảnh báo.
+        Err(error)
+            if matches!(
+                error.code(),
+                "kernel.stored_root_key_in_use" | "kernel.stored_root_key_busy"
+            ) =>
+        {
+            Ok(Some(error.message()))
+        }
         Err(error) => Err(error.message()),
     }
 }
