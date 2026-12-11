@@ -63,6 +63,33 @@ pub fn rust_free(rules: &[Rule], path: &str) -> bool {
     rules.iter().find(|rule| glob(&rule.pattern, path)).is_some_and(|rule| !rule.negated)
 }
 
+/// Đầu vào của các bước KHÔNG biên dịch mà gate nhanh vẫn bỏ khi mọi file đã đổi nằm trong danh sách: `cargo fmt`
+/// (file `.rs`, cấu hình rustfmt, manifest), `cargo xtask api-diff` (hợp đồng đã commit, danh sách phá vỡ cho phép,
+/// phiên bản trong `Cargo.toml`) và `cargo deny` (manifest, lock, `deny.toml`). File khớp danh sách mà là một trong các
+/// đầu vào này thì bỏ bước là sai, nên luật chặn. Mẫu như của danh sách: `*` khớp mọi chuỗi.
+pub const SKIPPED_STEP_INPUTS: &[&str] = &[
+    "*.rs",
+    "*Cargo.toml",
+    "Cargo.lock",
+    "rustfmt.toml",
+    ".rustfmt.toml",
+    "rust-toolchain.toml",
+    "clippy.toml",
+    ".cargo/*",
+    "deny.toml",
+    "docs/openapi.json",
+    "docs/mcp-tools.json",
+    "docs/events.json",
+    "docs/cli.json",
+    "docs/config.json",
+    "xtask/api-breaking-allow.json",
+];
+
+/// File khớp danh sách mà là đầu vào của bước gate nhanh bỏ qua (xem [`SKIPPED_STEP_INPUTS`]).
+fn skipped_step_input(path: &str) -> Option<&'static str> {
+    SKIPPED_STEP_INPUTS.iter().copied().find(|pattern| glob(pattern, path))
+}
+
 pub fn check(workspace: &Workspace) -> Result<Vec<Violation>, String> {
     let text = std::fs::read_to_string(workspace.root.join(RULES_FILE))
         .map_err(|error| format!("cannot read {RULES_FILE}: {error}"))?;
@@ -83,6 +110,19 @@ pub fn check(workspace: &Workspace) -> Result<Vec<Violation>, String> {
     }
     let files = tracked_files(&workspace.root)?;
     let free: Vec<String> = files.into_iter().filter(|file| rust_free(&rules, file)).collect();
+    for file in &free {
+        if let Some(pattern) = skipped_step_input(file) {
+            violations.push(Violation {
+                rule: "rust-free-paths",
+                location: file.clone(),
+                message: format!(
+                    "matches {RULES_FILE}, but cargo fmt, cargo xtask api-diff or cargo deny reads it (`{pattern}`), \
+                     and the quick gate skips those steps when only listed files change; add a `!` exception \
+                     for it above the matching line"
+                ),
+            });
+        }
+    }
     if affected(workspace, &free) == Affected::Crates(Default::default()) {
         return Ok(violations);
     }
@@ -212,6 +252,64 @@ mod tests {
         ] {
             assert_eq!(rust_changed(&rules, files), expected, "{files:?}");
             assert_eq!(script(files), expected, "script: {files:?}");
+        }
+    }
+
+    #[test]
+    fn dau_vao_cua_buoc_bi_bo_khong_phai_tai_lieu() {
+        for file in [
+            "crates/kernel/src/lib.rs",
+            ".claude/hooks/x.rs",
+            "modules/notes/Cargo.toml",
+            "Cargo.lock",
+            "deny.toml",
+            ".cargo/config.toml",
+            "docs/openapi.json",
+            "xtask/api-breaking-allow.json",
+        ] {
+            assert!(skipped_step_input(file).is_some(), "{file}");
+        }
+        for file in [
+            "README.md",
+            "docs/DEPLOY.md",
+            "changelog.d/x.added.md",
+            "sdk/typescript/src/client.ts",
+        ] {
+            assert_eq!(skipped_step_input(file), None, "{file}");
+        }
+        // Mọi file mà api-diff đọc (chuỗi `"docs/…"` / `"xtask/…"` trong mã của nó) nằm trong danh sách đầu vào.
+        let mut sources = vec![repo().join("xtask/src/api_diff.rs")];
+        for entry in std::fs::read_dir(repo().join("xtask/src/api_diff")).unwrap() {
+            sources.push(entry.unwrap().path());
+        }
+        let mut seen = 0;
+        for source in sources {
+            let text = std::fs::read_to_string(&source).unwrap();
+            for literal in text.split('"').skip(1).step_by(2) {
+                let path = literal.rsplit(':').next().unwrap_or(literal);
+                let is_file = (path.starts_with("docs/") || path.starts_with("xtask/"))
+                    && path.rsplit('/').next().is_some_and(|name| name.contains('.'));
+                if is_file && !path.contains(' ') {
+                    seen += 1;
+                    assert!(skipped_step_input(path).is_some(), "{}: {path}", source.display());
+                }
+            }
+        }
+        assert!(
+            seen >= 6,
+            "the api-diff sources no longer name the files they read: update this test"
+        );
+    }
+
+    /// Danh sách thật không có file nào là đầu vào của bước bị bỏ (luật cũng chạy trong `cargo xtask check`).
+    #[test]
+    fn danh_sach_that_khong_chua_dau_vao_cua_buoc_bi_bo() {
+        let output = Command::new("git").args(["ls-files"]).current_dir(repo()).output().unwrap();
+        let rules = real_rules();
+        for file in String::from_utf8(output.stdout).unwrap().lines() {
+            if rust_free(&rules, file) {
+                assert_eq!(skipped_step_input(file), None, "{file}");
+            }
         }
     }
 
