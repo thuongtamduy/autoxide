@@ -50,8 +50,6 @@ async fn throttle(
     window: std::time::Duration,
 ) -> Result<(), Error> {
     let throttle = Throttle::new("webhooks", limit, window)?;
-    // Đếm theo địa chỉ, không theo endpoint: tạo thêm endpoint cùng địa chỉ không nhân được số request máy chủ bắn tới
-    // một địa chỉ. Nơi gọi kiểm phạm vi TRƯỚC khi gọi hàm này, để người ngoài phạm vi không làm cạn lượt của người khác.
     let address = origin(url);
     if let Outcome::Limited { retry_after } =
         throttle.hit(tenant, &format!("{action}:{address}")).await?

@@ -27,15 +27,18 @@ công khai không giữ lộ trình, danh sách việc hay báo cáo rà soát n
   - Người lạ tự cài và dùng được: mặc định hợp lý, lỗi rõ, tài liệu cài đặt đủ.
   - Viết mọi thứ như người lạ sẽ đọc: không tên máy chủ, IP, đường dẫn riêng, thông tin cá nhân. **Secret không bao giờ
     vào git.**
-- **Phạm vi** (chủ dự án, 09/12/2026): core + 11 module nền (`auth`, `organizations`, `address`, `audit`, `idempotency`,
-  `webhooks`, `files`, `mail`, `notifications`, `privacy`, `notes` là module mẫu) hoàn chỉnh từ cơ bản đến nâng cao. Danh
-  sách đóng (`crates/app/src/modules.rs`), thêm module cần chủ dự án giao. Không module nghiệp vụ hay bộ nối nhà cung cấp
-  trong repo (người dùng tự viết ở repo riêng hay `modules/`; bản cũ ở nhánh `claude/archive-modules-2026-12-09`). Làm
-  việc được giao; không dựng thứ ở bảng "Chưa làm, đã cân nhắc" của `docs/STACK.md` khi chủ dự án chưa mở.
+- **Mục tiêu** (chủ dự án, 09/12/2026): core + 11 module nền (`auth`, `organizations`, `address`, `audit`,
+  `idempotency`, `webhooks`, `files`, `mail`, `notifications`, `privacy`, `notes` là module mẫu) hoàn chỉnh từ cơ bản
+  đến nâng cao. Không module nghiệp vụ hay bộ nối nhà cung cấp trong repo; danh sách module đóng
+  (`crates/app/src/modules.rs`), thêm module cần chủ dự án giao; module nghiệp vụ cũ ở nhánh
+  `claude/archive-modules-2026-12-09`.
+- Module nghiệp vụ do người dùng tự viết (repo riêng hay `modules/`); không định hướng module theo một sản phẩm.
+- **Phạm vi:** làm việc được giao; không dựng thứ ở bảng "Chưa làm, đã cân nhắc" của `docs/STACK.md` (microservice,
+  MySQL, MongoDB) khi chủ dự án chưa mở.
 - Thay đổi chạm bảo mật / phân quyền, tiền, thuế, chứng từ, cách ly dữ liệu giữa khách phải qua **kiểm độc lập** (agent
   khác đọc code và hợp đồng, không đọc kết luận của người viết); còn lại dựa CI xanh.
-- **0.x không giữ tương thích:** đổi API, hợp đồng Rust, migration chưa phát hành, tên cấu hình tự do — không
-  `#[deprecated]`, không giữ endpoint cũ, không ghi chú nâng cấp. `api-diff`, `semver`, `migration-safety` chỉ cảnh báo ở
+- **0.x không giữ tương thích:** đổi API, hợp đồng Rust, migration chưa phát hành, tên cấu hình tự do — không cần
+  `#[deprecated]`, không giữ endpoint cũ, không cần ghi chú nâng cấp. `api-diff`, `semver`, `migration-safety` chỉ cảnh báo ở
   0.x, chặn từ 1.x (`docs/COMPATIBILITY.md`).
 
 ## Luật số một: chạy được trên CẢ SQLite và Postgres
@@ -55,7 +58,7 @@ hữu trí tuệ.
 - Tính năng tuân thủ ghi căn cứ (văn bản, điều, ngày hiệu lực) trong `docs/DECISIONS.md`.
 - Quy định hay đổi (biểu thuế, hồ sơ, thời hạn) là dữ liệu có ngày hiệu lực, không viết cứng.
 - Core không bao giờ tự giữ tiền người mua: tiền đi qua đối tác có giấy phép.
-- Agent tự quyết, không chờ người có chuyên môn pháp lý: tra bản mới nhất, ưu tiên văn bản gốc (Công báo, vbpl.vn,
+- Không chờ người có chuyên môn pháp lý (chủ dự án): agent tự quyết theo luật hiện hành, tra bản mới nhất, ưu tiên văn bản gốc (Công báo, vbpl.vn,
   chinhphu.vn), xem văn bản sửa đổi / thay thế; nguồn vênh thì theo văn bản gốc có hiệu lực mới nhất và ghi lý do; ghi
   nhãn "do AI rà <ngày>" kèm nguồn đã đọc. Không làm tính năng giúp né luật.
 
@@ -153,7 +156,7 @@ Quy trình (công tắc `GATE_LOCAL`, nhánh, gộp `develop` → `main`, phát 
   có thể là bản sao trễ, chỉ cho dữ liệu trả về; dữ liệu dẫn tới một lần ghi (`If-Match`, đổi trạng thái, job quyết "hết
   việc") đọc `read_latest()` hay trong transaction ghi; test bằng `TestDatabase::freeze_reads`.
 - **Migration:** khai qua `ModuleMigrations`, viết theo `migration::{Migration, Plan}` (bước dữ liệu `DataStep`), không
-  `MigrationTrait` / `SchemaManager` (gate `migration-legacy`); bảng của module `x` tên `x_…` (cả `x_migrations`); có
+  `MigrationTrait` / `SchemaManager` (đã gỡ; gate `migration-legacy`); bảng của module `x` tên `x_…` (cả `x_migrations`); có
   `down`. Migration **đã phát hành** không sửa — thêm migration mới. Từ 1.x không phá bản đang chạy (mở rộng rồi thu
   hẹp; gate `migration-safety`).
 - **Truy vấn qua `autoxide_kernel::db`:** `#[derive(Record)]` + `tenant.db()`; module không khai `sea-orm` / `sea-query`
@@ -165,8 +168,8 @@ Quy trình (công tắc `GATE_LOCAL`, nhánh, gộp `develop` → `main`, phát 
 
 - Cấm `unsafe`. Không `unwrap()` / `expect()` / `panic!` ngoài test (`#[cfg(test)] mod tests`, hay `tests/` với
   `#![allow(…)]` đầu file) — trả lỗi.
-- File `.rs` trên 800 dòng: cảnh báo; trên 1200: chặn (trừ `xtask/file-length-baseline.txt`, không được dài thêm). Đụng
-  file trên 800 dòng thì tách theo trách nhiệm, chỉ di chuyển code.
+- File `.rs` trên 800 dòng: cảnh báo; trên 1200: chặn (trừ `xtask/file-length-baseline.txt`, không được dài thêm). Tách
+  theo trách nhiệm, chỉ di chuyển code.
 - Một kiểu lỗi: `autoxide_kernel::error::Error`. `code` `snake_case`, lỗi module có tiền tố `<module>.`. **`code` là
   i18n key**: câu tiếng Anh ở chỗ tạo lỗi là mặc định, bản tiếng Việt ở `locales/vi.json` của crate (khai
   `Manifest::translation`); `xtask check` chặn `code` thiếu bản dịch. Client không nêu ngôn ngữ thì trả tiếng Anh.
@@ -181,16 +184,16 @@ Quy trình (công tắc `GATE_LOCAL`, nhánh, gộp `develop` → `main`, phát 
   (`DATABASE_URL`), còn lại tiền tố `AUTOXIDE_`. Chỉ có `.env.example`, không có `.env`.
 - Không thêm thư viện khi vài chục dòng tự viết là đủ; thêm thì ghi `docs/STACK.md`.
 - **Kernel sạch nhất có thể** (chủ dự án): đổi cách làm thì gỡ cách cũ trong cùng đợt — không hai đường song song, code
-  chết hay cầu nối tạm; chỗ chưa gỡ kịp nằm trong baseline `xtask/` (chỉ giảm) kèm lý do tại dòng baseline hay comment.
+  chết hay cầu nối tạm; chỗ chưa gỡ kịp nằm trong baseline `xtask/` (chỉ giảm) kèm lý do tại dòng baseline hay comment. Đụng file trên 800 dòng thì tách theo trách nhiệm.
 - Không viết mã quyết định (`D-…`) trong code hay tài liệu: lý do viết thẳng ra.
 
 ## Ngôn ngữ tài liệu
 
 - Tên trong code và OpenAPI bằng tiếng Anh; comment `//`, tên test viết tiếng Việt được.
 - **Cho người ngoài** (README, hướng dẫn, mô tả OpenAPI / MCP, `///` trên kiểu `ToSchema` / `IntoParams` và handler, doc
-  comment phần công khai — kernel, testkit, `crates/app/src/lib.rs`, `api` của module): **chỉ tiếng Anh**, viết cho AI
-  agent đọc: ngắn, có cấu trúc, không lặp, mỗi điều một nguồn (chỗ khác link tới). Giải thích cho chủ dự án ở đó dùng
-  `//` tiếng Việt (gate `doc-language`). Ngoại lệ duy nhất: `README.md` có bản tiếng Việt `README.vi.md`, sửa bản này
+  comment phần công khai — kernel, testkit, `crates/app/src/lib.rs`, `api` của module; gate `doc-language`): **chỉ tiếng
+  Anh**, viết cho AI agent đọc: ngắn, có cấu trúc, không lặp, mỗi điều một nguồn (chỗ khác link tới). Giải thích cho
+  chủ dự án ở đó dùng `//` tiếng Việt. Ngoại lệ duy nhất: `README.md` có bản tiếng Việt `README.vi.md`, sửa bản này
   thì sửa bản kia trong cùng commit (gate `docs-english-only`, `docs-translation`).
 - **Nội bộ** (file này, `docs/STACK.md`, `docs/DECISIONS.md`, skill, comment `//`, báo cáo): **tiếng Việt**. Thuật ngữ
   kỹ thuật giữ tiếng Anh, không dịch (gate, port, key, lock, thread, transaction, migration, index, event, job queue,

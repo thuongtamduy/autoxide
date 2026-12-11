@@ -26,8 +26,9 @@ ngoại lệ), chọn một thiết kế giữa nhiều cách, bỏ hay dời m�
      Căn cứ: <văn bản, điều, ngày hiệu lực; "do AI rà <ngày>" + nguồn>
      Giới hạn: <rủi ro / giới hạn đã chấp nhận>
    ```
-   Chỉ ghi dòng có nội dung. Ghi đủ tên lệnh, file, cấu hình cần để làm theo; chi tiết cài đặt (cách code chạy từng
-   bước) thì không — đó là việc của code; lý do an toàn mà code chưa nói thì viết comment `//` tại chỗ.
+   Chỉ ghi dòng có nội dung; cả mục thường ≤ 5 dòng. Ghi đủ tên lệnh, file, crate, cấu hình cần để làm theo; chi tiết
+   cài đặt (cách code chạy từng bước) thì không — đó là việc của code; lý do an toàn mà code chưa nói thì viết comment
+   `//` tại chỗ.
 3. Chủ dự án quyết thì thêm "(chủ dự án)" (kèm ngày nếu có). Agent không tự đổi bullet có dấu này — muốn đổi thì hỏi.
 4. Luật pháp lý: ghi căn cứ (văn bản, điều, ngày hiệu lực).
 5. Quyết định làm một luật của `CLAUDE.md` sai đi thì sửa `CLAUDE.md` trong cùng commit; luật người ngoài cần biết thì

@@ -32,7 +32,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   giá, hoá đơn điện tử, eKYC, xác thực tài khoản đăng nội dung, cuộc gọi, mua trong app, kênh Zalo ZNS (tên nhà cung
   cấp), điểm mở rộng rỗng (tags, custom fields, bulk, xuất danh sách, khối trang, báo cáo, phân tích, kiểm duyệt, đánh
   số chứng từ…).
-- **Không có trong core vì ít người cần, tốn bảo trì** (chủ dự án 09/12/2026): ghim, view / bộ lọc đã lưu, "có gì
+- **Không có trong core vì trung lập nghiệp vụ, ít người cần, tốn bảo trì** (chủ dự án 09/12/2026): ghim, view / bộ lọc đã lưu, "có gì
   mới", hoãn / giao việc trong hộp việc (hộp việc cơ bản có), ghi chú gắn bản ghi (hoạt động bản ghi có), data
   residency, dual control, kiểm `return_url`, trang công khai của tổ chức (`/organizations/public/*`), website theo nút
   (`Site`, `?site=`; tên miền vẫn gắn được vào nút để đi theo nhánh khi tách khách), `SearchIndex` (`TextSearch` có),
@@ -40,10 +40,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `SampleData`, WebSocket (SSE có), mẫu SMS của khách. Cần lại thì lấy từ git / nhánh
   `claude/archive-modules-2026-12-09` khi có module thật cần.
 - **Người dùng cuối của `auth`** gọi là "end user" (realm `end_user`), không dùng chữ bán lẻ; không đăng nhập bằng số
-  điện thoại / mã SMS (chủ dự án, 09/12/2026).
+  điện thoại / mã SMS vì không còn bên gửi SMS (chủ dự án, 09/12/2026).
 - **Thêm vào core** (chủ dự án, 09/12/2026): chống spam endpoint công khai của `auth`, nguồn gói / hạn mức tối thiểu,
   tìm kiếm toàn văn thật trên hai database, xoá mềm / thùng rác chung, upload file lớn nối lại được.
-- **Mục lớn** có quyết định thiết kế trước khi code, test hai database, có tài liệu (chủ dự án).
+- **Mục lớn** có quyết định thiết kế trước khi code, test hai database, có tài liệu tiếng Anh (chủ dự án).
 - **Chưa làm** (chủ dự án, 03/12): mã hoá dữ liệu cá nhân theo trường (giữ cây khoá và nhật ký kiểm toán khó sửa lén);
   giải thích / mô phỏng quyền, endpoint AuthZEN, cache quyền.
 - **Cam kết ổn định hẹp** (chủ dự án 05/12), từ `1.x`, chỉ core và module official: ổn định (SemVer) là giao thức ngoài
@@ -133,8 +133,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   định là quyết định mới.
 - **`xtask/stable-surface.txt` là nguồn duy nhất** của đường ổn định; gate `stable-signatures` chặn mục `pub` mới ngoài
   danh sách (thêm vào là hứa SemVer, ghi ở đây); mục cũ ở `xtask/stable-surface-baseline.txt`, chỉ giảm.
-- **Mục nào vào tập ổn định** (do AI chọn, 06/12): chỉ kiểu mà chữ ký một mục ổn định cần hay `examples/external-module`
-  dùng; phần khác của `db`, `http`, `access`, `mcp`, `tenancy`, `module`, `config` ở `unstable::…` hay `host::…`.
+- **Mục nào vào tập ổn định:** chỉ kiểu mà chữ ký một mục ổn định cần hay `examples/external-module` dùng (do AI chọn,
+  06/12); phần khác của `db`, `http`, `access`, `mcp`, `tenancy`, `module`, `config` ở `unstable::…` hay `host::…`.
 - **`#[autoxide_macros::unstable_pub]`** trên phương thức của kiểu ổn định mà chữ ký nhắc kiểu thử nghiệm, vì Rust không
   có `pub` theo điều kiện và chép đôi thân hàm thì dễ lệch.
 - **`api` Rust của module** (kể cả core / official) không thuộc SemVer: người ngoài dùng REST / MCP / event; hạng module
@@ -925,8 +925,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `…_sweep_idx`, danh sách theo `id` có `<bảng>_tenant_list_idx (tenant_id, id)`; testkit kiểm trên cả hai database.
 - **Giới hạn theo khách chỉ nhận `SignedInTenant`** (từ `Principal` đã xác thực). Request chưa xác thực chỉ tính khách
   từ tên miền verified, không thì theo IP; `unverified_tenant` chỉ để chọn dữ liệu công khai.
-- **Đơn vị phải trong cây của khách**: quyền theo đơn vị, `OrgTree::ensure_exists` cho `org_id` nhận ngoài quyết định
-  quyền; lạ → 403 `org_out_of_scope`. `Principal` làm việc ở một khách phải mang khách đó (`.in_tenant`).
+- **Đơn vị phải trong cây của khách**: quyền theo đơn vị, đơn vị lạ → 403 `org_out_of_scope`; `org_id` nhận ngoài
+  quyết định quyền kiểm bằng `OrgTree::ensure_exists` (404 `org_not_found`). `Principal` làm việc ở một khách phải mang khách đó (`.in_tenant`).
 - **Không tin header chọn khách ở cache / trình duyệt**: mọi response có `Vary: autoxide-tenant`; CORS ở `multi` chỉ
   origin cấu hình hay `https://<tên miền verified>`, origin khách A vào khách B → 403 `tenant_origin_mismatch`; lỗi tra
   tên miền → fail-closed.
@@ -945,7 +945,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   (giữ khoá chính); khách mới khi tách có ID = ID nút gốc nhánh, nên gộp ngược trả đúng chỗ cũ. Gộp xong khách nguồn
   `merged` không còn dòng nào ngoài `retained_tables`, hàng đợi (việc dở thành dead-letter) và khoá.
 - **Xoá hẳn**: chỉ khách không phục vụ (`suspended`, `merged`, `provisioning`, `abandoned`); xoá mọi dòng cấp khách +
-  file trừ `retained_tables`, kể cả bản sao ở placement khác (mở hết trước khi xoá gì); giữ bia mộ `deleted`, slug không
+  file trừ `retained_tables` ở placement của khách; bản sao ở placement khác xoá hết, cả `retained_tables` (mở hết
+  trước khi xoá gì); giữ bia mộ `deleted`, slug không
   dùng lại. Lượt dời / tách / gộp còn dở hay lease dựng còn giữ → 409.
   Căn cứ: chứng từ kế toán giữ theo Luật Kế toán 88/2015 Điều 41 (`retained_tables`).
 - **Lease dựng / gieo lại khách theo đồng hồ database điều khiển**, so trong câu lệnh, để máy lệch giờ vẫn thống nhất
@@ -1032,7 +1033,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   hiện kèm nhãn khoá. Module khai mục menu, kernel không viết cứng phân hệ.
 - **Hộp việc** tính từ dữ liệu module, không có "Đã xử lý", vì đánh dấu tay làm lệch dữ liệu thật.
 - **Website** là mặt tiền bán hàng của một khách; không có endpoint gom dạng JSON không kiểu.
-- **Điện thoại:** `NavItem` khai `mobile` (`Primary` / `Secondary` / `Hidden`); `?device=mobile` giữ tối đa 5 `primary`.
+- **Điện thoại:** `NavItem` khai `mobile` (`Primary` / `Secondary` / `Hidden`); `GET /api/v1/kernel/navigation?device=mobile` giữ tối đa 5
+  `primary`.
 
 ### Endpoint cho giao diện
 - **`/api/v1/me/…` dành cho kernel** (`/me/flags`, `/me/permissions`, `/me/can`…); `me` cấm làm tên module.
@@ -1127,7 +1129,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 ## Dữ liệu cá nhân
 
 ### Căn cứ và phạm vi
-- **Nơi lưu và log.** Core không tự đặt `data_residency`; người vận hành tự đặt hạn giữ log đăng nhập / request.
+- **Căn cứ chung của chương.** Nơi lưu và log: core không tự đặt `data_residency`; người vận hành tự đặt hạn giữ log
+  đăng nhập / request.
   Căn cứ (do AI rà 08/12/2026): Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 (hiệu lực 01/01/2026; đã đọc bản ký Điều
   19–24) và NĐ 356/2025/NĐ-CP (hiệu lực 01/01/2026, thay NĐ 13/2023), NĐ 356 sửa Điều 17–20 bởi NĐ 392/2026/NĐ-CP
   (hiệu lực 15/11/2026). Lưu tại Việt Nam: Luật An ninh mạng 116/2025/QH15 (hiệu lực 01/7/2026) Điều 25 và NĐ
@@ -1168,7 +1171,7 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   sang khách mới, đồng ý không theo khi gộp, vì đồng ý chỉ có hiệu lực với bên kiểm soát người đó biết rõ — Luật
   91/2025 Điều 9 khoản 2 điểm b.
 - **Quyền**: mọi `privacy.*` của nhân sự không `scoped`, grant ở nút gốc — dữ liệu này của cả khách. Không gia hạn khi
-  đã quá hạn, không ghi lùi lần báo, không bỏ `special_data` khi hạn báo chủ thể đã qua — chặn đường lách hạn.
+  đã quá hạn, không ghi lùi lần báo, không bỏ `special_data` khi hạn báo chủ thể đã qua mà chưa báo — chặn đường lách hạn.
 
 ### Quyền theo trường
 - **Che ở service.** Trường dữ liệu cá nhân mang `x-data-class` (`personal`, `sensitive`, `financial`) trong OpenAPI;
@@ -1225,7 +1228,8 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
 - **Cảnh báo và dashboard** viết tay ở `deploy/`, mỗi cảnh báo có `action`; sổ tay sự cố ở `docs/DEPLOY.md`.
 
 ### Chẩn đoán, tắt máy, nền tảng
-- **`autoxide doctor`** không đổi dữ liệu thật, không gọi dịch vụ tốn tiền; chỉ cảnh báo, không chặn.
+- **`autoxide doctor`** không đổi dữ liệu thật, không gọi dịch vụ tốn tiền; bản database ngoài danh sách, SQLite
+  thiếu QPSG, backup quá cũ chỉ cảnh báo.
 - **jemalloc ở binary `autoxide`** (`crates/app/src/main.rs`; Windows MSVC không có); kernel và module không chọn bộ cấp
   phát — binary của người viết module tự chọn.
   Vì: bộ cấp phát glibc tranh lock giữa các thread: đo `auth/me` 64 kết nối, SQLite 2 175 → 4 519 request/s, Postgres
@@ -1294,13 +1298,14 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
 - **Cây mã sạch:** gate chặn file mới chưa theo dõi (không gitignore) sinh ra lúc chạy — test không ghi vào cây mã nguồn.
 - **gitleaks** quét lịch sử tới HEAD, thay đổi chưa commit và file untracked; image ghim digest ở `.github/gitleaks/Dockerfile`
   (gate và CI đọc cùng dòng).
-- **Các mảnh** `./gate.sh --pr`, `--only lint|build|sqlite|postgres|example`, `--shard k/n` cộng lại đúng bằng gate đầy đủ.
+- **Các mảnh** `./gate.sh --pr`, `--only lint|build|sqlite|postgres|example`, `--archive`, `--shard k/n` cộng lại đúng bằng gate đầy đủ.
 
 ### CI (GitHub Actions)
 - **Ba mức** (chủ dự án, 10/12/2026): nội dung từng mức ở skill `ship`. Thêm: mức 1 bỏ cả test nâng cấp, MCP OAuth,
   `stable-signatures`, MSRV; mức 2 thêm DCO và semver khi đổi API công khai hay PR phát hành; mức 3 có MSRV, MCP OAuth,
   test nâng cấp, và giữ đủ để `auto-release` dùng CI xanh của đúng commit. Chạy tay mặc định chỉ SQLite.
-  Vì: CI đủ chạy lại sau mỗi lần gộp `develop` nên gần như không lượt nào xong; chỉ dời lúc kiểm Postgres, không bỏ yêu cầu.
+  Vì: các job bỏ ở bản nhanh chỉ cần trước phát hành (`scripts/ci-full-run.sh`); chỉ dời lúc kiểm Postgres, không bỏ
+  yêu cầu chạy trên cả hai database.
 - **Không nhãn `full-ci`:** PR luôn mức 2; kiểm đủ một nhánh thì chạy tay `databases` = `all`.
 - **Chọn test:** PR chỉ test crate bị sửa + crate phụ thuộc (`cargo xtask test-filter`, không doc-test); push `main` chạy
   mọi test kèm doc-test. Danh sách test lạ thì đỏ (fail-closed).

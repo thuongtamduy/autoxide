@@ -26,11 +26,12 @@ the pinned version's docs, never guess an API, let `cargo check` confirm.
 
 ## Rules that decide most reviews
 
-1. **Both databases.** Migrations, queries and tests work on SQLite and PostgreSQL; never skip a test for one. Locally
+1. **Both databases.** Anything that touches the database (migrations, queries, tests, CLI commands…) works on SQLite
+   and PostgreSQL; never skip a test for one. Locally
    run the tests you touch on SQLite; CI of the `develop` → `main` pull request runs PostgreSQL, and nothing reaches
    `main` before it is green.
-2. **Layers.** A handler reads input, calls a service, returns an envelope. REST, MCP tools and GraphQL (which runs the
-   REST handlers) share the service.
+2. **Layers.** A handler only reads input, calls a service and returns an envelope; logic lives in the service layer.
+   REST, MCP tools and GraphQL (which runs the REST handlers) share the service.
 3. **Modules own their tables.** No reading, writing or joining another module's tables, no cross-module foreign key
    (keep the id). Call another module through the trait it publishes in `api`.
 4. **Permissions, not role names:** `principal.require(&NOTES_WRITE)?`. Tenant tables carry `tenant_id`; every query
@@ -39,25 +40,28 @@ the pinned version's docs, never guess an API, let `cargo check` confirm.
    `read()` may lag: data a write depends on (`If-Match`, a state change, a job deciding it is done) is read with
    `read_latest()` or inside the write transaction (test with `TestDatabase::freeze_reads`). Migrations implement
    `autoxide_kernel::migration::Migration` with a `Plan` (not `MigrationTrait` / `SchemaManager`), have a `down`, and
-   are never edited once released.
+   are never edited once released (add a new one).
 6. **Compatibility.** In `0.x` nothing is kept compatible (API, Rust contracts, unreleased migrations, setting names):
    `api-diff`, `semver`, `migration-safety` only warn; from `1.x` they block and migrations expand-then-contract
    ([`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md)).
-7. **No `unsafe`, no `unwrap()` / `expect()` / `panic!`** outside tests. One error type
+7. **No `unsafe`, no `unwrap()` / `expect()` / `panic!`** outside tests: return an error. One error type
    (`autoxide_kernel::error::Error`); its `code` is stable and is the i18n key.
-8. **Responses:** `Data<T>`, `Page<T>` (every list, keyset pagination) or `Problem` (RFC 9457). Every route is in
+8. **Responses** have three shapes only: `Data<T>`, `Page<T>` (every list, keyset pagination), `Problem` (RFC 9457). Every route is in
    OpenAPI (a `///` summary and a description per response).
 9. **Config** through `Setting` and `ConfigReader`, never `std::env::var`. Never commit secrets; never log secrets,
    tokens, passwords or request bodies.
-10. **Tests** for every change, in `tests/integration/` with a `mod` line in `main.rs` (no stray `tests/<name>.rs`);
+10. **Tests** for every change: unit tests in `#[cfg(test)] mod tests`, integration tests in `tests/integration/` with a
+    `mod` line in `main.rs` (no stray `tests/<name>.rs`);
     databases from `TestDatabase::run`, apps from `TestApp::builder`.
 11. **Scope: the core and the eleven foundation modules.** No business modules or provider connectors here; the module
     list is closed and only maintainers add one. Work is assigned by the maintainers; no roadmap or task list is kept in
     the repository. Your own module lives in your own repository (last section).
-12. **Vietnamese law.** E-commerce, personal data, tax, invoices, payments follow the regulations in force; changing rules
-    (rates, deadlines, document lists) are data with an effective date; the legal basis goes in `docs/DECISIONS.md`.
-    Agents decide without waiting for a lawyer: read the latest primary sources (official gazette, amending and
-    replacing texts) and label the result "AI-reviewed <date>" with the sources.
+12. **Vietnamese law.** E-commerce, personal data, cybersecurity, verification of accounts that post content, tax,
+    invoices, payments and intellectual property follow the regulations in force; changing rules (rates, deadlines,
+    document lists) are data with an effective date; the legal basis goes in `docs/DECISIONS.md`. The core never holds
+    buyers' money (it goes through a licensed partner), and no feature helps evade the law. Agents decide without
+    waiting for a lawyer: read the latest primary sources (official gazette, amending and replacing texts) and label
+    the result "AI-reviewed <date>" with the sources.
 13. **A red gate is fixed in the code**, never by loosening a lint or skipping a test; `cargo xtask check` prints a
     `how to fix:` line.
 14. **Keep the kernel clean.** Changing how something is done removes the old way in the same change: no parallel paths,
@@ -68,7 +72,7 @@ the pinned version's docs, never guess an API, let `cargo check` confirm.
 - `./gate.sh --quick` is green; after changing the API or settings, `cargo xtask regen` (rewrites `docs/openapi.json`,
   `.env.example`, the SDK) and `cargo xtask regen --check`.
 - A user-visible change gets `changelog.d/<name>.<section>.md`; do not edit `CHANGELOG.md`.
-- Docs for outsiders are English only, for AI agents to read: short, structured, one source per fact (link elsewhere).
+- Docs for outsiders are English only, for AI agents to read: short, structured, no repetition, one source per fact (link elsewhere).
   Only exception: `README.vi.md`, the Vietnamese twin of `README.md` — change both in the same commit.
 - A long-lived choice (library, convention, exception to a rule) goes in `docs/DECISIONS.md` under its topic, edited in
   place (only what is in force; git keeps history).
