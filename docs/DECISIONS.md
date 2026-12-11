@@ -328,6 +328,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `GET /audit/export` chỉ qua REST, CSV chặn công thức.
 - **"Hoạt động gần đây"** (`GET /audit/activity`) lọc trong câu truy vấn theo permission đọc của event, không cần module
   công bố trait kiểm quyền. Chủ ý chặt hơn REST: `own` tính theo người làm, chia sẻ bản ghi không mở dòng activity.
+  Event có câu hoạt động với permission đọc `scoped` phải khai `about_unit` (mang `org_id`).
   Giới hạn: dòng cũ giữ nút lúc xảy ra (dời nút, gộp khách không cập nhật).
 - **Lịch sử theo bản ghi chỉ ở audit log** (trait `RecordHistory`, `audit` cung cấp):
   `GET /kernel/records/{kind}/{id}/activity` kiểm đọc được bản ghi TRƯỚC rồi mới báo 404 khi không có audit. Không có
@@ -338,10 +339,12 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   tool MCP. Tắt mặc định (`AUTOXIDE_EVENTS_STREAM`). Hỏi vòng bảng outbox, không LISTEN/NOTIFY.
 - **Event "chỉ tới người nhận"** (`EventInfo::to_recipient`, chủ dự án chọn cho hộp thư realtime 10/12/2026): chỉ gửi
   đúng `recipient` của payload (so `Principal::user_id` như `/me/inbox`), không cần permission, người có quyền cả khách
-  cũng không thấy. Không giao cho `Subscription::ALL` (audit, webhook): việc thường xuyên, không rời máy chủ. Đi chung
+  cũng không thấy. Phiên "xem như" nhận tin hộp thư của người đang được xem — chấp nhận vì người được phép xem như đã
+  thấy hộp thư đó qua REST. Không giao cho `Subscription::ALL` (audit, webhook): việc thường xuyên, không rời máy chủ. Đi chung
   outbox, không dựng đường thứ hai; `webhooks` không cho đăng ký event này.
 - **Quyền trên luồng**: phạm vi hẹp hơn cả khách chỉ thấy event mình gây ra hay mình là người nhận (cố ý: thiếu chứ
-  không lộ); API key có rào nút chỉ nhận event `about_unit` trong nhánh. Module không khai `streamable` cho event mà
+  không lộ); API key có rào nút chỉ nhận event cần permission khi event khai `about_unit` và
+  `org_id` nằm trong nhánh; event `to_recipient` vẫn tới mọi credential của chính người nhận (khớp REST). Module không khai `streamable` cho event mà
   REST còn lọc theo chia sẻ / visibility.
 - **Xét lại người gọi định kỳ** (`AUTOXIDE_EVENTS_RECHECK_SECONDS`) thay vì nghe event thu hồi, vì membership hết hiệu
   lực (giờ, địa chỉ) không phát event; 429 đóng stream như 401, vì người giữ key tự làm cạn hạn mức được.
@@ -403,8 +406,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 
 ### Lỗi, đầu vào, i18n
 - **Lỗi là Problem (RFC 9457).** Lớp ngoài cùng đổi mọi lỗi, kể cả lỗi thư viện (404, 405, 413…), về Problem; lỗi nội
-  bộ ra ngoài luôn là `internal_error` + câu chung, nguyên nhân chỉ vào log. Không đọc được request → 400; giá trị sai,
-  query sai / thiếu → 422 `validation_failed` kèm ô sai. Không thêm trường `hint`: `detail` đã nói phải sửa gì.
+  bộ ra ngoài luôn là `internal_error` + câu chung, nguyên nhân chỉ vào log. Không đọc được request → 400; thân JSON thiếu
+  trường / sai kiểu → 422 `invalid_body`; giá trị sai, query sai / thiếu → 422 `validation_failed` kèm ô sai. Không thêm trường `hint`: `detail` đã nói phải sửa gì.
 - **`type` trỏ danh mục lỗi trên GitHub nhánh `main`** (`docs/error-codes.md#<code>`, sinh bằng `cargo xtask regen`);
   module ngoài repo khai trang riêng bằng `Manifest::error_docs`.
   Vì: URI tuyệt đối, giống nhau trên mọi bản cài (agent nhận ra cùng lỗi), không cần `AUTOXIDE_HTTP_PUBLIC_URL`.
@@ -454,7 +457,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Key bắt buộc với `POST` của người đã đăng nhập** (`400 idempotency_key_required`) ở thao tác có `x-permissions`;
   endpoint công khai (SCIM, OAuth, webhook…) giữ key tuỳ chọn. SDK tự sinh key cho mỗi `POST`.
   Vì: `POST` là method duy nhất không idempotent (RFC 9110 §9.2.2); `PATCH` ở đây đặt giá trị và nhận `If-Match`.
-- **MCP không có key** (đặc tả không có): tool tạo mới chỉ `idempotent` khi `reference` bắt buộc.
+- **MCP không bắt buộc key** (đặc tả MCP không có): `/mcp` vẫn nhận `Idempotency-Key` tuỳ chọn; tool tạo mới chỉ `idempotent` khi `reference` bắt buộc.
 - **Upload dùng lại key đã có kết quả → 409 `idempotency_key_used_streamed`,** không phát lại: thân luồng không giữ để so
   khớp nên không chứng minh được hai lần gửi là một.
 - **Rào theo `id` lần chạy, không thêm cột run token** (nhận lại khoá hết hạn thì đổi `id` dòng; ghi theo `id` cũ không
