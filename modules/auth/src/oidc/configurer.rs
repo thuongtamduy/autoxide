@@ -22,7 +22,10 @@ impl OidcService {
         if user.realm == Realm::EndUser {
             return Ok(true);
         }
-        let target = self.roles.principal(tenant, user.id).await?;
+        // Bản vừa commit cho mọi phần đọc dẫn tới quyết định gộp tài khoản (một lần ghi): bản sao trễ có thể chưa thấy
+        // role vừa gán cho tài khoản đích, hay phạm vi / role vừa đổi.
+        let latest = tenant.db().read_latest();
+        let target = self.roles.principal_on(&latest, tenant, user.id).await?;
         if !target.has_all_permissions() && target.permissions().is_empty() {
             return Ok(true);
         }
@@ -42,8 +45,6 @@ impl OidcService {
         // không "bao" người có nó ở cả khách. Thêm luật "giữ được" của membership như SCIM (`require_creator_covers`):
         // người cấu hình phải cấp được từng (nút, role) tài khoản đang giữ — luật đó còn kiểm role `admin` chỉ người toàn
         // quyền mới cấp được. Lệnh cấm của tài khoản đích chỉ làm nó yếu đi, không cần bao.
-        // Bản vừa commit: quyết định dẫn tới lần ghi (gộp tài khoản) không dựa trên bản sao còn thấy phạm vi cũ.
-        let latest = tenant.db().read_latest();
         if !crate::role::covers_all(&latest, tenant, &actor, &target).await? {
             return Ok(false);
         }
@@ -119,7 +120,8 @@ impl OidcService {
             .unwrap_or_else(|| autoxide_kernel::tenancy::root_of(tenant.id()).as_uuid());
         let roles = std::collections::BTreeSet::from([role]);
         let latest = tenant.db().read_latest();
-        let problems = crate::role::grant_problems(&latest, tenant, &actor, "", org, &roles).await?;
+        let problems =
+            crate::role::grant_problems(&latest, tenant, &actor, "", org, &roles).await?;
         if !problems.is_empty() {
             tracing::info!(provider_id = %provider.id, "sign-up refused: configurer cannot give the default role");
             return Err(refused());

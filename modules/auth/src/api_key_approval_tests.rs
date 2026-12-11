@@ -191,10 +191,8 @@ async fn goi_bo_tinh_nang_thi_key_dang_chay_ngung() {
         assert_eq!(status, StatusCode::OK, "{body}");
 
         // Thứ chạy thay key (webhook có chủ là key…) hỏi `credential_active`: theo gói như chính key.
-        let authenticator = app
-            .modules()
-            .api::<dyn autoxide_kernel::unstable::access::Authenticator>()
-            .unwrap();
+        let authenticator =
+            app.modules().api::<dyn autoxide_kernel::unstable::access::Authenticator>().unwrap();
         let id = uuid::Uuid::parse_str(key["id"].as_str().unwrap()).unwrap();
         assert!(authenticator.credential_active(&tenant, id).await.unwrap());
 

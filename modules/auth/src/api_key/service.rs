@@ -278,24 +278,6 @@ impl ApiKeyService {
                 None
             }
         };
-        let existing = tenant
-            .db()
-            .read()
-            .find::<KeyRow>()
-            .filter(KeyRow::USER_ID.eq(user_id))
-            .filter(super::rules::current())
-            .count()
-            .await?;
-        // Xoay vòng không thêm key lâu dài: key cũ sắp hết hạn, nên không tính vào trần. Dòng dạng cũ không còn dùng
-        // được cũng không tính (`rules::current`).
-        if existing >= MAX_KEYS_PER_USER && replacing.is_none() {
-            return Err(Error::conflict(
-                "auth.api_key_limit",
-                "You already have {limit} API keys. Revoke keys you no longer use first.",
-            )
-            .with_param("limit", MAX_KEYS_PER_USER));
-        }
-
         let random = token::random_token(KEY_BYTES)?;
         let secret = format!("{API_KEY_PREFIX}{}_{random}", tenant_hex(tenant.id()));
         // Mọi key của một khách cùng phần đầu (ID khách): phần nhận diện là đầu phần ngẫu nhiên.
@@ -318,6 +300,16 @@ impl ApiKeyService {
         {
             transaction.rollback().await?;
             return Err(crate::token::session_ended());
+        }
+        // Trần số key đếm trong transaction, sau khoá dòng người dùng (`lock_grant`): các lần tạo key của cùng người nối
+        // đuôi nhau, không cùng thấy "còn một chỗ".
+        if at_key_limit(&transaction, user_id, replacing.as_ref()).await? {
+            transaction.rollback().await?;
+            return Err(Error::conflict(
+                "auth.api_key_limit",
+                "You already have {limit} API keys. Revoke keys you no longer use first.",
+            )
+            .with_param("limit", MAX_KEYS_PER_USER));
         }
         let tenant_key = TenantKey::new(tenant.id());
         transaction
@@ -693,6 +685,31 @@ pub(super) fn now() -> Timestamp {
 }
 
 /// Xoá dòng key `id` (permission của nó đi theo nhờ foreign key `ON DELETE CASCADE` của migration).
+/// Người dùng `user_id` đã đủ trần số key chưa (đọc trong `transaction`). Chỉ tính dòng dạng hiện hành
+/// (`rules::current`: dòng dạng cũ không còn dùng được). Xoay vòng (`replacing`) không thêm key lâu dài — key cũ sắp hết
+/// hạn — nên được miễn trần, nhưng chỉ khi key bị thay là key dạng hiện hành chưa từng bị thay: xoay lại một key đã
+/// thay rồi, hay một dòng dạng cũ, thì tính trần như tạo mới.
+async fn at_key_limit(
+    transaction: &TenantTx,
+    user_id: Uuid,
+    replacing: Option<&super::rotate::Replacing>,
+) -> Result<bool, Error> {
+    let owned = || {
+        transaction
+            .find::<KeyRow>()
+            .filter(KeyRow::USER_ID.eq(user_id))
+            .filter(super::rules::current())
+    };
+    if owned().count().await? < MAX_KEYS_PER_USER {
+        return Ok(false);
+    }
+    let Some(replacing) = replacing else { return Ok(true) };
+    let replaced = owned().filter(KeyRow::ID.eq(replacing.id)).count().await? == 1;
+    let replaced_before =
+        owned().filter(KeyRow::ROTATED_FROM.eq(Some(replacing.id))).count().await? > 0;
+    Ok(!replaced || replaced_before)
+}
+
 async fn delete_key(transaction: &TenantTx, tenant: &TenantContext, id: Uuid) -> Result<(), Error> {
     transaction.delete::<KeyRow>().filter(KeyRow::ID.eq(id)).exec().await?;
     // Bản ghi của key đi cùng key.

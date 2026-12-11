@@ -218,7 +218,8 @@ async fn het_luot_thu_hoi_het_han_va_thung_rac() {
         assert_eq!(code(&app.get(&url).send().await.unwrap()), gone("files.share_link_expired"));
 
         // File vào thùng rác: mọi link còn sống chết; khôi phục file không làm link sống lại.
-        let (_, url) = created(&app, &id, None).await;
+        // Một lượt: lần tải bị chặn mà vẫn tính lượt thì lượt GET sau khi mở khoá đã hết.
+        let (_, url) = created(&app, &id, Some(1)).await;
         assert_eq!(app.get(&url).send().await.unwrap().status_code(), StatusCode::OK);
         let deleted = app.delete(&format!("/api/v1/files/{id}")).token("ada").send().await.unwrap();
         assert_eq!(deleted.status_code(), StatusCode::NO_CONTENT);
@@ -248,7 +249,8 @@ async fn token_sai_va_khach_khac() {
     TestDatabase::run(async |test| {
         let app = app(test).await;
         let id = uploaded(&app, "ada", b"of tenant a").await;
-        let (_, url) = created(&app, &id, None).await;
+        // Một lượt: lần tải bị chặn mà vẫn tính lượt thì lượt GET sau khi mở khoá đã hết.
+        let (_, url) = created(&app, &id, Some(1)).await;
         let not_found = (StatusCode::NOT_FOUND, Some("files.share_link_not_found".to_owned()));
         let (a, b) = (app.tenant("a").await.unwrap(), app.tenant("b").await.unwrap());
         let a_prefix = format!("t{}.", a.id().as_uuid().simple());
@@ -463,7 +465,8 @@ async fn khach_chi_doc_get_va_head_nhu_nhau() {
             .await
             .unwrap();
         let id = uploaded(&app, "ada", b"locked").await;
-        let (_, url) = created(&app, &id, None).await;
+        // Một lượt: lần tải bị chặn mà vẫn tính lượt thì lượt GET sau khi mở khoá đã hết.
+        let (_, url) = created(&app, &id, Some(1)).await;
 
         plan.locked.store(true, std::sync::atomic::Ordering::SeqCst);
         let head = app.request(autoxide_testkit::http::Method::HEAD, &url).send().await.unwrap();
@@ -476,6 +479,8 @@ async fn khach_chi_doc_get_va_head_nhu_nhau() {
         assert_eq!(head.status_code(), StatusCode::OK);
         let get = app.get(&url).send().await.unwrap();
         assert_eq!((get.status_code(), get.body()), (StatusCode::OK, &b"locked"[..]));
+        let again = app.get(&url).send().await.unwrap();
+        assert_eq!(code(&again), (StatusCode::GONE, Some("files.share_link_used_up".to_owned())));
     })
     .await
     .unwrap();

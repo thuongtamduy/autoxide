@@ -594,7 +594,10 @@ async fn nhan_loi_moi_dong_thoi_voi_doi_membership_nguoi_nhan() {
             let email = format!("dan{index}@example.com");
             let input = NewUser { email: email.clone(), name: "Dan".to_owned(), password: None };
             let dan = services.users.create(tenant, Actor::system(), input).await.unwrap();
-            invitations.create(tenant, Some(&boss), invite(&email, reader), Language::En).await.unwrap();
+            invitations
+                .create(tenant, Some(&boss), invite(&email, reader), Language::En)
+                .await
+                .unwrap();
             let token = deliver(&services, &invitations).await;
             let me = Principal::new(dan.id, []).in_tenant(tenant.id());
             let (accepted, changed) = tokio::join!(
