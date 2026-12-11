@@ -285,14 +285,10 @@ impl PrivacyService {
         let before = purpose_for_update(&transaction, id).await?;
         let previous = current_notice(&transaction, &before).await?;
         let controller = tenant.id().as_uuid();
-        let material = material_change(&previous, &kinds, input.sensitive).or_else(|| {
-            (before.controller_id != controller)
-                .then_some("must be true: the new version names another controller")
-        });
+        let material =
+            material_change(&previous, &kinds, input.sensitive, before.controller_id != controller);
         let reconsent = match (input.reconsent, material) {
-            (Some(false), Some(why)) => {
-                return Err(Error::validation(vec![FieldError::new("reconsent", "required", why)]));
-            }
+            (Some(false), Some(problem)) => return Err(Error::validation(vec![problem])),
             (Some(reconsent), _) => reconsent,
             (None, _) => true,
         };
@@ -684,15 +680,35 @@ fn check_notice(problems: &mut Vec<FieldError>, notice: &NewNotice) -> (String, 
 
 /// Thay đổi trọng yếu máy tự thấy được giữa bản đang dùng và bản mới (Luật 91/2025 Điều 9 khoản 2 điểm a: người đó
 /// phải biết rõ loại dữ liệu; Nghị định 356/2025 Điều 6 khoản 4: phải được báo khi có dữ liệu nhạy cảm): thêm loại dữ
-/// liệu, hay bắt đầu có dữ liệu nhạy cảm. Trả câu lỗi cho trường `reconsent`; `None`: không thấy (nội dung chữ thì
-/// người đăng tự đánh giá).
-fn material_change(previous: &Notice, kinds: &str, sensitive: bool) -> Option<&'static str> {
+/// liệu, bắt đầu có dữ liệu nhạy cảm, hay đổi bên kiểm soát (Điều 9 khoản 2 điểm b). Trả lỗi cho trường `reconsent`
+/// nếu người đăng nói "chỉ sửa câu chữ"; `None`: không thấy (nội dung chữ thì người đăng tự đánh giá).
+fn material_change(
+    previous: &Notice,
+    kinds: &str,
+    sensitive: bool,
+    new_controller: bool,
+) -> Option<FieldError> {
     let known = split_kinds(&previous.data_kinds);
     if split_kinds(kinds).iter().any(|kind| !known.contains(kind)) {
-        return Some("must be true: the new version adds kinds of personal data");
+        return Some(FieldError::new(
+            "reconsent",
+            "required",
+            "must be true: the new version adds kinds of personal data",
+        ));
     }
     if sensitive && !previous.sensitive {
-        return Some("must be true: the new version adds sensitive personal data");
+        return Some(FieldError::new(
+            "reconsent",
+            "required",
+            "must be true: the new version adds sensitive personal data",
+        ));
+    }
+    if new_controller {
+        return Some(FieldError::new(
+            "reconsent",
+            "required",
+            "must be true: the new version names another controller",
+        ));
     }
     None
 }
