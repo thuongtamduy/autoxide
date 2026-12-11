@@ -7,7 +7,7 @@ build-backend = "uv_build"
 
 [project]
 name = "autoxide-sdk"
-version = "0.0.1"
+version = "0.0.2"
 description = "Typed Python client for the Autoxide HTTP API, generated from its OpenAPI contract."
 readme = "README.md"
 license = "MIT OR Apache-2.0"

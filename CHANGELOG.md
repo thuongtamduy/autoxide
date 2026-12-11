@@ -8,6 +8,83 @@ release may contain breaking changes, which are always listed under **Changed** 
 
 ## [Unreleased]
 
+## [0.0.2] - 2026-12-11
+
+### Added
+
+- `Manifest::error_docs(url)`: a module documents its own error codes; the `type` of a Problem with one of its
+  codes becomes `<url>#<code>` instead of a link to Autoxide's catalog, which lists only the modules of this
+  repository.
+
+### Changed
+
+- A signed-in request that sends a query parameter its endpoint does not declare is refused with `400
+  unknown_query_parameter`, naming the unknown parameters and the ones the endpoint accepts (`errors[]` has one
+  entry per unknown name), instead of the parameter being silently ignored. Public endpoints (OAuth, SCIM,
+  inbound webhooks, provider callbacks) still ignore extra parameters, as their standards require.
+- The `title` of a Problem is translated by `Accept-Language`, like `detail`.
+- MCP `tools/list` no longer lists write tools to a caller with read-only access; calling one is still
+  refused with `read_only_access`.
+- API guides in `docs/guides/` are shorter and state each fact once: `pagination.md`, `retries.md` and `graphql.md`
+  are removed (the OpenAPI conventions and operation descriptions cover them), `mcp-oauth.md` is merged into `mcp.md`,
+  and `docs/error-codes.md` drops its Vietnamese column (the texts stay in each crate's `locales/vi.json`).
+- Module `audit`: new task `audit.rotate_chain_key` (`autoxide task audit.rotate_chain_key confirm=true`,
+  with no server writing) rotates the audit chain key of every tenant, signs again with the new key the
+  proofs kept for deleted accounts and adds an entry `audit.chain_key_changed`. Checking the chain accepts
+  only proofs signed with the key in use. A rotation stopped half way blocks new audit entries and the
+  retention purge, and `autoxide doctor` reports it until the task is run again with `resume=true`.
+- Documentation: the README is a short entry page; `docs/MODULES.md` is now the one list of features and modules
+  (`docs/FEATURES.md` was merged into it), and the reference documents were shortened to link to the guides,
+  OpenAPI and `docs/DEPLOY.md` instead of repeating them.
+- Documentation is English only and written for AI agents to read; the Vietnamese copies (`*.vi.md`) are removed,
+  except `README.vi.md`. The documentation website builds only the English book, and `cargo autoxide new` no longer
+  generates a `README.vi.md`.
+- Module documentation is one path: `docs/GETTING-STARTED.md` (start), `docs/MODULE_GUIDE.md` (the whole guide, in this repository or your own), `docs/guides/module-recipes.md` (one change at a time); `docs/guides/writing-a-module.md` and `docs/guides/first-module.md` were merged into `docs/MODULE_GUIDE.md`, and `docs/guides/README.md` is an index of every guide.
+- `cargo autoxide new` no longer generates `.github/copilot-instructions.md`: GitHub Copilot reads `AGENTS.md`.
+- `cargo autoxide new`: the generated workspace builds every library, the core included, without
+  optimization, and `check.sh` also builds the server. The first `./check.sh` plus the first
+  `cargo run` of a new module went from about 18 to about 11 minutes on 4 cores, and `cargo run` no
+  longer compiles the core a second time; the example's tests take 3.0 s instead of 1.7 s.
+- Docs: `docs/DEPLOY.md` now only covers installing and building from source; settings, upgrades, backups, tenants
+  and monitoring moved to the new `docs/OPERATIONS.md`, and every incident procedure (including the per-alert steps)
+  is in `docs/RUNBOOK.md`. `docs/BUILD-FROM-SOURCE.md` (now in `DEPLOY.md` and `CONTRIBUTING.md`) and
+  `docs/OPENSSF.md` were removed.
+
+### Fixed
+
+- `autoxide initial-password` says that the server may not have finished its first start yet when the password
+  file is missing; the quickstart waits for the server with `docker compose up -d --wait`.
+- Event stream (`GET /api/v1/kernel/events/stream`): memory no longer grows with a burst of events. Each server
+  reads new events in batches (at most 10000 per database per round, the rest right after), a reconnect's backfill
+  is sent batch by batch (past 10000 events: what was read, then `event: reset`), and the IDs kept to skip
+  duplicates have a fixed cap. A client that reads nothing for `AUTOXIDE_EVENTS_STREAM_SLOW_CLIENT_SECONDS`
+  (default 30) while events wait for it is cut off with `event: closed` (code `kernel.stream_slow_client`);
+  it reconnects with `Last-Event-ID` and misses nothing.
+- Event stream: an event declared `to_recipient` reaches its recipient only when the row's `recipient_user_id`
+  and the payload's `recipient` name the same person; a row where they differ or the column is empty (written
+  before the event was declared `to_recipient`, or not through `Outbox`) reaches no one, live or on reconnect.
+- Tenant provisioning now holds a lease kept by the clock of the control database (migration
+  `m0002_tenant_lease` adds `lease_holder` / `lease_until` to `kernel_tenants`), not by the clock of
+  the application server: servers whose clocks disagree no longer both believe they hold a tenant.
+- Reseeding an `active` tenant (`autoxide tenant provision`) holds the lease too: only one
+  provisioning or reseeding of a tenant runs at a time; another is refused with 409
+  `tenant_provisioning_busy`.
+- Deleting a tenant for good (`POST /api/v1/kernel/tenants/{id}/erase`) waits while a provisioning or
+  reseeding holds the tenant, whatever its status — including a tenant suspended in the middle of a
+  reseed (409 `tenant_erase_provisioning`). A provisioning that failed gives the tenant up at once,
+  so it can be deleted without waiting 10 minutes.
+- Module `auth`: when a tenant's plan drops the `auth.api_keys` feature, work set up by an API key (for example a
+  webhook owned by the key) is stopped the same way as when the key is revoked; a paused webhook must be turned on
+  again after the feature comes back.
+- Module `auth`: API key rows in the shape issued before keys carried their tenant (`axk_…`, which no longer
+  authenticate) no longer count toward the limit of keys per user and no longer count as an active credential, so
+  webhooks owned by such a key are paused. The rows stay listed so they can be revoked.
+- Module `auth`: the limit of API keys per user counts the keys that can still be used (expired keys no longer
+  count), holds when keys are created at the same time, and holds when keys are rotated one after another: a
+  replaced key counts until it expires.
+- Module `auth`: a sign-in provider's decision to link to an existing account, or to give its default role, and the
+  lookup of an account by email now read the latest committed data rather than a possibly lagging read replica.
+
 ## [0.0.1] - 2026-12-11
 
 ### Added
@@ -331,5 +408,6 @@ release may contain breaking changes, which are always listed under **Changed** 
 - Module `files`: `HEAD` on a file's content and on a download address answers with the headers only, without
   reading the content from storage.
 
-[Unreleased]: https://github.com/thuongtamduy/autoxide/compare/v0.0.1...HEAD
+[Unreleased]: https://github.com/thuongtamduy/autoxide/compare/v0.0.2...HEAD
+[0.0.2]: https://github.com/thuongtamduy/autoxide/compare/v0.0.1...v0.0.2
 [0.0.1]: https://github.com/thuongtamduy/autoxide/releases/tag/v0.0.1

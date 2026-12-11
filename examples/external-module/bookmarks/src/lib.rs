@@ -48,8 +48,7 @@ struct BookmarksModule {
 // may build it more than once, so it stays cheap), `start` builds the service and registers what
 // needs it (routes, MCP tools, the event subscription, the job, the trait for other modules).
 /// The page that documents the module's error codes (`ERRORS.md`, one anchor per code).
-const ERROR_DOCS: &str =
-    "https://github.com/thuongtamduy/autoxide/blob/main/examples/external-module/bookmarks/ERRORS.md";
+const ERROR_DOCS: &str = "https://github.com/thuongtamduy/autoxide/blob/main/examples/external-module/bookmarks/ERRORS.md";
 
 impl Module for BookmarksModule {
     fn manifest(&self) -> Manifest {
