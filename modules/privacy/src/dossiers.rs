@@ -197,9 +197,6 @@ impl PrivacyService {
         let mut problems = Vec::new();
         let title = changes.title.map(|value| text(&mut problems, "title", &value, 1, 200));
         invalid(problems)?;
-        if title.is_none() && changes.content.is_none() {
-            return self.get_dossier(tenant, principal, id).await;
-        }
         let at = now();
         // Bản nháp luôn theo bộ quy định ĐANG hiệu lực (như lúc lập): luật đổi bộ trường trong lúc soạn thì sửa nháp
         // theo bộ mới được ngay, không kẹt giữa bộ cũ (lúc mở nháp) và bộ mới (lúc lập).
@@ -243,17 +240,12 @@ impl PrivacyService {
             return Err(not_draft(id));
         }
         let rule = kind_rule(rules, &before.kind)?;
-        let content = parse_content(&before)?;
+        let stored = parse_content(&before)?;
         let mut problems = Vec::new();
-        for key in content.keys() {
-            if rule.field(key).is_none() {
-                problems.push(FieldError::new(
-                    format!("content.{key}"),
-                    "unknown",
-                    "is not an item of this dossier under the rules in force; remove it",
-                ));
-            }
-        }
+        // Kiểm lại MỌI giá trị theo bộ đang hiệu lực (khoá lạ, sai kiểu chữ / danh sách): nháp chép từ bộ cũ có thể
+        // còn khoá hay kiểu bộ mới không nhận.
+        let mut content = Map::new();
+        merge(&mut problems, rule, &mut content, stored);
         for key in missing(rule, &content) {
             problems.push(FieldError::new(
                 format!("content.{key}"),
@@ -438,6 +430,9 @@ impl PrivacyService {
             })
             .collect();
         let missing = missing(&rule, &content);
+        // Bản xuất nêu đúng bộ quy định đã dùng để liệt kê mục (nháp: bộ đang hiệu lực).
+        let mut dossier = dossier;
+        dossier.rule_version = version.effective_from.clone();
         Ok(Exported { sources: version.sources.clone(), dossier, rule, items, missing })
     }
 
@@ -570,7 +565,11 @@ impl PrivacyService {
                 .take(LIST_MAX)
                 .map(|line| line.chars().take(LINE_MAX).collect())
                 .collect();
-            let value = if field.list { Value::from(lines) } else { Value::from(lines.join("\n")) };
+            let value = if field.list {
+                Value::from(lines)
+            } else {
+                Value::from(lines.join("\n").chars().take(TEXT_MAX).collect::<String>())
+            };
             filled.push((field.key.clone(), value));
         }
         Ok(filled)

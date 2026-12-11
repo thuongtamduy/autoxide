@@ -1,6 +1,5 @@
 {
   "field:can only be `true`: an answer sent cannot be taken back": "chỉ được là `true`: câu trả lời đã gửi không rút lại được",
-  "field:is not an item of this dossier under the rules in force; remove it": "không phải mục của hồ sơ này theo quy định đang hiệu lực; hãy bỏ",
   "field:is not an item of this dossier; see `GET /privacy/rules`": "không phải mục của hồ sơ này; xem `GET /privacy/rules`",
   "field:is only for consents recorded by staff on behalf of a person": "chỉ dùng khi nhân sự ghi thay đồng ý của một người",
   "field:is only for notifications to the subjects": "chỉ dùng cho thông báo tới chủ thể dữ liệu",
