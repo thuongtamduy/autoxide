@@ -353,10 +353,7 @@ fn render(entries: &BTreeMap<String, Entry>) -> String {
         let title = owner
             .strip_prefix("modules/")
             .map_or_else(|| format!("Kernel (`{owner}`)"), |module| format!("Module `{module}`"));
-        let _ = write!(
-            out,
-            "\n## {title}\n\n| Code | HTTP | Message |\n| --- | --- | --- |\n"
-        );
+        let _ = write!(out, "\n## {title}\n\n| Code | HTTP | Message |\n| --- | --- | --- |\n");
         for (code, entry) in &by_owner[owner] {
             let statuses = if entry.statuses.is_empty() {
                 "—".to_owned()
@@ -373,10 +370,7 @@ fn render(entries: &BTreeMap<String, Entry>) -> String {
             } else {
                 entry.messages.iter().map(|text| cell(text)).collect::<Vec<_>>().join("<br>")
             };
-            let _ = writeln!(
-                out,
-                "| <a id=\"{code}\"></a>`{code}` | {statuses} | {message} |"
-            );
+            let _ = writeln!(out, "| <a id=\"{code}\"></a>`{code}` | {statuses} | {message} |");
         }
     }
     out
