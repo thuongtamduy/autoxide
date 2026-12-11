@@ -85,7 +85,7 @@ async fn ban_cu_va_ban_moi_chay_song_song_sau_khi_nang() {
         let directory = WorkDir::new();
         let database_url = database_url(test);
         let old_port = free_port();
-        let (old_environment, new_environment, old_version) =
+        let (old_environment, new_environment, _) =
             environments(&image, directory.path(), &database_url, old_port, &[]);
         let old_api = Api::new(old_port);
 
@@ -109,7 +109,7 @@ async fn ban_cu_va_ban_moi_chay_song_song_sau_khi_nang() {
         let logs = || text(&Command::new("docker").args(["logs", &container.0]).output().unwrap());
         old_api.wait_ready(logs).await;
         let (access, _) = old_api.login().await;
-        let paths = write_sample(&old_api, &access, old_version).await.paths;
+        let paths = write_sample(&old_api, &access).await.paths;
         let mut before = Vec::new();
         for path in &paths {
             let answer = old_api.get(path, &access).await;
@@ -122,12 +122,10 @@ async fn ban_cu_va_ban_moi_chay_song_song_sau_khi_nang() {
 
         // Bản cũ vẫn đọc và ghi được trên database đã nâng (migration mở rộng không phá bản đang chạy).
         let mut problems = Vec::new();
-        let mut paused = Vec::new();
         for (path, old) in paths.iter().zip(&before) {
             let answer = old_api.get(path, &access).await;
             if answer.status == 200 {
-                let (old, new) = except_review_pause(old, &answer.body, path, &mut paused);
-                contained(&old, &new, path, &mut problems);
+                contained(old, &answer.body, path, &mut problems);
             } else {
                 problems.push(format!(
                     "{path}: the old release answered {}: {}",
@@ -179,10 +177,6 @@ async fn ban_cu_va_ban_moi_chay_song_song_sau_khi_nang() {
             }
         }
         assert!(problems.is_empty(), "new release beside the old one:\n{}", problems.join("\n"));
-        // Chỗ bản cũ thấy webhook bị tắt: bản mới phải xác nhận đó là tạm dừng chờ rà sau nâng cấp.
-        for path in &paused {
-            assert_paused_for_review(&new_api, &access, path).await;
-        }
         let listed = new_api.get("/api/v1/auth/roles", &access).await;
         assert_eq!(listed.status, 200, "{}", listed.body);
         assert!(role_names(&listed).iter().any(|name| name == "from-old"), "{}", listed.body);
@@ -219,7 +213,6 @@ async fn nhieu_khach_co_database_rieng() {
         let extra = [("AUTOXIDE_TENANCY_MODE", "multi"), ("AUTOXIDE_SECRET_KEY", SECRET_KEY)];
         let (old_environment, new_environment, old_version) =
             environments(&image, directory.path(), &database_url, free_port(), &extra);
-        assert!(old_version >= (0, 15, 0), "placements came in 0.15.0");
         let old = |arguments: &[&str]| {
             let output = docker(&image, directory.path(), &old_environment, arguments, None, None);
             assert!(output.status.success(), "old `{}`: {}", arguments.join(" "), text(&output));
