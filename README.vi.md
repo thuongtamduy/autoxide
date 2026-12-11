@@ -49,7 +49,7 @@ curl -fsSLO https://raw.githubusercontent.com/thuongtamduy/autoxide/main/deploy/
 printf 'AUTOXIDE_AUTH_TOKEN_SECRET=%s\nAUTOXIDE_SECRET_KEY=%s\n' \
   "$(openssl rand -base64 48 | tr -d '\n')" "$(openssl rand -base64 48 | tr -d '\n')" > .env
 
-docker compose -f compose.quickstart.yml up -d
+docker compose -f compose.quickstart.yml up -d --wait
 # Mật khẩu tự sinh của quản trị viên (xem bên dưới)
 docker compose -f compose.quickstart.yml exec autoxide autoxide initial-password
 ```
@@ -160,6 +160,8 @@ cập nhật và restore, xem [`docs/DEPLOY.vi.md`](docs/DEPLOY.vi.md).
 `autoxide migrate up` chạy trước `autoxide serve`, và `AUTOXIDE_HTTP_ADDRESS` đổi địa chỉ nghe.
 
 ## Module của riêng bạn
+
+Cần Rust 1.99 trở lên (`rustup update stable`).
 
 ```bash
 cargo install --git https://github.com/thuongtamduy/autoxide --tag vX.Y.Z autoxide-cli
