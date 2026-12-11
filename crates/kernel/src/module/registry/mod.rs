@@ -278,10 +278,16 @@ impl Modules {
         }
         let declared =
             modules.iter().map(|module| (module.name(), module.manifest().translations)).collect();
-        let translations = Translations::new(declared).unwrap_or_else(|errors| {
-            problems.extend(errors);
-            Translations::default()
-        });
+        let error_docs: Vec<_> = modules
+            .iter()
+            .filter_map(|module| module.manifest().error_docs.map(|page| (module.name(), page)))
+            .collect();
+        let translations = Translations::new(declared)
+            .and_then(|translations| translations.with_error_docs(error_docs))
+            .unwrap_or_else(|errors| {
+                problems.extend(errors);
+                Translations::default()
+            });
         problems.extend(crate::sync::module_problems(&modules, &permissions));
         // Bảng control-plane chỉ là bảng của chính module: không khai bảng của module khác để mở đường đọc
         // không lọc theo khách (chốt `global` của `db`). Bảng có `tenant_id` vẫn được là control-plane

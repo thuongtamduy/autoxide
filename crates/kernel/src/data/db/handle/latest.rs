@@ -43,14 +43,8 @@ use super::{AllTenants, ControlPlane, Executor, Read, Snapshot, TenantDb, Tx};
 /// fn add(latest: &TenantLatest<'_>, note: Note) { let _ = latest.insert(note); }
 /// ```
 ///
-/// Nor does handing it to a kernel function that writes alongside a module (it is not an
-/// [`Executor`]):
-///
-/// ```compile_fail,E0277
-/// # use autoxide_kernel::db::{Executor, TenantLatest};
-/// fn joins<E: Executor>(_: &E) {}
-/// fn pass(latest: &TenantLatest<'_>) { joins(latest); }
-/// ```
+/// Like [`Read`], it is an [`Executor`]: a kernel function that reads alongside a module (the organization tree, the
+/// caller's reach) runs on the latest committed state; a kernel function that writes is refused by the database.
 pub struct Latest<'a, A> {
     // Kết nối chỉ đọc thấy mọi commit (`Database::fresh_connection`).
     pub(crate) connection: &'a DatabaseConnection,
@@ -74,9 +68,9 @@ impl<A> std::fmt::Debug for Latest<'_, A> {
 
 impl<A: Access> sealed::Sealed for Latest<'_, A> {}
 
-// Latest chỉ có phần đọc (`Queries`): các hàm ghi chỉ cài cho `Tx`; không cài `ConnectionTrait` (cầu cũ) nên cũng
-// không là `Executor`. Câu chạy như của `Read` (cùng đường `Inner::Read`): kết nối chỉ đọc, câu ghi viết tay lọt qua
-// (`sql(…).execute()`, `UPDATE … RETURNING` qua `all`) bị chính database từ chối.
+// Latest chỉ có phần đọc (`Queries`): các hàm ghi chỉ cài cho `Tx`; không cài `ConnectionTrait` (cầu cũ). Là `Executor`
+// như `Read` (`executor.rs`). Câu chạy như của `Read` (cùng đường `Inner::Read`): kết nối chỉ đọc, câu ghi lọt qua
+// (`sql(…).execute()`, `UPDATE … RETURNING` qua `all`, hàm kernel ghi nhận `Executor`) bị chính database từ chối.
 impl<A: Access> Handle for Latest<'_, A> {
     type Access = A;
     fn access(&self) -> &A {

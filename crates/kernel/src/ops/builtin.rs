@@ -583,9 +583,9 @@ fn navigation() -> crate::module::navigation::Navigation {
         )
 }
 
-/// The kernel module's migrations: one, every kernel table in its current shape.
+/// The kernel module's migrations, in order.
 pub(crate) fn migrations() -> Vec<Box<dyn crate::migration::Migration>> {
-    vec![Box::new(schema::CreateKernel)]
+    vec![Box::new(schema::CreateKernel), Box::new(schema::AddTenantLease)]
 }
 
 /// Staff of the platform tenant enter another tenant with the `Autoxide-Tenant` header. Permissions

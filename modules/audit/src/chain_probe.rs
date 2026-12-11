@@ -20,6 +20,8 @@ pub(crate) struct Checked {
     pub broken: Option<String>,
     /// Khách có dòng mới mà checkpoint mới nhất đã quá cũ (job ký bị chặn hay không chạy).
     pub stale: Option<String>,
+    /// Khách có lượt xoay khoá chuỗi chưa xong (bằng chứng đã xoá chưa ký lại: bộ ghi và job dọn đang từ chối).
+    pub unfinished: Option<String>,
 }
 
 pub(crate) struct ChainProbe {
@@ -35,7 +37,7 @@ pub(crate) struct ChainProbe {
 
 impl ChainProbe {
     /// Mọi database của bản cài, mỗi cái kèm handle quét mọi khách trên nó.
-    async fn databases(&self) -> Result<Vec<DatabaseSweep>, Error> {
+    pub(crate) async fn databases(&self) -> Result<Vec<DatabaseSweep>, Error> {
         self.tenants.every_database(&VERIFY_CHAINS).await
     }
 
@@ -46,7 +48,11 @@ impl ChainProbe {
 
     /// Kiểm mọi chuỗi trên database `sweep`, và chuỗi với checkpoint ngoài database — checkpoint mới nhất, hay mọi
     /// checkpoint khi `every_checkpoint`: (số dòng đã kiểm, số checkpoint đã so, chỗ hỏng đầu tiên nếu có).
-    async fn check(&self, sweep: &DatabaseSweep, every_checkpoint: bool) -> Result<Checked, Error> {
+    pub(crate) async fn check(
+        &self,
+        sweep: &DatabaseSweep,
+        every_checkpoint: bool,
+    ) -> Result<Checked, Error> {
         let placement = sweep.placement();
         let all = sweep.all_tenants();
         // Sổ khách đọc TRƯỚC khi mở snapshot: trong lúc snapshot mở, một kết nối đọc đã bận (pool đọc có thể chỉ có
@@ -97,6 +103,19 @@ impl ChainProbe {
                 Verdict::Intact(last) => {
                     checked.entries +=
                         last.saturating_sub(u64::try_from(pruned).unwrap_or_default());
+                    let head = snapshot
+                        .find::<ChainHead>()
+                        .filter(ChainHead::TENANT_ID.eq(tenant))
+                        .filter(ChainHead::NAME.eq(HEAD.to_owned()))
+                        .one()
+                        .await?;
+                    if checked.unfinished.is_none()
+                        && let Some(head) = head
+                        && crate::forgotten::handover_pending(&snapshot, tenant, &head, &keys)
+                            .await?
+                    {
+                        checked.unfinished = Some(format!("tenant {}", tenant.as_uuid()));
+                    }
                 }
                 Verdict::Broken { sequence, id, reason } => {
                     let at = id.map_or_else(String::new, |id| format!(" (id {id})"));
@@ -204,13 +223,14 @@ impl Probe for ChainProbe {
             Ok(databases) => databases,
             Err(error) => return Finding::failed(format!("cannot list the databases: {error}")),
         };
-        let (mut total, mut stale) = (0, None);
+        let (mut total, mut stale, mut unfinished) = (0, None, None);
         for sweep in databases {
             let name = sweep.name();
             match self.check(&sweep, false).await {
-                Ok(Checked { entries, broken: None, stale: late, .. }) => {
+                Ok(Checked { entries, broken: None, stale: late, unfinished: pending, .. }) => {
                     total += entries;
                     stale = stale.or(late);
+                    unfinished = unfinished.or(pending);
                 }
                 Ok(Checked { broken: Some(broken), .. }) => {
                     return Finding::failed(format!(
@@ -261,6 +281,18 @@ impl Probe for ChainProbe {
                     ));
                 }
             }
+        }
+        if let Some(unfinished) = unfinished {
+            return Finding::failed(format!(
+                "An audit chain key rotation is not finished ({unfinished}): proofs of deleted accounts are \
+                 not signed with the new key yet, so new audit entries and the retention purge are refused."
+            ))
+            .with_hint(
+                "If you rotated the key, run `autoxide task audit.rotate_chain_key confirm=true resume=true` \
+                 with no server writing (add `without_checkpoints=true` when no checkpoint store is configured); \
+                 if nobody did, someone with write access to the database may have \
+                 changed the chain head — restore it from a backup instead.",
+            );
         }
         if let Some(stale) = stale {
             return Finding::failed(format!("Audit checkpoints are not being written: {stale}."))

@@ -71,6 +71,15 @@ Ba cách kiểm:
 - `autoxide doctor`: kiểm mọi khách và checkpoint mới nhất.
 - task `audit.verify_anchors`: kiểm mọi khách với mọi checkpoint.
 
+Muốn xoay khoá chuỗi của mọi khách: dừng mọi máy chủ đang ghi vào database, rồi chạy
+`autoxide task audit.rotate_chain_key confirm=true`. Task kiểm mọi chuỗi và checkpoint mới nhất trước (một chuỗi
+không khớp thì không đổi gì), rồi với từng khách: cho khoá cũ nghỉ, ký lại bằng khoá mới các bằng chứng giữ cho tài
+khoản đã xoá (ghi nhận, giữ quá thời hạn lưu, rằng dữ liệu của các dòng về tài khoản đó được bỏ có chủ ý) và thêm dòng
+`audit.chain_key_changed`. Từ đó kiểm chuỗi chỉ nhận bằng chứng ký bằng khoá đang dùng. Task dừng giữa chừng thì
+dòng mới và việc dọn theo thời hạn bị từ chối, `autoxide doctor` báo: chạy lại task với `resume=true` — chỉ khi chính
+bạn đã bắt đầu lượt xoay đó (không có nơi lưu checkpoint thì thêm `without_checkpoints=true`). Event audit bị
+từ chối trong lúc đó được giao lại, quá 10 lần thì nằm trong nhóm event giao hỏng.
+
 ## Dữ liệu nhạy cảm trong dòng audit
 
 - Trường có tên cho thấy chứa bí mật được lưu thành `"[redacted]"`, ở mọi độ sâu của payload: tên có một

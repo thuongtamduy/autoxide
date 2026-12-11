@@ -35,6 +35,14 @@ pub(crate) const PURGE_EXPIRED: CrossTenant = CrossTenant::new(
      removes the entries older than the retention period in the tenant each chain belongs to.",
 );
 
-pub(crate) fn all() -> [CrossTenant; 4] {
-    [ANCHOR_CHECKPOINTS, VERIFY_CHAINS, SIGN_CHAIN_HEADS, PURGE_EXPIRED]
+/// Task `audit.rotate_chain_key` (người vận hành chạy): xoay khoá chuỗi của từng khách và ký lại bằng chứng đã xoá của
+/// khách đó bằng khoá mới.
+pub(crate) const ROTATE_CHAIN_KEYS: CrossTenant = CrossTenant::new(
+    "audit.rotate_chain_keys",
+    "The operator task `audit.rotate_chain_key` rotates the audit chain key of every tenant and signs again, with \
+     the new key, the proofs of deleted accounts kept in that tenant.",
+);
+
+pub(crate) fn all() -> [CrossTenant; 5] {
+    [ANCHOR_CHECKPOINTS, VERIFY_CHAINS, SIGN_CHAIN_HEADS, PURGE_EXPIRED, ROTATE_CHAIN_KEYS]
 }

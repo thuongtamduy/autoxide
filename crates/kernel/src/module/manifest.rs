@@ -72,6 +72,7 @@ pub struct Manifest {
     pub(crate) body_limits: Vec<crate::http::BodyLimit>,
     pub(crate) graphql: Vec<crate::graphql::Relation>,
     pub(crate) translations: Vec<(&'static str, &'static str)>,
+    pub(crate) error_docs: Option<&'static str>,
     pub(crate) navigation: Navigation,
     pub(crate) relocation: crate::tenancy::Relocation,
     pub(crate) unstable: UnstableManifest,
@@ -112,6 +113,7 @@ impl Manifest {
             body_limits: Vec::new(),
             graphql: Vec::new(),
             translations: Vec::new(),
+            error_docs: None,
             navigation: Navigation::default(),
             relocation: crate::tenancy::Relocation::inferred(),
             unstable: UnstableManifest::default(),
@@ -430,6 +432,20 @@ impl Manifest {
     pub fn translation(mut self, language: &'static str, json: &'static str) -> Self {
         self.translations.push((language, json));
         self
+    }
+
+    /// The page that documents the module's error codes, an absolute `http(s)` URL without `#`, e.g.
+    /// `https://example.com/docs/errors`. The `type` of a problem whose `code` is the module's (`<module>.…`) becomes
+    /// `<url>#<code>`, so the page needs an anchor per code. Without it, `type` points at Autoxide's error catalog,
+    /// which only lists the codes of the modules in Autoxide's repository. A malformed URL is a startup error.
+    pub fn error_docs(mut self, url: &'static str) -> Self {
+        self.error_docs = Some(url);
+        self
+    }
+
+    /// The declared error page ([`error_docs`](Self::error_docs)).
+    pub fn declared_error_docs(&self) -> Option<&'static str> {
+        self.error_docs
     }
 
     /// Sub-area groups and menu items for the UI.
