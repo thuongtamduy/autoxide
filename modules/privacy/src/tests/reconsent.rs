@@ -1,6 +1,7 @@
 //! Đồng ý chỉ tính khi còn hiệu lực: theo phiên bản thông báo chưa bị thay bởi thay đổi trọng yếu, mục đích đang bật,
 //! chưa rút. `has_consent` (module khác), REST và MCP luôn trả lời như nhau.
 
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase, tool};
 use serde_json::{Value, json};
@@ -402,4 +403,39 @@ fn quy_tac_ben_kiem_soat() {
         (problem.field.as_str(), problem.message.as_str()),
         ("reconsent", "must be true: the new version names another controller")
     );
+}
+
+/// Mục đích có thông báo của bên kiểm soát khác (như sau khi gộp khách): đồng ý không tính ở mọi đường, và không xin
+/// lại được cho tới khi khách đăng thông báo của mình (bắt buộc `reconsent`).
+#[tokio::test]
+async fn thong_bao_cua_ben_kiem_soat_khac() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let id = purpose(&app, "merged").await["id"].as_str().unwrap().to_owned();
+        grant(&app, &id, 1).await;
+        let tx = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        tx.sql("UPDATE privacy_purpose SET controller_id = :other WHERE id = :id")
+            .bind("other", Uuid::now_v7())
+            .bind("id", Uuid::parse_str(&id).unwrap())
+            .execute()
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        let (_, got) = rest(&app, "GET", &format!("/purposes/{id}"), "ada", None).await;
+        assert_eq!(got["data"]["inherited"], true);
+        assert_eq!(answers(&app, "merged", &id).await, (false, false, true));
+
+        let fix = json!({"text": "Our own notice.", "data_kinds": ["email"], "reconsent": false});
+        let (status, problem) = publish(&app, &id, fix).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        assert_eq!(problem["errors"][0]["field"], "reconsent");
+        let (status, own) =
+            publish(&app, &id, json!({"text": "Our own notice.", "data_kinds": ["email"]})).await;
+        assert_eq!(status, StatusCode::CREATED, "{own}");
+        assert_eq!(answers(&app, "merged", &id).await, (false, false, true));
+        grant(&app, &id, 2).await;
+        assert_eq!(answers(&app, "merged", &id).await, (true, true, false));
+    })
+    .await
+    .unwrap();
 }

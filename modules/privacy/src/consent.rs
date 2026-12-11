@@ -253,7 +253,6 @@ impl PrivacyService {
         }
         after.name = name.unwrap_or(after.name);
         after.description = description.unwrap_or(after.description);
-        after.active = changes.active.unwrap_or(after.active);
         after.updated_at = now();
         transaction
             .update::<Purpose>()
@@ -315,7 +314,8 @@ impl PrivacyService {
             text: notice_text,
             data_kinds: kinds,
             sensitive: input.sensitive,
-            reconsent,
+            // Đúng điều đã xảy ra: đồng ý cho bản trước thôi tính (cả khi do lần đổi khoá trước đó).
+            reconsent: after.consent_from_version == after.version,
             created_at: after.updated_at,
             created_by: Some(principal.user_id()),
         };
@@ -619,29 +619,18 @@ impl Consents for PrivacyService {
                 Error::not_found("privacy.purpose_not_found", "There is no purpose `{id}`.")
                     .with_param("id", purpose)
             })?;
-        let Some(state) = read
+        // Mục đích đọc TRƯỚC trạng thái (hai câu, không cùng một thời điểm), và câu trả lời ghép hai bản đó — luôn đúng
+        // tại một thời điểm có thật: trạng thái có từ trước câu đọc mục đích thì đúng lúc đọc mục đích; trạng thái ghi
+        // sau đó đã qua `append_consent`, hàm kiểm mục đích bật, bên kiểm soát và phiên bản lúc ghi (dưới khoá), và
+        // `consent_from_version` chỉ tăng — nên đúng lúc ghi. Đọc lại mục đích sau trạng thái thì không: mục đích bật
+        // lại được, ghép với một lần đồng ý đã rút ngay sau câu đọc trạng thái.
+        let state = read
             .find::<ConsentState>()
             .filter(ConsentState::USER_ID.eq(user_id))
             .filter(ConsentState::PURPOSE_ID.eq(found.id))
             .one()
-            .await?
-        else {
-            return Ok(false);
-        };
-        if !state.granted {
-            return Ok(false);
-        }
-        // Đọc lại mục đích SAU trạng thái: hai câu đọc không cùng một thời điểm, và đọc mục đích trước có thể ghép
-        // `consent_from_version` cũ với một lần đồng ý ghi sau đó — câu trả lời chưa từng đúng lúc nào. Thứ tự này thì
-        // khác: đồng ý được ghi với bản đang dùng lúc ghi, `consent_from_version` chỉ tăng, nên kết quả đúng tại một
-        // thời điểm giữa hai câu đọc.
-        let purpose = read
-            .find::<Purpose>()
-            .filter(Purpose::ID.eq(found.id))
-            .one()
-            .await?
-            .filter(|purpose| purpose.key == found.key);
-        Ok(purpose.is_some_and(|purpose| counts(&purpose, &state)))
+            .await?;
+        Ok(state.is_some_and(|state| counts(&found, &state)))
     }
 }
 

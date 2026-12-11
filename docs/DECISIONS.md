@@ -1190,7 +1190,8 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   `consent_from_version`. Thông báo mới mặc định đòi xin lại (`reconsent`); `false` chỉ cho sửa câu chữ, bị chặn khi
   thêm loại dữ liệu, thêm dữ liệu nhạy cảm hay đổi bên kiểm soát. Đổi khoá mục đích cũng chấm dứt mọi đồng ý (module
   khác hỏi theo khoá). Dữ liệu có trước (migration `m0002_notice_reconsent`): mọi bản sau bản 1 tính là đổi trọng yếu,
-  vì không biết bản nào chỉ sửa câu chữ — chặt hơn là an toàn.
+  vì không biết bản nào chỉ sửa câu chữ — chặt hơn là an toàn. Tên, mô tả mục đích là nhãn; điều được đồng ý là chữ
+  thông báo (đổi mục đích thì đăng bản mới).
   Căn cứ (do AI rà 11/12/2026; đã đọc bản Công báo số 971+972 ngày 24/7/2025 của Luật 91/2025/QH15, hiệu lực
   01/01/2026; NĐ 356/2025 Điều 6 qua luatvietnam.vn, chưa có bản Công báo đọc được lúc rà): Luật 91/2025 Điều 9
   khoản 2 (đồng ý chỉ có hiệu lực khi tự nguyện và biết rõ loại dữ liệu, mục đích; bên kiểm soát; quyền, nghĩa vụ của
@@ -1199,7 +1200,8 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   Điều 39 khoản 1 (đồng ý theo NĐ 13/2023 trước 01/01/2026 không phải xin lại) chỉ cho đồng ý trước luật, không cho
   thông báo đổi sau đó.
   Giới hạn: không văn bản nào nêu riêng "xin lại đồng ý" — suy từ Điều 9 khoản 2. Nội dung chữ trọng yếu hay không do
-  khách tự đánh giá khi đặt `reconsent: false`; máy chỉ chặn phần thấy được.
+  khách tự đánh giá khi đặt `reconsent: false`; máy chỉ chặn phần thấy được. Khoá đã đổi ở bản 0.0.1 (trước migration)
+  không còn dấu vết: đồng ý cho bản thông báo đang dùng dưới khoá cũ vẫn tính.
 - **Thời hạn là dữ liệu có ngày hiệu lực** (`modules/privacy/rules/vn.json`). Chỗ văn bản vênh, luôn chọn hạn chặt hơn:
   "cung cấp" có bên thứ ba giữ 10 ngày (khoản 3 chỉ cho thêm hạn khi cần bên thứ ba CHỈNH SỬA; khoản 4 nêu 30 ngày cho
   "cung cấp, xóa, hạn chế" qua bên thứ ba); "hạn chế" có bên thứ ba 20 ngày theo khoản 2 (thay vì 30 của khoản 4); "xem"

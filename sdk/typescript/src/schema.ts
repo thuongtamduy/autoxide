@@ -5277,7 +5277,7 @@ export type NoticeRequest = {
   /**
    * `true` (default): the change matters to what the person agreed to (data, purpose, controller, rights), so
    * consents to earlier versions stop counting and must be asked again. `false`: a wording fix only; earlier
-   * consents keep counting. Must be `true` when the version adds data kinds, adds sensitive data, or the notice in
+   * consents keep counting (unless the key changed since they were given). Must be `true` when the version adds data kinds, adds sensitive data, or the notice in
    * use came from a merged tenant.
    */
   reconsent?: boolean | null;
