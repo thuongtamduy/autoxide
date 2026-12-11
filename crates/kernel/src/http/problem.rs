@@ -57,36 +57,36 @@ pub(super) async fn normalize(response: Response) -> Response {
         return Error::validation(vec![query_problem(rest)]).into_response();
     }
 
-    // Tham số trong đường dẫn sai kiểu (vd `id` không phải UUID): giữ tên, giá trị và lý do thành tham số
-    // của lỗi để bản dịch vẫn nêu đúng chỗ sai.
-    if status == StatusCode::BAD_REQUEST
-        && let Some((name, value, reason)) = path_rejection(&detail)
-    {
-        return Error::new(
+    // Tham số trong đường dẫn sai kiểu (vd `id` không phải UUID): giữ tên, giá trị và lý do thành tham số của lỗi
+    // để bản dịch vẫn nêu đúng chỗ sai. Vẫn đi đường chung bên dưới để giữ header của response gốc.
+    let error = match path_rejection(&detail).filter(|_| status == StatusCode::BAD_REQUEST) {
+        Some((name, value, reason)) => Error::new(
             ErrorKind::BadRequest,
             "invalid_path_parameter",
             "Invalid URL: the path parameter `{name}` has the invalid value `{value}`: {reason}",
         )
         .with_param("name", name)
         .with_param("value", value)
-        .with_param("reason", reason)
-        .into_response();
-    }
-
+        .with_param("reason", reason),
+        None => {
+            let kind =
+                if status.is_server_error() { ErrorKind::Internal } else { ErrorKind::BadRequest };
+            Error::new(kind, code_for(status), detail.clone())
+        }
+    };
     let problem = Problem {
-        type_uri: crate::response::problem_type(code_for(status)),
+        type_uri: crate::response::problem_type(error.code()),
         title: status.canonical_reason().unwrap_or("Error").to_owned(),
         status: status.as_u16(),
-        code: code_for(status).to_owned(),
-        detail: detail.clone(),
+        code: error.code().to_owned(),
+        detail: error.message(),
         errors: Vec::new(),
         reason: None,
         current: None,
     };
     // Gắn lỗi tương ứng vào extensions, như mọi lỗi khác: lớp chọn ngôn ngữ dịch theo
     // `code` của nó. (Loại lỗi ở đây không quyết định gì: trạng thái giữ như response.)
-    let kind = if status.is_server_error() { ErrorKind::Internal } else { ErrorKind::BadRequest };
-    parts.extensions.insert(Arc::new(Error::new(kind, code_for(status), detail)));
+    parts.extensions.insert(Arc::new(error));
     // Giữ các header khác của response gốc (vd `allow` của lỗi 405).
     parts.headers.remove(header::CONTENT_LENGTH);
     parts.headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(PROBLEM_CONTENT_TYPE));
