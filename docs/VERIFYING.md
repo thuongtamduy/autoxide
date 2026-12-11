@@ -17,6 +17,7 @@ Replace `X.Y.Z` below with the version you install (for example `1.0.0` or `1.0.
 | Docker image `ghcr.io/thuongtamduy/autoxide:X.Y.Z`            | yes, plus an SBOM attestation | yes, on the image                  |
 | Linux, macOS and Windows binaries `autoxide-X.Y.Z-<target>.tar.gz` / `.zip` | yes, for each file | through `SHA256SUMS`              |
 | TypeScript SDK `autoxide-sdk-X.Y.Z.tgz`                       | yes                     | through `SHA256SUMS`                     |
+| Python SDK `autoxide_sdk-X.Y.Z-py3-none-any.whl`             | yes                     | through `SHA256SUMS`                     |
 | SBOM of the image `sbom.spdx.json`                            | yes                     | through `SHA256SUMS`                     |
 | SBOM of the Rust crates `autoxide.cdx.json` (CycloneDX)         | yes                     | through `SHA256SUMS`                     |
 | License texts of third-party crates `THIRD-PARTY-LICENSES.html` | yes                     | through `SHA256SUMS`                     |

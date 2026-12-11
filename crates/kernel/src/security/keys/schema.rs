@@ -86,6 +86,11 @@ mod tests {
             let database = Database::connect(&config.database).await.unwrap();
             let migrator = migrator();
             migrator.up(&database).await.unwrap();
+            // Lùi các migration sau `m0001_create_kernel` trước (không chạm bảng khoá): mỗi lần `down` dưới đây lùi đúng
+            // `m0001`, nơi kiểm khoá còn lại.
+            let later = crate::ops::builtin::migrations().len() - 1;
+            let steps = u32::try_from(later).unwrap();
+            assert_eq!(migrator.down(&database, "kernel", steps).await.unwrap().len(), later);
             let write = database.write();
             let tenant_key = format!(
                 "INSERT INTO {TENANT_KEYS} (tenant_id, provider, check_value, created_at) \
@@ -120,7 +125,7 @@ mod tests {
             write.execute_unprepared(&data_key("chain")).await.unwrap();
             write.execute_unprepared(&data_key("sign")).await.unwrap();
             assert_eq!(migrator.down(&database, "kernel", 1).await.unwrap().len(), 1);
-            assert_eq!(migrator.pending(&database).await.unwrap().len(), 1);
+            assert_eq!(migrator.pending(&database).await.unwrap().len(), later + 1);
         })
         .await
         .unwrap();
