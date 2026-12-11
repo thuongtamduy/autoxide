@@ -67,7 +67,7 @@ Experimental operations carry `"x-stability": "experimental"` in OpenAPI; `docs/
 | experimental | off; on when named | Tested on SQLite and PostgreSQL like the rest, but the API **may break between releases** (each change in the changelog). Its data is never deleted by the system, but moving it to a new release may need a manual step (in the upgrade notes). May be removed if unused, or become official. |
 
 - A module is in one tier as a whole. An official module never depends on an experimental one.
-- No module shipped with the core is experimental today; the tier is for modules of your own.
+- No module shipped with the core is experimental; the tier is for modules of your own.
 - **Becoming official:** no open work items; real users; an API unchanged over several releases in a row; for a
   connector to an outside provider, a test run with a real account.
 

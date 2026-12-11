@@ -26,9 +26,9 @@ Read when: trying roles, templates, settings, notifications or webhooks on a tes
 
 ```bash
 TENANT=$(curl -sS "$API/api/v1/kernel/tenant" -H "Authorization: Bearer $TOKEN" | jq -r .data.id)
-curl -sS "$API/api/v1/kernel/tenants/$TENANT/sandboxes" \
+SANDBOX=$(curl -sS "$API/api/v1/kernel/tenants/$TENANT/sandboxes" \
   -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
-  --json '{"name": "Try the new theme", "role_id": null}'
+  --json '{"name": "Try the new theme", "role_id": null}' | jq -r .data.id)
 curl -sS "$API/api/v1/kernel/sandbox/messages?channel=mail" \
   -H "Authorization: Bearer $TOKEN" -H "Autoxide-Tenant: $SANDBOX"
 ```
