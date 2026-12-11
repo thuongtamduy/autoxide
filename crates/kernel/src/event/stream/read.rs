@@ -74,6 +74,8 @@ impl StreamHub {
         let mut sent = 0;
         let mut more = false;
         for (placement, database, position) in targets {
+            // Đồng hồ máy lùi (chỉnh giờ) thì giữ mốc cũ: sàn đọc lại tụt dưới mốc đã dọn `seen` sẽ phát lại ID đã quên.
+            let started = position.since.map_or(started, |since| Ord::max(since, started));
             match self.poll_source(placement, &database, position, started).await {
                 Ok(round) => {
                     sent += round.sent;
@@ -85,9 +87,9 @@ impl StreamHub {
                     // hơn không bao giờ bị đọc lại, quên được. Sàn đọc lại và mốc dọn là CÙNG một giá trị - lệch nhau là
                     // phát trùng (đọc lại ID đã quên) hay giữ thừa.
                     source.seen = source.seen.split_off(&lowest_id_at(started - grace()));
-                    // Trần cứng: hơn `SEEN_MAX` event có ID trong một khoảng `GRACE` thì bỏ ID cũ nhất - event bị quên mà
-                    // lượt sau đọc lại thì gửi lại (giao "ít nhất một lần"; client bỏ trùng theo `id`), bộ nhớ không
-                    // phình theo đợt.
+                    // Trần cứng: hơn `SEEN_MAX` ID trong khoảng lượt sau đọc lại thì bỏ ID cũ nhất - ID bị quên được gửi
+                    // lại mỗi lượt tới khi sàn vượt qua (giao "ít nhất một lần"; client bỏ trùng theo `id`), bộ nhớ không
+                    // phình theo cả đợt.
                     forget_oldest(&mut source.seen, SEEN_MAX);
                 }
                 // Giữ nguyên vị trí: lượt sau đọc lại từ đó.
@@ -130,6 +132,10 @@ impl StreamHub {
         // `high` là mốc "đã đọc tới đâu" (không phụ thuộc đồng hồ), nên lượt chậm hay nhanh đều không đọc lại phần đã
         // vượt ngoài khoảng `GRACE`. Mốc còn dưới sàn (đợt dài chưa đọc hết): đọc tiếp ngay sau nó, không bỏ sót.
         let mut cursor = position.high.filter(|high| *high < lowest_id_at(window.from));
+        // Event "mới" (tính vào trần) là ID trên `high`; phần dưới chỉ là đọc lại, không tính - dừng giữa phần đọc lại
+        // thì lượt chậm sau đó đọc lại từ con trỏ ID đã quên (phát trùng) hay nhảy qua phần chưa đọc (sót). `high` ở
+        // tương lai (máy chủ ghi event có đồng hồ chạy nhanh) thì event tới lúc đó không tính vào trần: chấp nhận, vì
+        // `GRACE` vốn giả định đồng hồ các máy chủ lệch ít hơn `GRACE`, nên phần đó chỉ là event của vài giây.
         let mut round = Round { sent: 0, high: position.high, more: false };
         let mut new = 0;
         loop {

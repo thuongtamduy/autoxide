@@ -62,10 +62,10 @@ const PAGE: u64 = 500;
 /// The shared poll stops reading one database in a round after the batch that reaches this many new events (so at most
 /// this plus one batch); a larger burst is read over the next rounds (run at once, without waiting for the poll interval), so memory does not grow with the burst.
 const POLL_MAX: usize = 10_000;
-/// Most event IDs the shared poll remembers per database to skip events broadcast already (those it may read again:
-/// IDs from [`GRACE`] before the previous round's start). Only when more events than this have IDs within one `GRACE`
-/// are the oldest forgotten, and those are broadcast again if read again (delivery is at least once); memory does not
-/// grow with a burst.
+/// Most event IDs the shared poll keeps per database after a round to skip events broadcast already (those it may read
+/// again: IDs from [`GRACE`] before the previous round's start). Only when more events than this have IDs in that span
+/// (`GRACE` plus a poll interval and a round) are the oldest forgotten; those are broadcast again by each round that
+/// reads them until the span moves past them (delivery is at least once).
 const SEEN_MAX: usize = 50_000;
 /// Most event IDs one connection remembers to skip events sent already (backfill and live broadcast overlap); past it
 /// the oldest are forgotten, as with [`SEEN_MAX`].
@@ -140,7 +140,8 @@ struct Source {
 /// Where the shared poll of one database is.
 #[derive(Debug, Clone, Copy, Default)]
 struct Position {
-    /// Start time of the previous round (`None`: never polled); a new read starts from it minus `GRACE`.
+    /// Start time of the previous round (`None`: never polled); a new round reads again from it minus `GRACE` (or
+    /// carries on after `high`, when that is earlier).
     since: Option<Timestamp>,
     /// Highest event ID read so far (`None`: none yet). New events are those above it; the IDs below are only read
     /// again from `since` minus `GRACE` (late commits), so how long rounds take never makes one read again what is

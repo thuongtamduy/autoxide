@@ -297,41 +297,73 @@ async fn event_commit_muon_giua_dot_lon_toi_o_luot_ke() {
     .unwrap();
 }
 
-// Máy chậm: các lượt hỏi vòng cách nhau lâu hơn `GRACE` trong lúc đọc lại một đợt lớn hơn `POLL_MAX` (đồng hồ giả, không
-// ngủ). Mỗi event phát đúng một lần; lượt sau không phát lại gì; event mới vẫn tới.
+// UUIDv7 ở thời điểm `at` (đồng hồ giả của test).
+fn id_at(at: Timestamp) -> Uuid {
+    let millis = u64::try_from(at.as_unix_millis()).unwrap();
+    let (seconds, nanos) = (millis / 1000, u32::try_from(millis % 1000).unwrap() * 1_000_000);
+    Uuid::new_v7(uuid::Timestamp::from_unix(uuid::NoContext, seconds, nanos))
+}
+
+// Đồng hồ giả, không ngủ: chèn một đợt `total` event (ID ngay sau `start`), rồi chạy các lượt hỏi vòng - lượt thứ i
+// muộn hơn lượt trước `steps[i].0` giây (âm: đồng hồ máy lùi) và báo còn việc đúng `steps[i].1` (đúng đường đọc định
+// thử). Mỗi event của đợt phát đúng một lần; event mới sau đó tới đúng một lần, kể cả qua một lượt chậm.
+async fn hoi_vong_theo_nhip(test: &TestDatabase, total: usize, steps: &[(i64, bool)]) {
+    let (tenant, hub) = setup(test).await;
+    let _source = hub.attach(&tenant);
+    let mut receiver = hub.0.sender.subscribe();
+    let start = Timestamp::now();
+    assert!(!hub.poll_at(start).await.unwrap());
+    insert(&tenant, burst(total)).await;
+    let (mut at, mut latest) = (start, start);
+    let mut sent = 0;
+    for (round, (step, more)) in steps.iter().enumerate() {
+        at = at + SignedDuration::from_secs(*step);
+        latest = Ord::max(latest, at);
+        assert_eq!(hub.poll_at(at).await.unwrap(), *more, "round {round} of {steps:?}");
+        sent += drain(&mut receiver).0;
+    }
+    assert_eq!(sent, total, "{steps:?}");
+    let id = id_at(latest);
+    insert(&tenant, vec![("alpha", id, "alpha.created", None, serde_json::json!({}))]).await;
+    for step in [1, 7, 1] {
+        at = at + SignedDuration::from_secs(step);
+        assert!(!hub.poll_at(at).await.unwrap());
+    }
+    assert_eq!(drain(&mut receiver).1, [id], "{steps:?}");
+}
+
+// Lỗi CI cũ: đọc hết đợt, lượt đọc lại khoảng `GRACE` chạm trần, rồi một lượt chậm hơn `GRACE` - bản cũ phát lại phần
+// còn lại của đợt.
 #[tokio::test]
-async fn hoi_vong_cham_khong_phat_trung() {
+async fn hoi_vong_cham_sau_khi_doc_het_dot_khong_phat_trung() {
     TestDatabase::run(async |test| {
-        let (tenant, hub) = setup(test).await;
-        let _source = hub.attach(&tenant);
-        let mut receiver = hub.0.sender.subscribe();
-        let start = Timestamp::now();
-        assert!(!hub.poll_at(start).await.unwrap());
-        let total = 3 * POLL_MAX + 1_500;
-        let rows = burst(total);
-        let last = rows.last().unwrap().1;
-        insert(&tenant, rows).await;
-        // Giây giữa hai lượt: lượt chậm (7 giây, hơn `GRACE`) khi đợt còn dở - cả khi lượt còn chạm trần lúc mốc đã đọc
-        // nằm dưới sàn `GRACE` - rồi lượt nhanh đọc lại khoảng `GRACE`, rồi lượt chậm sau khi đọc hết.
-        let mut at = start;
-        let mut sent = 0;
-        for step in [1, 7, 7, 7, 1, 2, 2, 6, 1, 6, 1] {
-            at = at + SignedDuration::from_secs(step);
-            hub.poll_at(at).await.unwrap();
-            sent += drain(&mut receiver).0;
-            assert!(lock(&hub.0.sources).values().all(|source| source.seen.len() <= SEEN_MAX));
-        }
-        assert_eq!(sent, total);
-        assert!(lock(&hub.0.sources).values().all(|source| source.position.high == Some(last)));
-        // Event mới sau đợt vẫn tới, đúng một lần.
-        let after = burst(1);
-        let id = after[0].1;
-        insert(&tenant, after).await;
-        at = at + SignedDuration::from_secs(1);
-        while hub.poll_at(at).await.unwrap() {}
-        at = at + SignedDuration::from_secs(6);
-        while hub.poll_at(at).await.unwrap() {}
-        assert_eq!(drain(&mut receiver).1, [id]);
+        let steps =
+            [(1, true), (1, true), (1, false), (1, false), (7, false), (1, false), (1, false)];
+        hoi_vong_theo_nhip(test, 2 * POLL_MAX + 1_500, &steps).await;
+    })
+    .await
+    .unwrap();
+}
+
+// Đợt dài đọc qua nhiều lượt chậm: lượt còn chạm trần khi mốc đã đọc nằm dưới sàn `GRACE` (đọc tiếp sau mốc).
+#[tokio::test]
+async fn hoi_vong_cham_giua_dot_dai_khong_sot_khong_trung() {
+    TestDatabase::run(async |test| {
+        let steps =
+            [(1, true), (7, true), (7, true), (7, false), (1, false), (2, false), (6, false)];
+        hoi_vong_theo_nhip(test, 3 * POLL_MAX + 1_500, &steps).await;
+    })
+    .await
+    .unwrap();
+}
+
+// Đồng hồ máy lùi sau khi `seen` đã dọn: sàn đọc lại không tụt theo, không phát lại.
+#[tokio::test]
+async fn dong_ho_lui_khong_phat_lai() {
+    TestDatabase::run(async |test| {
+        let steps =
+            [(1, true), (1, true), (1, false), (7, false), (-6, false), (1, false), (1, false)];
+        hoi_vong_theo_nhip(test, 2 * POLL_MAX + 1_500, &steps).await;
     })
     .await
     .unwrap();
