@@ -29,13 +29,15 @@
 //! mặc định.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
-use std::path::Path;
 use std::process::Command;
 
 use serde_json::Value;
 
 use crate::boundaries::Violation;
 use crate::stable_surface::{self, Surface};
+use crate::workspace::Workspace;
+
+pub mod modules;
 
 /// Chỗ cũ của `stable-signatures` (cùng định dạng `security-baseline.txt`).
 pub const BASELINE: &str = "xtask/stable-signatures-baseline.txt";
@@ -49,7 +51,9 @@ const CRATES: [(&str, &str); 3] = [
 ];
 
 /// Dựng rustdoc JSON của các crate trong [`CRATES`] rồi kiểm. `Err` là lỗi dựng / đọc, không phải vi phạm.
-pub fn run(root: &Path) -> Result<Vec<Violation>, String> {
+pub fn run(workspace: &Workspace) -> Result<Vec<Violation>, String> {
+    let root = &workspace.root;
+    let module_crates = modules::module_crates(workspace);
     let libraries = wrapped_libraries()?;
     let unstable = unstable_modules(
         &std::fs::read_to_string(root.join(UNSTABLE_FILE))
@@ -86,6 +90,7 @@ pub fn run(root: &Path) -> Result<Vec<Violation>, String> {
         violations.extend(check(&json, &libraries, &unstable, &STABLE_FROM_UNSTABLE, &surface)?);
         violations.extend(check_host(&json, &host)?);
         violations.extend(stable_surface::check(&json, &surface)?);
+        violations.extend(modules::check_modules(&json, &module_crates)?);
     }
     Ok(violations)
 }

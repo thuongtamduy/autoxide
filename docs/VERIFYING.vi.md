@@ -17,6 +17,7 @@ Thay `X.Y.Z` dưới đây bằng phiên bản bạn cài (vd `1.0.0` hay `1.0.0
 | Image Docker `ghcr.io/thuongtamduy/autoxide:X.Y.Z`            | có, kèm chứng thực SBOM           | có, trên image                 |
 | Binary Linux, macOS, Windows `autoxide-X.Y.Z-<target>.tar.gz` / `.zip` | có, cho từng file        | qua `SHA256SUMS`               |
 | SDK TypeScript `autoxide-sdk-X.Y.Z.tgz`                       | có                                | qua `SHA256SUMS`               |
+| SDK Python `autoxide_sdk-X.Y.Z-py3-none-any.whl`              | có                                | qua `SHA256SUMS`               |
 | SBOM của image `sbom.spdx.json`                               | có                                | qua `SHA256SUMS`               |
 | SBOM của các crate Rust `autoxide.cdx.json` (CycloneDX)       | có                                | qua `SHA256SUMS`               |
 | Văn bản giấy phép crate bên thứ ba `THIRD-PARTY-LICENSES.html` | có                                | qua `SHA256SUMS`               |

@@ -108,7 +108,8 @@ const USAGE: &str = "usage: cargo xtask check
        cargo xtask api-diff [--base <ref>]       default base: the last release tag before HEAD
        cargo xtask semver [--base <rev>] [--changed <rev>] [--deny] [--markdown] [--hints] [--shard <k>/<n>]
        cargo xtask stable-signatures [--update-baseline]   the stable Rust surface (xtask/stable-surface.txt) of kernel, testkit and
-                                                 autoxide: no public item outside the list, no wrapped library or unstable type in it
+                                                 autoxide: no public item outside the list, no wrapped library, unstable or module type in it
+       cargo xtask stable-signatures --needed-since <ref>   `true` / `false`: whether the quick gate must run it
        cargo xtask publish-check [--no-verify]   package every crate as for crates.io (publishes nothing)
        cargo xtask sdk [--check | --extract-examples <dir>]
        cargo xtask deps [--try <crate>]          major versions behind, duplicate crates, ignored advisories; --try: build with the next major
@@ -172,6 +173,7 @@ fn main() -> ExitCode {
         ["publish-check", rest @ ..] => publish_check(rest),
         ["stable-signatures"] => stable_signatures(false),
         ["stable-signatures", "--update-baseline"] => stable_signatures(true),
+        ["stable-signatures", "--needed-since", base] => stable_signatures_needed(base),
         ["sdk"] => sdk(false),
         ["sdk", "--check"] => sdk(true),
         ["sdk", "--extract-examples", dir] => sdk_examples(dir),
@@ -517,9 +519,31 @@ fn check() -> ExitCode {
 
 /// Chữ ký và phạm vi của phần ổn định: rustdoc JSON của kernel, testkit và `autoxide` với feature mặc định.
 /// `update_baseline`: hạ số ở `stable-surface-baseline.txt` theo hiện trạng (chỉ giảm).
+/// In `true` / `false`: gate nhanh có cần chạy `stable-signatures` cho thay đổi kể từ chỗ rẽ nhánh với `base` (cộng
+/// thay đổi chưa commit) không; lý do ra stderr.
+fn stable_signatures_needed(base: &str) -> ExitCode {
+    let result = workspace::load().map_err(|error| error.to_string()).and_then(|workspace| {
+        let changed = affected::changed_files(&workspace.root, base)?;
+        Ok(stable_signatures::modules::needed(&workspace, &changed))
+    });
+    match result {
+        Ok((needed, reason)) => {
+            eprintln!("stable-signatures: {reason}");
+            println!("{needed}");
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            // Không biết chắc thì chạy.
+            eprintln!("stable-signatures: {error}; running it");
+            println!("true");
+            ExitCode::SUCCESS
+        }
+    }
+}
+
 fn stable_signatures(update_baseline: bool) -> ExitCode {
     let result = workspace::load().map_err(|error| error.to_string()).and_then(|workspace| {
-        let found = stable_signatures::run(&workspace.root)?;
+        let found = stable_signatures::run(&workspace)?;
         if update_baseline {
             let path = workspace.root.join(stable_surface::BASELINE);
             let existing = std::fs::read_to_string(&path).unwrap_or_default();

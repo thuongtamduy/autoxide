@@ -111,7 +111,7 @@ không cần bản sao Autoxide. Cài lệnh `cargo autoxide` một lần
 ```bash
 cargo install --git https://github.com/thuongtamduy/autoxide --tag vX.Y.Z autoxide-cli
 cargo autoxide new bookmarks     # module `bookmarks`, máy chủ `acme` chạy nó, test, CI, README, AGENTS.md
-cd bookmarks && ./check.sh       # định dạng, lint, mọi test trên SQLite (lần build đầu mất khoảng 5–25 phút trên máy 4 core: module ngoài biên dịch lại cả core)
+cd bookmarks && ./check.sh       # định dạng, lint, mọi test trên SQLite (lần chạy đầu mất khoảng 10–15 phút trên máy 4 core: biên dịch cả core và build server; các lần sau vài giây)
 cargo autoxide check             # luật của core, kèm cách sửa từng lỗi
 ```
 

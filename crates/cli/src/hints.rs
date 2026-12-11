@@ -193,7 +193,11 @@ const FIXES: &[(&str, &str)] = &[
     ),
     (
         "rust-free-paths",
-        "Remove the entry from scripts/rust-free-paths.txt: the file is read by Rust (a crate directory, `include_str!`, or a test that reads it at run time), so a change to it must run the Rust tests.",
+        "Fix scripts/rust-free-paths.txt, the files whose change skips the Rust build and tests: write a pattern with `*` as its only wildcard; for a file that Rust reads (a crate directory, `include_str!`, a test that reads it at run time) or that cargo fmt, `cargo xtask api-diff` or cargo deny reads, add a `!<path>` exception above the line that matches it, or remove that line.",
+    ),
+    (
+        "rust-readers",
+        "Keep READERS in xtask/src/affected/readers.rs in step with the code: for a file that now reads outside its crate at run time, add `reads(\"<file>\", &[\"<path it reads>\", …])` (a folder ends with `/`; use `reruns_check` for a test that reruns a rule of `cargo xtask check` on the repository); name the paths of an entry that lists none; remove the entry of a file that no longer reads outside its crate. A path a test reads is never documentation only: if scripts/rust-free-paths.txt lists it, remove it there.",
     ),
     (
         "scoped-check",
@@ -218,6 +222,10 @@ const FIXES: &[(&str, &str)] = &[
     (
         "stable-signatures",
         "Do not use a wrapped library's type (crates/cli/wrapped-libraries.txt) in a stable public item: use the kernel's own type (or a kernel wrapper); an old entry in xtask/stable-signatures-baseline.txt may only go down.",
+    ),
+    (
+        "stable-signatures-module",
+        "Do not name an item of a module crate in the stable surface of the kernel, the test kit or `autoxide` (a `pub use`, or a type in a signature): keep it inside the module and reach it through `autoxide_<module>::api` from code that depends on the module. The quick gate skips `cargo xtask stable-signatures` when only modules change, which is safe only while this holds.",
     ),
     (
         "stable-signatures-unstable",
@@ -285,6 +293,15 @@ mod tests {
 
     /// Mọi tên luật xuất hiện trong mã của xtask (`rule: "…"`, `const RULE: &str = "…"`, danh sách
     /// `RULES`) phải có cách sửa — thêm luật mà quên dòng gợi ý thì test này đỏ.
+    /// Luật dùng chung một danh sách hay một bước với luật khác vẫn có câu sửa riêng, khớp đúng vi phạm của nó.
+    #[test]
+    fn luat_cung_buoc_co_cach_sua_rieng() {
+        assert!(fix("rust-readers").unwrap().contains("READERS"));
+        assert!(fix("rust-free-paths").unwrap().contains("`!<path>` exception"));
+        assert!(fix("stable-signatures-module").unwrap().contains("module crate"));
+        assert!(fix("stable-signatures").unwrap().contains("wrapped library"));
+    }
+
     #[test]
     fn moi_luat_co_cach_sua() {
         let mut missing = Vec::new();

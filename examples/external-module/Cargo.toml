@@ -14,12 +14,14 @@ license = "MIT OR Apache-2.0"
 publish = false
 
 [workspace.dependencies]
-# Here the core is a path inside the repository, so that CI tests this example against the
-# current code. In a repository of your own, depend on a release tag instead:
+# The Autoxide core: three crates, always from the same release. A repository of your own pins a
+# release tag on all three lines and changes them together to upgrade:
 #
 #   autoxide = { git = "https://github.com/thuongtamduy/autoxide", tag = "vX.Y.Z" }
-#   autoxide-kernel = { git = "https://github.com/thuongtamduy/autoxide", tag = "vX.Y.Z" }
-#   autoxide-testkit = { git = "https://github.com/thuongtamduy/autoxide", tag = "vX.Y.Z" }
+#
+# `cargo autoxide new` writes the tag of its own version (`--core-path <dir>`: a local checkout of
+# the core instead). The copy of this file inside the Autoxide repository uses paths, so that the
+# CI of the core tests this example against the current code.
 autoxide = { path = "../../crates/app" }
 autoxide-kernel = { path = "../../crates/kernel" }
 autoxide-testkit = { path = "../../crates/testkit" }
@@ -53,8 +55,12 @@ dbg_macro = "deny"
 [profile.dev]
 debug = "line-tables-only"
 
+# Every library, the Autoxide core included, is built unoptimized and without debug information. The
+# first build of a workspace compiles the whole core; optimizing it (`opt-level = 1`) made that build
+# almost twice as long (measured: 419 s against 222 s on 4 cores), while the tests of a module only
+# ran about one second faster. Your own crates rebuild just as fast either way.
 [profile.dev.package."*"]
-opt-level = 1
+opt-level = 0
 debug = false
 
 # Password hashing is slow on purpose; unoptimized it makes every sign-in in a test take seconds.
