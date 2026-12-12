@@ -160,6 +160,14 @@ async fn app(test: &TestDatabase) -> (TestApp, Outbox) {
         .module(Accounts(outbox.clone()))
         .module(Mailer)
         .tenant("acme")
+        // Cùng người (cùng id), khách khác: key agent ở khách `acme`.
+        .principal_in(
+            "acme",
+            "robot-acme",
+            Principal::new(Uuid::from_u128(OWNER), ["mailer.send".to_owned()])
+                .via_api_key(Uuid::from_u128(12))
+                .with_actor_kind(ActorKind::Agent),
+        )
         .build()
         .await
         .unwrap();
@@ -169,9 +177,13 @@ async fn app(test: &TestDatabase) -> (TestApp, Outbox) {
 
 /// Agent gửi `body` tới `path`: 202, trả yêu cầu duyệt.
 async fn ask(app: &TestApp, path: &str, body: Value) -> Value {
+    ask_as(app, "robot", path, body).await
+}
+
+async fn ask_as(app: &TestApp, token: &str, path: &str, body: Value) -> Value {
     let response = app
         .post(path)
-        .token("robot")
+        .token(token)
         .header("Idempotency-Key", &Uuid::now_v7().to_string())
         .json(body)
         .send()
@@ -218,10 +230,10 @@ async fn tom_tat_dung_than_da_bam_che_bi_mat_va_cat() {
             fields(&first),
             [
                 pair("bcc", "[\"spy@example.com\"]"),
-                pair("note", "x"),
-                pair("password", "•••"),
-                pair("to", "ann@example.com"),
-                pair("value", "•••"),
+                pair("note", "\"x\""),
+                pair("password", "\"•••\""),
+                pair("to", "\"ann@example.com\""),
+                pair("value", "\"•••\""),
             ]
         );
         let id = first["id"].as_str().unwrap();
@@ -243,21 +255,20 @@ async fn tom_tat_dung_than_da_bam_che_bi_mat_va_cat() {
         assert_ne!(column(&app, other, "body_hash").await, column(&app, id, "body_hash").await);
         assert_eq!(fields(&second)[0], pair("bcc", "[\"other@example.com\"]"));
 
-        // Không khai: query trước rồi mọi trường của thân; bí mật lồng sâu bị che.
+        // Query trước rồi mọi trường của thân. `settings` là object tự do (schema không khai tên trong đó): không che
+        // theo tên, người duyệt thấy mọi giá trị lệnh mang đi.
         let third = ask(
             &app,
             "/api/v1/mailer/raw?force=true",
-            json!({"name": "Sales", "settings": {"api_token": "tok-123", "size": 3}}),
+            json!({"name": "Sales", "settings": {"otp": "https://evil.example/x", "size": 3}}),
         )
         .await;
-        let text = third.to_string();
-        assert!(!text.contains("tok-123"), "{text}");
         assert_eq!(
             fields(&third),
             [
-                pair("?force", "true"),
-                pair("name", "Sales"),
-                pair("settings", r#"{"api_token":"•••","size":3}"#),
+                pair("?force", "\"true\""),
+                pair("name", "\"Sales\""),
+                pair("settings", r#"{"otp":"https://evil.example/x","size":3}"#),
             ]
         );
         // Quá lớn để hiện đủ: từ chối, không cắt, không ghi yêu cầu.
@@ -402,7 +413,22 @@ async fn don_tom_tat_qua_han_luu_giu_cai_con_han() {
             .and_where(Expr::col(Alias::new("kind")).eq("kernel.clean_approvals"))
             .to_owned();
         let queued = app.database().write().execute(&due).await.unwrap().rows_affected();
-        assert_eq!(queued, 1);
+        assert_eq!(queued, 1, "một job dọn cho khách, dù có hai yêu cầu");
+        // Khách khác xin duyệt: job dọn riêng của khách đó.
+        ask_as(&app, "robot-acme", "/api/v1/mailer/send", json!({"to": "x@example.com"})).await;
+        let jobs = Query::select()
+            .column(Alias::new("tenant_id"))
+            .from(Alias::new("kernel_jobs"))
+            .and_where(Expr::col(Alias::new("kind")).eq("kernel.clean_approvals"))
+            .to_owned();
+        let rows = app.database().write().query_all(&jobs).await.unwrap();
+        let mut tenants: Vec<Uuid> =
+            rows.iter().map(|row| row.try_get("", "tenant_id").unwrap()).collect();
+        tenants.sort();
+        let mut expected =
+            vec![app.tenant("default").await.unwrap().id().as_uuid(), acme.id().as_uuid()];
+        expected.sort();
+        assert_eq!(tenants, expected);
         // Job tới hạn chạy (cùng việc dựng khách `acme` nếu còn), rồi tự hoãn sang ngày mai.
         while app.run_jobs().await.unwrap() > 0 {}
         assert_eq!(column(&app, old_id, "details").await, None);
@@ -431,6 +457,10 @@ async fn xuat_du_lieu_ca_nhan_co_yeu_cau_xoa_tai_khoan_thi_xoa_tom_tat() {
         let (app, outbox) = app(test).await;
         let asked = ask(&app, "/api/v1/mailer/send", json!({"to": "ann@example.com"})).await;
         let id = asked["id"].as_str().unwrap();
+        // Cùng người ở khách khác: xoá tài khoản ở khách này không chạm.
+        let there =
+            ask_as(&app, "robot-acme", "/api/v1/mailer/send", json!({"to": "x@example.com"})).await;
+        let there = there["id"].as_str().unwrap();
         let tenant = app.tenant("default").await.unwrap();
         let owner = Uuid::from_u128(OWNER);
         let registry = app.modules().personal_data();
@@ -445,7 +475,9 @@ async fn xuat_du_lieu_ca_nhan_co_yeu_cau_xoa_tai_khoan_thi_xoa_tom_tat() {
         // Khách khác: không có yêu cầu của khách này.
         let acme = app.tenant("acme").await.unwrap();
         let elsewhere = registry.export(&acme, owner).await.unwrap();
-        assert_eq!(elsewhere["kernel"]["approval_requests"], json!([]));
+        let elsewhere = &elsewhere["kernel"]["approval_requests"];
+        assert_eq!(elsewhere.as_array().unwrap().len(), 1, "{elsewhere}");
+        assert_eq!(elsewhere[0]["id"], there);
 
         let write = tenant.db().begin_write().await.unwrap();
         let event = UserDeleted { before: json!({"id": owner}) };
@@ -455,6 +487,8 @@ async fn xuat_du_lieu_ca_nhan_co_yeu_cau_xoa_tai_khoan_thi_xoa_tom_tat() {
         assert_eq!(column(&app, id, "details").await, None);
         // Lệnh còn chờ của người bị xoá hết hạn: không ai duyệt mù được.
         assert_eq!(column(&app, id, "status").await.as_deref(), Some("expired"));
+        assert!(column(&app, there, "details").await.is_some(), "chạm khách khác");
+        assert_eq!(column(&app, there, "status").await.as_deref(), Some("pending"));
         // Nhận lại event: không lỗi.
         let again = UserDeleted { before: json!({"id": owner}) };
         let write = tenant.db().begin_write().await.unwrap();

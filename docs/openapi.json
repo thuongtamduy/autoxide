@@ -870,7 +870,7 @@
         "description": "What the command would do, for the person who decides.",
         "properties": {
           "fields": {
-            "description": "Every query parameter, then the body fields shown, complete (never cut).",
+            "description": "`@path` when the summary had to cut the path, every query parameter, then every body field, complete (never\ncut).",
             "items": {
               "$ref": "#/components/schemas/ApprovalField"
             },
@@ -886,13 +886,13 @@
         "description": "One field of the command.",
         "properties": {
           "name": {
-            "description": "A query parameter (`?force`), or a body field (`cc`).",
+            "description": "`@path`, a query parameter (`?force`), or a body field (`cc`).",
             "example": "bcc",
             "type": "string",
             "x-autoxide-untrusted": true
           },
           "value": {
-            "description": "The value: text as is, anything else as compact JSON. A secret (a field named like a password, token, key or\ncard, at any depth) reads `•••`.",
+            "description": "The value as JSON (a text in quotes); invisible and direction-changing characters as `\\uXXXX`. A secret reads\n`\"•••\"`.",
             "example": "[\"audit@example.com\"]",
             "type": "string",
             "x-autoxide-untrusted": true
@@ -3125,6 +3125,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           }
         },
@@ -26343,6 +26344,7 @@
           "password": {
             "description": "15 to 128 characters, not a common or breached password.",
             "type": "string",
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "realm": {
@@ -28104,6 +28106,7 @@
           "password": {
             "description": "15 to 128 characters, not a common or breached password.",
             "type": "string",
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           }
         },

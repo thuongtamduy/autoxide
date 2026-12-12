@@ -389,18 +389,19 @@ class AppliedGuardrailsResponse(TypedDict):
 class ApprovalDetails(TypedDict):
     """What the command would do, for the person who decides."""
 
-    #: Every query parameter, then the body fields shown, complete (never cut).
+    #: `@path` when the summary had to cut the path, every query parameter, then every body field, complete (never
+    #: cut).
     fields: list[ApprovalField]
 
 
 class ApprovalField(TypedDict):
     """One field of the command."""
 
-    #: A query parameter (`?force`), or a body field (`cc`).
+    #: `@path`, a query parameter (`?force`), or a body field (`cc`).
     name: str
 
-    #: The value: text as is, anything else as compact JSON. A secret (a field named like a password, token, key or
-    #: card, at any depth) reads `•••`.
+    #: The value as JSON (a text in quotes); invisible and direction-changing characters as `\uXXXX`. A secret reads
+    #: `"•••"`.
     value: str
 
 

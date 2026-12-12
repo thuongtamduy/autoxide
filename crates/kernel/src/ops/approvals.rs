@@ -121,8 +121,8 @@ struct Command {
     /// Full path template, `/api/v1/<module>/…`.
     path: String,
     permissions: Vec<String>,
-    /// Body fields the request schema marks secret (`writeOnly`, `format: password`): masked in the details.
-    secrets: Vec<String>,
+    /// What the request schema says about the body's fields (secrets, declared names), for the details.
+    schema: details::BodySchema,
 }
 
 /// The commands that need approval when an agent calls them.
@@ -189,13 +189,23 @@ pub(crate) fn rules(module: &str, openapi: &mut OpenApi) -> Rules {
             };
             let permissions = names("x-permissions").unwrap_or_default();
             let pointer = format!(
-                "/paths/{}/{}/requestBody/content/application~1json/schema",
+                "/paths/{}/{}/requestBody/content",
                 path.replace('~', "~0").replace('/', "~1"),
                 method.as_str().to_ascii_lowercase()
             );
-            let secrets = document
+            // Kiểu JSON có tham số (`application/json; charset=utf-8`) hay hậu tố `+json` vẫn là JSON.
+            let schema = document
                 .pointer(&pointer)
-                .map(|schema| details::secret_fields(&document, schema))
+                .and_then(serde_json::Value::as_object)
+                .and_then(|content| {
+                    content.iter().find_map(|(media, value)| {
+                        let media = media.split(';').next().unwrap_or_default().trim();
+                        (media == "application/json" || media.ends_with("+json"))
+                            .then(|| value.get("schema"))
+                            .flatten()
+                    })
+                })
+                .map(|schema| details::BodySchema::of(&document, schema))
                 .unwrap_or_default();
             let response = utoipa::openapi::ResponseBuilder::new()
                 .description(
@@ -251,7 +261,7 @@ pub(crate) fn rules(module: &str, openapi: &mut OpenApi) -> Rules {
                 method,
                 path: format!("{}/{module}{path}", crate::http::API_PREFIX),
                 permissions,
-                secrets,
+                schema,
             });
         }
     }
@@ -280,7 +290,7 @@ async fn checked(
     request: Request,
     next: Next,
 ) -> Result<Response, Error> {
-    let Command { permissions, secrets, .. } = command;
+    let Command { permissions, schema, .. } = command;
     let (mut parts, body) = request.into_parts();
     // Không xác thực được thì để handler trả 401 như thường.
     let Ok(principal) = Principal::from_request_parts(&mut parts, &()).await else {
@@ -305,12 +315,22 @@ async fn checked(
         .path_and_query()
         .map_or_else(|| parts.uri.path(), |path| path.as_str());
     // Băm byte thô của thân (không qua `from_utf8_lossy`: hai thân khác byte không được ra cùng băm).
+    // HMAC với khoá máy chủ (không phải SHA-256 trần): băm giữ trong database, mà thân có thể là mật khẩu
+    // (`PUT /users/{id}/password`) — ai có bản backup cũng không đoán ngược được khi không có khoá.
     let hash = {
-        use sha2::{Digest, Sha256};
-        let mut digest = Sha256::new();
-        digest.update(format!("{}\n{target}\n", parts.method).as_bytes());
-        digest.update(&bytes);
-        base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, digest.finalize())
+        use hmac::{Hmac, KeyInit, Mac};
+        let secret = tenant.secret().ok_or_else(|| {
+            Error::internal("a command that needs approval reached a tenant without the server key")
+        })?;
+        let key = secret.derive("autoxide/approvals/command/v1").await?;
+        let mut mac = <Hmac<sha2::Sha256> as KeyInit>::new_from_slice(&key)
+            .map_err(|error| Error::internal(format!("hmac key: {error}")))?;
+        mac.update(format!("{}\n{target}\n", parts.method).as_bytes());
+        mac.update(&bytes);
+        base64::Engine::encode(
+            &base64::engine::general_purpose::URL_SAFE_NO_PAD,
+            mac.finalize().into_bytes(),
+        )
     };
     // Credential uỷ quyền (API key hay grant OAuth): lệnh đã duyệt chỉ dùng lại được bằng đúng credential đó.
     let api_key = principal.credential_id();
@@ -343,10 +363,14 @@ async fn checked(
             let now = now();
             let (path, query) =
                 target.split_once('?').map_or((target, None), |(path, query)| (path, Some(query)));
-            // Cột `summary` dài 600 ký tự: đường dẫn dài hơn bị cắt (theo ký tự, không cắt giữa ký tự nhiều byte).
-            let summary: String = format!("{} {}", parts.method, path).chars().take(600).collect();
+            // Cột `summary` dài 600 ký tự: đường dẫn dài hơn bị cắt (theo ký tự, không cắt giữa ký tự nhiều byte), đánh
+            // dấu `…`; đường dẫn đầy đủ nằm trong `details` (`@path`).
+            let line = format!("{} {}", parts.method, path);
+            let cut = line.chars().count() > 600;
+            let summary: String =
+                if cut { line.chars().take(599).chain(['…']).collect() } else { line };
             // Dựng từ CHÍNH byte vừa băm: lệnh chỉ chạy lại được với đúng các byte này, nên người duyệt thấy đúng lệnh sẽ chạy.
-            let details = details::build(&secrets, query, &bytes)?;
+            let details = details::build(&schema, cut.then_some(path), query, &bytes)?;
             let details = serde_json::to_string(&details).map_err(Error::internal)?;
             let insert = SqlQuery::insert()
                 .into_table(Alias::new(TABLE))

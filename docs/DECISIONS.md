@@ -602,8 +602,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   cho endpoint chọn trường); không cắt — quá 50 trường hay 32 KiB thì từ chối 422.
   Vì: lệnh chỉ chạy lại được với đúng byte đó nên tóm tắt không lệch lệnh; trường không hiện / bị cắt vẫn chạy mà
   người duyệt không thấy (tên khai sai, `alias`, nhồi trường rác, bcc dài).
-  Che `•••` mọi độ sâu: trường schema thân đánh `writeOnly` / `format: password`, và lưới an toàn theo tên
-  (`mcp::sensitive_name`). Giá trị bị che là phần người duyệt không kiểm được.
+  Che `•••` mọi độ sâu: trường schema thân đánh `writeOnly` / `format: password` (module đánh `#[schema(write_only)]`), và
+  lưới an toàn theo tên (`mcp::sensitive_name`) chỉ cho tên schema có khai — key trong object tự do (tham số mẫu thư)
+  không che theo tên, vì thứ gửi ra ngoài phải thấy được (agent giấu link dưới key `otp`). Giá trị bị che là phần
+  người duyệt không kiểm được. Giá trị hiện dạng JSON, ký tự ẩn / đổi chiều viết `\uXXXX`.
+  `body_hash` là HMAC với khoá máy chủ (`SecretKey::derive`), không SHA-256 trần: thân có thể là mật khẩu.
   Chỉ đúng credential đã xin (hay chủ trong phiên) và người quyết được, phủ phạm vi agent, thấy `details`; chỉ khi xem
   MỘT yêu cầu (GET, MCP `get_approval`, 202, câu trả lời khi quyết), danh sách không mang (khỏi xét phạm vi từng dòng,
   khỏi response vài MB). Dọn: job `kernel.clean_approvals` của từng khách (xếp khi có yêu cầu đầu, tự hoãn mỗi ngày) xoá

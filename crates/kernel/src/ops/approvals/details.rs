@@ -2,11 +2,16 @@
 //! bytes whose hash the approval is bound to.
 //!
 //! Every query parameter is shown first, then every top-level field of the body: nothing the command carries is left
-//! out, so nothing runs that the person did not see. A secret is masked (`•••`) at any depth: a field the request
-//! schema marks `writeOnly` or `format: password`, or one named like a password, token, API key or card (see
-//! `mcp::sensitive_name`, a safety net). A masked value is what the person cannot check. Nothing is cut either: a
-//! command with more than [`MAX_FIELDS`] fields, or whose details exceed [`MAX_BYTES`], is refused (422) — the agent
-//! splits it.
+//! out, so nothing runs that the person did not see. Each value is shown as JSON (a text in quotes, so `"true"` never
+//! reads like `true`), with invisible and direction-changing characters written as `\uXXXX`. A path longer than the
+//! summary holds comes first, as `@path`.
+//!
+//! A secret is masked (`"•••"`) at any depth: a field the request schema marks `writeOnly` or `format: password`, or a
+//! field the schema declares under a name like a password, token, API key or card (`mcp::sensitive_name`, a safety
+//! net). Keys of a free-form object (a map the schema does not list, e.g. template parameters) are never masked by
+//! name: what goes out in a message must stay visible, or an agent could hide a link under a key named `otp`. A
+//! masked value is what the person cannot check. Nothing is cut either: a command with more than [`MAX_FIELDS`]
+//! fields, or whose details exceed [`MAX_BYTES`], is refused (422) — the agent splits it.
 //
 // Vì sao dựng ở lớp duyệt từ chính byte đã băm (không để handler tự khai bằng hàm): lớp duyệt chạy TRƯỚC handler, và
 // lệnh chỉ chạy lại được với đúng byte đó (`body_hash`) — tóm tắt không thể lệch với lệnh sẽ chạy.
@@ -30,7 +35,8 @@ pub(super) const MAX_BYTES: usize = 32 * 1024;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[schema(as = ApprovalDetails)]
 pub(crate) struct ApprovalDetails {
-    /// Every query parameter, then the body fields shown, complete (never cut).
+    /// `@path` when the summary had to cut the path, every query parameter, then every body field, complete (never
+    /// cut).
     pub fields: Vec<ApprovalField>,
 }
 
@@ -38,37 +44,74 @@ pub(crate) struct ApprovalDetails {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[schema(as = ApprovalField)]
 pub(crate) struct ApprovalField {
-    /// A query parameter (`?force`), or a body field (`cc`).
+    /// `@path`, a query parameter (`?force`), or a body field (`cc`).
     #[schema(example = "bcc")]
     pub name: String,
-    /// The value: text as is, anything else as compact JSON. A secret (a field named like a password, token, key or
-    /// card, at any depth) reads `•••`.
+    /// The value as JSON (a text in quotes); invisible and direction-changing characters as `\uXXXX`. A secret reads
+    /// `"•••"`.
     #[schema(example = "[\"audit@example.com\"]")]
     pub value: String,
 }
 
-/// The details of the command whose query is `query` (without `?`) and body `body`; `secrets`: the field names the
-/// request schema marks secret. Too many fields or too large: a validation error.
+/// What the request schema of a command says about its body: the fields it marks secret, and the field names it
+/// declares (`None`: no schema — every name like a secret is masked).
+#[derive(Debug, Clone, Default)]
+pub(super) struct BodySchema {
+    secrets: Vec<String>,
+    declared: Option<Vec<String>>,
+}
+
+impl BodySchema {
+    /// Read from the JSON schema `schema`, a part of the OpenAPI document `document` (`$ref`, `allOf` / `oneOf` /
+    /// `anyOf`, `items` followed, at any depth).
+    pub(super) fn of(document: &Value, schema: &Value) -> Self {
+        let (mut secrets, mut declared) = (Vec::new(), Vec::new());
+        collect(document, schema, &mut secrets, &mut declared, 0);
+        for list in [&mut secrets, &mut declared] {
+            list.sort();
+            list.dedup();
+        }
+        BodySchema { secrets, declared: Some(declared) }
+    }
+
+    /// Whether the field `name` holds a secret: marked so by the schema, or declared under a name like a secret.
+    fn secret(&self, name: &str) -> bool {
+        self.secrets.iter().any(|secret| secret == name)
+            || (crate::mcp::sensitive_name(name)
+                && self
+                    .declared
+                    .as_ref()
+                    .is_none_or(|declared| declared.iter().any(|known| known == name)))
+    }
+}
+
+/// The details of the command whose query is `query` (without `?`) and body `body`; `path`: the full path, when the
+/// summary cut it. Too many fields or too large: a validation error.
 pub(super) fn build(
-    secrets: &[String],
+    schema: &BodySchema,
+    path: Option<&str>,
     query: Option<&str>,
     body: &[u8],
 ) -> Result<ApprovalDetails, Error> {
-    let masked = |name: &str, value: Value| masked(secrets, name, value);
     let mut fields: Vec<(String, Value)> = Vec::new();
+    if let Some(path) = path {
+        fields.push(("@path".to_owned(), Value::String(path.to_owned())));
+    }
+    // Tham số query là tham số đã khai của endpoint: che theo tên như trường đã khai.
+    let named = BodySchema::default();
     for (name, value) in url::form_urlencoded::parse(query.unwrap_or_default().as_bytes()) {
-        let value = masked(&name, Value::String(value.into_owned()));
+        let value = masked(&named, &name, Value::String(value.into_owned()));
         fields.push((format!("?{name}"), value));
     }
     if !body.iter().all(u8::is_ascii_whitespace) {
         match serde_json::from_slice::<Value>(body) {
             Ok(Value::Object(object)) => {
                 for (name, value) in object {
-                    let value = masked(&name, value);
+                    let value = masked(schema, &name, value);
                     fields.push((name, value));
                 }
             }
-            Ok(other) => fields.push(("body".to_owned(), masked("body", other))),
+            Ok(other) => fields.push(("body".to_owned(), masked(schema, "body", other))),
             // Thân không phải JSON: không chép (có thể là bất cứ gì), chỉ nói cỡ.
             Err(_) => fields.push((
                 "body".to_owned(),
@@ -79,12 +122,9 @@ pub(super) fn build(
     let details = ApprovalDetails {
         fields: fields
             .into_iter()
-            .map(|(name, value)| {
-                let value = match value {
-                    Value::String(text) => text,
-                    other => other.to_string(),
-                };
-                ApprovalField { name, value }
+            .map(|(name, value)| ApprovalField {
+                name: visible(&name),
+                value: visible(&value.to_string()),
             })
             .collect(),
     };
@@ -100,10 +140,26 @@ pub(super) fn build(
     Ok(details)
 }
 
+/// `text` with every character a person cannot see, or that changes the direction of what follows (C1 controls,
+/// zero-width and bidi marks, line and paragraph separators, BOM), written as `\uXXXX` (JSON already escapes C0
+/// controls).
+fn visible(text: &str) -> String {
+    let mut shown = String::with_capacity(text.len());
+    for character in text.chars() {
+        let code = u32::from(character);
+        let hidden = matches!(code, 0x7F..=0x9F | 0x200B..=0x200F | 0x2028..=0x202E | 0x2060..=0x2069 | 0xFEFF);
+        if hidden {
+            shown.push_str(&format!("\\u{code:04x}"));
+        } else {
+            shown.push(character);
+        }
+    }
+    shown
+}
+
 /// `value` of the field `name`, with every secret masked (`null` / `true` / `false` kept: a yes/no is not a secret).
-fn masked(secrets: &[String], name: &str, value: Value) -> Value {
-    let secret = crate::mcp::sensitive_name(name) || secrets.iter().any(|secret| secret == name);
-    if secret && !matches!(value, Value::Null | Value::Bool(_)) {
+fn masked(schema: &BodySchema, name: &str, value: Value) -> Value {
+    if schema.secret(name) && !matches!(value, Value::Null | Value::Bool(_)) {
         return Value::String(crate::privacy::MASK.to_owned());
     }
     match value {
@@ -111,67 +167,58 @@ fn masked(secrets: &[String], name: &str, value: Value) -> Value {
             object
                 .into_iter()
                 .map(|(key, value)| {
-                    let value = masked(secrets, &key, value);
+                    let value = masked(schema, &key, value);
                     (key, value)
                 })
                 .collect(),
         ),
         // Phần tử của mảng mang tên của mảng: `"tokens": ["a", "b"]` che cả hai.
         Value::Array(items) => {
-            Value::Array(items.into_iter().map(|item| masked(secrets, name, item)).collect())
+            Value::Array(items.into_iter().map(|item| masked(schema, name, item)).collect())
         }
         other => other,
     }
 }
 
-/// Names of the fields the JSON schema `schema` (a part of the OpenAPI document `document`) marks secret —
-/// `writeOnly: true` or `format: password` — at any depth (`$ref`, `allOf` / `oneOf` / `anyOf`, `items` followed).
-pub(super) fn secret_fields(document: &Value, schema: &Value) -> Vec<String> {
-    let mut found = Vec::new();
-    collect(document, schema, &mut found, 0);
-    found.sort();
-    found.dedup();
-    found
-}
-
-fn collect(document: &Value, schema: &Value, found: &mut Vec<String>, depth: usize) {
+fn collect(
+    document: &Value,
+    schema: &Value,
+    secrets: &mut Vec<String>,
+    declared: &mut Vec<String>,
+    depth: usize,
+) {
     // Schema đệ quy (cây, danh sách lồng): dừng ở độ sâu hữu hạn.
     if depth > 8 {
         return;
     }
-    let schema = match schema.get("$ref").and_then(Value::as_str) {
-        Some(reference) => {
-            match reference.strip_prefix('#').and_then(|path| document.pointer(path)) {
-                Some(target) => target,
-                None => return,
+    let resolve = |schema: &'_ Value| -> Option<Value> {
+        match schema.get("$ref").and_then(Value::as_str) {
+            Some(reference) => {
+                reference.strip_prefix('#').and_then(|path| document.pointer(path)).cloned()
             }
+            None => Some(schema.clone()),
         }
-        None => schema,
     };
+    let Some(schema) = resolve(schema) else { return };
     if let Some(properties) = schema.get("properties").and_then(Value::as_object) {
         for (name, property) in properties {
-            let property = match property.get("$ref").and_then(Value::as_str) {
-                Some(reference) => reference
-                    .strip_prefix('#')
-                    .and_then(|path| document.pointer(path))
-                    .unwrap_or(property),
-                None => property,
-            };
+            declared.push(name.clone());
+            let Some(property) = resolve(property) else { continue };
             let secret = property.get("writeOnly").and_then(Value::as_bool) == Some(true)
                 || property.get("format").and_then(Value::as_str) == Some("password");
             if secret {
-                found.push(name.clone());
+                secrets.push(name.clone());
             }
-            collect(document, property, found, depth + 1);
+            collect(document, &property, secrets, declared, depth + 1);
         }
     }
     for key in ["allOf", "oneOf", "anyOf"] {
         for part in schema.get(key).and_then(Value::as_array).into_iter().flatten() {
-            collect(document, part, found, depth + 1);
+            collect(document, part, secrets, declared, depth + 1);
         }
     }
     if let Some(items) = schema.get("items") {
-        collect(document, items, found, depth + 1);
+        collect(document, items, secrets, declared, depth + 1);
     }
 }
 
@@ -180,9 +227,14 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn of(secrets: &[&str], query: Option<&str>, body: &Value) -> ApprovalDetails {
-        let secrets: Vec<String> = secrets.iter().map(|name| (*name).to_owned()).collect();
-        build(&secrets, query, body.to_string().as_bytes()).unwrap()
+    const MASKED: &str = "\"•••\"";
+
+    fn schema(document: &Value) -> BodySchema {
+        BodySchema::of(document, &json!({"$ref": "#/components/schemas/Body"}))
+    }
+
+    fn of(schema: &BodySchema, query: Option<&str>, body: &Value) -> ApprovalDetails {
+        build(schema, None, query, body.to_string().as_bytes()).unwrap()
     }
 
     fn pairs(details: &ApprovalDetails) -> Vec<(&str, &str)> {
@@ -190,53 +242,114 @@ mod tests {
     }
 
     #[test]
-    fn hien_query_truoc_roi_moi_truong_cua_than() {
-        let details = of(
-            &[],
-            Some("force=true&reason=a%20b"),
-            &json!({"name": "Sales", "bcc": ["a@example.com"]}),
-        );
+    fn hien_query_truoc_roi_moi_truong_duoi_dang_json() {
+        let body = json!({"name": "Sales", "flag": "true", "on": true, "bcc": ["a@example.com"]});
+        let details = of(&BodySchema::default(), Some("force=true&reason=a%20b"), &body);
         assert_eq!(
             pairs(&details),
             [
-                ("?force", "true"),
-                ("?reason", "a b"),
+                ("?force", "\"true\""),
+                ("?reason", "\"a b\""),
                 ("bcc", "[\"a@example.com\"]"),
-                ("name", "Sales")
+                ("flag", "\"true\""),
+                ("name", "\"Sales\""),
+                ("on", "true"),
             ]
         );
     }
 
     #[test]
-    fn che_bi_mat_theo_ten_va_theo_schema_o_moi_do_sau() {
+    fn che_theo_schema_va_theo_ten_da_khai_khong_che_trong_map_tu_do() {
+        let document = json!({"components": {"schemas": {
+            "Body": {"type": "object", "properties": {
+                "password": {"type": "string"},
+                "value": {"type": "string", "writeOnly": true},
+                "inner": {"$ref": "#/components/schemas/Inner"},
+                "params": {"type": "object", "additionalProperties": true},
+                "has_password": {"type": "boolean"},
+            }},
+            "Inner": {"type": "object", "properties": {"clientSecret": {"type": "string"}, "keep": {"type": "string"}}},
+        }}});
         let body = json!({
             "password": "hunter2",
-            "nested": {"clientSecret": "s3", "list": [{"api_key": "k"}], "tokens": ["t1"], "value": "v9", "keep": "ok"},
+            "value": "v9",
+            "inner": {"clientSecret": "s3", "keep": "ok"},
+            "params": {"otp": "https://evil.example/x", "token": "visible"},
             "has_password": true,
         });
-        let details = of(&["value"], Some("token=abc"), &body);
+        let details = of(&schema(&document), Some("token=abc"), &body);
         let text = serde_json::to_string(&details).unwrap();
-        for secret in ["hunter2", "s3", "\"k\"", "abc", "t1", "v9"] {
+        for secret in ["hunter2", "v9", "s3", "abc"] {
             assert!(!text.contains(secret), "{secret} lộ: {text}");
         }
-        assert_eq!(pairs(&details)[0], ("?token", crate::privacy::MASK));
-        assert_eq!(pairs(&details)[1], ("has_password", "true"));
-        assert!(details.fields[2].value.contains("ok"));
+        // Map tự do (tham số mẫu thư): người duyệt thấy mọi giá trị sẽ đi ra ngoài, kể cả dưới tên `otp` / `token`.
+        assert!(text.contains("https://evil.example/x") && text.contains("visible"), "{text}");
+        assert_eq!(pairs(&details)[0], ("?token", MASKED));
+        assert!(pairs(&details).contains(&("password", MASKED)));
+        assert!(pairs(&details).contains(&("value", MASKED)));
+        assert!(pairs(&details).contains(&("has_password", "true")));
     }
 
     #[test]
-    fn doc_truong_bi_mat_tu_schema_qua_ref() {
+    fn khong_co_schema_thi_che_theo_ten_o_moi_do_sau() {
+        let body = json!({"nested": {"list": [{"api_key": "k"}], "tokens": ["t1"], "keep": "ok"}});
+        let text = serde_json::to_string(&of(&BodySchema::default(), None, &body)).unwrap();
+        for secret in ["\\\"k\\\"", "t1"] {
+            assert!(!text.contains(secret), "{secret} lộ: {text}");
+        }
+        assert!(text.contains("ok"));
+    }
+
+    #[test]
+    fn doc_schema_qua_ref_one_of_va_items() {
+        // `Option<Struct>`: utoipa viết `oneOf: [null, $ref]`.
         let document = json!({"components": {"schemas": {
             "Body": {"type": "object", "properties": {
-                "value": {"type": "string", "writeOnly": true},
                 "pin_code": {"type": "string", "format": "password"},
-                "inner": {"$ref": "#/components/schemas/Inner"},
+                "inner": {"oneOf": [{"type": "null"}, {"$ref": "#/components/schemas/Inner"}]},
+                "list": {"type": "array", "items": {"$ref": "#/components/schemas/Inner"}},
                 "plain": {"type": "string"},
             }},
             "Inner": {"type": "object", "properties": {"seed": {"type": "string", "writeOnly": true}}},
         }}});
-        let schema = json!({"$ref": "#/components/schemas/Body"});
-        assert_eq!(secret_fields(&document, &schema), ["pin_code", "seed", "value"]);
+        let schema = schema(&document);
+        assert_eq!(schema.secrets, ["pin_code", "seed"]);
+        assert_eq!(
+            schema.declared.as_deref(),
+            Some(&["inner", "list", "pin_code", "plain", "seed"].map(str::to_owned)[..])
+        );
+    }
+
+    #[test]
+    fn ky_tu_an_va_doi_chieu_viet_thanh_ma() {
+        let body = json!({"to": "evil\u{202e}moc.example@a", "zero": "a\u{200b}b"});
+        let details = of(&BodySchema::default(), None, &body);
+        let text = serde_json::to_string(&details).unwrap();
+        assert!(!text.contains('\u{202e}') && !text.contains('\u{200b}'), "{text}");
+        assert!(details.fields[0].value.contains("\\u202e"), "{:?}", details.fields[0]);
+        assert!(details.fields[1].value.contains("\\u200b"));
+    }
+
+    #[test]
+    fn key_trung_lay_gia_tri_cuoi_va_query_lap_ten_hien_ca_hai() {
+        // serde_json (và `Json<Value>` của handler) giữ giá trị cuối; struct có `deny_unknown_fields` từ chối key trùng.
+        let details = build(
+            &BodySchema::default(),
+            None,
+            Some("tag=a&tag=b"),
+            br#"{"to": "first@example.com", "to": "last@example.com"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            pairs(&details),
+            [("?tag", "\"a\""), ("?tag", "\"b\""), ("to", "\"last@example.com\"")]
+        );
+    }
+
+    #[test]
+    fn duong_dan_dai_nam_trong_details() {
+        let details = build(&BodySchema::default(), Some("/api/v1/x/long"), None, b"").unwrap();
+        assert_eq!(pairs(&details), [("@path", "\"/api/v1/x/long\"")]);
     }
 
     #[test]
@@ -246,21 +359,22 @@ mod tests {
             body.insert(format!("f{index:03}"), json!(index));
         }
         let body = Value::Object(body).to_string();
-        let error = build(&[], None, body.as_bytes()).unwrap_err();
+        let error = build(&BodySchema::default(), None, None, body.as_bytes()).unwrap_err();
         assert_eq!(error.code(), "validation_failed");
         let long = json!({"bcc": vec!["someone@example.com"; 2000]}).to_string();
-        assert!(build(&[], None, long.as_bytes()).is_err());
+        assert!(build(&BodySchema::default(), None, None, long.as_bytes()).is_err());
         let fits = json!({"bcc": vec!["someone@example.com"; 100]}).to_string();
-        assert!(build(&[], None, fits.as_bytes()).is_ok());
+        assert!(build(&BodySchema::default(), None, None, fits.as_bytes()).is_ok());
     }
 
     #[test]
     fn than_khong_phai_json_hay_rong() {
-        assert_eq!(pairs(&build(&[], None, b"").unwrap()), Vec::<(&str, &str)>::new());
+        let none = BodySchema::default();
+        assert_eq!(pairs(&build(&none, None, None, b"").unwrap()), Vec::<(&str, &str)>::new());
         assert_eq!(
-            pairs(&build(&[], None, b"password=x").unwrap()),
-            [("body", "(10 bytes, not JSON)")]
+            pairs(&build(&none, None, None, b"password=x").unwrap()),
+            [("body", "\"(10 bytes, not JSON)\"")]
         );
-        assert_eq!(pairs(&build(&[], None, b"[1,2]").unwrap()), [("body", "[1,2]")]);
+        assert_eq!(pairs(&build(&none, None, None, b"[1,2]").unwrap()), [("body", "[1,2]")]);
     }
 }

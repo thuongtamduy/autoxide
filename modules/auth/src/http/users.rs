@@ -44,6 +44,7 @@ pub(super) fn routes() -> Routes<Arc<HttpState>> {
 #[serde(deny_unknown_fields)]
 pub(crate) struct SetPasswordRequest {
     /// 15 to 128 characters, not a common or breached password.
+    #[schema(write_only)]
     password: String,
 }
 
@@ -204,6 +205,7 @@ pub(crate) struct CreateUserRequest {
     name: String,
     /// 15 to 128 characters, not a common or breached password. When omitted, the account cannot sign in with a password
     /// until one is set.
+    #[schema(write_only)]
     password: Option<String>,
 }
 
@@ -218,6 +220,7 @@ pub(crate) struct RegisterRequest {
     #[schema(example = "Ada Lovelace")]
     name: String,
     /// 15 to 128 characters, not a common or breached password.
+    #[schema(write_only)]
     password: String,
     /// `staff` (default; needs self-registration on the server) or `end_user`: an end-user
     /// account of this tenant, without any permission (open unless the tenant turns off

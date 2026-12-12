@@ -84,7 +84,8 @@ pub(super) async fn get_approval(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<ApprovalView>, Error> {
-    let approval = view_for(&state, &tenant, &principal, id).await?.ok_or_else(|| not_found(id))?;
+    let approval =
+        view_for(&state, &tenant, &principal, id, false).await?.ok_or_else(|| not_found(id))?;
     Ok(Data { data: approval })
 }
 
@@ -207,7 +208,8 @@ pub(super) async fn decide(
         )
         .await?;
     transaction.commit().await?;
-    view_for(state, tenant, principal, id).await?.ok_or_else(|| not_found(id))
+    // Vừa commit: đọc bản mới nhất (bản sao đọc có thể trễ).
+    view_for(state, tenant, principal, id, true).await?.ok_or_else(|| not_found(id))
 }
 
 /// Approve an agent's command.
@@ -347,7 +349,7 @@ pub(crate) fn tools(state: ApprovalsState) -> Vec<crate::mcp::Tool> {
                 let state = reading.clone();
                 async move {
                     // Cùng hàm với REST `GET /approvals/{id}`.
-                    view_for(&state, &tenant, &principal, input.id)
+                    view_for(&state, &tenant, &principal, input.id, false)
                         .await?
                         .ok_or_else(|| not_found(input.id))
                 }

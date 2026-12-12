@@ -290,17 +290,20 @@ export type AppliedGuardrailsResponse = {
 
 /** What the command would do, for the person who decides. */
 export type ApprovalDetails = {
-  /** Every query parameter, then the body fields shown, complete (never cut). */
+  /**
+   * `@path` when the summary had to cut the path, every query parameter, then every body field, complete (never
+   * cut).
+   */
   fields: ApprovalField[];
 };
 
 /** One field of the command. */
 export type ApprovalField = {
-  /** A query parameter (`?force`), or a body field (`cc`). */
+  /** `@path`, a query parameter (`?force`), or a body field (`cc`). */
   name: string;
   /**
-   * The value: text as is, anything else as compact JSON. A secret (a field named like a password, token, key or
-   * card, at any depth) reads `•••`.
+   * The value as JSON (a text in quotes); invisible and direction-changing characters as `\uXXXX`. A secret reads
+   * `"•••"`.
    */
   value: string;
 };

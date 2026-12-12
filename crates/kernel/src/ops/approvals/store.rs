@@ -115,14 +115,15 @@ pub(super) async fn find_view(tenant: &TenantContext, id: Uuid) -> Result<Approv
 }
 
 /// Request `id` as `principal` may read it: `None` when they may not see it ([`may_see`]); `details` only when they
-/// may read them ([`show_details`]).
+/// may read them ([`show_details`]). `latest`: read what was just committed (right after a decision).
 pub(super) async fn view_for(
     state: &ApprovalsState,
     tenant: &TenantContext,
     principal: &Principal,
     id: Uuid,
+    latest: bool,
 ) -> Result<Option<ApprovalView>, Error> {
-    let mut approval = find_view(tenant, id).await?;
+    let mut approval = find_view_on(tenant, id, latest).await?;
     if !may_see(principal, &approval) {
         return Ok(None);
     }
