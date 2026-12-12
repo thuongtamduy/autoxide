@@ -2,7 +2,7 @@
 //! ghi chú của mình CỘNG ghi chú được chia (`Principal::scope_on`) là một câu `… WHERE (phạm vi) OR id IN (SELECT
 //! object_id FROM kernel_shares WHERE …)`. Trên SQLite, câu con phải dò `kernel_shares` bằng index (không quét cả
 //! bảng), và danh sách trên vài nghìn ghi chú vẫn nhanh. Số đo in ra stderr (`--nocapture`). Chạy trên SQLite và
-//! Postgres (kế hoạch truy vấn chỉ đọc trên SQLite: Postgres có `EXPLAIN` riêng và gate Postgres đo thời gian).
+//! Postgres (kế hoạch truy vấn đọc bằng `EXPLAIN` của từng database).
 //!
 //! Một trang chạy hai nhánh (`Cond::either`, 09/12/2026): ghi chú của mình theo index `(tenant_id, owner_id, id)`, ghi
 //! chú được chia đi từ danh sách chia sẻ rồi tra khoá chính — không bước nào đọc mọi ghi chú thấy được (trước đó nhánh
@@ -59,7 +59,7 @@ async fn cau_con_chia_se_dung_index_va_nhanh() {
             let note = Note {
                 id: Uuid::now_v7(),
                 tenant_id: TenantKey::new(tenant.id()),
-                org_id: Some(a.as_uuid()),
+                org_id: a.as_uuid(),
                 owner_id: owner,
                 title: format!("note {index}"),
                 body: String::new(),
@@ -134,10 +134,38 @@ async fn cau_con_chia_se_dung_index_va_nhanh() {
                 details.iter().filter(|detail| detail.contains("notes_note")).collect();
             assert!(
                 notes.iter().any(|detail| detail.contains("tenant_id=? AND owner_id=?"))
-                    && notes.iter().any(|detail| detail.contains("(id=?)"))
+                    && notes.iter().any(|detail| detail.contains("id=?)"))
                     && notes.iter().all(|detail| !detail.ends_with("(tenant_id=?)")
                         && !detail.starts_with("SCAN notes_note")),
                 "the page of shareable notes reads every visible note: {details:#?}"
+            );
+        } else {
+            // Postgres: cùng điều khẳng định bằng `EXPLAIN` của nó — câu con chia sẻ dò `kernel_shares` bằng index, và
+            // không bước nào quét cả `notes_note`.
+            let list = statements
+                .iter()
+                .find(|sql| sql.contains("notes_note") && sql.contains("kernel_shares"))
+                .unwrap_or_else(|| panic!("{statements:#?}"));
+            let plan = crate::list_plan_tests::plan(
+                &autoxide_testkit::all_tenants(app.database()),
+                test.backend(),
+                tenant.id().as_uuid(),
+                list,
+            )
+            .await;
+            eprintln!("[đo] kế hoạch Postgres: {plan:#?}");
+            let on = |table: &str| -> Vec<&String> {
+                plan.iter().filter(|line| line.contains(&format!(" on {table}"))).collect()
+            };
+            assert!(
+                !on("kernel_shares").is_empty()
+                    && on("kernel_shares").iter().all(|line| line.contains("Index")),
+                "the share subquery scans kernel_shares without an index: {plan:#?}"
+            );
+            assert!(
+                !on("notes_note").is_empty()
+                    && on("notes_note").iter().all(|line| line.contains("Index")),
+                "the page of shareable notes reads every visible note: {plan:#?}"
             );
         }
     })
@@ -194,7 +222,7 @@ async fn trang_qua_hai_nhanh_dung_nhu_dieu_kien_or() {
             let note = Note {
                 id: Uuid::now_v7(),
                 tenant_id: TenantKey::new(tenant.id()),
-                org_id: Some(org.as_uuid()),
+                org_id: org.as_uuid(),
                 owner_id: who,
                 title: format!("note {index}"),
                 body: String::new(),
