@@ -388,6 +388,17 @@ impl StartContext<'_> {
         self.resources.register_badges(self.module, kind, codes, resolver)
     }
 
+    /// Names this module's records for the person reading an approval request: every top-level field named one of
+    /// `fields` holds IDs of them (see [`crate::resource::RecordLabels`]). A field name belongs to one module.
+    #[cfg(feature = "unstable")]
+    pub fn record_labels(
+        &mut self,
+        fields: &[&'static str],
+        labels: Arc<dyn crate::resource::RecordLabels>,
+    ) -> Result<(), Error> {
+        self.resources.register_labels(self.module, fields, labels)
+    }
+
     /// Lifecycle events of every module declared through [`Manifest::resource_events`] - complete from the
     /// very first module's start.
     #[cfg(feature = "unstable")]

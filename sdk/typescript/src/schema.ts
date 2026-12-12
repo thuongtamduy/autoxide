@@ -299,6 +299,13 @@ export type ApprovalDetails = {
 
 /** One field of the command. */
 export type ApprovalField = {
+  /**
+   * Readable names of the record IDs in `value` (e.g. the unit behind `org_id`), by ID: only records the reader
+   * may see, read when shown (never stored). Absent when there are none.
+   */
+  labels?: {
+    [key: string]: string;
+  };
   /** `@path`, a query parameter (`?force`), or a body field (`cc`). */
   name: string;
   /**

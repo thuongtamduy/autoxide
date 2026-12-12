@@ -113,6 +113,8 @@ impl Module for OrganizationsModule {
         context.usage_counter(&service::UNITS_LIMIT, Arc::new(service::UnitCounter))?;
         let service = Arc::new(service);
         context.resource_type(unit_resource::UNIT, Arc::new(unit_resource::UnitResolver))?;
+        // Người duyệt lệnh của agent thấy tên nút cạnh `org_id`, chỉ nút họ được xem.
+        context.record_labels(unit_resource::UNIT_FIELDS, Arc::new(unit_resource::UnitLabels))?;
         // Khách mới bắt đầu với nút gốc.
         context.contribute::<dyn TenantSeed>(service.clone())?;
         context.routes(http::routes(service.clone()))?;

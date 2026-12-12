@@ -11,6 +11,7 @@ mod antispam;
 mod approvals_cover;
 mod approvals_details;
 mod approvals_keyless;
+mod approvals_labels;
 mod approvals_scope;
 mod approvals_work;
 mod backlog;

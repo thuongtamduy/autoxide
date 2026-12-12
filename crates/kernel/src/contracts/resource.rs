@@ -19,6 +19,13 @@
 //!   (`context.badge_source(...)`), e.g. `owner` for the person managing a record, `verified_member` for
 //!   someone the owning module has verified. The asker receives stable badge codes and does not know which module
 //!   computed them.
+//! - **Record labels** ([`RecordLabels`]): a module names its records for one person (an approval request shows the
+//!   name of the unit behind `org_id`), only those the person may see.
+
+mod labels;
+
+pub(crate) use labels::LabelSources;
+pub use labels::RecordLabels;
 
 use crate::time::Timestamp;
 use std::collections::HashMap;
@@ -229,6 +236,7 @@ pub struct ResourceDirectory {
     // Ghi chỉ lúc khởi động; đọc mỗi lần tra. Không giữ khoá qua `await`.
     entries: Arc<RwLock<Vec<Entry>>>,
     badges: Arc<RwLock<Vec<BadgeEntry>>>,
+    labels: LabelSources,
 }
 
 impl std::fmt::Debug for ResourceDirectory {
@@ -251,6 +259,23 @@ impl ResourceDirectory {
     pub(crate) fn release(&self) {
         self.entries.write().unwrap_or_else(PoisonError::into_inner).clear();
         self.badges.write().unwrap_or_else(PoisonError::into_inner).clear();
+        self.labels.release();
+    }
+
+    /// Registers `labels` of module `module` for the fields `fields` (see [`RecordLabels`]). Modules use
+    /// [`StartContext::record_labels`](crate::module::StartContext::record_labels).
+    pub(crate) fn register_labels(
+        &self,
+        module: &'static str,
+        fields: &[&'static str],
+        labels: Arc<dyn RecordLabels>,
+    ) -> Result<(), Error> {
+        self.labels.register(module, fields, labels)
+    }
+
+    /// Who names the record IDs held by fields named `field`.
+    pub(crate) fn labels_of(&self, field: &str) -> Option<Arc<dyn RecordLabels>> {
+        self.labels.of(field)
     }
 
     /// Registers kind `kind` of module `module` (the name must be `<module>.<kind>`). Modules use

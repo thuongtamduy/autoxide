@@ -96,6 +96,7 @@ impl KernelModule {
                 crate::ops::approvals::ApprovalsState {
                     outbox: outbox.clone(),
                     permissions: self.resources.as_ref().map(|(_, catalog)| catalog.clone()),
+                    resources: self.resources.as_ref().map(|(directory, _)| directory.clone()),
                 },
             ));
         }
@@ -196,6 +197,7 @@ impl KernelModule {
             tools.extend(crate::ops::approvals::tools(crate::ops::approvals::ApprovalsState {
                 outbox: outbox.clone(),
                 permissions: self.resources.as_ref().map(|(_, catalog)| catalog.clone()),
+                resources: self.resources.as_ref().map(|(directory, _)| directory.clone()),
             }));
         }
         (tools, exports_at)
