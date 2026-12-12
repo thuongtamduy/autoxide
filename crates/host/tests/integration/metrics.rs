@@ -87,9 +87,9 @@ async fn so_do_cua_request_duoc_thu_va_phuc_vu_o_metrics() {
         line(r#"http_requests_total{method="GET",route="/api/v1/notes/{id}",status="404"}"#)
             .ends_with(" 1")
     );
-    // Đường dẫn không khớp route nào dùng chung nhãn `unmatched`, không lộ đường dẫn thô.
+    // Đường dẫn không khớp route nào (kể cả `/metrics` trên router API) dùng chung nhãn `unmatched`, không lộ đường dẫn thô.
     assert!(
-        line(r#"http_requests_total{method="GET",route="unmatched",status="404"}"#).ends_with(" 1")
+        line(r#"http_requests_total{method="GET",route="unmatched",status="404"}"#).ends_with(" 2")
     );
     assert!(!text.contains("/some/random/path"), "{text}");
     assert!(!text.contains("ignored_total"), "{text}");
