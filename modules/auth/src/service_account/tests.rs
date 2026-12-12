@@ -315,3 +315,44 @@ async fn khach_khac_khong_thay() {
     .await
     .unwrap();
 }
+
+/// Tool MCP gọi cùng service với REST: tạo, xem, liệt kê, đổi tên / khoá.
+#[tokio::test]
+async fn tool_mcp_tai_khoan_dich_vu() {
+    TestDatabase::run(async |test| {
+        use autoxide_testkit::tool;
+        let (app, services) = app(test).await;
+        root(&services).await;
+        let boss = bearer(&app, "root@example.com", PASSWORD).await;
+        let client = app.mcp(boss.trim_start_matches("Bearer ")).await.unwrap();
+        let ok = |answer: &autoxide_testkit::mcp::CallToolResult| {
+            assert_ne!(answer.is_error, Some(true), "{answer:?}");
+            answer.structured_content.clone().unwrap()
+        };
+        let made = client
+            .call_tool(tool("auth.create_service_account", json!({"name": "sync"})))
+            .await
+            .unwrap();
+        let made = ok(&made);
+        let id = made["data"]["id"].as_str().unwrap().to_owned();
+        let got =
+            client.call_tool(tool("auth.get_service_account", json!({"id": id}))).await.unwrap();
+        assert_eq!(ok(&got)["data"]["name"], "sync");
+        let listed = client.call_tool(tool("auth.list_service_accounts", json!({}))).await.unwrap();
+        assert_eq!(ok(&listed)["data"][0]["id"], json!(id));
+        let changed = json!({"id": id, "name": "sync 2", "disabled": true});
+        let changed = client.call_tool(tool("auth.update_service_account", changed)).await.unwrap();
+        let changed = ok(&changed);
+        assert_eq!(changed["data"]["name"], "sync 2");
+        assert!(changed["data"]["disabled_at"].is_string());
+        // Người dùng thường qua `update_user`: không đụng được tài khoản dịch vụ.
+        let refused = client
+            .call_tool(tool("auth.update_user", json!({"id": id, "name": "x"})))
+            .await
+            .unwrap();
+        assert_eq!(refused.is_error, Some(true));
+        assert_eq!(refused.structured_content.unwrap()["code"], "auth.not_a_person");
+    })
+    .await
+    .unwrap();
+}
