@@ -2,6 +2,10 @@
 //! REST tương ứng, thân là MỘT lời gọi service — kiểm quyền ở nút gốc nằm trong service, nên tool không làm được điều
 //! REST cùng permission không làm được (luật kiến trúc 8).
 
+mod breaches;
+mod consent;
+mod requests;
+
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
@@ -154,7 +158,7 @@ pub(crate) struct DossierSubmissionInput {
 }
 
 /// Phân trang như REST (cùng kiểm, cùng lỗi).
-fn paging(
+pub(super) fn paging(
     limit: Option<u32>,
     cursor: Option<String>,
     order: Option<String>,
@@ -332,6 +336,9 @@ pub(crate) fn all(service: &Arc<PrivacyService>) -> Vec<Tool> {
         .requires(BREACHES_MANAGE),
     ]
     .into_iter()
+    .chain(consent::tools(service))
+    .chain(requests::tools(service))
+    .chain(breaches::tools(service))
     .chain(dossier_tools(service))
     .chain(controller_tools(service))
     .collect()
