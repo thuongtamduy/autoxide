@@ -32,7 +32,7 @@ impl OrgService {
         page: &PageRequest,
     ) -> Result<Page<UnitTypeRow>, Error> {
         principal.may_attempt(&UNITS_READ)?;
-        self.ensure_root(tenant).await?;
+        self.ensure_root_cached(tenant).await?;
         tenant
             .db()
             .read()
@@ -57,7 +57,7 @@ impl OrgService {
         let code = input.code.trim().to_owned();
         let (name, description) =
             check_type(Some(&code), Some(&input.name), Some(&input.description))?;
-        self.ensure_root(tenant).await?;
+        self.ensure_root_cached(tenant).await?;
         let now = now();
         let transaction = tenant.db().begin_write().await?;
         let row = UnitType {
@@ -97,7 +97,7 @@ impl OrgService {
     ) -> Result<UnitTypeRow, Error> {
         principal.require(&TYPES_MANAGE)?;
         let (name, description) = check_type(None, name.as_deref(), description.as_deref())?;
-        self.ensure_root(tenant).await?;
+        self.ensure_root_cached(tenant).await?;
         let transaction = tenant.db().begin_write().await?;
         let before = find_type(&transaction, code).await?;
         let mut update = transaction
@@ -143,7 +143,7 @@ impl OrgService {
         // Khoá cây như lệnh thêm nút (thêm nút kiểm loại rồi ghi nút trong khi giữ khoá này): đếm nút dùng loại
         // rồi xoá loại trong cùng khoá, nên không có nút nào mang loại vừa xoá. Không khoá thì trên Postgres
         // (READ COMMITTED) lượt đếm không thấy nút đang thêm dở, cả hai cùng commit.
-        self.ensure_root(tenant).await?;
+        self.ensure_root_cached(tenant).await?;
         let transaction = tenant.db().begin_write().await?;
         OrgTree::lock(&transaction, tenant.id()).await?;
         let before = find_type(&transaction, code).await?;

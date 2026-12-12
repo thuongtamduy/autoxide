@@ -44,6 +44,7 @@ use crate::service::{FileRecord, FileService, STORAGE_LIMIT, check_name, now, st
 mod cleanup;
 mod complete;
 pub(crate) mod http;
+mod inline;
 mod links;
 mod receive;
 pub(crate) mod tools;

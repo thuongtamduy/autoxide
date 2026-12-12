@@ -95,6 +95,9 @@ pub(crate) struct OrgService {
     /// Hệ cài đặt của kernel: đọc giá trị hiệu lực qua cache, kiểm luật chéo lúc
     /// lưu. `None` chỉ khi app không có module `kernel` (không xảy ra ở app thật).
     pub(crate) settings: Option<autoxide_kernel::unstable::tenancy::SettingSystem>,
+    /// Khách đã biết chắc có nút gốc. Gốc không bao giờ bị xoá nên chỉ cần hỏi database một lần mỗi
+    /// khách mỗi lần chạy; mọi lượt list/get sau đó khỏi tốn thêm một query.
+    rooted: std::sync::Mutex<std::collections::HashSet<Uuid>>,
 }
 
 impl OrgService {
@@ -103,7 +106,14 @@ impl OrgService {
         config: OrganizationsConfig,
         catalog: autoxide_kernel::unstable::tenancy::OrgSettingCatalog,
     ) -> Self {
-        OrgService { outbox, config, catalog, entitlements: Default::default(), settings: None }
+        OrgService {
+            outbox,
+            config,
+            catalog,
+            entitlements: Default::default(),
+            settings: None,
+            rooted: Default::default(),
+        }
     }
 
     /// Nút gốc của khách; tạo (cùng loại `tenant`) nếu còn thiếu. Chạy lại được, kể cả hai lời gọi
@@ -112,19 +122,41 @@ impl OrgService {
         let root = root_of(tenant.id()).as_uuid();
         let db = tenant.db();
         if let Some(row) = db.read().find::<UnitRow>().filter(UnitRow::ID.eq(root)).one().await? {
+            self.mark_rooted(root);
             return Ok(row);
         }
         match self.create_root(tenant).await {
-            Ok(row) => Ok(row),
+            Ok(row) => {
+                self.mark_rooted(root);
+                Ok(row)
+            }
             Err(error) => {
                 // Bên thua đọc lại trên kết nối ghi (thấy ngay dòng bên thắng vừa ghi), trong một transaction ngắn.
                 let transaction = db.begin_write().await?;
                 let found =
                     transaction.find::<UnitRow>().filter(UnitRow::ID.eq(root)).one().await?;
                 transaction.rollback().await?;
-                found.ok_or(error)
+                let row = found.ok_or(error)?;
+                self.mark_rooted(root);
+                Ok(row)
             }
         }
+    }
+
+    fn mark_rooted(&self, root: Uuid) {
+        // Khoá bị nhiễm (thread khác panic) thì bỏ qua cache: chỉ mất tối ưu, không sai kết quả.
+        if let Ok(mut set) = self.rooted.lock() {
+            set.insert(root);
+        }
+    }
+
+    /// Dùng ở đường đọc: gốc đã biết là có thì khỏi query; còn lại như `ensure_root`.
+    async fn ensure_root_cached(&self, tenant: &TenantContext) -> Result<(), Error> {
+        let root = root_of(tenant.id()).as_uuid();
+        if self.rooted.lock().is_ok_and(|set| set.contains(&root)) {
+            return Ok(());
+        }
+        self.ensure_root(tenant).await.map(|_| ())
     }
 
     async fn create_root(&self, tenant: &TenantContext) -> Result<UnitRow, Error> {
@@ -182,7 +214,7 @@ impl OrgService {
         filter: &UnitFilter,
         page: &PageRequest,
     ) -> Result<Page<UnitRow>, Error> {
-        self.ensure_root(tenant).await?;
+        self.ensure_root_cached(tenant).await?;
         let scope = principal.scope(&UNITS_READ, UnitRow::ID, None::<Col<UnitRow, Uuid>>)?;
         let read = tenant.db().read();
         let mut select = read.find::<UnitRow>().filter(scope);
@@ -208,7 +240,7 @@ impl OrgService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<UnitRow, Error> {
-        self.ensure_root(tenant).await?;
+        self.ensure_root_cached(tenant).await?;
         let read = tenant.db().read();
         let row = find(&read, id).await?;
         hidden(principal.require_at(&read, &UNITS_READ, at(id)).await, id)?;
@@ -271,7 +303,7 @@ impl OrgService {
         let checked = check_unit(Some(&input.name), Some(input.code.as_deref()), None)?;
         let name = checked.name.unwrap_or_default();
         let code = checked.code.flatten();
-        self.ensure_root(tenant).await?;
+        self.ensure_root_cached(tenant).await?;
         let parent = OrgId::from_uuid(input.parent_id);
         let transaction = tenant.db().begin_write().await?;
         OrgTree::lock(&transaction, tenant.id()).await?;

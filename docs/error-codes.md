@@ -453,6 +453,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="files.upload_link_invalid"></a>`files.upload_link_invalid` | [403](#status-403) | This upload address is not valid. Get a fresh one with `GET /api/v1/files/uploads/{id}/parts`. |
 | <a id="files.upload_mismatch"></a>`files.upload_mismatch` | [422](#status-422) | The uploaded content does not match what was declared: {detail}. The upload failed and its content was removed; start a new upload with the right file. |
 | <a id="files.upload_not_found"></a>`files.upload_not_found` | [404](#status-404) | There is no upload `{id}` of yours. |
+| <a id="files.upload_too_large_for_tool"></a>`files.upload_too_large_for_tool` | [413](#status-413) | The content is larger than {max} bytes, the most a tool takes. Upload it with `files.start_upload`. |
 | <a id="files.variant_not_found"></a>`files.variant_not_found` | [404](#status-404) | File `{id}` has no thumbnail of size {size}. See `GET /api/v1/files/{id}/variants` for the sizes it has. |
 
 ## Module `idempotency`

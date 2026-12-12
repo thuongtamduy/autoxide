@@ -1,5 +1,7 @@
 {
   "field:files of this type cannot be uploaded here; allowed types: {allowed}": "không tải lên được file loại này ở đây; các loại được nhận: {allowed}",
+  "field:must be valid base64": "phải là base64 hợp lệ",
+  "field:must not be empty": "không được để trống",
   "field:must be 1 to {max}": "phải từ 1 đến {max}",
   "field:must be 1 to {max} bytes": "phải từ 1 đến {max} byte",
   "field:must be 1 to {name_max_length} characters, without `/`, `\\`, control or invisible formatting characters": "phải dài 1 đến {name_max_length} ký tự, không có `/`, `\\`, ký tự điều khiển hay ký tự định dạng vô hình",
@@ -25,6 +27,7 @@
   "files.share_link_not_found": "Không có link chia sẻ này.",
   "files.share_link_revoked": "Link chia sẻ này đã bị thu hồi; hãy xin người chia sẻ một link mới.",
   "files.share_link_used_up": "Link chia sẻ này đã dùng hết số lượt cho phép; hãy xin người chia sẻ một link mới.",
+  "files.upload_too_large_for_tool": "Nội dung lớn hơn {max} byte, mức lớn nhất tool nhận được. Hãy tải lên bằng `files.start_upload`.",
   "files.too_large_for_tool": "File này lớn hơn {max} byte, mức lớn nhất tool trả được. Hãy tải nó qua `GET /api/v1/files/{id}/content`.",
   "files.type_mismatch": "Nội dung là `{real}`, không phải `{declared}` như đã khai. Lượt tải lên đã hỏng và nội dung đã bị xoá; hãy bắt đầu lượt mới với đúng loại.",
   "files.type_not_allowed": "Không tải lên được file loại `{type}` ở đây (đọc từ nội dung). Lượt tải lên đã hỏng và nội dung đã bị xoá.",
