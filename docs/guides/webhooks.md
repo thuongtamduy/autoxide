@@ -14,6 +14,10 @@ Read when: pushing events to another system's `https://` endpoint, building the 
   `http://127.0.0.1:9000/hook`); keep both off in production. Optional `headers` (≤ 10, stored encrypted, only
   `header_names` shown; `PATCH` replaces them all, `{}` removes); server headers (`webhook-*`, `content-type`,
   `user-agent`, `traceparent`, `autoxide-*`…) cannot be overridden.
+- **Endpoint cap:** a plan can set the limit `webhooks.endpoints` (see [plans.md](plans.md); 50 is a sensible level) for
+  the number of endpoints a tenant keeps at all its units. Paused and turned-off (`disabled`) endpoints **count**; only
+  deleting one frees its slot. At the cap `POST /api/v1/webhooks` (and the MCP create tool) answers
+  `403 webhooks.endpoint_limit_exceeded` (`used`, `max`). No plan, or a plan without that key, means no cap.
 - **Receiver:** verify `webhook-id`, `webhook-timestamp`, `webhook-signature` with a Standard Webhooks library before
   trusting the body; reject old timestamps; dedupe on `webhook-id` (retries keep it); answer `2xx` within
   `AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS`, do slow work afterwards.
