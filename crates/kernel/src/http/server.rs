@@ -46,7 +46,8 @@ const HTTP2_MAX_HEADER_LIST_SIZE: u32 = 32 * 1024;
 // gửi 400 KiB mỗi stream). Cửa sổ nhận là số byte client được gửi trước khi máy chủ đọc: 256 KiB mỗi stream, 512 KiB
 // cả kết nối vẫn đủ cho upload bình thường (thân request mặc định giới hạn 1 MiB, cửa sổ mở lại ngay khi handler đọc)
 // mà một kết nối không đọc chỉ giữ được nửa MiB. 100 stream đồng thời là mức tối thiểu RFC 9113 khuyên. Bộ đệm gửi
-// 64 KiB mỗi stream: thân response lớn chờ client đọc chứ không dồn vào bộ nhớ máy chủ.
+// 64 KiB mỗi stream: thân response lớn chờ client đọc chứ không dồn vào bộ nhớ máy chủ. Trường hợp xấu nhất mỗi
+// kết nối: nhận 512 KiB + gửi 64 KiB × 100 stream ≈ 6,4 MiB (mặc định của hyper: 1 MiB + 400 KiB × 200 ≈ 80 MiB).
 const HTTP2_STREAM_WINDOW: u32 = 256 * 1024;
 const HTTP2_CONNECTION_WINDOW: u32 = 512 * 1024;
 const HTTP2_MAX_STREAMS: u32 = 100;
@@ -59,11 +60,15 @@ const HTTP2_MAX_SEND_BUF: usize = 64 * 1024;
 /// are not cut off midway, and the process also does not hang forever because of one stuck request.
 ///
 /// A client must send its first bytes and then a request's headers within 30 seconds. A connection where no
-/// handler is running and no response body has sent data for 30 seconds is asked to close (HTTP/1 between
-/// requests, HTTP/2 with no open stream, or a client that stopped reading); if it is still stalled 30 seconds
-/// later it is dropped. Slow or silent clients cannot hold connections open forever; a response that keeps
-/// sending (a download, an event stream with its keep-alive comments) is not cut. Request headers must fit in
-/// 32 KiB, for HTTP/1 (`431` otherwise) and HTTP/2. There is no limit on the number of open connections; [`serve_with_limit`] sets one.
+/// handler is running and no response body has sent data for 30 seconds (HTTP/1 between requests, HTTP/2 with
+/// no open stream, or a client that stopped reading) is closed gracefully: HTTP/2 sends `GOAWAY` and drops
+/// streams it cannot send on at once, HTTP/1 lets the current response finish. A connection still open and
+/// stalled 30 seconds later is dropped. A response that keeps sending (a download, an event stream with its
+/// keep-alive comments) is not cut. Request headers must fit in 32 KiB, for HTTP/1 (`431` otherwise) and HTTP/2.
+///
+/// A running handler keeps its connection open: `serve` does not limit how long a handler runs. The router's
+/// request timeout (`AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS`) bounds that. There is no limit on the number of open
+/// connections; [`serve_with_limit`] sets one.
 pub async fn serve<F>(
     listener: TcpListener,
     router: super::AppRouter,

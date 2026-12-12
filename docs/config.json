@@ -821,7 +821,7 @@
     },
     {
       "default": "false",
-      "description": "Serve Prometheus metrics at `/metrics` (`true` or `false`). The endpoint has no authentication: set AUTOXIDE_HTTP_METRICS_ADDRESS to serve it on its own port that only your metrics collector reaches, or keep the API port off the internet.",
+      "description": "Serve Prometheus metrics at `/metrics` (`true` or `false`). The endpoint has no authentication, so it is served only on its own port: `true` requires AUTOXIDE_HTTP_METRICS_ADDRESS (`serve` and `doctor` refuse the configuration otherwise). To send metrics without this endpoint, use OTEL_EXPORTER_OTLP_ENDPOINT with AUTOXIDE_OTEL_METRICS=true.",
       "name": "AUTOXIDE_HTTP_METRICS",
       "old_names": [],
       "required": false,
@@ -830,7 +830,7 @@
     },
     {
       "default": null,
-      "description": "With AUTOXIDE_HTTP_METRICS=true: address and port of a second listener that serves only `/metrics`, which then leaves the API port. Publish this port only to your metrics collector (for example `0.0.0.0:9090` inside Docker or Kubernetes, without publishing it to the internet). When unset, `/metrics` is served on AUTOXIDE_HTTP_ADDRESS.",
+      "description": "Address and port of the listener that serves only `/metrics`; required with AUTOXIDE_HTTP_METRICS=true, which never serves it on AUTOXIDE_HTTP_ADDRESS. Must use another port than the API. Publish this port only to your metrics collector (for example `0.0.0.0:9090` inside Docker or Kubernetes, without publishing it to the internet).",
       "name": "AUTOXIDE_HTTP_METRICS_ADDRESS",
       "old_names": [],
       "required": false,

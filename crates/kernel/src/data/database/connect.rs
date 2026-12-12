@@ -233,11 +233,6 @@ pub(super) fn write_options(config: &DatabaseConfig) -> ConnectOptions {
     options
 }
 
-// File SQLite (cùng `-wal`, `-shm`) chứa mọi dữ liệu, cả mã băm mật khẩu và secret: chỉ người chạy tiến trình được
-// đọc / ghi (`0600`). SQLite tự tạo file theo umask (thường thành `0644`, ai trên máy cũng đọc được), nên tạo trước file
-// rỗng với `0600`; `-wal` và `-shm` SQLite tạo cùng quyền với file chính. File có sẵn (bản cài cũ) thì bỏ quyền của nhóm
-// và người khác. Chỉ Unix (Windows dùng ACL của thư mục). Gọi hệ thống file đồng bộ: chỉ chạy một lần lúc mở pool ghi.
-// Không làm được thì ghi log rồi để SQLite mở như cũ — lỗi thật (không có quyền ghi thư mục) SQLite sẽ báo.
 // Giải mã `%xx` như `percent_decode_str(…).decode_utf8()` mà sqlx dùng: `%` không theo sau bởi hai chữ số hex giữ
 // nguyên. Kết quả không phải UTF-8 thì `None` (sqlx cũng từ chối URL đó). Tự viết vài dòng thay vì khai thư viện.
 fn percent_decoded(path: &std::path::Path) -> Option<std::path::PathBuf> {
@@ -264,6 +259,11 @@ fn percent_decoded(path: &std::path::Path) -> Option<std::path::PathBuf> {
     String::from_utf8(decoded).ok().map(std::path::PathBuf::from)
 }
 
+// File SQLite (cùng `-wal`, `-shm`) chứa mọi dữ liệu, cả mã băm mật khẩu và secret: chỉ người chạy tiến trình được
+// đọc / ghi (`0600`). SQLite tự tạo file theo umask (thường thành `0644`, ai trên máy cũng đọc được), nên tạo trước file
+// rỗng với `0600`; `-wal` và `-shm` SQLite tạo cùng quyền với file chính. File có sẵn (bản cài cũ) thì bỏ quyền của nhóm
+// và người khác. Chỉ Unix (Windows dùng ACL của thư mục). Gọi hệ thống file đồng bộ: chỉ chạy một lần lúc mở pool ghi.
+// Không làm được thì ghi log rồi để SQLite mở như cũ — lỗi thật (không có quyền ghi thư mục) SQLite sẽ báo.
 fn owner_only_sqlite_files(path: &std::path::Path) {
     #[cfg(unix)]
     {

@@ -260,6 +260,14 @@ async fn nhan_su_da_vao_khach_xuat_duoc_khi_khach_tam_khoa() {
             .await
             .unwrap();
         assert_eq!(content.status_code(), StatusCode::OK, "{}", content.text());
+        // Link tải không dùng được khi khách tạm khoá, nên không tạo.
+        let (status, body) =
+            call(&app, Method::POST, &format!("{base}/{id}/link"), "ops", Some("acme")).await;
+        assert_eq!(
+            (status, body["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("tenant_suspended")),
+            "{body}"
+        );
         // Quản trị của chính khách vẫn bị chặn.
         let (status, body) = call(&app, Method::GET, &base, "owner", None).await;
         assert_eq!(
