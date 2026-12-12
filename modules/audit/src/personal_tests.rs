@@ -35,9 +35,13 @@ async fn ban_xuat_du_lieu_ca_nhan_co_phan_audit() {
     TestDatabase::run(async |test| {
         let (app, recorder) = setup(test).await;
         let (ada, admin, bob) = (Uuid::from_u128(0xada), Uuid::now_v7(), Uuid::now_v7());
-        let edit =
-            happened(&app, "notes.note_updated", ada, "notes.note:1", json!({"title": "Bob's"}));
-        recorder.handle(&edit).await.unwrap();
+        // Nhiều hơn một lô (lô 3 dòng khi test): bản xuất đủ mọi dòng, không trùng.
+        for note in 1..=7 {
+            let subject = format!("notes.note:{note}");
+            let edit =
+                happened(&app, "notes.note_updated", ada, &subject, json!({"title": "Bob's"}));
+            recorder.handle(&edit).await.unwrap();
+        }
         let about = format!("auth.user:{ada}");
         let renamed = happened(&app, "auth.user_updated", admin, &about, json!({"name": "Ada L."}));
         recorder.handle(&renamed).await.unwrap();
@@ -47,7 +51,13 @@ async fn ban_xuat_du_lieu_ca_nhan_co_phan_audit() {
 
         let data = app.modules().personal_data().export(&app.default_tenant(), ada).await.unwrap();
         let part = &data["audit"];
-        assert_eq!(part["actions"].as_array().unwrap().len(), 1, "{part}");
+        let actions = part["actions"].as_array().unwrap();
+        assert_eq!(actions.len(), 7, "{part}");
+        let mut subjects: Vec<&str> =
+            actions.iter().map(|row| row["subject"].as_str().unwrap()).collect();
+        subjects.sort_unstable();
+        subjects.dedup();
+        assert_eq!(subjects.len(), 7, "{part}");
         assert_eq!(part["actions"][0]["action"], "notes.note_updated");
         assert_eq!(part["actions"][0]["subject"], "notes.note:1");
         assert!(part["actions"][0].get("after").is_none());
@@ -113,10 +123,27 @@ async fn xuat_audit_log_de_lai_dau_vet() {
 #[tokio::test]
 async fn tool_hoat_dong_gan_day_nhu_rest() {
     TestDatabase::run(async |test| {
-        let (app, _) = setup(test).await;
+        let app = TestApp::builder(test)
+            .user("ada", 0xada, &["branch.read"])
+            .module(crate::activity_tests::Branch)
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let keys = app.api::<autoxide_kernel::unstable::security::DataKeys>().unwrap();
+        let recorder = crate::recorder::Recorder { keys: (*keys).clone() };
+        // Hai dòng hoạt động ada đọc được: trang không rỗng, so được nội dung.
+        for name in ["first", "second"] {
+            let payload = json!({"after": {"org_id": null, "name": name}});
+            let line = Delivered::new(app.default_tenant(), "branch", "branch.note_added", payload)
+                .actor(Actor::user(Uuid::now_v7()))
+                .occurred_at(Timestamp::now());
+            recorder.handle(&line).await.unwrap();
+        }
         let rest = app.get("/api/v1/audit/activity").token("ada").send().await.unwrap();
         assert_eq!(rest.status_code(), StatusCode::OK);
         let rest: Value = rest.json();
+        assert_eq!(rest["data"].as_array().unwrap().len(), 2, "{rest}");
 
         let ada = app.mcp("ada").await.unwrap();
         let answer = ada.call_tool(tool("audit.list_activity", json!({}))).await.unwrap();

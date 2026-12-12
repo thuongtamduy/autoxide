@@ -5,7 +5,10 @@
 //! - `actions`: dòng họ là người làm (`actor_user_id`) — chỉ ai / làm gì / với bản ghi nào / lúc nào. KHÔNG xuất
 //!   trước / sau: đó là dữ liệu của bản ghi họ đã sửa, có thể của người khác.
 //! - `about_you`: dòng về chính tài khoản của họ (`subject = auth.user:<id>`), kèm trước / sau (dữ liệu của chính họ:
-//!   email, tên, role). Không xuất người làm: đó là nhân sự, không phải dữ liệu của chủ thể.
+//!   email, tên, role). Không xuất cột người làm (`actor_user_id`). Nhưng trước / sau xuất nguyên, nên có thể mang ID
+//!   của nhân sự khác ghi trong payload: người xem thay (`auth.view_as_started`), người duyệt (`approved_by` của
+//!   `auth.role_activated`). Chỉ là ID, không kèm thông tin khác của họ; chủ thể có quyền biết ai đã truy cập hay
+//!   quyết định về tài khoản của mình.
 //!
 //! Đọc theo lô keyset (id tăng dần) qua index `(tenant_id, actor_user_id, id)` và `(tenant_id, subject, id)`: không
 //! cắt — bản xuất thiếu là trả thiếu dữ liệu cho chủ thể. Hợp đồng `PersonalData::export` của kernel trả một giá trị
@@ -25,7 +28,7 @@ use uuid::Uuid;
 use crate::entity::AuditEntry;
 
 /// Số dòng đọc mỗi lô.
-const BATCH: u64 = 1000;
+const BATCH: u64 = if cfg!(test) { 3 } else { 1000 };
 
 /// Phần dữ liệu cá nhân của `audit`. Không giữ gì: database đi theo khách.
 pub(crate) struct AuditPersonalData;

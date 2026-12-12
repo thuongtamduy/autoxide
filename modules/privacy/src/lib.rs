@@ -27,6 +27,7 @@ mod migration;
 mod permissions;
 mod reminders;
 mod requests;
+mod restrictions;
 mod rules;
 mod service;
 mod tools;

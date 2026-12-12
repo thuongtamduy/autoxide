@@ -16,8 +16,8 @@ use uuid::Uuid;
 #[cfg(test)]
 const NOTES_READ: Permission = ScopedPermission::new("branch.read", "Read notes.").permission();
 
-/// Module giả: event về ghi chú của một nút (`org_id` trong `after`).
-struct Branch;
+/// Module giả: event về ghi chú của một nút (`org_id` trong `after`). Test khác của audit cũng dùng.
+pub(crate) struct Branch;
 
 #[cfg(test)]
 impl autoxide_kernel::module::Module for Branch {

@@ -18,7 +18,8 @@ use crate::service::NotificationsService;
 /// liệu của mình (Luật 91/2025/QH15 Điều 4 khoản 1), cắt ở một trần là trả thiếu mà không ai biết. Hợp đồng
 /// `PersonalData::export` của kernel trả một giá trị JSON (không có luồng), nên đọc theo lô keyset để mỗi câu truy vấn
 /// nhỏ và đi theo index theo người dùng; tổng dữ liệu vẫn nằm trong bộ nhớ như phần của mọi module khác.
-const EXPORT_BATCH: u64 = 1000;
+/// Test: lô nhỏ, để test đi qua nhiều lô.
+const EXPORT_BATCH: u64 = if cfg!(test) { 3 } else { 1000 };
 
 pub(crate) struct NotificationsPersonalData;
 

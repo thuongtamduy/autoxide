@@ -6,7 +6,12 @@
 //! `auth` đăng ký sau `mail`), rồi tra sổ dội theo địa chỉ và nhật ký thư theo mã băm (index
 //! `(tenant_id, recipient_hash, id)`), đọc theo lô, không cắt.
 //!
-//! Giới hạn: địa chỉ cũ (trước khi người đó đổi email) không còn tra được; chương trình không có module tài khoản, hay
+//! Nhật ký thư chỉ lấy thư từ lúc tài khoản được tạo: thư trước đó gửi tới chủ cũ của địa chỉ (người khác từng dùng nó)
+//! không phải dữ liệu của người này.
+//!
+//! Giới hạn: địa chỉ cũ (trước khi người đó đổi email) không còn tra được; tài khoản ĐÃ CÓ đổi sang một địa chỉ người
+//! khác từng dùng thì thư của chủ cũ sau ngày tạo tài khoản vẫn lẫn vào (`auth::api` không cho biết từ lúc nào địa chỉ
+//! thuộc tài khoản); dòng sổ dội là trạng thái của địa chỉ, xuất nguyên. Chương trình không có module tài khoản, hay
 //! tài khoản dịch vụ (không có email), thì phần này rỗng. Xoá khi tài khoản bị xoá: chưa làm — event `auth.user_deleted`
 //! chỉ mang ID và tới sau khi tài khoản (cùng địa chỉ) đã mất; dữ liệu tự hết hạn theo `AUTOXIDE_MAIL_BOUNCE_RETENTION_DAYS`
 //! / `AUTOXIDE_MAIL_MESSAGE_RETENTION_DAYS`, hay xoá theo địa chỉ qua `DELETE /api/v1/mail/bounces/{id}`.
@@ -25,8 +30,8 @@ use crate::bounces::entity::MailBounce;
 use crate::messages::MessageLog;
 use crate::messages::entity::MailMessage;
 
-/// Số dòng nhật ký thư đọc mỗi lô.
-const BATCH: u64 = 1000;
+/// Số dòng nhật ký thư đọc mỗi lô (test: nhỏ, để test đi qua nhiều lô).
+const BATCH: u64 = if cfg!(test) { 3 } else { 1000 };
 
 /// Nơi lấy module tài khoản: lúc bật thì `later` (auth đăng ký sau mail); lúc tắt (chế độ nghỉ) thì bản `auth` đang
 /// bật đã công bố, hay không có.
@@ -65,8 +70,11 @@ impl PersonalData for MailPersonalData {
         let hash = self.messages.recipient_hash(tenant, &address).await?;
         let mut messages: Vec<MailMessage> = Vec::new();
         loop {
-            let mut select =
-                read.find::<MailMessage>().filter(MailMessage::RECIPIENT_HASH.eq(hash.clone()));
+            // Thư trước khi tài khoản có mặt gửi tới chủ cũ của địa chỉ (địa chỉ đổi chủ), không phải người này.
+            let mut select = read
+                .find::<MailMessage>()
+                .filter(MailMessage::RECIPIENT_HASH.eq(hash.clone()))
+                .filter(MailMessage::CREATED_AT.gte(user.created_at));
             if let Some(last) = messages.last() {
                 select = select.filter(MailMessage::ID.gt(last.id));
             }

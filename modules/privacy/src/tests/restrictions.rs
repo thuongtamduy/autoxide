@@ -1,8 +1,17 @@
 //! Hạn chế / phản đối xử lý có tác dụng: từ lúc nhận yêu cầu, `has_consent` trả `false` và `is_restricted` trả `true`
 //! cho mục đích đó (không nêu mục đích: mọi mục đích); từ chối thì gỡ; đóng `completed` thì giữ tới khi người đó đồng
-//! ý lại. Yêu cầu xoá đóng kèm bằng chứng. Cả SQLite và Postgres.
+//! ý lại; so "trước / sau" bằng lúc GHI yêu cầu, không bằng `received_at` lùi về quá khứ. Gỡ hạn chế có event. Yêu
+//! cầu xoá đóng kèm bằng chứng. Cả SQLite và Postgres.
 
+use std::sync::Arc;
+
+use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler, Outbox};
+use autoxide_kernel::module::{Manifest, Module, StartContext};
+use autoxide_kernel::privacy::PersonalData;
+use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::time::{Duration, Timestamp};
+use autoxide_testkit::TestApp;
 use autoxide_testkit::TestDatabase;
 use autoxide_testkit::http::StatusCode;
 use serde_json::{Value, json};
@@ -64,6 +73,39 @@ async fn phan_doi_mot_muc_dich_chan_ngay_tu_choi_thi_go() {
         close(&app, &id, "rejected").await;
         assert!(consents.has_consent(&tenant, ada, "newsletter").await.unwrap());
         assert!(!consents.is_restricted(&tenant, ada, "newsletter").await.unwrap());
+        let names = events(app.database()).await;
+        assert_eq!(names.iter().filter(|name| *name == "privacy.processing_resumed").count(), 1);
+    })
+    .await
+    .unwrap();
+}
+
+/// Ada đồng ý lúc này; nhân sự ghi SAU đó một lời phản đối nhận bằng thư từ hôm qua (`received_at` lùi về trước lần
+/// đồng ý). Yêu cầu ghi sau lần đồng ý nên có hiệu lực: event báo dừng và `has_consent` trả `false` khớp nhau.
+#[tokio::test]
+async fn phan_doi_ghi_lui_ngay_nhan_van_co_hieu_luc() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let newsletter = purpose(&app, "newsletter").await["id"].as_str().unwrap().to_owned();
+        grant(&app, "ada", &newsletter).await;
+        let consents = app.api::<dyn Consents>().unwrap();
+        let (tenant, ada) = (app.default_tenant(), Uuid::from_u128(ADA));
+        assert!(consents.has_consent(&tenant, ada, "newsletter").await.unwrap());
+
+        let yesterday = Timestamp::now() - Duration::from_days(1);
+        let body = json!({
+            "user_id": ada, "kind": "object", "purpose_id": newsletter,
+            "channel": "paper", "received_at": yesterday,
+        });
+        let (status, created) = rest(&app, "POST", "/requests", "dpo", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        let names = events(app.database()).await;
+        assert_eq!(names.iter().filter(|name| *name == "privacy.processing_restricted").count(), 1);
+        assert!(!consents.has_consent(&tenant, ada, "newsletter").await.unwrap());
+        assert!(consents.is_restricted(&tenant, ada, "newsletter").await.unwrap());
+        // Đồng ý lại SAU khi yêu cầu được ghi: ý chí mới nhất thắng.
+        grant(&app, "ada", &newsletter).await;
+        assert!(consents.has_consent(&tenant, ada, "newsletter").await.unwrap());
     })
     .await
     .unwrap();
@@ -111,7 +153,14 @@ async fn han_che_moi_muc_dich_dong_y_lai_go_tung_muc_dich() {
 #[tokio::test]
 async fn yeu_cau_xoa_dong_kem_bang_chung() {
     TestDatabase::run(async |test| {
-        let app = app(test).await;
+        let app = TestApp::builder(test)
+            .user("ada", ADA, &[])
+            .user("dpo", DPO, &super::ALL)
+            .module(crate::module())
+            .module(Leftover)
+            .build()
+            .await
+            .unwrap();
         let newsletter = purpose(&app, "newsletter").await["id"].as_str().unwrap().to_owned();
         grant(&app, "ada", &newsletter).await;
         let manual =
@@ -124,8 +173,8 @@ async fn yeu_cau_xoa_dong_kem_bang_chung() {
         let confirmed = &exported[0]["evidence"]["confirmed"];
         assert_eq!(confirmed["by"], Uuid::from_u128(DPO).to_string());
         assert!(confirmed["checked_at"].is_string());
-        // Chỉ module `privacy` có dữ liệu (bỏ khỏi phần còn lại: sổ đồng ý là bằng chứng phải giữ).
-        assert_eq!(confirmed["remaining"], json!({}));
+        // Module `leftover` còn hai mục; phần của `privacy` không tính (sổ đồng ý là bằng chứng phải giữ).
+        assert_eq!(confirmed["remaining"], json!({"leftover": 2}));
 
         let pending = submit(&app, json!({"kind": "delete"})).await;
         let service = crate::service::PrivacyService::new(
@@ -157,4 +206,24 @@ async fn yeu_cau_xoa_dong_kem_bang_chung() {
     })
     .await
     .unwrap();
+}
+
+/// Module giả còn giữ hai mục dữ liệu của mọi người (người dùng chỉ xin xoá một phần).
+struct Leftover;
+
+#[autoxide_kernel::async_trait]
+impl PersonalData for Leftover {
+    async fn export(&self, _tenant: &TenantContext, _user_id: Uuid) -> Result<Value, Error> {
+        Ok(json!([{"phone": "redacted"}, {"note": "kept"}]))
+    }
+}
+
+impl Module for Leftover {
+    fn manifest(&self) -> Manifest {
+        Manifest::new("leftover", "Test module that keeps some personal data.")
+    }
+
+    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
+        context.contribute::<dyn PersonalData>(Arc::new(Leftover))
+    }
 }

@@ -588,15 +588,18 @@ impl PrivacyService {
             .map(|state| (state.id, state))
             .collect();
         // Hạn chế / phản đối của người đó, một câu cho cả trang: `effective` theo đúng quy tắc của `has_consent`.
-        let restrictions = crate::requests::restrictions(&read, user_id).await?;
+        let restrictions = crate::restrictions::restrictions(&read, user_id).await?;
         let pagination = states.pagination;
         let mut data = Vec::with_capacity(states.data.len());
         for listed in states.data {
             let Some(state) = fresh.remove(&listed.id) else {
                 continue;
             };
-            let restricted =
-                crate::requests::restricts(&restrictions, state.purpose_id, Some(state.updated_at));
+            let restricted = crate::restrictions::restricts(
+                &restrictions,
+                state.purpose_id,
+                Some(state.updated_at),
+            );
             // Mục đích đã chuyển sang khách khác (gộp khách) mà trạng thái còn ở lại: không tính, không hỏi lại được.
             data.push(match purposes.get(&state.purpose_id) {
                 Some(purpose) => CurrentConsent::of(state, purpose).restricted(restricted),

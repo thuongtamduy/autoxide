@@ -14,9 +14,10 @@
 //! [`Consents::has_consent`] again before each run.
 //!
 //! A person may also ask to restrict, or object to, the processing of their data for a purpose (a data subject request
-//! of kind `restrict` or `object`). From the moment it is received, [`Consents::has_consent`] answers `false` for that
+//! of kind `restrict` or `object`). From the moment it is recorded, [`Consents::has_consent`] answers `false` for that
 //! purpose and [`Consents::is_restricted`] `true` — ask the latter before processing that does not rest on consent.
-//! [`PROCESSING_RESTRICTED`] is recorded then; [`restriction`] reads it.
+//! [`PROCESSING_RESTRICTED`] is recorded then; [`restriction`] reads it. When such a request is rejected, or cancelled
+//! because the account was deleted, [`PROCESSING_RESUMED`] is recorded.
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Delivered;
@@ -47,10 +48,15 @@ pub fn withdrawal(event: &Delivered) -> Option<(Uuid, String)> {
 /// purpose).
 pub const PROCESSING_RESTRICTED: &str = "privacy.processing_restricted";
 
-/// `(user id, purpose key)` of a [`PROCESSING_RESTRICTED`] event; the key is `None` when every purpose is concerned.
-/// `None` for another event or a wrong shape.
+/// Name of the event recorded when a request to restrict, or objection to, processing stops applying (rejected, or
+/// cancelled because the account was deleted). Same payload as [`PROCESSING_RESTRICTED`]. Ask again before resuming:
+/// another request, or the lack of consent, may still stop the processing.
+pub const PROCESSING_RESUMED: &str = "privacy.processing_resumed";
+
+/// `(user id, purpose key)` of a [`PROCESSING_RESTRICTED`] or [`PROCESSING_RESUMED`] event; the key is `None` when
+/// every purpose is concerned. `None` for another event or a wrong shape.
 pub fn restriction(event: &Delivered) -> Option<(Uuid, Option<String>)> {
-    if event.name != PROCESSING_RESTRICTED {
+    if event.name != PROCESSING_RESTRICTED && event.name != PROCESSING_RESUMED {
         return None;
     }
     let user = event.payload.get("user_id")?.as_str()?.parse().ok()?;
@@ -85,19 +91,15 @@ pub trait Consents: Send + Sync {
 
     /// Whether user `user_id` of tenant `tenant` asked to restrict, or objected to, the processing of their data for
     /// the purpose with key `purpose`, and that request is in force NOW: a request of kind `restrict` or `object` for
-    /// this purpose (or for every purpose) that is open or was completed — not rejected, not cancelled — and that came
-    /// after the person's latest consent to the purpose (consenting again afterwards lifts it for that purpose). Ask it
-    /// before processing that does not rest on consent; [`has_consent`](Consents::has_consent) already includes it.
-    /// A purpose the tenant never declared is the error `privacy.purpose_not_found`. Reads the latest committed state.
-    ///
-    /// The default answer `false` is for test doubles only; the `privacy` module answers from its records.
+    /// this purpose (or for every purpose) that is open or was completed — not rejected, not cancelled — and that was
+    /// recorded after the person's latest consent to the purpose (consenting again afterwards lifts it for that
+    /// purpose). Ask it before processing that does not rest on consent; [`has_consent`](Consents::has_consent)
+    /// already includes it. A purpose the tenant never declared is the error `privacy.purpose_not_found`. Reads the
+    /// latest committed state.
     async fn is_restricted(
         &self,
         tenant: &TenantContext,
         user_id: Uuid,
         purpose: &str,
-    ) -> Result<bool, Error> {
-        let _ = (tenant, user_id, purpose);
-        Ok(false)
-    }
+    ) -> Result<bool, Error>;
 }

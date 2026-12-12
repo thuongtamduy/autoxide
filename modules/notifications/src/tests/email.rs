@@ -161,14 +161,12 @@ async fn email_co_ban_sao_va_dinh_kem_bcc_khong_lo() {
         )
         .await
         .unwrap();
-        for text in [
-            list.to_string(),
-            one.to_string(),
-            serde_json::to_string(&listed.structured_content).unwrap(),
-            exported.to_string(),
-        ] {
+        let listed = serde_json::to_value(&listed.structured_content).unwrap();
+        for value in [&list, &one, &listed, &exported] {
+            let text = value.to_string();
             assert!(!text.contains("secret@example.com"), "bcc lộ: {text}");
-            assert!(!text.contains("bcc"), "bcc lộ: {text}");
+            // Theo KHOÁ JSON, không theo chuỗi con: ID ngẫu nhiên (hex của UUID) có thể chứa "bcc".
+            assert!(!has_key(value, "bcc"), "bcc lộ: {text}");
         }
         // Event của module (bảng event của `notifications`) không mang bcc.
         let events = fx
@@ -584,4 +582,54 @@ async fn xoa_tai_khoan_xoa_phan_them() {
     })
     .await
     .unwrap();
+}
+
+/// Bản xuất dữ liệu cá nhân đủ mọi dòng hộp thư và nhật ký gửi, kể cả khi nhiều hơn một lô (lô 3 dòng khi test):
+/// không thiếu, không trùng.
+#[tokio::test]
+async fn ban_xuat_du_moi_dong_qua_nhieu_lo() {
+    TestDatabase::run(async |test| {
+        let fx = fixture(test).await;
+        for index in 0..7 {
+            let notification = to_alice(&SHIPPED, &format!("order-{index}"));
+            fx.notifier.notify(DEFAULT_TENANT, notification).await.unwrap();
+        }
+        run_jobs(&fx.app).await;
+        let export = crate::privacy::NotificationsPersonalData;
+        let tenant = fx.app.default_tenant();
+        let exported =
+            autoxide_kernel::privacy::PersonalData::export(&export, &tenant, Uuid::from_u128(2))
+                .await
+                .unwrap();
+        let read = tenant.db().read();
+        let alice = Uuid::from_u128(2);
+        let inbox =
+            read.find::<crate::entity::Inbox>().filter(crate::entity::Inbox::USER_ID.eq(alice));
+        let messages = read
+            .find::<crate::entity::Message>()
+            .filter(crate::entity::Message::USER_ID.eq(Some(alice)));
+        let (inbox, messages) = (inbox.all().await.unwrap(), messages.all().await.unwrap());
+        // Nhiều hơn một lô (3) ở cả hai phần.
+        assert!(inbox.len() > 3 && messages.len() > 3, "{} / {}", inbox.len(), messages.len());
+        for (part, expected) in [("inbox", inbox.len()), ("messages", messages.len())] {
+            let rows = exported[part].as_array().unwrap();
+            let mut ids: Vec<&str> = rows.iter().map(|row| row["id"].as_str().unwrap()).collect();
+            ids.sort_unstable();
+            ids.dedup();
+            assert_eq!(ids.len(), expected, "{part}: {exported}");
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// `value` (ở bất kỳ độ sâu nào) có khoá `key`.
+fn has_key(value: &Value, key: &str) -> bool {
+    match value {
+        Value::Object(fields) => {
+            fields.iter().any(|(name, inner)| name == key || has_key(inner, key))
+        }
+        Value::Array(items) => items.iter().any(|item| has_key(item, key)),
+        _ => false,
+    }
 }

@@ -233,7 +233,7 @@ impl EventHandler for PrivacyService {
 }
 
 /// Hợp đồng `api::Consents` cho module khác: đồng ý còn tính (`consent::counts`) và hạn chế / phản đối đang có hiệu lực
-/// (`requests::restricts`).
+/// (`restrictions::restricts`).
 #[autoxide_kernel::async_trait]
 impl crate::api::Consents for PrivacyService {
     async fn has_consent(
@@ -267,8 +267,8 @@ impl crate::api::Consents for PrivacyService {
         };
         // Hạn chế / phản đối đọc SAU trạng thái (chỉ khi đồng ý còn tính — đường thường không thêm câu nào): yêu cầu
         // ghi giữa hai câu đọc vẫn được thấy.
-        let restrictions = crate::requests::restrictions(&read, user_id).await?;
-        Ok(!crate::requests::restricts(&restrictions, found.id, Some(state.updated_at)))
+        let restrictions = crate::restrictions::restrictions(&read, user_id).await?;
+        Ok(!crate::restrictions::restricts(&restrictions, found.id, Some(state.updated_at)))
     }
 
     async fn is_restricted(
@@ -292,7 +292,7 @@ impl crate::api::Consents for PrivacyService {
             .await?;
         // Chỉ một lần ĐỒNG Ý sau yêu cầu mới gỡ nó; rút đồng ý không phải ý muốn được xử lý.
         let consented_at = state.filter(|state| state.granted).map(|state| state.updated_at);
-        let restrictions = crate::requests::restrictions(&read, user_id).await?;
-        Ok(crate::requests::restricts(&restrictions, found.id, consented_at))
+        let restrictions = crate::restrictions::restrictions(&read, user_id).await?;
+        Ok(crate::restrictions::restricts(&restrictions, found.id, consented_at))
     }
 }

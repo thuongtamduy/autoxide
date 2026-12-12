@@ -226,6 +226,7 @@ event!(RequestUpdated, Change<RequestSnapshot>, "privacy.request_updated");
 event!(RequestDataExported, Change<RequestSnapshot>, "privacy.request_data_exported");
 event!(RequestDeadline, Deadline, "privacy.request_deadline");
 event!(ProcessingRestricted, RestrictionSnapshot, "privacy.processing_restricted");
+event!(ProcessingResumed, RestrictionSnapshot, "privacy.processing_resumed");
 event!(BreachRecorded, Change<BreachSnapshot>, "privacy.breach_recorded");
 event!(BreachUpdated, Change<BreachSnapshot>, "privacy.breach_updated");
 event!(BreachDeadline, Deadline, "privacy.breach_deadline");
@@ -262,6 +263,13 @@ pub(crate) fn all() -> Vec<EventInfo> {
              `null`: every purpose). Pause that processing now: `Consents::has_consent` answers `false` and \
              `Consents::is_restricted` `true` from now on, until the request is rejected or the person consents to \
              the purpose again.",
+        )
+        .about_tenant(),
+        EventInfo::of::<ProcessingResumed>(
+            "A request to restrict, or objection to, the processing of a person's data was rejected, or cancelled \
+             because the account was deleted: that restriction no longer applies (`purpose_key`; `null`: every \
+             purpose). `Consents::has_consent` and `Consents::is_restricted` answer from the person's remaining \
+             requests and consents again.",
         )
         .about_tenant(),
         EventInfo::of::<RequestDeadline>(
