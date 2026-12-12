@@ -58,10 +58,10 @@ Every endpoint follows the same rules, so learning one endpoint teaches all of t
 `{\"data\": […], \"pagination\": {\"limit\", \"next_cursor\"}}`. Creating a record answers \
 `201` with a `Location` header pointing to it.
 - **Errors**: always RFC 9457 Problem Details (`application/problem+json`). Branch on the \
-stable `code` field, never on `detail`. Validation problems list every invalid field of the \
-request in `errors`, all at once, once the body is valid JSON of the right shape; a field of the wrong \
-type or format (a malformed UUID, text where a number belongs) is reported alone, as the one entry of \
-`errors` of an `invalid_body` (`422`) answer, before value rules are checked.
+stable `code` field, never on `detail`. Problems with the request's input list every wrong field in \
+`errors`, all at once, in two rounds: first the body's shape (`422 invalid_body`: each missing field, field of \
+the wrong type or format such as a malformed UUID, and unknown field, `code` `required` or `invalid`), then, \
+once the shape is right, the values (`422 validation_failed`).
 - **Lists**: accept `limit` (1–200, default 50), `order` (`desc` or `asc`, by creation time) and \
 `cursor`. Some lists also take `sort` to order by another field, and their own filters. To get the \
 next page, pass `pagination.next_cursor` as `cursor` with the same `order`, `sort` and filters; \

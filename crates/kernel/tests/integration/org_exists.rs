@@ -8,7 +8,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use autoxide_kernel::access::Decision;
-use autoxide_kernel::access::{Grant, OrgTarget, Permission, Principal, Scope};
+use autoxide_kernel::access::{Grant, OrgTarget, Permission, Principal, Scope, ScopedPermission};
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantId, root_of};
 use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::{TestApp, TestDatabase};
@@ -16,7 +16,7 @@ use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
 use uuid::Uuid;
 
-const READ: Permission = Permission::new("demo.read", "Read records.").scoped();
+const READ: Permission = ScopedPermission::new("demo.read", "Read records.").permission();
 
 fn org() -> OrgId {
     OrgId::from_uuid(Uuid::now_v7())
@@ -29,7 +29,7 @@ async fn don_vi_phai_co_trong_cay_cua_khach() {
         let database = app.database().clone();
         let read = autoxide_testkit::all_tenants(&database).read();
         let admin = Principal::with_all_permissions(Uuid::now_v7());
-        let at = |org: OrgId| OrgTarget::new(org, None);
+        let at = |org: OrgId| OrgTarget::unowned(org);
 
         // Chưa dựng cây: nút gốc của khách vẫn là đơn vị hợp lệ; ID bịa thì không.
         let root = root_of(DEFAULT_TENANT);
@@ -72,7 +72,7 @@ async fn don_vi_phai_co_trong_cay_cua_khach() {
         // `own` theo chủ bản ghi: bản ghi của mình ở nút có thì qua, ở nút bịa / nút khách khác thì không.
         let own =
             Principal::with_grants(user, [(READ.name().to_owned(), Grant::new(mine, Scope::Own))]);
-        let owned = |org: OrgId| OrgTarget::new(org, Some(user));
+        let owned = |org: OrgId| OrgTarget::owned(org, Some(user));
         assert_eq!(own.check(&read, &READ, owned(root)).await.unwrap(), Decision::Allow);
         assert_eq!(own.check(&read, &READ, owned(org())).await.unwrap(), Decision::OutOfScope);
         assert_eq!(own.check(&read, &READ, owned(theirs)).await.unwrap(), Decision::OutOfScope);
@@ -97,7 +97,7 @@ async fn don_vi_da_tra_duoc_nho_trong_request() {
 
         let admin = Principal::with_all_permissions(Uuid::now_v7());
         let same_request = admin.clone();
-        let at = OrgTarget::new(unit, None);
+        let at = OrgTarget::unowned(unit);
         assert_eq!(
             admin.check(&autoxide_testkit::all_tenants(&database).read(), &READ, at).await.unwrap(),
             Decision::Allow
@@ -109,7 +109,7 @@ async fn don_vi_da_tra_duoc_nho_trong_request() {
             .to_owned();
         database.write().execute(&delete).await.unwrap();
 
-        for permission in [&READ, &Permission::new("demo.other", "Other.").scoped()] {
+        for permission in [&READ, &ScopedPermission::new("demo.other", "Other.").permission()] {
             assert_eq!(
                 same_request
                     .check(&autoxide_testkit::all_tenants(&database).read(), permission, at)

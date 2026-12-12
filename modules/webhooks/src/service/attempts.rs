@@ -24,7 +24,7 @@ impl WebhookService {
         delivery_id: Uuid,
         page: &PageRequest,
     ) -> Result<Page<Attempt>, Error> {
-        principal.require(&WEBHOOKS_MANAGE)?;
+        principal.may_attempt(&WEBHOOKS_MANAGE)?;
         let read = tenant.db().read();
         // Chỉ cột cần để kiểm phạm vi: không nạp thân lần gửi.
         let endpoint: Option<(Uuid,)> = read

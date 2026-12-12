@@ -42,6 +42,7 @@ macro_rules! scalar_script_url {
 #[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub(crate) mod app;
 pub(crate) mod body_limit;
+mod body_shape;
 mod cache;
 pub(crate) mod check;
 mod client;

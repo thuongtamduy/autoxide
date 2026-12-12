@@ -223,12 +223,14 @@ ending the session. Events `auth.view_as_started`, `auth.view_as_ended`, `auth.v
 
 Walk-through: [`MODULE_GUIDE.md`](MODULE_GUIDE.md); example: `modules/notes` (`src/permissions.rs`, `src/service.rs`).
 
-1. **Declare**: `Permission::new("notes.read", "…").scoped()` (or `ScopedPermission::new`, see
-   [Organization units](MODULE_GUIDE.md#organization-units)), listed in `Manifest::permissions`; optional
+1. **Declare**: `ScopedPermission::new("notes.read", "…")` for data at a unit (see
+   [Organization units](MODULE_GUIDE.md#organization-units)), `Permission::new` for the rest; listed in
+   `Manifest::permissions` (a `ScopedPermission` with `.permission()`); optional
    `.conflicts([PermissionConflict::new(&A, &B, "why")])`.
 2. **Endpoint**: `#[endpoint(…, permission = "notes.read")]` (`["a.x", "b.y"]` = any one; `signed_in`; `public`;
    `approval = "agent"`); missing = compile error. Handler takes `principal: Principal`; its doc names the permission.
-3. **Service** (the real check, shared by REST and MCP): `principal.require(&P)?` (any depth); `require_at` /
+3. **Service** (the real check, shared by REST and MCP): `principal.require(&P)?` for a plain `Permission`,
+   `principal.may_attempt(&S)?` as the early check of a `ScopedPermission`; `require_at` /
    `require_write_at(db, &P, org)` for a unit; `scope_on(…)` for lists (same rules as per record, so lists match);
    `require_on(…)` for one record (with shares).
 4. **MCP tool**: `.requires(P)`, plus `.read_only()` for reads; calls the same service.
@@ -240,10 +242,9 @@ Walk-through: [`MODULE_GUIDE.md`](MODULE_GUIDE.md); example: `modules/notes` (`s
   handler) unless `principal.sees_personal(&READ_PERSONAL)?` (`sees_personal_at` per unit), with
   `autoxide_kernel::privacy` (`mask_email`, `mask_phone`, `mask_url`, `mask_text`; `SensitiveReads::record` for the
   event); wrap a masked `Tagged` in `version::Masked`. Personal-data events: `EventInfo::personal(READ_PERSONAL)`.
-- **Shares**: `ShareKind::new("notes.note", NOTES_WRITE, &[ShareRelation::new("viewer", &[NOTES_READ]), …])`,
-  registered with `StartContext::shareable(kind, target)`; `ShareTarget` reads with `read_latest()`.
-  `Principal::grants()` returns nothing for a fenced permission of a records-only key, so listing by grants instead of
-  `scope_on` fails closed (the module still applies the key's unit fence itself).
+- **Shares**: `ShareKind::new("notes.note", NOTES_WRITE.permission(), &[ShareRelation::new("viewer",
+  &[NOTES_READ.permission()]), …])`, registered with `StartContext::shareable(kind, target)`; `ShareTarget` reads with
+  `read_latest()`. Lists of a shareable kind use `scope_on`, which opens the records shared with a records-only key.
 
 ## 5. Error codes
 

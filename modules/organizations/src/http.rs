@@ -269,7 +269,7 @@ async fn list_units(
     Query(filter): Query<UnitsQuery>,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<UnitResponse>, Error> {
-    principal.require(&UNITS_READ)?;
+    principal.may_attempt(&UNITS_READ)?;
     let page =
         service.list(&tenant, &principal, &filter.into(), &PageRequest::try_from(page)?).await?;
     Ok(page.map(UnitResponse::from))
@@ -301,7 +301,7 @@ async fn create_unit(
     principal: Principal,
     ValidJson(input): ValidJson<CreateUnitRequest>,
 ) -> Result<Created<UnitResponse>, Error> {
-    principal.require(&UNITS_WRITE)?;
+    principal.may_attempt(&UNITS_WRITE)?;
     let row = service.create(&tenant, &principal, input.into()).await?;
     Ok(Created::new(format!("/organizations/units/{}", row.id), row.into()))
 }
@@ -328,7 +328,7 @@ async fn get_unit(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Tagged<UnitResponse>, Error> {
-    principal.require(&UNITS_READ)?;
+    principal.may_attempt(&UNITS_READ)?;
     let row = service.get(&tenant, &principal, id).await?;
     Ok(Tagged { version: row.updated_at, data: row.into() })
 }
@@ -363,7 +363,7 @@ async fn update_unit(
     if_match: IfMatch,
     ValidJson(input): ValidJson<UpdateUnitRequest>,
 ) -> Result<Tagged<UnitResponse>, Error> {
-    principal.require(&UNITS_WRITE)?;
+    principal.may_attempt(&UNITS_WRITE)?;
     let expected = if_match.expected()?;
     let row = service.update(&tenant, &principal, id, input.into(), expected).await?;
     Ok(Tagged { version: row.updated_at, data: row.into() })
@@ -394,7 +394,7 @@ async fn list_ancestors(
     Path(id): Path<Uuid>,
     Query(page): Query<NaturalOrderPageQuery>,
 ) -> Result<Page<UnitResponse>, Error> {
-    principal.require(&UNITS_READ)?;
+    principal.may_attempt(&UNITS_READ)?;
     let page = PageRequest::try_from(page)?;
     let rows = service.ancestors(&tenant, &principal, id).await?;
     // Chuỗi tổ tiên có trần theo độ sâu của cây (không lớn dần theo dữ liệu) và thứ tự là khoảng cách
@@ -432,7 +432,7 @@ async fn move_unit(
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<MoveUnitRequest>,
 ) -> Result<Data<UnitResponse>, Error> {
-    principal.require(&UNITS_WRITE)?;
+    principal.may_attempt(&UNITS_WRITE)?;
     let row = service.relocate(&tenant, &principal, id, input.parent_id).await?;
     Ok(Data { data: row.into() })
 }
@@ -465,7 +465,7 @@ async fn change_unit_status(
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<UnitStatusRequest>,
 ) -> Result<Data<UnitResponse>, Error> {
-    principal.require(&UNITS_MANAGE)?;
+    principal.may_attempt(&UNITS_MANAGE)?;
     let row = service.change_status(&tenant, &principal, id, &input.status, input.reason).await?;
     Ok(Data { data: row.into() })
 }
@@ -493,7 +493,7 @@ async fn list_unit_types(
     principal: Principal,
     Query(page): Query<NaturalOrderPageQuery>,
 ) -> Result<Page<UnitTypeResponse>, Error> {
-    principal.require(&UNITS_READ)?;
+    principal.may_attempt(&UNITS_READ)?;
     let page = PageRequest::try_from(page)?;
     let rows = service.list_types(&tenant, &principal, &page).await?;
     Ok(rows.map(UnitTypeResponse::from))
@@ -703,7 +703,7 @@ async fn get_unit_settings(
     Path(id): Path<Uuid>,
     Query(page): Query<NaturalOrderPageQuery>,
 ) -> Result<Page<UnitSettingResponse>, Error> {
-    principal.require(&UNITS_READ)?;
+    principal.may_attempt(&UNITS_READ)?;
     let page = PageRequest::try_from(page)?;
     unit_settings_page(&service, &tenant, &principal, id, &page).await
 }
@@ -748,7 +748,7 @@ async fn set_unit_setting(
     Path((id, key)): Path<(Uuid, String)>,
     ValidJson(input): ValidJson<SettingValueRequest>,
 ) -> Result<Data<UnitSettingResponse>, Error> {
-    principal.require(&SETTINGS_WRITE)?;
+    principal.may_attempt(&SETTINGS_WRITE)?;
     let setting = service.set_setting(&tenant, &principal, id, &key, Some(input.value)).await?;
     Ok(Data { data: setting.into() })
 }
@@ -779,7 +779,7 @@ async fn clear_unit_setting(
     principal: Principal,
     Path((id, key)): Path<(Uuid, String)>,
 ) -> Result<Data<UnitSettingResponse>, Error> {
-    principal.require(&SETTINGS_WRITE)?;
+    principal.may_attempt(&SETTINGS_WRITE)?;
     let setting = service.set_setting(&tenant, &principal, id, &key, None).await?;
     Ok(Data { data: setting.into() })
 }

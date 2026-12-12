@@ -13,7 +13,7 @@
 //! `require_at`, ghi bằng `require_write_at` TRONG transaction ghi (nút đang khoá thì từ chối).
 //! Ghi chú ngoài phạm vi báo như không có (404).
 
-use autoxide_kernel::access::{OrgTarget, Principal, Scope};
+use autoxide_kernel::access::{OrgTarget, Principal};
 use autoxide_kernel::db::trash::{Purge, Trash};
 use autoxide_kernel::db::{Queries as _, TenantKey, is_unique_violation};
 use autoxide_kernel::error::{Error, FieldError};
@@ -55,7 +55,6 @@ pub(crate) struct PreparedNote {
 
 /// Kiểm `input` của `principal` (độ dài, nút mặc định) — không đọc database.
 pub(crate) fn prepare(
-    tenant: &TenantContext,
     principal: &Principal,
     input: NewNote,
     id: Uuid,
@@ -64,7 +63,7 @@ pub(crate) fn prepare(
     let title = check(Some(&input.title), Some(&input.body))?.unwrap_or_default();
     let org = match input.org_id {
         Some(org) => OrgId::from_uuid(org),
-        None => default_org(tenant, principal)?,
+        None => principal.default_unit(&NOTES_WRITE)?,
     };
     Ok(PreparedNote { id, title, body: input.body, org, owner })
 }
@@ -106,8 +105,12 @@ pub(crate) struct NoteStats {
 }
 
 /// Ghi chú đồng bộ được với app ngoại tuyến: danh sách ở `/api/v1/notes`.
-pub(crate) const NOTES_SYNC: SyncResource =
-    SyncResource::new("notes", "", NOTES_READ, "Your notes, in your scope of `notes.read`.");
+pub(crate) const NOTES_SYNC: SyncResource = SyncResource::new(
+    "notes",
+    "",
+    NOTES_READ.permission(),
+    "Your notes, in your scope of `notes.read`.",
+);
 
 /// Hạn mức số ghi chú của một khách. Mẫu cho module khác: khai trong `Manifest::limits`,
 /// giữ chỗ trước transaction, xác nhận khi xong, trả lại khi lỗi hay khi xoá.
@@ -187,7 +190,7 @@ impl NoteService {
         input: NewNote,
         id: Uuid,
     ) -> Result<Note, Error> {
-        let prepared = prepare(tenant, principal, input, id)?;
+        let prepared = prepare(principal, input, id)?;
         let transaction = tenant.db().begin_write().await?;
         let note = self.insert_in(&transaction, tenant, principal, prepared).await?;
         transaction.commit().await?;
@@ -649,11 +652,11 @@ impl Notes for NoteService {
 /// Đích kiểm quyền của ghi chú: nút và người sở hữu.
 fn target(tenant: &TenantContext, note: &Note) -> OrgTarget {
     let org = note.org_id.map_or(root_of(tenant.id()), OrgId::from_uuid);
-    OrgTarget::new(org, Some(note.owner_id))
+    OrgTarget::owned(org, Some(note.owner_id))
 }
 
 pub(crate) fn at(org: OrgId, owner: Uuid) -> OrgTarget {
-    OrgTarget::new(org, Some(owner))
+    OrgTarget::owned(org, Some(owner))
 }
 
 /// Sửa / xoá ghi chú: cần `notes.write` phủ ghi chú (không phủ mà đọc được thì 403, đọc cũng
@@ -677,29 +680,6 @@ async fn writable(
 /// Ghi chú ngoài phạm vi đọc báo như không có.
 fn hidden(result: Result<(), Error>, id: Uuid) -> Result<(), Error> {
     result.map_err(|error| if error.code() == "org_out_of_scope" { not_found(id) } else { error })
-}
-
-/// Nút của ghi chú mới khi người tạo không nêu: gốc nếu họ có `notes.write` cho cả khách; nút
-/// duy nhất nếu mọi grant ở một nút; nhiều nút thì phải chọn (`notes.org_required`).
-fn default_org(tenant: &TenantContext, principal: &Principal) -> Result<OrgId, Error> {
-    let grants = principal.grants(&NOTES_WRITE);
-    if grants.is_empty() || grants.iter().any(|grant| grant.scope == Scope::Tenant) {
-        return Ok(root_of(tenant.id()));
-    }
-    let first = grants[0].org;
-    if grants.iter().all(|grant| grant.org == first) {
-        return Ok(first);
-    }
-    Err(Error::new(
-        autoxide_kernel::error::ErrorKind::Validation,
-        "notes.org_required",
-        "You work in several organization units: give `org_id` for the note.",
-    )
-    .with_field(FieldError::new(
-        "org_id",
-        "required",
-        "you work in several organization units: choose the unit of the note",
-    )))
 }
 
 /// Người dùng của `actor`. Ghi chú luôn thuộc một người; "hệ thống" không có ghi chú.

@@ -176,9 +176,9 @@ of one unit carries `org_id`; permissions reach it with a scope: `own`, `unit`, 
 - **Column**: `org_id` with an index `(tenant_id, org_id, id)`; existing rows: `UPDATE … SET org_id = tenant_id`.
 - **Permission**: scoped — only a scoped permission can be given for less than the whole tenant. Declare it as
   `ScopedPermission::new("shop.read", "…")` (listed with `.permission()`): it has no `require`, so "holds it
-  somewhere" does not compile; a handler may refuse early with `principal.may_attempt(&SHOP_WRITE)?`. The older form
-  `Permission::new("notes.read", "…").scoped()` (still used by `notes`) compiles with `require`; either way the
-  service checks the record's unit (rule `scoped-check`).
+  somewhere" does not compile; a handler may refuse early with `principal.may_attempt(&SHOP_WRITE)?`, and the
+  service checks the record's unit (rule `scoped-check`, which also refuses a unit-level permission typed
+  `Permission`).
 - **List**: `principal.scope(&NOTES_READ, Note::ORG_ID, Some(Note::OWNER_ID))?` as a filter (`None` when there is no
   owner column; `own` then means `unit`).
 - **One record**: `principal.require_at(read, &NOTES_READ, OrgTarget::owned(org, owner))` (or `unowned(org)`); answer

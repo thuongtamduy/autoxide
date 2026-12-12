@@ -171,7 +171,8 @@ async fn insert_request(
             tenant.into(),
             Uuid::from_u128(requested_by).into(),
             "DELETE /api/v1/shop/things/1".into(),
-            "h".into(),
+            // Mỗi dòng một hash: hai dòng chờ không credential cùng hash là cùng một lệnh (chỉ mục duy nhất chặn).
+            id.to_string().into(),
             if permission.is_empty() { "[]".to_owned() } else { format!("[\"{permission}\"]") }
                 .into(),
             status.into(),
@@ -568,7 +569,8 @@ pub(crate) async fn insert_request_for(
             tenant.into(),
             agent.user_id().into(),
             "DELETE /api/v1/shop/things/1".into(),
-            "h".into(),
+            // Mỗi dòng một hash: hai dòng chờ không credential cùng hash là cùng một lệnh (chỉ mục duy nhất chặn).
+            id.to_string().into(),
             serde_json::to_string(permissions).unwrap().into(),
             requester.into(),
             "pending".into(),

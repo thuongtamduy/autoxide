@@ -49,9 +49,8 @@ async fn email_nguoi_khac_bi_che_khi_thieu_quyen() {
         assert_eq!(serde_json::to_value(&one).unwrap()["email"], "b•••@example.com");
         // Tìm xuyên phân hệ (`/find`): thiếu quyền thì chỉ tìm theo tên và email đã che.
         use autoxide_kernel::unstable::find::FinderSource as _;
-        let target = autoxide_kernel::access::OrgTarget::new(
+        let target = autoxide_kernel::access::OrgTarget::unowned(
             autoxide_kernel::tenancy::root_of(tenant.id()),
-            None,
         );
         let by_email = crate::find::Users.find(tenant, &reader, target, "bob@", 10).await.unwrap();
         assert!(by_email.is_empty(), "no search by email without `auth.read_personal`");
