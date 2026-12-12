@@ -14,11 +14,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Decision;
-use autoxide_kernel::access::{
-    AccessPath, OrgTarget, Permission, Principal, PrincipalSnapshot, Scope,
-};
+use autoxide_kernel::access::{AccessPath, OrgTarget, Permission, Principal, PrincipalSnapshot};
 use autoxide_kernel::db::Executor;
-use autoxide_kernel::error::{Error, FieldError};
+use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Delivered;
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_of};
 use autoxide_kernel::unstable::access::{Authenticator, PermissionCatalog};
@@ -46,23 +44,6 @@ pub(crate) fn target(tenant: &TenantContext, org: Option<Uuid>) -> OrgTarget {
 /// Endpoint ở nút `org` có phải endpoint của một nhánh (không phải của cả khách) không.
 pub(crate) fn is_branch(tenant: &TenantContext, org: Option<Uuid>) -> bool {
     node(tenant, org) != root_of(tenant.id())
-}
-
-/// Nút cho endpoint mới khi người tạo không nêu: gốc khi họ quản lý webhook cho cả khách, nút duy nhất của họ khi
-/// chỉ quản lý một nút; quản lý ở nhiều nút thì phải nêu (`webhooks.org_required`).
-pub(crate) fn default_org(tenant: &TenantContext, principal: &Principal) -> Result<OrgId, Error> {
-    let grants = principal.grants(&WEBHOOKS_MANAGE);
-    let tenant_wide = grants.iter().any(|grant| grant.scope == Scope::Tenant);
-    if grants.is_empty() || (tenant_wide && principal.fence().is_none()) {
-        return Ok(root_of(tenant.id()));
-    }
-    principal.home_org(tenant.id(), &WEBHOOKS_MANAGE).ok_or_else(|| {
-        Error::validation(vec![FieldError::new(
-            "org_id",
-            "webhooks.org_required",
-            "is required: you manage webhooks in several units, so name one",
-        )])
-    })
 }
 
 /// Cột chủ của endpoint ở nút `org`: nhánh thì người gọi, credential của họ và bản chụp quyền; cả khách thì không ai.

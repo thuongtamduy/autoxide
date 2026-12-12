@@ -90,7 +90,7 @@ fn permission_giu_mo_ta_va_pham_vi() {
     assert_eq!(plain.name(), "notes.write");
     assert_eq!(plain.description(), "Write notes.");
     assert!(!plain.is_scoped());
-    assert!(plain.scoped().is_scoped());
+    assert!(ScopedPermission::new("notes.write", "Write notes.").permission().is_scoped());
 }
 
 const SUPPLIERS: Permission = Permission::new("demo.suppliers", "Read notes.");

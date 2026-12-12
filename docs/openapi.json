@@ -78172,7 +78172,7 @@
                 }
               }
             },
-            "description": "A value is invalid — e.g. the address is not `https://`, an event name is unknown, or `org_id` is missing while you manage webhooks in several units; `errors` lists every problem."
+            "description": "A value is invalid — e.g. the address is not `https://`, an event name is unknown (`errors` lists every problem); or `org_id` is missing while you manage webhooks in several units (`org_required`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"

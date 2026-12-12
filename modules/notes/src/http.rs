@@ -99,7 +99,7 @@ pub(crate) struct CreateNoteRequest {
     #[serde(default)]
     body: String,
     /// The organization unit of the note; you need `notes.write` there. Omit when you work in
-    /// one unit only (or for the whole tenant); otherwise `notes.org_required`.
+    /// one unit only (or for the whole tenant); otherwise `org_required`.
     org_id: Option<Uuid>,
 }
 
@@ -186,7 +186,7 @@ async fn list_note_changes(
         (status = 201, description = "Created.", body = Data<NoteResponse>),
         (status = 403, description = "Missing permission `notes.write` (`permission_denied`), `org_id` is outside your scope (`org_out_of_scope`), or the unit is not active (`org_frozen`).", body = Problem),
         (status = 409, description = "You already have a note with this title; code `notes.title_taken`.", body = Problem),
-        (status = 422, description = "A value is invalid (see `errors`), or you work in several units and gave no `org_id` (`notes.org_required`).", body = Problem),
+        (status = 422, description = "A value is invalid (see `errors`), or you work in several units and gave no `org_id` (`org_required`).", body = Problem),
     )
 )]
 async fn create_note(

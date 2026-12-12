@@ -12,7 +12,7 @@ use jiff::SignedDuration;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use autoxide_kernel::access::{Permission, Scope};
+use autoxide_kernel::access::{Permission, Scope, ScopedPermission};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Event, EventInfo, Outbox};
 use autoxide_kernel::module::{Module, StartContext};
@@ -26,7 +26,7 @@ use serde::Serialize;
 use tower::ServiceExt as _;
 use uuid::Uuid;
 
-const NOTES_READ: Permission = Permission::new("notes.read", "Read notes.").scoped();
+const NOTES_READ: Permission = ScopedPermission::new("notes.read", "Read notes.").permission();
 const SECRETS_READ: Permission = Permission::new("notes.secrets_read", "Read secret notes.");
 
 #[derive(Serialize)]

@@ -1042,9 +1042,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   chốt sớm `may_attempt`; kiểm bản ghi `require_at` / `require_write_at` / `check`; danh sách `scope`.
 - **`own` đọc ở mọi nút, GHI chỉ trong nhánh của nút grant `own`**; lệnh ghi (cả chia sẻ / trao quan hệ) kiểm bằng hàm
   ghi. API key gắn nút là hàng rào.
-- **Đường cũ** (`Permission::new(..).scoped()`, `OrgTarget::new`, `home_org`, `grants`) gỡ khi chuyển xong module;
-  baseline `xtask/scoped-baseline.txt` chỉ giảm. Luật `scoped-check` đỏ khi crate chỉ kiểm "có ở đâu đó"; cố ý thì
-  `// scoped-check: <lý do>`.
+- **Một cách khai duy nhất**: `ScopedPermission::new`, đích `OrgTarget::owned` / `unowned`, nút mặc định
+  `default_unit` (422 `org_required` chung, không mã riêng của module). Đường cũ (`Permission::scoped`,
+  `OrgTarget::new`, `Principal::grants` / `home_org` công khai) đã gỡ khỏi kernel; `grants` / `home_org` chỉ còn nội bộ
+  kernel. Luật `scoped-check` (không baseline) đỏ khi crate chỉ kiểm "có ở đâu đó", hay khai permission theo nút mang
+  kiểu `Permission` (lách kiểu); cố ý thì `// scoped-check: <lý do>`.
   Giới hạn: tính theo cả crate, không bắt một đường phụ quên kiểm — phần đó do test rò nhánh và người rà.
 - **`is_session()` chỉ đúng cho phiên đăng nhập của chính người** (`Credential::Automation`, `Job` tách riêng), để chỗ
   "chỉ phiên của người" (duyệt, tạo credential, xác nhận) không tự loại từng đường vào.

@@ -11,7 +11,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use autoxide_kernel::access::{Grant, OrgTarget, Permission, Principal, Scope};
+use autoxide_kernel::access::{Grant, OrgTarget, Permission, Principal, Scope, ScopedPermission};
 use autoxide_kernel::database::Database;
 use autoxide_kernel::db::{Queries as _, Record, TenantKey};
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_of};
@@ -21,7 +21,7 @@ use autoxide_testkit::{TestApp, TestDatabase};
 use uuid::Uuid;
 
 const MAX_DEPTH: u8 = 8;
-const READ: Permission = Permission::new("demo.read", "Read records.").scoped();
+const READ: Permission = ScopedPermission::new("demo.read", "Read records.").permission();
 const SETTINGS: Permission = Permission::new("demo.settings", "Change settings of the tenant.");
 
 // Bảng tên `kernel_…` vì crate đang biên dịch là `autoxide-kernel` (derive kiểm tiền tố).
@@ -245,7 +245,7 @@ async fn do_sau_quyet_dinh_dieu_kien_loc() {
 
         // Kiểm một bản ghi: cùng nghĩa.
         let read = autoxide_testkit::all_tenants(database).read();
-        let at = |org: OrgId, owner: Uuid| OrgTarget::new(org, Some(owner));
+        let at = |org: OrgId, owner: Uuid| OrgTarget::owned(org, Some(owner));
         assert!(own.require_at(&read, &READ, at(tree.b, ann)).await.is_ok(), "own: của mình");
         assert_eq!(
             own.require_at(&read, &READ, at(tree.a, bob)).await.unwrap_err().code(),
@@ -272,8 +272,8 @@ async fn do_sau_quyet_dinh_dieu_kien_loc() {
             "permission_denied"
         );
         // Bản ghi không có người sở hữu: `own` hiểu như `unit`.
-        assert!(own.require_at(&read, &READ, OrgTarget::new(tree.a, None)).await.is_ok());
-        assert!(own.require_at(&read, &READ, OrgTarget::new(tree.b, None)).await.is_err());
+        assert!(own.require_at(&read, &READ, OrgTarget::unowned(tree.a)).await.is_ok());
+        assert!(own.require_at(&read, &READ, OrgTarget::unowned(tree.b)).await.is_err());
     })
     .await
     .unwrap();
@@ -296,9 +296,9 @@ async fn hang_rao_api_key_cat_quyen() {
             "admin qua key gắn A chỉ thấy nhánh A"
         );
         let read = autoxide_testkit::all_tenants(&tree.database).read();
-        assert!(key.require_at(&read, &READ, OrgTarget::new(tree.a1, None)).await.is_ok());
+        assert!(key.require_at(&read, &READ, OrgTarget::unowned(tree.a1)).await.is_ok());
         assert_eq!(
-            key.require_at(&read, &READ, OrgTarget::new(tree.b, None)).await.unwrap_err().code(),
+            key.require_at(&read, &READ, OrgTarget::unowned(tree.b)).await.unwrap_err().code(),
             "org_out_of_scope"
         );
         // Key gắn gốc: không rào.
@@ -319,9 +319,9 @@ async fn permission_khong_scoped_co_hieu_luc_toan_khach() {
         let (_app, tree) = tree(test).await;
         let ann = Uuid::now_v7();
         let principal = member(ann, &SETTINGS, tree.a1, Scope::Unit);
-        assert_eq!(principal.grants(&SETTINGS), vec![Grant::new(tree.root, Scope::Tenant)]);
+        assert_eq!(principal.default_unit(&SETTINGS).unwrap(), tree.root);
         let read = autoxide_testkit::all_tenants(&tree.database).read();
-        assert!(principal.require_at(&read, &SETTINGS, OrgTarget::new(tree.b, None)).await.is_ok());
+        assert!(principal.require_at(&read, &SETTINGS, OrgTarget::unowned(tree.b)).await.is_ok());
         // Permission không scoped: danh sách không bị giới hạn theo nút (mọi bản ghi của khách hiện ra).
         create_records(&tree.database).await;
         for (org, name) in [(tree.root, "root"), (tree.a, "a"), (tree.b, "b")] {
@@ -341,7 +341,7 @@ async fn permission_khong_scoped_co_hieu_luc_toan_khach() {
         assert_eq!(rows.len(), 3, "không giới hạn");
         // Permission scoped thì giữ đúng nút.
         let scoped = member(ann, &READ, tree.a1, Scope::Unit);
-        assert_eq!(scoped.grants(&READ), vec![Grant::new(tree.a1, Scope::Unit)]);
+        assert_eq!(scoped.default_unit(&READ).unwrap(), tree.a1);
         assert!(principal.require(&SETTINGS).is_ok() && scoped.require(&READ).is_ok());
     })
     .await
@@ -362,13 +362,13 @@ async fn nut_bi_khoa_thi_ca_nhanh_khong_ghi_duoc() {
             autoxide_testkit::all_tenants(&tree.database).begin_write().await.unwrap();
         for frozen in [tree.a, tree.a1] {
             let error = admin
-                .require_write_at(&transaction, &READ, OrgTarget::new(frozen, None))
+                .require_write_at(&transaction, &READ, OrgTarget::unowned(frozen))
                 .await
                 .unwrap_err();
             assert_eq!(error.code(), "org_frozen", "kể cả admin");
         }
-        admin.require_write_at(&transaction, &READ, OrgTarget::new(tree.b, None)).await.unwrap();
-        admin.require_write_at(&transaction, &READ, OrgTarget::new(tree.root, None)).await.unwrap();
+        admin.require_write_at(&transaction, &READ, OrgTarget::unowned(tree.b)).await.unwrap();
+        admin.require_write_at(&transaction, &READ, OrgTarget::unowned(tree.root)).await.unwrap();
         // Nút không có trong cây (khách chưa dựng cây cho bản ghi này) coi như ghi được.
         OrgTree::ensure_writable(&transaction, DEFAULT_TENANT, org()).await.unwrap();
         transaction.commit().await.unwrap();
@@ -591,7 +591,7 @@ async fn khoa_nut_va_ghi_du_lieu_dong_thoi() {
         for writer in 0..8 {
             let (database, locked, late_writes, admin) =
                 (database.clone(), locked.clone(), late_writes.clone(), admin.clone());
-            let target = OrgTarget::new(tree.a1, None);
+            let target = OrgTarget::unowned(tree.a1);
             writers.push(tokio::spawn(async move {
                 for attempt in 0..40 {
                     // Lần ghi bắt đầu SAU khi lệnh khoá đã commit thì phải bị từ chối.
@@ -638,7 +638,7 @@ async fn khoa_nut_va_ghi_du_lieu_dong_thoi() {
         );
         let transaction = autoxide_testkit::all_tenants(&database).begin_write().await.unwrap();
         let error = admin
-            .require_write_at(&transaction, &READ, OrgTarget::new(tree.a1, None))
+            .require_write_at(&transaction, &READ, OrgTarget::unowned(tree.a1))
             .await
             .unwrap_err();
         assert_eq!(error.code(), "org_frozen");

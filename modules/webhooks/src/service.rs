@@ -118,7 +118,7 @@ pub(crate) struct NewEndpoint {
     pub url: String,
     pub description: String,
     pub events: Vec<String>,
-    /// Nút của endpoint; `None`: nút mặc định của người tạo ([`scope::default_org`]).
+    /// Nút của endpoint; `None`: nút mặc định của người tạo (`Principal::default_unit`).
     pub org_id: Option<Uuid>,
     /// Header tuỳ biến gửi kèm mỗi request (xem `headers`).
     pub headers: BTreeMap<String, String>,
@@ -212,7 +212,7 @@ impl WebhookService {
         let headers = checked.headers.unwrap_or_default();
         let org = match input.org_id {
             Some(org) => OrgId::from_uuid(org),
-            None => scope::default_org(tenant, principal)?,
+            None => principal.default_unit(&WEBHOOKS_MANAGE)?,
         };
         let org_id = (org != root_of(tenant.id())).then_some(org.as_uuid());
         let owner = Owner::of(tenant, org_id, principal)?;

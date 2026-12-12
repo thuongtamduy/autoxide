@@ -469,7 +469,6 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | Code | HTTP | Message |
 | --- | --- | --- |
 | <a id="notes.note_not_found"></a>`notes.note_not_found` | [404](#status-404) | You have no note `{id}`. |
-| <a id="notes.org_required"></a>`notes.org_required` | [422](#status-422) | You work in several organization units: give `org_id` for the note. |
 | <a id="notes.title_taken"></a>`notes.title_taken` | [409](#status-409) | You already have a note titled `{title}`. Choose another title. |
 
 ## Module `notifications`
