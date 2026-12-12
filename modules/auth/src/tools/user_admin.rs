@@ -19,7 +19,7 @@ use super::IdInput;
 use crate::http::HttpState;
 use crate::http::activations::EmergencyAccountResponse;
 use crate::http::end_users::{self, EndUserResponse};
-use crate::http::passkeys::{PasskeyResponse, check_admin};
+use crate::http::passkeys::check_admin;
 use crate::http::sessions::end_sessions_of;
 use crate::http::users::{UserStatusFilter, describe};
 use crate::permissions::{END_USERS_MANAGE, END_USERS_READ, USERS_MANAGE, USERS_READ};
@@ -64,31 +64,14 @@ pub(crate) struct UpdateEndUserInput {
 pub(crate) struct UserPasskeyInput {
     /// Id of the user.
     id: Uuid,
-    /// Id of the passkey, from `list_user_passkeys`.
+    /// Id of the passkey.
     passkey_id: Uuid,
-}
-
-/// A user, and which page of their passkeys.
-#[derive(Debug, Deserialize, Validate, Schema)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct UserPasskeysInput {
-    /// Id of the user.
-    id: Uuid,
-    /// Maximum number of items to return, 1 to 200. Defaults to 50.
-    #[schema(minimum = 1, maximum = 200)]
-    limit: Option<u32>,
-    /// The `next_cursor` of the previous page.
-    cursor: Option<String>,
-    /// `desc` (newest first, the default) or `asc`.
-    order: Option<String>,
-    /// `true` to also get `pagination.total` (the number of matching items) on the first page.
-    count: Option<bool>,
 }
 
 pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
     let (get, delete, sessions, emergency) =
         (state.clone(), state.clone(), state.clone(), state.clone());
-    let (passkeys, remove_all, remove_one) = (state.clone(), state.clone(), state.clone());
+    let (remove_all, remove_one) = (state.clone(), state.clone());
     let (end_list, end_get, end_update) = (state.clone(), state.clone(), state.clone());
     vec![
         Tool::new(
@@ -160,24 +143,6 @@ pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
         .requires(USERS_READ)
         .read_only(),
         Tool::new(
-            "list_user_passkeys",
-            "List the passkeys (security keys) a user registered, newest first; follow `pagination.next_cursor` for \
-             more. You need every permission the user has.",
-            move |tenant: TenantContext, principal: Principal, input: UserPasskeysInput| {
-                let state = passkeys.clone();
-                async move {
-                    check_admin(&state, &tenant, &principal, input.id).await?;
-                    let page = PageInput::new(input.limit, input.cursor, input.order)
-                        .with_count(input.count.unwrap_or(false))
-                        .page()?;
-                    let page = state.passkeys.list(&tenant, input.id, &page).await?;
-                    Ok::<Page<PasskeyResponse>, Error>(page.map(PasskeyResponse::from))
-                }
-            },
-        )
-        .requires(crate::permissions::PASSKEYS_MANAGE)
-        .read_only(),
-        Tool::new(
             "remove_user_passkeys",
             "Remove every passkey of a user, e.g. after they lost a device. They can still sign in another way, \
              and register new passkeys. You need every permission the user has.",
@@ -199,7 +164,7 @@ pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
         .requires_approval_for_agent(),
         Tool::new(
             "remove_user_passkey",
-            "Remove one passkey of a user (ids from `list_user_passkeys`). You need every permission the user has.",
+            "Remove one passkey of a user. You need every permission the user has.",
             move |tenant: TenantContext, principal: Principal, input: UserPasskeyInput| {
                 let state = remove_one.clone();
                 async move {

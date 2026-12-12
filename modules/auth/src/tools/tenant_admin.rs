@@ -22,10 +22,7 @@ use crate::http::delegations::DelegationResponse;
 use crate::http::guardrails::GuardrailResponse;
 use crate::http::invitations::InvitationResponse;
 use crate::http::oidc::ProviderResponse;
-use crate::http::scim_admin::{
-    ApprovedScimMemberResponse, CreatedScimGroupMappingResponse, ScimGroupMappingResponse,
-    ScimGroupSummaryResponse, ScimTokenResponse,
-};
+use crate::http::scim_admin::{ApprovedScimMemberResponse, CreatedScimGroupMappingResponse};
 use crate::permissions::{
     API_KEYS_MANAGE, DELEGATIONS_MANAGE, DELEGATIONS_READ, GUARDRAILS_MANAGE, INVITATIONS_MANAGE,
     OIDC_READ, SCIM_MANAGE, SERVICE_ACCOUNTS_MANAGE, SERVICE_ACCOUNTS_READ,
@@ -107,7 +104,7 @@ pub(crate) struct ListDelegationsInput {
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CreateScimMappingInput {
-    /// A SCIM group of the tenant (`list_scim_groups`).
+    /// A SCIM group of the tenant.
     group_id: Uuid,
     /// The unit where members get the role; the tenant's id for the root unit.
     org_id: Uuid,
@@ -216,8 +213,8 @@ fn api_keys(state: &Arc<HttpState>) -> Vec<Tool> {
 
 /// Cấu hình đăng nhập và phân quyền của tenant: OIDC, guardrail, delegation, lời mời.
 fn config(state: &Arc<HttpState>) -> Vec<Tool> {
-    let (oidc, list_rails, applied, set_rail, remove_rail) =
-        (state.clone(), state.clone(), state.clone(), state.clone(), state.clone());
+    let (oidc, applied, set_rail, remove_rail) =
+        (state.clone(), state.clone(), state.clone(), state.clone());
     let (list_delegations, revoke_delegation, resend) =
         (state.clone(), state.clone(), state.clone());
     vec![
@@ -234,20 +231,6 @@ fn config(state: &Arc<HttpState>) -> Vec<Tool> {
             },
         )
         .requires(OIDC_READ)
-        .read_only(),
-        Tool::new(
-            "list_guardrails",
-            "List the guardrails this tenant set for tenants below it (the most permissions each may use), newest \
-             first; follow `pagination.next_cursor` for more.",
-            move |_tenant: TenantContext, principal: Principal, input: PageInput| {
-                let state = list_rails.clone();
-                async move {
-                    let page = state.guardrails.list_set(&principal, &input.page()?).await?;
-                    Ok::<Page<GuardrailResponse>, Error>(page.map(GuardrailResponse::from))
-                }
-            },
-        )
-        .requires(GUARDRAILS_MANAGE)
         .read_only(),
         Tool::new(
             "applied_guardrails",
@@ -359,38 +342,9 @@ fn config(state: &Arc<HttpState>) -> Vec<Tool> {
 
 /// SCIM: nhóm do nhà cung cấp danh tính đẩy sang, luật gán role theo nhóm, token.
 fn scim(state: &Arc<HttpState>) -> Vec<Tool> {
-    let (groups, mappings, create, delete) =
-        (state.clone(), state.clone(), state.clone(), state.clone());
-    let (approve, tokens, revoke) = (state.clone(), state.clone(), state.clone());
+    let (create, delete) = (state.clone(), state.clone());
+    let (approve, revoke) = (state.clone(), state.clone());
     vec![
-        Tool::new(
-            "list_scim_groups",
-            "List the groups the identity provider pushed over SCIM, with member and mapping counts; follow \
-             `pagination.next_cursor` for more.",
-            move |tenant: TenantContext, _principal: Principal, input: PageInput| {
-                let state = groups.clone();
-                async move {
-                    let page = state.scim.group_summaries(&tenant, &input.page()?).await?;
-                    Ok::<Page<ScimGroupSummaryResponse>, Error>(page.map(Into::into))
-                }
-            },
-        )
-        .requires(SCIM_MANAGE)
-        .read_only(),
-        Tool::new(
-            "list_scim_group_mappings",
-            "List the rules that give the members of a SCIM group a role at a unit; follow `pagination.next_cursor` \
-             for more.",
-            move |tenant: TenantContext, _principal: Principal, input: PageInput| {
-                let state = mappings.clone();
-                async move {
-                    let page = state.scim.mappings_page(&tenant, &input.page()?).await?;
-                    Ok::<Page<ScimGroupMappingResponse>, Error>(page.map(Into::into))
-                }
-            },
-        )
-        .requires(SCIM_MANAGE)
-        .read_only(),
         Tool::new(
             "create_scim_group_mapping",
             "Give every member of a SCIM group a role at a unit, now and as members come and go. Members whose \
@@ -450,26 +404,6 @@ fn scim(state: &Arc<HttpState>) -> Vec<Tool> {
         )
         .requires(SCIM_MANAGE)
         .requires_approval_for_agent(),
-        Tool::new(
-            "list_scim_tokens",
-            "List the SCIM tokens (never the token itself) with the state of their creator; follow \
-             `pagination.next_cursor` for more. A person creates tokens over REST.",
-            move |tenant: TenantContext, principal: Principal, input: PageInput| {
-                let state = tokens.clone();
-                async move {
-                    let page = crate::http::scim_admin::list_tokens(
-                        &state,
-                        &tenant,
-                        &principal,
-                        input.page(),
-                    )
-                    .await?;
-                    Ok::<Page<ScimTokenResponse>, Error>(page)
-                }
-            },
-        )
-        .requires(SCIM_MANAGE)
-        .read_only(),
         Tool::new(
             "revoke_scim_token",
             "Revoke a SCIM token: the identity provider can no longer push users and groups with it.",

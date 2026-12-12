@@ -491,7 +491,7 @@ async fn tool_mcp_rao_quyen() {
         let body = json!({"tenant_id": child_id, "max_permissions": ["auth.roles.read", "auth.users.read"]});
         let set = ok(boss.call_tool(tool("auth.set_guardrail", body)).await.unwrap());
         assert_eq!(set["data"]["max_permissions"], json!(["auth.roles.read", "auth.users.read"]), "{set}");
-        let listed = ok(boss.call_tool(tool("auth.list_guardrails", json!({}))).await.unwrap());
+        let (_, listed) = call(&app, "GET", "/guardrails", &mid, None).await;
         assert_eq!(listed["data"][0]["tenant_id"], json!(child_id), "{listed}");
         let applied = ok(kid.call_tool(tool("auth.applied_guardrails", json!({}))).await.unwrap());
         assert_eq!(applied["data"]["max_permissions"], json!(["auth.roles.read", "auth.users.read"]), "{applied}");
@@ -507,7 +507,7 @@ async fn tool_mcp_rao_quyen() {
 
         let gone = json!({"tenant_id": child_id});
         ok(boss.call_tool(tool("auth.remove_guardrail", gone)).await.unwrap());
-        let listed = ok(boss.call_tool(tool("auth.list_guardrails", json!({}))).await.unwrap());
+        let (_, listed) = call(&app, "GET", "/guardrails", &mid, None).await;
         assert!(listed["data"].as_array().unwrap().is_empty(), "{listed}");
         let role = json!({"name": "extra", "permissions": []});
         let (status, _) = call(&app, "POST", "/roles", &young, Some(role)).await;

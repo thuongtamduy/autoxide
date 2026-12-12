@@ -70,19 +70,20 @@ async fn tool_quan_tri_nguoi_dung_passkey_va_nguoi_dung_cuoi() {
         let got = run(&client, "auth.get_user", json!({"id": ada})).await;
         assert_eq!(got["data"]["name"], "Ada");
 
-        // Passkey: gỡ từng cái, rồi gỡ hết.
+        // Passkey: gỡ từng cái, rồi gỡ hết; người dùng tự xem danh sách của mình.
+        let count = || async {
+            let (_, _, mine) = call(&app, "GET", "/me/passkeys", Some(&ada_session), None).await;
+            mine["data"].as_array().unwrap().len()
+        };
         let first = add_passkey(&app, &ada_session, 1).await;
-        let listed = run(&client, "auth.list_user_passkeys", json!({"id": ada})).await;
-        assert_eq!(listed["data"][0]["id"], json!(first));
-        assert!(listed["pagination"].is_object(), "{listed}");
+        assert_eq!(count().await, 1);
         run(&client, "auth.remove_user_passkey", json!({"id": ada, "passkey_id": first})).await;
-        let listed = run(&client, "auth.list_user_passkeys", json!({"id": ada})).await;
-        assert!(listed["data"].as_array().unwrap().is_empty(), "{listed}");
+        assert_eq!(count().await, 0);
         add_passkey(&app, &ada_session, 2).await;
         add_passkey(&app, &ada_session, 3).await;
+        assert_eq!(count().await, 2);
         run(&client, "auth.remove_user_passkeys", json!({"id": ada})).await;
-        let listed = run(&client, "auth.list_user_passkeys", json!({"id": ada})).await;
-        assert!(listed["data"].as_array().unwrap().is_empty(), "{listed}");
+        assert_eq!(count().await, 0);
 
         // Đăng xuất khỏi mọi nơi: phiên của ada hết hiệu lực.
         let ended = run(&client, "auth.end_user_sessions", json!({"id": ada})).await;
@@ -134,16 +135,13 @@ async fn tool_quan_tri_tu_choi_khi_thieu_permission() {
             ("auth.get_user", id.clone()),
             ("auth.delete_user", id.clone()),
             ("auth.end_user_sessions", id.clone()),
-            ("auth.list_user_passkeys", id.clone()),
             ("auth.remove_user_passkeys", id.clone()),
             ("auth.list_end_users", json!({})),
             ("auth.update_end_user", id.clone()),
             ("auth.list_all_api_keys", json!({})),
             ("auth.revoke_any_api_key", id.clone()),
             ("auth.delete_service_account", id.clone()),
-            ("auth.list_scim_tokens", json!({})),
             ("auth.revoke_scim_token", id.clone()),
-            ("auth.list_guardrails", json!({})),
             ("auth.revoke_delegation", id.clone()),
             ("auth.resend_invitation", id.clone()),
         ];
@@ -257,29 +255,23 @@ async fn tool_quan_tri_scim() {
         assert_eq!(status, StatusCode::CREATED, "{group}");
         let group = group["id"].as_str().unwrap().to_owned();
 
-        let groups = run(&client, "auth.list_scim_groups", json!({})).await;
-        assert_eq!(groups["data"][0]["id"], json!(group));
-        assert_eq!(groups["data"][0]["members"], 1, "{groups}");
-
         let root = services.tenant.id().as_uuid();
         let rule = json!({"group_id": group, "org_id": root, "role_id": role});
         let made = run(&client, "auth.create_scim_group_mapping", rule).await;
         assert_eq!(made["data"]["granted_user_ids"], json!([member]), "{made}");
         let mapping = made["data"]["id"].as_str().unwrap().to_owned();
-        let mappings = run(&client, "auth.list_scim_group_mappings", json!({})).await;
-        assert_eq!(mappings["data"][0]["id"], json!(mapping));
+        let (_, _, listed) = call(&app, "GET", "/scim/group-mappings", Some(&admin), None).await;
+        assert_eq!(listed["data"][0]["id"], json!(mapping));
 
         let approve = json!({"group_id": group, "user_id": member, "email": "a@example.com"});
         let approved = run(&client, "auth.approve_scim_group_member", approve).await;
         assert_eq!(approved["data"]["synced"], true, "{approved}");
 
         run(&client, "auth.delete_scim_group_mapping", json!({"id": mapping})).await;
-        let mappings = run(&client, "auth.list_scim_group_mappings", json!({})).await;
-        assert!(mappings["data"].as_array().unwrap().is_empty(), "{mappings}");
+        let (_, _, listed) = call(&app, "GET", "/scim/group-mappings", Some(&admin), None).await;
+        assert!(listed["data"].as_array().unwrap().is_empty(), "{listed}");
 
-        let tokens = run(&client, "auth.list_scim_tokens", json!({})).await;
-        assert_eq!(tokens["data"][0]["creator_status"], "active", "{tokens}");
-        assert!(tokens["data"][0].get("token_secret").is_none(), "{tokens}");
+        let (_, _, tokens) = call(&app, "GET", "/scim/tokens", Some(&admin), None).await;
         let token_id = tokens["data"][0]["id"].as_str().unwrap().to_owned();
         run(&client, "auth.revoke_scim_token", json!({"id": token_id})).await;
         let (status, _) = scim(&app, "GET", "/Groups", &token, None).await;
