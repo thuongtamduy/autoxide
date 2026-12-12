@@ -427,6 +427,7 @@ impl Principal {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::access::ScopedPermission;
 
     const MANAGE: Permission = Permission::new("kernel.settings.manage", "Manage settings.");
 
@@ -563,7 +564,7 @@ mod tests {
         assert_eq!(format!("{known:?}"), "KnownUnits");
     }
 
-    const SCOPED: Permission = Permission::new("notes.read", "Read notes.").scoped();
+    const SCOPED: Permission = ScopedPermission::new("notes.read", "Read notes.").permission();
 
     fn org(n: u128) -> OrgId {
         OrgId::from_uuid(Uuid::from_u128(0x0A00 + n))

@@ -40,7 +40,7 @@ struct Items;
 #[autoxide_kernel::async_trait]
 impl ShareTarget for Items {
     async fn target(&self, tenant: &TenantContext, id: Uuid) -> Result<Option<OrgTarget>, Error> {
-        Ok([CHOSEN, OTHER].contains(&id).then(|| OrgTarget::new(root_of(tenant.id()), None)))
+        Ok([CHOSEN, OTHER].contains(&id).then(|| OrgTarget::unowned(root_of(tenant.id()))))
     }
 }
 
@@ -55,7 +55,7 @@ impl Module for Probe {
 }
 
 fn target(tenant: &TenantContext) -> OrgTarget {
-    OrgTarget::new(root_of(tenant.id()), None)
+    OrgTarget::unowned(root_of(tenant.id()))
 }
 
 #[tokio::test]

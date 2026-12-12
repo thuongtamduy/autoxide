@@ -214,11 +214,7 @@ const FIXES: &[(&str, &str)] = &[
     ),
     (
         "scoped-check",
-        "Check a unit-level permission at the record's unit: `principal.require_at` / `require_write_at` / `check` for one record, `principal.scope` for a list, `principal.default_unit` for a new record's unit; `may_attempt` is only the early check. If holding it anywhere is enough on purpose, add `// scoped-check: <reason>` above the line.",
-    ),
-    (
-        "scoped-legacy",
-        "Move to the new form: declare `ScopedPermission::new(..)` instead of `Permission::new(..).scoped()`, use `OrgTarget::owned` / `OrgTarget::unowned` instead of `OrgTarget::new`, and `principal.default_unit` instead of `home_org` / `grants`; then lower the count in xtask/scoped-baseline.txt.",
+        "Check a unit-level permission at the record's unit: `principal.require_at` / `require_write_at` / `check` for one record, `principal.scope` for a list, `principal.default_unit` for a new record's unit; `may_attempt` is only the early check. Declare it `const X: ScopedPermission = ScopedPermission::new(..)`, never typed `Permission`. If holding it anywhere is enough on purpose, add `// scoped-check: <reason>` above the line.",
     ),
     (
         "setting-tier",

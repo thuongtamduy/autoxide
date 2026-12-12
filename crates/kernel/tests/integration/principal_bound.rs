@@ -4,15 +4,15 @@
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use autoxide_kernel::access::{Grant, Permission, Principal, Scope};
+use autoxide_kernel::access::{Grant, Permission, Principal, Scope, ScopedPermission};
 use autoxide_kernel::tenancy::{OrgId, OrgTree, root_of};
 use autoxide_kernel::unstable::access::PermissionCatalog;
 use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::{TestApp, TestDatabase};
 use uuid::Uuid;
 
-const READ: Permission = Permission::new("demo.read", "Read records.").scoped();
-const WRITE: Permission = Permission::new("demo.write", "Write records.").scoped();
+const READ: Permission = ScopedPermission::new("demo.read", "Read records.").permission();
+const WRITE: Permission = ScopedPermission::new("demo.write", "Write records.").permission();
 const EXPORT: Permission = Permission::new("demo.export", "Export records.");
 
 fn org() -> OrgId {
@@ -140,7 +140,7 @@ async fn catalog_rong_coi_moi_permission_la_theo_pham_vi() {
             [(EXPORT.name().to_owned(), Grant::new(root, Scope::Tenant))],
         );
         let bounded = now.bounded_by(&tenant, &limit, &empty).await.unwrap();
-        // `EXPORT` không `.scoped()`, nhưng catalog không biết tên đó → coi là theo phạm vi → cắt về nút `a`.
+        // `EXPORT` không phải `ScopedPermission`, nhưng catalog không biết tên đó → coi là theo phạm vi → cắt về nút `a`.
         assert_eq!(grants(&bounded, &EXPORT), vec![Grant::new(a, Scope::Unit)]);
     })
     .await
@@ -205,9 +205,9 @@ async fn rao_nut_cua_key_di_theo_bounded_by_reaches_home_org() {
         assert!(!scoped.reaches(&read, b).await.unwrap());
         assert!(everywhere.reaches(&read, b).await.unwrap());
 
-        // home_org: quyền toàn khách + rào a → a (gốc nằm ngoài rào).
-        assert_eq!(key.home_org(DEFAULT_TENANT, &WRITE), Some(a));
-        assert_eq!(everywhere.home_org(DEFAULT_TENANT, &WRITE), Some(root));
+        // default_unit: quyền toàn khách + rào a → a (gốc nằm ngoài rào).
+        assert_eq!(key.default_unit(&WRITE).unwrap(), a);
+        assert_eq!(everywhere.default_unit(&WRITE).unwrap(), root);
     })
     .await
     .unwrap();

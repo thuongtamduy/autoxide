@@ -157,7 +157,7 @@ async fn list_groups(
     Query(filter): Query<GroupsQuery>,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<GroupResponse>, Error> {
-    principal.require(&UNITS_READ)?;
+    principal.may_attempt(&UNITS_READ)?;
     let page = PageRequest::try_from(page)?;
     let found = service.list_groups(&tenant, &principal, filter.q.as_deref(), &page).await?;
     Ok(found.map(GroupResponse::from))
@@ -217,7 +217,7 @@ async fn get_group(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Tagged<GroupResponse>, Error> {
-    principal.require(&UNITS_READ)?;
+    principal.may_attempt(&UNITS_READ)?;
     let view = service.get_group(&tenant, &principal, id).await?;
     Ok(Tagged { version: view.row.updated_at, data: view.into() })
 }
@@ -313,7 +313,7 @@ async fn list_group_members(
     Path(id): Path<Uuid>,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<GroupMemberResponse>, Error> {
-    principal.require(&UNITS_READ)?;
+    principal.may_attempt(&UNITS_READ)?;
     let page = PageRequest::try_from(page)?;
     let found = service.list_members(&tenant, &principal, id, &page).await?;
     Ok(found.map(GroupMemberResponse::from))

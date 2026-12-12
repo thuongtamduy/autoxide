@@ -4,6 +4,7 @@
 
 mod breaches;
 mod consent;
+mod controller;
 mod dossiers;
 mod requests;
 
@@ -21,6 +22,7 @@ use crate::service::{PrivacyService, split_kinds};
 
 pub(crate) use breaches::BreachRequest;
 pub(crate) use consent::ConsentRequest;
+pub(crate) use controller::{ControllerRequest, ControllerResponse};
 pub(crate) use dossiers::{
     DossierExport, DossierRequest, DossierResponse, responses as dossier_responses,
 };
@@ -64,7 +66,9 @@ pub(crate) fn routes(service: Arc<PrivacyService>) -> Routes {
         dossiers::record_dossier_submission,
         dossiers::revise_dossier,
         dossiers::export_dossier,
-        dossiers::delete_dossier
+        dossiers::delete_dossier,
+        controller::get_controller,
+        controller::set_controller
     ]
     .with_state(service)
 }

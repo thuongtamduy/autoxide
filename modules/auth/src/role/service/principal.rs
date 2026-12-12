@@ -217,9 +217,9 @@ async fn principal_on<H: Handle<Access = InTenant>>(
 ) -> Result<Option<(User, Principal, bool)>, Error> {
     use crate::session::entity::RefreshTokenRow;
     use autoxide_kernel::db::Expr;
-    // Phiên còn sống = họ còn refresh token chưa dùng, chưa thu hồi, chưa hết hạn (hạn của token cuối không quá hạn tuyệt
-    // đối của phiên, nên phiên hết hạn thì mọi thứ dựa trên nó — như phiên "xem như" — dừng theo). Đăng xuất thu hồi cả họ; đổi mật khẩu, khoá
-    // tài khoản thu hồi token chưa dùng của mọi họ. Index một phần `auth_refresh_token_live_idx` (tenant_id, family_id).
+    // Phiên còn sống = họ còn refresh token chưa dùng, chưa thu hồi, chưa hết hạn (hạn của token cuối không quá hạn
+    // tuyệt đối của phiên, nên phiên hết hạn thì mọi thứ dựa trên nó — như phiên "xem như" — dừng theo). Đăng xuất thu
+    // hồi cả họ; đổi mật khẩu, khoá tài khoản thu hồi token chưa dùng của mọi họ. Index một phần `auth_refresh_token_live_idx` (tenant_id, family_id).
     // Viết thành "khách của dòng nằm trong khách của các token còn sống của họ" (cùng nghĩa với `EXISTS`): cờ
     // `'x'` khi còn, NULL khi không; không có phiên thì cờ luôn `'x'`.
     let live_flag = match session {

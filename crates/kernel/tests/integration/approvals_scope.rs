@@ -2,7 +2,7 @@
 //! duyệt (một nhánh → cả khách) thì lần gửi lại với `Autoxide-Approval` vẫn chỉ với tới nhánh đã được duyệt; permission
 //! khác của lệnh giữ nguyên như hiện tại.
 
-use autoxide_kernel::access::{ActorKind, Grant, Permission, Principal, Scope};
+use autoxide_kernel::access::{ActorKind, Grant, Permission, Principal, Scope, ScopedPermission};
 use autoxide_kernel::http::{Routes, endpoint};
 use autoxide_kernel::module::{Manifest, Module};
 use autoxide_kernel::routes;
@@ -13,7 +13,7 @@ use autoxide_testkit::{TestApp, TestDatabase};
 use uuid::Uuid;
 
 const REACH_ACT: Permission =
-    Permission::new("reach.act", "Act on every record you reach.").scoped();
+    ScopedPermission::new("reach.act", "Act on every record you reach.").permission();
 const REACH_OTHER: Permission = Permission::new("reach.other", "Something else.");
 
 /// Act on every record the caller reaches; an AI agent's call waits for approval. Answers the reach it ran with.

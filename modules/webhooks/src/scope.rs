@@ -14,11 +14,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Decision;
-use autoxide_kernel::access::{
-    AccessPath, OrgTarget, Permission, Principal, PrincipalSnapshot, Scope,
-};
+use autoxide_kernel::access::{AccessPath, OrgTarget, Permission, Principal, PrincipalSnapshot};
 use autoxide_kernel::db::Executor;
-use autoxide_kernel::error::{Error, FieldError};
+use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Delivered;
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_of};
 use autoxide_kernel::unstable::access::{Authenticator, PermissionCatalog};
@@ -40,29 +38,12 @@ pub(crate) fn node(tenant: &TenantContext, org: Option<Uuid>) -> OrgId {
 
 /// Đích kiểm quyền cho endpoint ở nút `org`.
 pub(crate) fn target(tenant: &TenantContext, org: Option<Uuid>) -> OrgTarget {
-    OrgTarget::new(node(tenant, org), None)
+    OrgTarget::unowned(node(tenant, org))
 }
 
 /// Endpoint ở nút `org` có phải endpoint của một nhánh (không phải của cả khách) không.
 pub(crate) fn is_branch(tenant: &TenantContext, org: Option<Uuid>) -> bool {
     node(tenant, org) != root_of(tenant.id())
-}
-
-/// Nút cho endpoint mới khi người tạo không nêu: gốc khi họ quản lý webhook cho cả khách, nút duy nhất của họ khi
-/// chỉ quản lý một nút; quản lý ở nhiều nút thì phải nêu (`webhooks.org_required`).
-pub(crate) fn default_org(tenant: &TenantContext, principal: &Principal) -> Result<OrgId, Error> {
-    let grants = principal.grants(&WEBHOOKS_MANAGE);
-    let tenant_wide = grants.iter().any(|grant| grant.scope == Scope::Tenant);
-    if grants.is_empty() || (tenant_wide && principal.fence().is_none()) {
-        return Ok(root_of(tenant.id()));
-    }
-    principal.home_org(tenant.id(), &WEBHOOKS_MANAGE).ok_or_else(|| {
-        Error::validation(vec![FieldError::new(
-            "org_id",
-            "webhooks.org_required",
-            "is required: you manage webhooks in several units, so name one",
-        )])
-    })
 }
 
 /// Cột chủ của endpoint ở nút `org`: nhánh thì người gọi, credential của họ và bản chụp quyền; cả khách thì không ai.
@@ -203,16 +184,15 @@ impl Owners {
             Err(reason) => return Ok(Verdict::Pause(reason)),
         };
         // Chủ vẫn quản lý được chính endpoint (ở nút của nó).
-        if owner.check(&read, &WEBHOOKS_MANAGE, OrgTarget::new(org, None)).await? != Decision::Allow
-        {
+        if owner.check(&read, &WEBHOOKS_MANAGE, OrgTarget::unowned(org)).await? != Decision::Allow {
             return Ok(Verdict::Pause(PERMISSION_LOST));
         }
         // Và được thấy event ở nút nơi nó xảy ra: `webhooks.manage` ở đó (nút con có thể ngoài độ sâu của họ), cộng
         // `stream_permission` của event nếu có. Thiếu hẳn permission (mọi nút): tạm dừng; chỉ ngoài phạm vi: bỏ qua.
-        let mut needed = vec![WEBHOOKS_MANAGE];
+        let mut needed = vec![WEBHOOKS_MANAGE.permission()];
         needed.extend(self.stream.get(event.name.as_str()).copied());
         for permission in &needed {
-            match owner.check(&read, permission, OrgTarget::new(event_org, None)).await? {
+            match owner.check(&read, permission, OrgTarget::unowned(event_org)).await? {
                 Decision::Allow => {}
                 Decision::Missing => return Ok(Verdict::Pause(PERMISSION_LOST)),
                 _ => return Ok(Verdict::Skip),
@@ -221,8 +201,7 @@ impl Owners {
         // Payload mang dữ liệu cá nhân: chủ thiếu quyền đọc không che (ở nút của event) thì chỉ bỏ qua event đó — mọi
         // event khác vẫn giao, endpoint không dừng.
         if let Some(personal) = self.personal.get(event.name.as_str())
-            && owner.check(&read, personal, OrgTarget::new(event_org, None)).await?
-                != Decision::Allow
+            && owner.check(&read, personal, OrgTarget::unowned(event_org)).await? != Decision::Allow
         {
             return Ok(Verdict::Skip);
         }
@@ -249,7 +228,7 @@ impl Owners {
             let Ok(owner) = self.owner(tenant, endpoint).await? else {
                 return Ok(Verdict::Skip);
             };
-            let root = OrgTarget::new(root_of(tenant.id()), None);
+            let root = OrgTarget::unowned(root_of(tenant.id()));
             if owner.check(&tenant.db().read(), personal, root).await? != Decision::Allow {
                 return Ok(Verdict::Skip);
             }

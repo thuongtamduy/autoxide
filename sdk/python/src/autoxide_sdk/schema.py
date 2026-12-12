@@ -1142,6 +1142,62 @@ class ConsentStateResponse(TypedDict):
     user_id: str
 
 
+class ControllerRequest(TypedDict):
+    """The tenant's legal-entity profile, as the personal data forms (Decree 356/2025/ND-CP, Forms 09 and 10) ask for the
+    controller. It replaces the whole profile: an omitted text means "not given".
+    """
+
+    #: Address of the head office, up to 500 characters.
+    address: NotRequired[str]
+
+    #: Contact details of the organisation (phone, email), up to 500 characters.
+    contact: NotRequired[str]
+
+    #: Name of the organisation, 1 to 200 characters.
+    name: str
+
+    #: Contact details of that unit or staff (phone, email), up to 500 characters.
+    protection_contact: NotRequired[str]
+
+    #: Unit or staff in charge of personal data protection (name, title), up to 500 characters.
+    protection_unit: NotRequired[str]
+
+    #: Legal representative, up to 200 characters.
+    representative: NotRequired[str]
+
+    #: Enterprise or tax code, up to 50 characters.
+    tax_code: NotRequired[str]
+
+
+class ControllerResponse(TypedDict):
+    """The tenant's legal-entity profile for personal data protection."""
+
+    address: str
+
+    contact: str
+
+    created_at: str
+
+    id: str
+
+    name: str
+
+    protection_contact: str
+
+    #: Unit or staff in charge of personal data protection.
+    protection_unit: str
+
+    representative: str
+
+    #: Enterprise or tax code; empty when not given.
+    tax_code: str
+
+    updated_at: str
+
+    #: Who made the last change.
+    updated_by: NotRequired[str | None]
+
+
 class CreateApiKeyRequestRecordsItem(TypedDict):
     """A record an API key is limited to."""
 
@@ -1666,6 +1722,13 @@ class Data_ConsentStateResponse(TypedDict):
 
     #: A person's latest answer to a purpose, and whether it counts now.
     data: ConsentStateResponse
+
+
+class Data_ControllerResponse(TypedDict):
+    """Envelope of a single result."""
+
+    #: The tenant's legal-entity profile for personal data protection.
+    data: ControllerResponse
 
 
 class Data_CreatedApiKeyResponse(TypedDict):
@@ -2649,7 +2712,10 @@ class DossierField(TypedDict):
     #: Where `prefill: true` takes a first draft of it from: `purposes` (the tenant's declared purposes),
     #: `data_kinds` (kinds of personal data in the purposes' notices and the processors register), `sensitive_data`,
     #: `recipients` (the processors register), `processors_abroad`, `destination_countries` (processors outside
-    #: Vietnam), `retention` (the retention periods of every module); `null`: written by hand.
+    #: Vietnam), `retention` (the retention periods of every module), `controller_and_recipients` and
+    #: `controller_and_processors_abroad` (the tenant's own line from its legal-entity profile, then `recipients` or
+    #: `processors_abroad`), `protection_contacts` (the data protection unit or staff of that profile); `null`:
+    #: written by hand.
     prefill: NotRequired[str | None]
 
     #: `true`: the dossier cannot be completed (`final`) without it.

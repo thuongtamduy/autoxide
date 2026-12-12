@@ -179,7 +179,7 @@ async fn list_deliveries(
     Path(id): Path<Uuid>,
     Query(query): Query<PageQuery>,
 ) -> Result<Page<DeliveryResponse>, Error> {
-    principal.require(&WEBHOOKS_MANAGE)?;
+    principal.may_attempt(&WEBHOOKS_MANAGE)?;
     let page = service.deliveries(&tenant, &principal, id, &PageRequest::try_from(query)?).await?;
     Ok(page.map(DeliveryResponse::from))
 }
@@ -219,7 +219,7 @@ async fn list_all_deliveries(
     Query(query): Query<PageQuery>,
     Query(filter): Query<DeliveriesFilter>,
 ) -> Result<Page<DeliveryResponse>, Error> {
-    principal.require(&WEBHOOKS_MANAGE)?;
+    principal.may_attempt(&WEBHOOKS_MANAGE)?;
     let page = service
         .all_deliveries(
             &tenant,
@@ -314,7 +314,7 @@ async fn list_attempts(
     Path(id): Path<Uuid>,
     Query(query): Query<PageQuery>,
 ) -> Result<Page<AttemptResponse>, Error> {
-    principal.require(&WEBHOOKS_MANAGE)?;
+    principal.may_attempt(&WEBHOOKS_MANAGE)?;
     let page = service.attempts(&tenant, &principal, id, &PageRequest::try_from(query)?).await?;
     Ok(page.map(AttemptResponse::from))
 }

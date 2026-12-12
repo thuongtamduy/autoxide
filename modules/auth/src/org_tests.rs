@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use autoxide_kernel::access::{Grant, Permission, Principal, Scope};
+use autoxide_kernel::access::{Grant, Permission, Principal, Scope, ScopedPermission};
 use autoxide_kernel::error::ErrorKind;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::tenancy::{OrgId, OrgTree, root_of};
@@ -17,7 +17,7 @@ use crate::testing::{Services, services};
 use crate::user::NewUser;
 
 const PASSWORD: &str = "correct horse battery staple";
-const NOTES_READ: Permission = Permission::new("notes.read", "Read notes.").scoped();
+const NOTES_READ: Permission = ScopedPermission::new("notes.read", "Read notes.").permission();
 const USERS_READ: Permission = Permission::new("auth.users.read", "Read users.");
 
 /// Cây: gốc → A, B; A → A1.
@@ -135,8 +135,14 @@ async fn membership_theo_nut_cho_quyen_dung_nut() {
         assert_eq!(after.len(), 2);
 
         let principal = services.roles.principal(tenant, ann).await.unwrap();
-        assert_eq!(principal.grants(&NOTES_READ), [Grant::new(tree.a, Scope::Subtree)]);
-        assert_eq!(principal.grants(&USERS_READ), [Grant::new(tree.root, Scope::Tenant)]);
+        assert_eq!(
+            principal.grant_map().unwrap()[NOTES_READ.name()],
+            [Grant::new(tree.a, Scope::Subtree)]
+        );
+        assert_eq!(
+            principal.grant_map().unwrap()[USERS_READ.name()],
+            [Grant::new(tree.root, Scope::Tenant)]
+        );
         let read = autoxide_testkit::all_tenants(&services.database).read();
         assert!(principal.reaches(&read, tree.a1).await.unwrap());
         assert!(
@@ -144,18 +150,14 @@ async fn membership_theo_nut_cho_quyen_dung_nut() {
                 .require_at(
                     &read,
                     &NOTES_READ,
-                    autoxide_kernel::access::OrgTarget::new(tree.a1, None)
+                    autoxide_kernel::access::OrgTarget::unowned(tree.a1)
                 )
                 .await
                 .is_ok()
         );
         assert!(
             principal
-                .require_at(
-                    &read,
-                    &NOTES_READ,
-                    autoxide_kernel::access::OrgTarget::new(tree.b, None)
-                )
+                .require_at(&read, &NOTES_READ, autoxide_kernel::access::OrgTarget::unowned(tree.b))
                 .await
                 .is_err()
         );
@@ -335,9 +337,12 @@ async fn api_key_ngoai_nhanh_bi_tu_choi() {
             .await
             .unwrap();
         assert_eq!(principal.fence(), Some(tree.a1));
-        assert_eq!(principal.grants(&NOTES_READ), [Grant::new(tree.a, Scope::Subtree)]);
+        assert_eq!(
+            principal.grant_map().unwrap()[NOTES_READ.name()],
+            [Grant::new(tree.a, Scope::Subtree)]
+        );
         let read = autoxide_testkit::all_tenants(&services.database).read();
-        let at = |org| autoxide_kernel::access::OrgTarget::new(org, None);
+        let at = |org| autoxide_kernel::access::OrgTarget::unowned(org);
         assert!(principal.require_at(&read, &NOTES_READ, at(tree.a1)).await.is_ok());
         assert_eq!(
             principal.require_at(&read, &NOTES_READ, at(tree.a)).await.unwrap_err().code(),

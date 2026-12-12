@@ -538,7 +538,7 @@ pub(crate) fn to_unit(row: &UnitRow) -> Unit {
 }
 
 fn at(id: Uuid) -> OrgTarget {
-    OrgTarget::new(OrgId::from_uuid(id), None)
+    OrgTarget::unowned(OrgId::from_uuid(id))
 }
 
 // `H: Queries`: handle đọc hay transaction ghi của khách — handle tự lọc theo khách.

@@ -12,8 +12,8 @@ use crate::tenancy::TenantContext;
 use crate::time::{Duration, Timestamp};
 use autoxide_testkit::TestDatabase;
 
-const READ: Permission = Permission::new("notes.read", "Read notes.").scoped();
-const WRITE: Permission = Permission::new("notes.write", "Write notes.").scoped();
+const READ: Permission = ScopedPermission::new("notes.read", "Read notes.").permission();
+const WRITE: Permission = ScopedPermission::new("notes.write", "Write notes.").permission();
 const NOTE_SHARES: ShareKind = ShareKind::new(
     "notes.note",
     WRITE,
@@ -69,7 +69,11 @@ fn holding(grants: &[(Permission, OrgId, Scope)]) -> Principal {
 
 async fn decide(tree: &Tree, principal: &Principal, org: OrgId, owner: Option<Uuid>) -> Decision {
     let read = tree.tenant.db().read();
-    principal.check(&read, &READ, OrgTarget::new(org, owner)).await.unwrap()
+    let target = match owner {
+        Some(_) => OrgTarget::owned(org, owner),
+        None => OrgTarget::unowned(org),
+    };
+    principal.check(&read, &READ, target).await.unwrap()
 }
 
 #[tokio::test]
@@ -145,7 +149,7 @@ async fn quyet_dinh_theo_do_sau_va_chu_ban_ghi() {
         // `require_at` / `require_write_at` đổi kết quả thành lỗi.
         let read = tree.tenant.db().read();
         let unit = holding(&[(READ, tree.a, Scope::Unit)]);
-        let target = |org| OrgTarget::new(org, None);
+        let target = |org| OrgTarget::unowned(org);
         assert!(unit.require_at(&read, &READ, target(tree.a)).await.is_ok());
         let error = unit.require_at(&read, &READ, target(tree.b)).await.unwrap_err();
         assert_eq!(error.code(), "org_out_of_scope");
@@ -189,8 +193,8 @@ async fn own_ghi_chi_trong_nhanh_doc_moi_noi() {
         // Loại không có chủ: `own` như `unit` ở A, cả khi ghi.
         assert_eq!(writes(&own, OrgTarget::unowned(tree.a)).await, Ok(()));
         assert_eq!(writes(&own, OrgTarget::unowned(tree.a1)).await, out());
-        // Dạng cũ `OrgTarget::new` có chủ đi cùng đường.
-        assert_eq!(writes(&own, OrgTarget::new(tree.b, Some(user()))).await, out());
+        // Bản ghi của mình nhưng ngoài nhánh của grant `own`: không ghi được.
+        assert_eq!(writes(&own, OrgTarget::owned(tree.b, Some(user()))).await, out());
         // Nhiều grant `own`: hợp các nhánh.
         let two = holding(&[(WRITE, tree.a1, Scope::Own), (WRITE, tree.b, Scope::Own)]);
         assert_eq!(writes(&two, OrgTarget::owned(tree.b, Some(user()))).await, Ok(()));
@@ -326,7 +330,7 @@ async fn chia_se_mo_ban_ghi_ngoai_pham_vi() {
         let (note, other_note, expired_note, role) =
             (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7(), Uuid::from_u128(11));
         // Ghi chú ở nhánh B; người gọi chỉ có quyền ở A.
-        let target = OrgTarget::new(tree.b, None);
+        let target = OrgTarget::unowned(tree.b);
         share(&tree, &NOTE_SHARES, note, ShareSubject::User(user()), "viewer", None).await;
         share(&tree, &NOTE_SHARES, other_note, ShareSubject::Role(role), "editor", None).await;
         let past = Timestamp::now() - Duration::from_hours(1);
@@ -387,7 +391,7 @@ async fn key_chi_ban_ghi_da_chon_chi_thay_ban_ghi_chia_cho_key() {
             .clone()
             .via_api_key(key)
             .with_record_fence([READ.name().to_owned(), WRITE.name().to_owned()]);
-        let at_a = OrgTarget::new(tree.a1, None);
+        let at_a = OrgTarget::unowned(tree.a1);
         let check =
             async |principal: &Principal, permission: &Permission, kind: &ShareKind, id: Uuid| {
                 principal.check_on(&read, permission, kind, id, at_a).await.unwrap()
@@ -400,7 +404,7 @@ async fn key_chi_ban_ghi_da_chon_chi_thay_ban_ghi_chia_cho_key() {
         // Loại không có quan hệ nào cho permission này: key không thấy gì.
         assert_eq!(check(&fenced, &READ, &EXPORT_SHARES, chosen).await, Decision::OutOfScope);
         // Bản ghi chia cho key nhưng ngoài phạm vi của chủ key: không qua.
-        let outside = OrgTarget::new(tree.b, None);
+        let outside = OrgTarget::unowned(tree.b);
         let decision = fenced.check_on(&read, &READ, &NOTE_SHARES, chosen, outside).await.unwrap();
         assert_eq!(decision, Decision::OutOfScope);
     })

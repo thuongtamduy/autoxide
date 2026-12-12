@@ -52,7 +52,7 @@ pub(crate) const DOSSIER_KINDS: [&str; 3] =
     ["processing_activities", "processing_impact", "transfer_impact"];
 
 /// Nguồn dữ liệu core để điền sẵn một trường hồ sơ (`prefill` trong `rules/vn.json`).
-pub(crate) const PREFILL_SOURCES: [&str; 7] = [
+pub(crate) const PREFILL_SOURCES: [&str; 10] = [
     "purposes",
     "data_kinds",
     "sensitive_data",
@@ -60,6 +60,9 @@ pub(crate) const PREFILL_SOURCES: [&str; 7] = [
     "processors_abroad",
     "destination_countries",
     "retention",
+    "controller_and_recipients",
+    "controller_and_processors_abroad",
+    "protection_contacts",
 ];
 
 /// One item a dossier must (or may) contain.
@@ -80,7 +83,10 @@ pub(crate) struct DossierField {
     /// Where `prefill: true` takes a first draft of it from: `purposes` (the tenant's declared purposes),
     /// `data_kinds` (kinds of personal data in the purposes' notices and the processors register), `sensitive_data`,
     /// `recipients` (the processors register), `processors_abroad`, `destination_countries` (processors outside
-    /// Vietnam), `retention` (the retention periods of every module); `null`: written by hand.
+    /// Vietnam), `retention` (the retention periods of every module), `controller_and_recipients` and
+    /// `controller_and_processors_abroad` (the tenant's own line from its legal-entity profile, then `recipients` or
+    /// `processors_abroad`), `protection_contacts` (the data protection unit or staff of that profile); `null`:
+    /// written by hand.
     pub prefill: Option<String>,
     /// The legal basis (Vietnamese citation).
     pub basis: String,

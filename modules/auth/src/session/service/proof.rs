@@ -119,9 +119,9 @@ async fn lock_unchanged(
 }
 
 /// Phiên mà `principal` mang (access token của phiên) còn sống trong `transaction`: còn refresh token chưa dùng, chưa
-/// thu hồi, chưa hết hạn (như cờ "phiên còn sống" lúc xác thực). Gọi SAU [`lock_grant`] (dòng người dùng đã khoá): đổi mật khẩu,
-/// khoá tài khoản thu hồi phiên sau khi khoá cùng dòng đó, nên ở đây thấy kết quả đã commit của chúng. Không mang
-/// phiên (API key, client OAuth, job): `false`.
+/// thu hồi, chưa hết hạn (như cờ "phiên còn sống" lúc xác thực). Gọi SAU [`lock_grant`] (dòng người dùng đã khoá):
+/// đổi mật khẩu, khoá tài khoản thu hồi phiên sau khi khoá cùng dòng đó, nên ở đây thấy kết quả đã commit của chúng.
+/// Không mang phiên (API key, client OAuth, job): `false`.
 pub(crate) async fn session_live_in(
     transaction: &TenantTx,
     principal: &autoxide_kernel::access::Principal,

@@ -3,6 +3,7 @@
 
 mod breaches;
 mod consent;
+mod controller;
 mod dossiers;
 mod reconsent;
 mod requests;
