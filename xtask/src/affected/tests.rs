@@ -195,8 +195,19 @@ fn file_nhung_ngoai_crate_keo_crate_nhung_no() {
 
 #[test]
 fn file_sinh_tu_code_chay_test_cua_binary() {
-    // `api_diff` của xtask cũng so hợp đồng đã commit.
-    assert_eq!(changed(&["docs/openapi.json"]), crates(&["autoxide", "xtask"]));
+    // `api_diff` của xtask cũng so hợp đồng đã commit; test của kernel đọc nó (trường bí mật của thân request,
+    // `ops/approvals/secret_fields.rs`) nên kernel và crate kéo kernel theo cũng chạy.
+    assert_eq!(
+        changed(&["docs/openapi.json"]),
+        crates(&[
+            "autoxide",
+            "autoxide-files",
+            "autoxide-kernel",
+            "autoxide-notes",
+            "autoxide-testkit",
+            "xtask"
+        ])
+    );
     assert_eq!(changed(&[".env.example"]), crates(&["autoxide"]));
     // Từng sót khi danh sách còn viết tay: test của `autoxide` đọc hai thư mục này lúc chạy.
     assert_eq!(changed(&["docs/quality/agent-eval.schema.json"]), crates(&["autoxide"]));
