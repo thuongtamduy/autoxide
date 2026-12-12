@@ -137,3 +137,31 @@ async fn ipv6_dem_theo_khoi_56() {
     .await
     .unwrap();
 }
+
+/// Mật khẩu đặt lại: mạng quen với mật khẩu cũ không còn là mạng quen.
+#[tokio::test]
+async fn dat_lai_mat_khau_quen_mang_quen() {
+    TestDatabase::run(async |test| {
+        let services = with_ada(test).await;
+        login(&services, PASSWORD, "198.51.100.9").await.unwrap();
+        let ada = services.users.find_by_email(&services.tenant, EMAIL).await.unwrap().unwrap();
+        let new = "a brand new passphrase";
+        services
+            .users
+            .recover_password(&services.tenant, Actor::user(ada.id), ada.id, new.to_owned())
+            .await
+            .unwrap();
+        for network in 0..10 {
+            let ip = format!("203.0.{network}.7");
+            for _ in 0..5 {
+                let _ = login(&services, "wrong password!", &ip).await;
+            }
+        }
+        assert_eq!(
+            login(&services, new, "198.51.100.9").await.unwrap_err(),
+            "auth.login_throttled"
+        );
+    })
+    .await
+    .unwrap();
+}

@@ -496,9 +496,9 @@ impl OidcService {
                 Some(crate::user::user_disabled())
             } else if !crate::session::session_live_in(&transaction, principal).await? {
                 Some(crate::token::session_ended())
-            } else if crate::verify::is_pending_in(&transaction, user_id).await? {
+            } else if crate::pending_registration::is_pending_in(&transaction, user_id).await? {
                 // Tài khoản tự đăng ký chưa xác minh email: chưa gắn cửa vào bền nào.
-                Some(crate::verify::verify_email_first())
+                Some(crate::pending_registration::verify_email_first())
             } else {
                 None
             };

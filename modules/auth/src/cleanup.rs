@@ -6,7 +6,6 @@ use autoxide_kernel::time::{Duration, Timestamp};
 
 use autoxide_kernel::db::{AllTenants, Col, Cond, Queries as _, Record, Tenant};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{JobContext, JobHandler, Schedule};
 use uuid::Uuid;
 
@@ -47,7 +46,7 @@ const SIGNUPS_PER_RUN: u64 = 500;
 
 impl Signups {
     async fn run(&self, sweep: &AllTenants<'_>, now: Timestamp) -> Result<u64, Error> {
-        use crate::verify::PendingRegistrationRow;
+        use crate::pending_registration::PendingRegistrationRow;
         let cutoff = now - Duration::from_days(i64::try_from(self.days).unwrap_or(i64::MAX));
         let mut removed = 0;
         // Theo trang của `user_id` (UUIDv7): dòng còn giữ (đã đăng nhập, có role) không chắn các dòng sau mãi.
@@ -82,9 +81,9 @@ impl Signups {
     async fn remove(
         &self,
         sweep: &AllTenants<'_>,
-        row: &crate::verify::PendingRegistrationRow,
+        row: &crate::pending_registration::PendingRegistrationRow,
     ) -> Result<u64, Error> {
-        use crate::verify::PendingRegistrationRow;
+        use crate::pending_registration::PendingRegistrationRow;
         let id = autoxide_kernel::tenancy::TenantId::from_uuid(row.tenant_id.as_uuid());
         let tenant = match self.tenants.open_other_tenant(id, &crate::cross_tenant::CLEANUP).await {
             Ok(tenant) => tenant,
@@ -108,8 +107,9 @@ impl Signups {
                 return Ok(0);
             }
         }
-        match self.users.delete(&tenant, Actor::system(), row.user_id).await {
-            Ok(()) => Ok(1),
+        // Xét lại dưới khoá dòng trong chính transaction xoá: tài khoản vừa được xác minh / đăng nhập thì không xoá.
+        match self.users.delete_abandoned_signup(&tenant, row.user_id).await {
+            Ok(deleted) => Ok(u64::from(deleted)),
             // Không xoá được (vd quản trị viên cuối cùng): để lại, ghi log.
             Err(error) => {
                 tracing::warn!(user_id = %row.user_id, %error, "abandoned sign-up not deleted");
@@ -293,12 +293,12 @@ mod tests {
             crate::user::entity_for_tests::verify_email(&tenant, verified).await;
             let older = autoxide_testkit::all_tenants(&database).begin_write().await.unwrap();
             older
-                .update::<crate::verify::PendingRegistrationRow>()
+                .update::<crate::pending_registration::PendingRegistrationRow>()
                 .set(
-                    crate::verify::PendingRegistrationRow::CREATED_AT,
+                    crate::pending_registration::PendingRegistrationRow::CREATED_AT,
                     Timestamp::now() - Duration::from_days(8),
                 )
-                .filter(crate::verify::PendingRegistrationRow::USER_ID.ne(fresh))
+                .filter(crate::pending_registration::PendingRegistrationRow::USER_ID.ne(fresh))
                 .exec()
                 .await
                 .unwrap();

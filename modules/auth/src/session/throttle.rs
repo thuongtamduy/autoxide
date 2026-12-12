@@ -83,7 +83,9 @@ pub(crate) struct LoginThrottle {
     /// Trần của cả email khi đăng nhập (mọi mạng chưa quen cộng lại).
     account: Limit,
     /// Mạng đã đăng nhập đúng cho email: dòng "đang khoá" của bộ đếm trần 0 là dấu "đã biết" (khoá `KNOWN_DAYS` ngày,
-    /// mỗi lần đúng gia hạn). Không cần bảng riêng, và dòng khoá không bị kernel dọn trước khi hết hạn.
+    /// mỗi lần đúng gia hạn). Không cần bảng riêng, và dòng khoá không bị kernel dọn trước khi hết hạn. Khoá dấu gồm
+    /// dấu vân tay của hash mật khẩu đang lưu: đổi / đặt lại mật khẩu hay nhận tài khoản (gỡ mật khẩu) làm mọi dấu cũ
+    /// của email đó hết hiệu lực — mạng của người đặt mật khẩu cũ không còn là mạng quen.
     known: Throttle,
 }
 
@@ -113,11 +115,14 @@ impl LoginThrottle {
         tenant: &TenantContext,
         email: &str,
         ip: Option<IpAddr>,
+        password_hash: Option<&str>,
     ) -> Result<LoginAttempt, Error> {
         let pair = pair_key(email, ip);
-        let known = match ip {
-            Some(_) => !self.known.check(tenant, &known_key(&pair)).await?.is_allowed(),
-            None => false,
+        let known = match (ip, password_hash) {
+            (Some(_), Some(hash)) => {
+                !self.known.check(tenant, &known_key(&pair, hash)).await?.is_allowed()
+            }
+            _ => false,
         };
         self.pair.take(tenant, &pair).await?;
         if !known && let Err(error) = self.account.take(tenant, &login_key(email)).await {
@@ -157,18 +162,20 @@ impl LoginThrottle {
         Ok(())
     }
 
-    /// Đăng nhập đúng: quên các lần sai của cặp và của email, nhớ mạng này là mạng quen.
+    /// Đăng nhập đúng bằng mật khẩu có hash `password_hash`: quên các lần sai của cặp và của email, nhớ mạng này là
+    /// mạng quen (với mật khẩu đó).
     pub(crate) async fn succeed(
         &self,
         tenant: &TenantContext,
         email: &str,
         ip: Option<IpAddr>,
+        password_hash: &str,
     ) -> Result<(), Error> {
         let pair = pair_key(email, ip);
         self.pair.clear(tenant, &pair).await?;
         self.account.clear(tenant, &login_key(email)).await?;
         if ip.is_some() {
-            self.known.record(tenant, &known_key(&pair)).await?;
+            self.known.record(tenant, &known_key(&pair, password_hash)).await?;
         }
         Ok(())
     }
@@ -250,8 +257,10 @@ fn network(ip: IpAddr) -> IpAddr {
 }
 
 /// Dấu "mạng đã đăng nhập đúng" của cặp `pair`.
-fn known_key(pair: &str) -> String {
-    format!("known|{pair}")
+fn known_key(pair: &str, password_hash: &str) -> String {
+    // Chỉ một đoạn dấu vân tay: khoá đếm (đã băm HMAC trước khi lưu) không cần cả hash.
+    let fingerprint = autoxide_kernel::secret::sha256(password_hash);
+    format!("known|{}|{pair}", fingerprint.get(..16).unwrap_or(&fingerprint))
 }
 
 /// Khoá đếm lần sai của một tài khoản đã biết (mật khẩu hiện tại, mã MFA): theo ID, không theo

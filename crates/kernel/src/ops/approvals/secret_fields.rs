@@ -17,10 +17,6 @@ const ALLOWED: &[(&str, &str)] = &[
     ("OAuthClientRegistration.token_endpoint_auth_method", "tên phương thức xác thực"),
     ("OAuthTokenRequest.requested_token_type", "URI kiểu token"),
     ("OAuthTokenRequest.subject_token_type", "URI kiểu token"),
-    // Token form chống spam: dùng một lần, chỉ chứng minh người gửi đã lấy token / giải đề; không mở cửa vào nào.
-    ("RegisterRequest.form_token", "token form chống spam dùng một lần, không phải bí mật"),
-    ("LoginLinkRequest.form_token", "token form chống spam dùng một lần, không phải bí mật"),
-    ("ResetRequest.form_token", "token form chống spam dùng một lần, không phải bí mật"),
     // WebAuthn: khoá công khai lúc đăng ký, chữ ký gắn với thử thách dùng một lần lúc đăng nhập — không phát lại được.
     ("AddPasskeyRequest.credential", "khoá công khai của passkey"),
     ("PasskeyLoginRequest.credential", "chữ ký WebAuthn gắn thử thách dùng một lần"),

@@ -338,6 +338,11 @@ mod tests {
             assert_eq!(status, StatusCode::OK, "{verified}");
             assert!(verified["data"]["email_verified_at"].is_string());
             assert_eq!(verified["data"]["has_password"], true);
+            // Email đã xác minh: không còn dấu chờ xác minh.
+            assert_eq!(
+                crate::testing::count_rows(&services.database, "auth_pending_registration").await,
+                0
+            );
 
             let (status, _, me) = call(&app, "GET", "/me", Some(&bob), None).await;
             assert_eq!(status, StatusCode::OK);

@@ -230,6 +230,7 @@ pub(crate) struct RegisterRequest {
     /// Form token from `GET /api/v1/antispam/token?scope=auth:registration`, when the server asks for one
     /// (`antispam` in `GET /api/v1/kernel/client-config`). Works once.
     #[validate(length(max = 1024))]
+    #[schema(write_only)]
     form_token: Option<String>,
     /// The solution of the challenge that came with the form token (the ALTCHA widget's
     /// payload), when there was one.

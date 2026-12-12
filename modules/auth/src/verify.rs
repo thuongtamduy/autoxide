@@ -14,7 +14,7 @@ use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
-use autoxide_kernel::db::{Queries as _, TenantTx};
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::i18n::{Language, Translations};
@@ -82,99 +82,6 @@ const VERIFY_CODE: MailTemplate = MailTemplate::new(
      hours (`POST /api/v1/auth/email-verification/confirm`):\n\n{token}\n\nIf you did not ask \
      for this, ignore this mail.",
 );
-
-/// Tài khoản tự đăng ký mà người đăng ký chưa chứng minh giữ hộp thư (`auth_pending_registration`): còn dòng này thì
-/// email chưa được chủ hộp thư xác nhận cho chính người đặt mật khẩu. Xoá khi email được xác minh (hay tài khoản bị xoá).
-#[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
-#[record(table = "auth_pending_registration", scope = tenant)]
-pub(crate) struct PendingRegistrationRow {
-    #[record(primary_key)]
-    pub user_id: Uuid,
-    pub tenant_id: autoxide_kernel::db::TenantKey,
-    pub created_at: Timestamp,
-}
-
-/// Ghi dấu "tự đăng ký, chưa xác minh" cho `user_id` trong `transaction` (cùng transaction tạo tài khoản).
-pub(crate) async fn mark_pending_in(
-    transaction: &TenantTx,
-    tenant: &TenantContext,
-    user_id: Uuid,
-) -> Result<(), Error> {
-    let row = PendingRegistrationRow {
-        user_id,
-        tenant_id: autoxide_kernel::db::TenantKey::new(tenant.id()),
-        created_at: now(),
-    };
-    transaction.insert(row).exec().await?;
-    Ok(())
-}
-
-/// `user_id` là tài khoản tự đăng ký mà email CHƯA được xác minh (đọc trong `transaction`).
-pub(crate) async fn is_pending_in(transaction: &TenantTx, user_id: Uuid) -> Result<bool, Error> {
-    use crate::user::entity::UserRow;
-    let marked = transaction
-        .find::<PendingRegistrationRow>()
-        .filter(PendingRegistrationRow::USER_ID.eq(user_id))
-        .exists()
-        .await?;
-    if !marked {
-        return Ok(false);
-    }
-    let unverified = transaction
-        .find::<UserRow>()
-        .filter(UserRow::ID.eq(user_id))
-        .filter(UserRow::EMAIL_VERIFIED_AT.is_null())
-        .exists()
-        .await?;
-    Ok(unverified)
-}
-
-/// Bỏ dấu "tự đăng ký, chưa xác minh" của `user_id` (email vừa được xác minh).
-pub(crate) async fn clear_pending_in(transaction: &TenantTx, user_id: Uuid) -> Result<(), Error> {
-    transaction
-        .delete::<PendingRegistrationRow>()
-        .filter(PendingRegistrationRow::USER_ID.eq(user_id))
-        .exec()
-        .await?;
-    Ok(())
-}
-
-/// Người vừa chứng minh giữ hộp thư (link đăng nhập, mail đặt lại mật khẩu) với tài khoản tự đăng ký chưa xác minh
-/// `user_id`: nhận tài khoản trong `transaction` (dòng người dùng đã khoá) — gỡ MỌI cửa vào người đăng ký đặt (mật khẩu,
-/// phiên, TOTP, passkey, API key, liên kết ngoài, token đang chờ), đánh dấu email đã xác minh, bỏ dấu chờ. `false`:
-/// không phải tài khoản như vậy, không đổi gì.
-pub(crate) async fn claim_pending_in(
-    users: &UserService,
-    tenant: &TenantContext,
-    transaction: &TenantTx,
-    user_id: Uuid,
-) -> Result<bool, Error> {
-    use crate::user::entity::UserRow;
-    if !is_pending_in(transaction, user_id).await? {
-        return Ok(false);
-    }
-    users.lock_out_in(tenant, transaction, Actor::user(user_id), user_id).await?;
-    let now = now();
-    transaction
-        .update::<UserRow>()
-        .set(UserRow::EMAIL_VERIFIED_AT, Some(now))
-        .set(UserRow::UPDATED_AT, now)
-        .filter(UserRow::ID.eq(user_id))
-        .exec()
-        .await?;
-    clear_pending_in(transaction, user_id).await?;
-    tracing::info!(%user_id, "self-registered account claimed by its email owner");
-    Ok(true)
-}
-
-/// Lỗi khi tài khoản tự đăng ký chưa xác minh email xin thêm một cửa vào bền (TOTP, passkey, liên kết đăng nhập ngoài).
-pub(crate) fn verify_email_first() -> Error {
-    Error::forbidden(
-        "auth.email_verification_required",
-        "Confirm your email address first (the link in the verification mail; ask for a new one with \
-         `POST /api/v1/auth/me/email/verification`), then try again.",
-    )
-}
 
 pub(crate) struct EmailVerifications {
     pub users: Arc<UserService>,
@@ -448,7 +355,8 @@ impl EmailVerifications {
             transaction.rollback().await?;
             return Err(sign_in_required());
         }
-        let claimed = !proven && is_pending_in(&transaction, user_id).await?;
+        let claimed =
+            !proven && crate::pending_registration::is_pending_in(&transaction, user_id).await?;
         if claimed {
             // Người giữ hộp thư nhận tài khoản: gỡ mọi cửa vào do người đăng ký đặt (có thể là người khác), rồi gửi link
             // đặt mật khẩu tới hộp thư vừa chứng minh.
@@ -461,7 +369,6 @@ impl EmailVerifications {
             let options = autoxide_kernel::job::EnqueueOptions::default();
             self.jobs.enqueue(&transaction, tenant, &job, options).await?;
         }
-        clear_pending_in(&transaction, user_id).await?;
         let old = self.users.apply_verified_email(&transaction, user_id, &email, now).await?;
         // Token khác của người này (mail cũ hơn, hay cho địa chỉ khác) hết dùng được.
         // Mọi token xác minh khác của người này hết hiệu lực.
@@ -531,7 +438,7 @@ impl EmailVerifications {
         let transaction = tenant.db().begin_write().await?;
         // Thư của tài khoản tự đăng ký chưa xác minh đi bằng ngân sách thư THƯỜNG: ai cũng tạo được hàng loạt tài khoản như
         // vậy, không được lấn ngân sách riêng của thư tài khoản (đặt lại mật khẩu, link đăng nhập của người đang dùng).
-        let account = !is_pending_in(&transaction, user.id).await?;
+        let account = !crate::pending_registration::is_pending_in(&transaction, user.id).await?;
         let recent = tokens().recent(&transaction, tenant, PURPOSE, &subject, since).await?;
         if recent.iter().any(|token| token.data.as_deref() == Some(email)) {
             transaction.commit().await?;

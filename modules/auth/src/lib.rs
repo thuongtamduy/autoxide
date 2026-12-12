@@ -72,6 +72,7 @@ mod password;
 mod password_change_tests;
 #[cfg(test)]
 mod password_race_tests;
+mod pending_registration;
 mod permissions;
 #[cfg(test)]
 mod personal_fields_tests;
@@ -704,7 +705,7 @@ fn records() -> Vec<autoxide_kernel::db::RecordInfo> {
         autoxide_kernel::db::RecordInfo::of::<api_key::entity::KeyRow>(),
         autoxide_kernel::db::RecordInfo::of::<api_key::entity::KeyPermissionRow>(),
         autoxide_kernel::db::RecordInfo::of::<user::entity::UserRow>(),
-        autoxide_kernel::db::RecordInfo::of::<verify::PendingRegistrationRow>(),
+        autoxide_kernel::db::RecordInfo::of::<pending_registration::PendingRegistrationRow>(),
         autoxide_kernel::db::RecordInfo::of::<mfa::entity::TotpRow>(),
         autoxide_kernel::db::RecordInfo::of::<mfa::entity::RecoveryCodeRow>(),
         autoxide_kernel::db::RecordInfo::of::<passkey::entity::PasskeyRow>(),

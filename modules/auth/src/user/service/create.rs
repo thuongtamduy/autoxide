@@ -41,7 +41,7 @@ impl UserService {
         let transaction = tenant.db().begin_write().await?;
         let user =
             self.insert_new_in(&transaction, tenant, Actor::system(), prepared, false).await?;
-        crate::verify::mark_pending_in(&transaction, tenant, user.id).await?;
+        crate::pending_registration::mark_pending_in(&transaction, tenant, user.id).await?;
         transaction.commit().await?;
         tracing::info!(user_id = %user.id, "account registered");
         Ok(user)

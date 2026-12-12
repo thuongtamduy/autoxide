@@ -142,6 +142,8 @@ impl PasswordResets {
         let subject = user.id.to_string();
         let since = now - Duration::from_secs(COOLDOWN_SECONDS);
         let transaction = tenant.db().begin_write().await?;
+        // Tài khoản tự đăng ký chưa xác minh: ngân sách thư thường, như thư xác minh của nó (ai cũng tạo được hàng loạt).
+        let account = !crate::pending_registration::is_pending_in(&transaction, user.id).await?;
         if !tokens().recent(&transaction, tenant, PURPOSE, &subject, since).await?.is_empty() {
             transaction.commit().await?;
             return Ok(());
@@ -172,7 +174,8 @@ impl PasswordResets {
             }
         };
         // Thư tài khoản: ngân sách gửi riêng, thư thường không làm nó chờ quá hạn của link.
-        self.mailer.send(tenant, mail.account()).await
+        let mail = if account { mail.account() } else { mail };
+        self.mailer.send(tenant, mail).await
     }
 
     /// Đặt mật khẩu mới bằng `token` lấy từ mail. Khách lấy từ token (`request`: khách của
@@ -228,7 +231,8 @@ impl PasswordResets {
         };
         // Tài khoản tự đăng ký chưa xác minh: người giữ hộp thư nhận tài khoản — gỡ mọi cửa vào người đăng ký đặt, kể cả
         // TOTP / passkey (đặt lại thường giữ chúng), rồi mới đặt mật khẩu mới.
-        crate::verify::claim_pending_in(&self.users, tenant, &transaction, user_id).await?;
+        crate::pending_registration::claim_pending_in(&self.users, tenant, &transaction, user_id)
+            .await?;
         let actor = Actor::user(user_id);
         let recovery = crate::user::PasswordWrite::Recovery;
         let applied = self.users.apply_password_in(
@@ -314,8 +318,6 @@ mod tests {
         .await;
     }
 
-    /// Xoá tài khoản thì token đặt lại của người đó cũng bị xoá (bảng `auth_tokens` không có
-    /// foreign key tới người dùng).
     /// Tài khoản tự đăng ký chưa xác minh: đặt lại mật khẩu qua mail là người giữ hộp thư nhận tài khoản — email đã xác
     /// minh, phiên cũ hết, và từ đó bật được TOTP.
     #[tokio::test]
@@ -335,7 +337,7 @@ mod tests {
             let refused = services.mfa.start_totp(&tenant, eve.id, "eve@example.com").await;
             assert_eq!(refused.unwrap_err().code(), "auth.email_verification_required");
 
-            // Thư xác minh của tài khoản tự đăng ký chưa xác minh: ngân sách thường; thư đặt lại: ngân sách thư tài khoản.
+            // Tài khoản tự đăng ký chưa xác minh: thư xác minh và thư đặt lại đều đi bằng ngân sách thường.
             services.verifications.send_current(&tenant, eve.id, Language::En).await.unwrap();
             let priority = |services: &Services| services.mails.sent().last().unwrap().priority;
             assert_eq!(priority(&services), autoxide_kernel::unstable::mail::MailPriority::Normal);
@@ -346,7 +348,7 @@ mod tests {
             )
             .await;
             crate::testing::request_reset(&services, "eve@example.com", Language::En).await;
-            assert_eq!(priority(&services), autoxide_kernel::unstable::mail::MailPriority::Account);
+            assert_eq!(priority(&services), autoxide_kernel::unstable::mail::MailPriority::Normal);
             let token = last_token(&services);
             services.resets.confirm(Some(&tenant), &token, NEW.to_owned()).await.unwrap();
 
@@ -357,11 +359,22 @@ mod tests {
             assert!(refresh.is_err());
             services.sessions.login(&tenant, "eve@example.com", NEW, None).await.unwrap();
             services.mfa.start_totp(&tenant, eve.id, "eve@example.com").await.unwrap();
+            // Đã nhận tài khoản: thư đặt lại từ nay dùng ngân sách thư tài khoản.
+            crate::testing::set_token_times(
+                &services.database,
+                Timestamp::now() - Duration::from_mins(2),
+                None,
+            )
+            .await;
+            crate::testing::request_reset(&services, "eve@example.com", Language::En).await;
+            assert_eq!(priority(&services), autoxide_kernel::unstable::mail::MailPriority::Account);
         })
         .await
         .unwrap();
     }
 
+    /// Xoá tài khoản thì token đặt lại của người đó cũng bị xoá (bảng `auth_tokens` không có
+    /// foreign key tới người dùng).
     #[tokio::test]
     async fn xoa_tai_khoan_xoa_luon_token() {
         TestDatabase::run(async |test| {

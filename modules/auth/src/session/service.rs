@@ -125,6 +125,29 @@ pub(crate) enum LoginOutcome {
     MfaRequired { mfa_token: String, expires_in: u64 },
 }
 
+/// Hash mật khẩu đang lưu (bản mới nhất) của tài khoản `realm` có email `email`; `None` khi không có tài khoản hay mật
+/// khẩu (email rỗng không phải khoá của tài khoản nào).
+async fn current_password_hash(
+    tenant: &TenantContext,
+    realm: Realm,
+    email: &str,
+) -> Result<Option<String>, Error> {
+    use crate::user::entity::{UserRow, realm_str};
+    let email = autoxide_kernel::unstable::email::normalize(email);
+    if email.is_empty() {
+        return Ok(None);
+    }
+    let row = tenant
+        .db()
+        .read_latest()
+        .find::<UserRow>()
+        .filter(UserRow::REALM.eq(realm_str(realm).to_owned()))
+        .filter(UserRow::EMAIL.eq(email))
+        .one()
+        .await?;
+    Ok(row.and_then(|row| row.password_hash))
+}
+
 #[cfg(test)]
 impl LoginOutcome {
     /// Cặp token, cho test của tài khoản chưa bật MFA.
@@ -217,8 +240,12 @@ impl SessionService {
         let throttled = throttle_key(realm, email);
         let email_for_check = email;
         let email = throttled.as_str();
-        // Lượt thử được giữ TRƯỚC khi kiểm mật khẩu; sai thì giữ làm một lần sai, đúng thì trả / xoá bên dưới.
-        let attempt = self.throttle.reserve_login(tenant, email, ip).await?;
+        // Mật khẩu đang lưu (nếu có tài khoản): dấu "mạng quen" gắn với nó.
+        let current = current_password_hash(tenant, realm, email_for_check).await?;
+        // Lượt thử được giữ TRƯỚC khi kiểm mật khẩu; sai thì giữ làm một lần sai, đúng thì trả / xoá bên dưới. Mọi lỗi
+        // giữa chừng không do mật khẩu trả lượt. Request bị huỷ giữa chừng (client ngắt) thì lượt nằm lại tới hết cửa
+        // sổ, tính như một lần thử: không bao giờ vượt trần, chỉ chậm hơn — `Drop` không chạy được việc async để trả.
+        let attempt = self.throttle.reserve_login(tenant, email, ip, current.as_deref()).await?;
         let checked =
             self.users.verify_credentials_in(tenant, realm, email_for_check, password).await;
         let (user, hash) = match checked {
@@ -233,18 +260,32 @@ impl SessionService {
                 return Err(error);
             }
         };
-        if self.mfa.status(tenant, user.id).await?.totp_enabled {
-            // Mật khẩu đúng: trả lại lượt vừa giữ, nhưng chưa xoá các lần sai trước — đúng
-            // mật khẩu mới là nửa đường.
-            self.throttle.refund(tenant, email, ip, attempt).await?;
-            return self.open_challenge(tenant, user.id, &Proof::Password(hash)).await;
+        let second_step = async {
+            if self.mfa.status(tenant, user.id).await?.totp_enabled {
+                return Ok(Some(true));
+            }
+            Ok::<_, Error>(crate::role::passkey_required(tenant, user.id).await?.then_some(false))
         }
-        if crate::role::passkey_required(tenant, user.id).await? {
-            // Mật khẩu đúng nhưng chưa đủ: như MFA, trả lại lượt vừa giữ.
-            self.throttle.refund(tenant, email, ip, attempt).await?;
-            return Err(crate::role::passkey_required_error());
+        .await;
+        match second_step {
+            // Mật khẩu đúng mà cần mã TOTP: trả lại lượt vừa giữ, nhưng chưa xoá các lần sai trước — đúng mật khẩu mới
+            // là nửa đường.
+            Ok(Some(true)) => {
+                self.throttle.refund(tenant, email, ip, attempt).await?;
+                return self.open_challenge(tenant, user.id, &Proof::Password(hash)).await;
+            }
+            // Mật khẩu đúng nhưng chưa đủ (phải dùng passkey): như MFA, trả lại lượt vừa giữ.
+            Ok(Some(false)) => {
+                self.throttle.refund(tenant, email, ip, attempt).await?;
+                return Err(crate::role::passkey_required_error());
+            }
+            Ok(None) => {}
+            Err(error) => {
+                self.throttle.refund(tenant, email, ip, attempt).await?;
+                return Err(error);
+            }
         }
-        self.throttle.succeed(tenant, email, ip).await?;
+        self.throttle.succeed(tenant, email, ip, &hash).await?;
         let proof = Proof::Password(hash);
         let tokens = self.start_session(tenant, user.id, "password", user_agent, proof).await?;
         Ok(LoginOutcome::Tokens(tokens))

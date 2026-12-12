@@ -14112,6 +14112,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "realm": {
@@ -26366,6 +26367,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "name": {
@@ -27061,6 +27063,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "realm": {
