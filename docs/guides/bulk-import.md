@@ -62,6 +62,7 @@ printf 'title,body,org_id\nFirst note,Imported from a file,\nSecond note,,\n' > 
 curl -sS -X POST "$API/api/v1/kernel/imports?importer=notes.notes&dry_run=true&name=notes.csv" \
   -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
   -H 'Content-Type: text/csv' --data-binary @notes.csv
+# The answer's `data.id` is the import: set IMPORT to it (IMPORT=$(… | jq -r .data.id) works too).
 curl -sS "$API/api/v1/kernel/imports/$IMPORT" -H "Authorization: Bearer $TOKEN"
 curl -sS "$API/api/v1/kernel/imports/$IMPORT/errors" -H "Authorization: Bearer $TOKEN"
 ```

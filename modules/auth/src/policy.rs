@@ -1,4 +1,4 @@
-//! Chính sách đăng nhập theo khách: độ dài mật khẩu tối thiểu, thời hạn phiên, tên
+//! Chính sách đăng nhập theo khách: độ dài mật khẩu tối thiểu, thời hạn refresh token và hạn tuyệt đối của phiên, tên
 //! trong app xác thực. Đọc ở nút gốc của khách (cài đặt của `organizations`: một lần đọc nhỏ, chỉ lúc đăng nhập, làm
 //! mới phiên, đặt mật khẩu, bật TOTP); chỉ siết hơn cấu hình của máy chủ — giá trị khách đặt lỏng hơn bị bỏ qua,
 //! không lỗi.
@@ -47,7 +47,26 @@ impl TenantPolicy {
         tenant: &TenantContext,
         server: Duration,
     ) -> Result<Duration, Error> {
-        let set = settings::value(self.orgs.as_ref(), tenant, &settings::SESSION_DAYS).await?;
+        self.days_at_most(tenant, &settings::SESSION_DAYS, server).await
+    }
+
+    /// Hạn tuyệt đối của phiên ở khách `tenant`: ngắn hơn giữa `server` và `auth.session_max_days`.
+    pub(crate) async fn session_max(
+        &self,
+        tenant: &TenantContext,
+        server: Duration,
+    ) -> Result<Duration, Error> {
+        self.days_at_most(tenant, &settings::SESSION_MAX_DAYS, server).await
+    }
+
+    /// Ngắn hơn giữa `server` và số ngày khách đặt ở cài đặt `setting` (chỉ siết, không nới).
+    async fn days_at_most(
+        &self,
+        tenant: &TenantContext,
+        setting: &autoxide_kernel::unstable::tenancy::OrgSetting,
+        server: Duration,
+    ) -> Result<Duration, Error> {
+        let set = settings::value(self.orgs.as_ref(), tenant, setting).await?;
         // Kẹp vào 1..=365 dù giá trị lưu đi đường khác (chuyển dữ liệu) không qua kiểm lúc ghi: nhân không tràn.
         let days = set
             .and_then(|value| value.as_i64())

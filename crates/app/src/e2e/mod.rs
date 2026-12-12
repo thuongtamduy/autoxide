@@ -21,6 +21,7 @@ pub(crate) mod migration_schema;
 pub(crate) mod migrations;
 pub(crate) mod module_dependency;
 pub(crate) mod module_selection;
+pub(crate) mod notification_email;
 pub(crate) mod notifications;
 pub(crate) mod plans;
 pub(crate) mod privacy;

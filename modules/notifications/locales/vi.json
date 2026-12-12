@@ -1,5 +1,7 @@
 {
+  "field:give exactly one of `user_id` or `email`": "nêu đúng một trong `user_id` hay `email`",
   "field:give exactly one of `user_id`, `email`, `phone` or `tenant_admins`": "nêu đúng một trong `user_id`, `email`, `phone` hay `tenant_admins`",
+  "field:has no `email` channel": "không có kênh `email`",
   "field:is not a variable of this kind of template": "không phải biến của loại mẫu này",
   "field:is only used on the `email` channel": "chỉ dùng cho kênh `email`",
   "field:is sent by the server itself when the event happens; it cannot be sent by hand": "do máy chủ tự gửi khi việc xảy ra; không gửi tay được",
@@ -32,6 +34,8 @@
   "field:must have 1 to 200 items": "phải có 1 đến 200 mục",
   "field:send at least one of `done`, `saved` or `read`": "gửi ít nhất một trong `done`, `saved` hoặc `read`",
   "field:send both `quiet_start` and `quiet_end`, or neither": "gửi cả `quiet_start` và `quiet_end`, hoặc không gửi cả hai",
+  "field:there is no such file, or you may not view it": "không có file này, hoặc bạn không được xem",
+  "notifications.attachments_unavailable": "Đính kèm cần module `files`, mà máy chủ này không chạy module đó.",
   "notifications.device_token_not_found": "Không có thiết bị này của bạn.",
   "notifications.digest.body": "Đây là các thông báo bạn nhận được từ lần tổng hợp trước:\n\n{items}",
   "notifications.digest.short": "{count} thông báo mới",

@@ -230,6 +230,7 @@ impl FileService {
             Err(refusal) => return self.refuse(tenant, &store, id, type_refused(refusal)).await,
         };
 
+        let created = now();
         let file = FileRow {
             deleted_at: None,
             deleted_by: None,
@@ -240,7 +241,9 @@ impl FileService {
             content_type,
             size: as_i64(size)?,
             sha256,
-            created_at: now(),
+            created_at: created,
+            updated_at: created,
+            search_text: autoxide_kernel::unstable::search::word_key(&upload.name),
             scan_status: self.initial_scan_status(),
             scan_threat: None,
             scanned_at: None,

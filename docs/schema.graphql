@@ -2585,6 +2585,10 @@ type FileResponse {
 	Size in bytes.
 	"""
 	size: Int64
+	"""
+	When the file was last renamed (its creation time if never). The `ETag` of the file is this version.
+	"""
+	updated_at: String
 }
 
 """
@@ -6255,6 +6259,29 @@ type Mutation {
 		idempotency_key: String!,		input: StartUploadRequestInput!
 	): UploadResponse
 	"""
+	Rename a file.
+	
+	Requires `files.upload` for your own files, `files.manage` for anyone's (the same access as deleting). Send the
+	`ETag` you read in `If-Match` to avoid overwriting a rename made meanwhile. Renaming to the current name changes
+	nothing. Emits `files.file_updated`.
+	
+	REST: `PATCH /api/v1/files/{id}`. Permission: `files.upload` or `files.manage`.
+	"""
+	files_update_file(
+		"""
+		Id of the file.
+		"""
+		id: ID!,
+		"""
+		The `ETag` you read. When given, the rename is made only if nobody changed the file since; otherwise `412`.
+		"""
+		if_match: String,
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String,		input: UpdateFileRequestInput!
+	): FileResponse
+	"""
 	Add a domain to this tenant.
 	
 	Requires `kernel.domains.manage`. The domain starts `pending`: set the returned DNS `record`
@@ -7428,6 +7455,29 @@ type Mutation {
 		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
 		"""
 		idempotency_key: String!,		input: NotificationRequestInput!
+	): NotificationOutcome
+	"""
+	Send a notification by email with copies and attachments.
+	
+	Requires `notifications.send`. Sends only the `email` channel of the kind, to one user or address,
+	with `cc`, `bcc` and attached files read with your rights (when queued and again when sent: a file
+	you can no longer view fails the message). Copies go only with the recipient's email: when it is
+	skipped (preference off, no address), nobody gets it. Limits on recipients and attachments are the
+	`mail` module's (`AUTOXIDE_MAIL_MAX_*`): a message over them fails with `validation_failed`.
+	`dedupe_key` is shared with `POST /messages`: a key already used there sends nothing new.
+	An AI agent's call waits for a person's approval (202, see `x-approval`).
+	
+	REST: `POST /api/v1/notifications/messages/email`. Permission: `notifications.send`.
+	"""
+	notifications_send_notification_email(
+		"""
+		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
+		"""
+		idempotency_key: String!,
+		"""
+		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
+		"""
+		approval: ID,		input: NotificationEmailRequestInput!
 	): NotificationOutcome
 	"""
 	Send a notice to the admins of every tenant.
@@ -8879,6 +8929,48 @@ input NotificationDeviceTokenRequestInput {
 }
 
 """
+A notification sent only by email, with copies and attachments.
+"""
+input NotificationEmailRequestInput {
+	"""
+	Ids of files (module `files`) to attach; you must be able to view each of them.
+	"""
+	attachments: [ID]
+	"""
+	Blind copy recipients (email addresses). Never shown to other recipients, nor in any response or log.
+	"""
+	bcc: [String]
+	"""
+	Copy recipients (email addresses), shown to every recipient.
+	"""
+	cc: [String]
+	"""
+	Required: sending again with the same key sends nothing new.
+	"""
+	dedupe_key: String!
+	"""
+	Key of a declared kind that has the `email` channel (`GET /kinds`).
+	"""
+	kind: String!
+	"""
+	Page opened from the notification: an http(s) URL or a path.
+	"""
+	link: String
+	"""
+	`en` or `vi`; default the language of the user, else English.
+	"""
+	locale: String
+	"""
+	Values for the `{name}` places of the text (display text only).
+	"""
+	params: JSON
+	"""
+	Exactly one of `user_id` or `email`.
+	"""
+	recipient: NotificationRecipientInput!
+}
+
+"""
 A notification in your in-app inbox.
 """
 type NotificationInboxItem {
@@ -9051,8 +9143,17 @@ type NotificationMessage {
 	Email or phone number; `null` for push and in-app, and after the retention time.
 	"""
 	address: String
+	"""
+	Ids of the files attached to an email sent with `POST /messages/email`.
+	"""
+	attachments: [ID]
 	attempts: Int
 	category: String
+	"""
+	Copy recipients of an email sent with `POST /messages/email`; emptied after the retention time. Blind copies
+	are never shown.
+	"""
+	cc: [String]
 	channel: String
 	created_at: String
 	dedupe_key: String
@@ -11844,7 +11945,8 @@ type Query {
 	List files.
 	
 	Requires `files.upload` or `files.manage`. Your own files; with `files.manage`, every file of the tenant, and
-	`owner_id` narrows them to one uploader. Newest first unless `order=asc`.
+	`owner_id` narrows them to one uploader. Narrow further by name (`q`), media type, creation time and scan state.
+	Newest first unless `order=asc` (with `q`, best name matches first).
 	
 	REST: `GET /api/v1/files`. Permission: `files.upload` or `files.manage`.
 	"""
@@ -11853,6 +11955,29 @@ type Query {
 		Only the files uploaded by this user. Anyone may pass their own id; another user's id needs `files.manage`.
 		"""
 		owner_id: ID,
+		"""
+		Search words: only files whose name has every word as the start of one of its words, ignoring case and
+		accents (`bao cao` finds `Báo cáo 2026.pdf`). Best matches first (the words as whole words in the order
+		typed, then as word starts in that order, then in any order), then by `order` within each group.
+		"""
+		q: String,
+		"""
+		Only files of this media type: a full type (`application/pdf`) or a prefix ending in `/` or `/*`
+		(`image/` for every image).
+		"""
+		content_type: String,
+		"""
+		Only files created at or after this time (RFC 3339).
+		"""
+		created_from: String,
+		"""
+		Only files created at or before this time (RFC 3339).
+		"""
+		created_to: String,
+		"""
+		Only files with this virus scan state: `unscanned`, `pending_scan`, `clean`, `infected` or `scan_failed`.
+		"""
+		scan_status: String,
 		"""
 		How many items to return (the REST `limit`).
 		"""
@@ -16948,7 +17073,8 @@ type TokenResponse {
 	"""
 	refresh_token: String
 	"""
-	When `refresh_token` expires; after that, sign in again.
+	When `refresh_token` expires; after that, sign in again. Never after the session's absolute lifetime
+	(`AUTOXIDE_AUTH_SESSION_MAX_DAYS`), however often it is refreshed.
 	"""
 	refresh_token_expires_at: String
 	"""
@@ -17236,6 +17362,18 @@ input UpdateEndpointRequestInput {
 	"""
 	headers: JSON
 	url: String
+}
+
+"""
+Changes to a file; omitted fields stay as they are.
+"""
+input UpdateFileRequestInput {
+	"""
+	New file name, 1 to 255 characters, without `/`, `\\`, control or invisible formatting characters (the same
+	rule as at upload; surrounding spaces are removed). It becomes the name in `Content-Disposition` when the
+	file is downloaded. The content and its type do not change.
+	"""
+	name: String!
 }
 
 """

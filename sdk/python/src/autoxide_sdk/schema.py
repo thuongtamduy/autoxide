@@ -3006,6 +3006,9 @@ class FileResponse(TypedDict):
     #: Size in bytes.
     size: int
 
+    #: When the file was last renamed (its creation time if never). The `ETag` of the file is this version.
+    updated_at: str
+
 
 class FindView(TypedDict):
     """Records found, by type."""
@@ -4531,6 +4534,37 @@ class NotificationDeviceTokenRequest(TypedDict):
 NotificationDigest: TypeAlias = 'Literal["off", "hourly", "daily"]'
 
 
+class NotificationEmailRequest(TypedDict):
+    """A notification sent only by email, with copies and attachments."""
+
+    #: Ids of files (module `files`) to attach; you must be able to view each of them.
+    attachments: NotRequired[list[str]]
+
+    #: Blind copy recipients (email addresses). Never shown to other recipients, nor in any response or log.
+    bcc: NotRequired[list[str]]
+
+    #: Copy recipients (email addresses), shown to every recipient.
+    cc: NotRequired[list[str]]
+
+    #: Required: sending again with the same key sends nothing new.
+    dedupe_key: str
+
+    #: Key of a declared kind that has the `email` channel (`GET /kinds`).
+    kind: str
+
+    #: Page opened from the notification: an http(s) URL or a path.
+    link: NotRequired[str | None]
+
+    #: `en` or `vi`; default the language of the user, else English.
+    locale: NotRequired[str | None]
+
+    #: Values for the `{name}` places of the text (display text only).
+    params: NotRequired[dict[str, Any]]
+
+    #: Exactly one of `user_id` or `email`.
+    recipient: NotificationRecipient
+
+
 class NotificationInboxItem(TypedDict):
     """A notification in your in-app inbox."""
 
@@ -4621,9 +4655,16 @@ class NotificationMessage(TypedDict):
     #: Email or phone number; `null` for push and in-app, and after the retention time.
     address: NotRequired[str | None]
 
+    #: Ids of the files attached to an email sent with `POST /messages/email`.
+    attachments: list[str]
+
     attempts: int
 
     category: str
+
+    #: Copy recipients of an email sent with `POST /messages/email`; emptied after the retention time. Blind copies
+    #: are never shown.
+    cc: list[str]
 
     channel: str
 
@@ -7811,7 +7852,8 @@ class TokenResponse(TypedDict):
     #: token works once: always keep only the newest one. Store it securely.
     refresh_token: str
 
-    #: When `refresh_token` expires; after that, sign in again.
+    #: When `refresh_token` expires; after that, sign in again. Never after the session's absolute lifetime
+    #: (`AUTOXIDE_AUTH_SESSION_MAX_DAYS`), however often it is refreshed.
     refresh_token_expires_at: str
 
     #: The session these tokens belong to. It stays the same across refreshes; keep it
@@ -7989,6 +8031,15 @@ class UpdateEndpointRequest(TypedDict):
     headers: NotRequired[dict[str, str] | None]
 
     url: NotRequired[str | None]
+
+
+class UpdateFileRequest(TypedDict):
+    """Changes to a file; omitted fields stay as they are."""
+
+    #: New file name, 1 to 255 characters, without `/`, `\\`, control or invisible formatting characters (the same
+    #: rule as at upload; surrounding spaces are removed). It becomes the name in `Content-Disposition` when the
+    #: file is downloaded. The content and its type do not change.
+    name: str
 
 
 class UpdateGroupRequest(TypedDict):

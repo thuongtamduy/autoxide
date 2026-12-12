@@ -673,6 +673,18 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   mật khẩu hiện tại. Vì: thu hồi phải có hiệu lực ngay cả khi bản sao đọc trễ; cùng số câu, chỉ khác kết nối.
   Giới hạn: đường nóng không giảm tải được sang bản sao đọc.
 - **Refresh token xoay vòng theo họ (họ = phiên):** gửi lại token đã dùng → thu hồi cả họ, không thời gian ân hạn.
+- **Phiên có hạn tuyệt đối** tính từ lần đăng nhập mở họ (`session_started_at`): `AUTOXIDE_AUTH_SESSION_MAX_DAYS`, mặc
+  định 30; khách chỉ siết được (`auth.session_max_days`), như `auth.session_days`. Refresh token mới, access token cấp
+  kèm (cả lúc xác nhận lại) không hết hạn sau mốc; refresh hay xác nhận lại quá mốc → 401 `auth.session_expired` và thu
+  hồi cả họ. "Phiên còn sống" (mỗi request, kể cả phiên "xem như" của người xem) đòi token cuối của họ chưa hết hạn. Dòng
+  cũ thiếu `session_started_at` tính từ `created_at` của chính dòng đó rồi ghi mốc ấy vào token mới (phiên cũ sống tối
+  đa thêm một hạn). Hạn mỗi refresh token (`AUTOXIDE_AUTH_REFRESH_TOKEN_DAYS`) vẫn là hạn không hoạt động.
+  Vì: NIST SP 800-63B-4 §2.1.3 (AAL1) — phải có hạn xác thực lại tổng thể, nên không quá 30 ngày; AAL2 là 24 giờ
+  (đặt 1), §2.2.3 (do AI rà 11/12/2026, nguồn: pages.nist.gov/800-63-4/sp800-63b.html). Không thì phiên refresh đều
+  sống mãi.
+  Grant OAuth là loại khác (người dùng duyệt riêng một client, tối đa `AUTOXIDE_AUTH_OAUTH_GRANT_DAYS`): refresh token
+  của nó vốn hết hạn đúng `expires_at` cố định của grant, token-exchange không quá grant cha; không theo hạn phiên đăng
+  nhập. Giới hạn: refresh đọc hai cài đặt khách (`auth.session_days`, `auth.session_max_days`).
 - **Token một lần dùng chung `OneTimeTokens`** (kernel; chỉ lưu SHA-256, tiêu bằng `UPDATE` có điều kiện); token trong link
   mail mang khách (`tenancy::link_token`).
 
@@ -1262,8 +1274,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 ### Module `privacy`: đồng ý, yêu cầu của chủ thể, sổ sự cố, hồ sơ
 Hợp đồng và luồng: `docs/PRIVACY.md`.
 - **Căn cứ của module.**
-  Căn cứ (do AI rà 09/12/2026; đã đọc bản Công báo: Luật 91/2025/QH15 Công báo số 971+972 ngày 24/7/2025, NĐ
-  356/2025/NĐ-CP Công báo số 18 ngày 18/01/2026; NĐ 392/2026 chỉ sửa Điều 17–20 của NĐ 356, không chạm các điều dưới):
+  Căn cứ (do AI rà 11/12/2026; đã đọc Luật 91/2025/QH15 bản Công báo số 971+972 —
+  congbao.chinhphu.vn/van-ban/luat-so-91-2025-qh15-45578.htm; NĐ 356/2025/NĐ-CP bản ký số gốc —
+  datafiles.chinhphu.vn/cpp/files/vbpq/2026/01/356-nd.signed.pdf, trang Công báo của NĐ 356 không tìm được; NĐ
+  392/2026/NĐ-CP bản Công báo số 566 — congbao.chinhphu.vn/van-ban/nghi-dinh-so-392-2026-nd-cp-470847.htm, chỉ sửa
+  Điều 17 (thêm khoản 2a), 18–20, 25, 26 của NĐ 356, không chạm các điều dưới):
   Luật 91/2025 Điều 4 khoản 1 (quyền: biết, đồng ý / không đồng ý / rút, xem, sửa, cung cấp, xoá, hạn chế, phản đối, yêu
   cầu biện pháp bảo vệ) và khoản 5 (thực hiện trong thời hạn Chính phủ quy định); Điều 9 (đồng ý theo từng mục đích,
   biết rõ loại dữ liệu / mục đích / bên kiểm soát / quyền, kiểm chứng được, im lặng không là đồng ý); Điều 10 (rút đồng
@@ -1281,7 +1296,7 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   vì không biết bản nào chỉ sửa câu chữ — chặt hơn là an toàn. Tên, mô tả mục đích là nhãn; điều được đồng ý là chữ
   thông báo (đổi mục đích thì đăng bản mới).
   Căn cứ (do AI rà 11/12/2026; đã đọc bản Công báo số 971+972 ngày 24/7/2025 của Luật 91/2025/QH15, hiệu lực
-  01/01/2026; NĐ 356/2025 Điều 6 qua luatvietnam.vn, chưa có bản Công báo đọc được lúc rà): Luật 91/2025 Điều 9
+  01/01/2026; NĐ 356/2025 Điều 6 đọc lại ở bản ký số gốc 11/12/2026, như mục trên): Luật 91/2025 Điều 9
   khoản 2 (đồng ý chỉ có hiệu lực khi tự nguyện và biết rõ loại dữ liệu, mục đích; bên kiểm soát; quyền, nghĩa vụ của
   chủ thể), khoản 4 điểm a, c (theo từng mục đích; hiệu lực tới khi chủ thể thay đổi hay theo luật), Điều 3 khoản 2
   (xử lý đúng phạm vi, mục đích cụ thể); NĐ 356 Điều 6 khoản 1 (kiểm chứng được thời điểm và nội dung đồng ý), khoản 4.
@@ -1310,15 +1325,28 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   động (không gọi mạng ra ngoài). Không tự nhắc hạn nộp 60 ngày / cập nhật 6 tháng: core không biết ngày bắt đầu xử lý.
   Hồ sơ bị xoá cùng khách (không nằm trong `retained_tables`, khác sổ sự cố) là có chủ đích: văn bản không nêu thời hạn
   giữ hồ sơ sau khi thôi xử lý — chỉ đòi "luôn có sẵn để kiểm tra" khi còn xử lý.
-  Căn cứ (do AI rà 11/12/2026; đã đọc bản Công báo Luật 91/2025 và NĐ 356 kèm Phụ lục, bản Công báo NĐ 392/2026): Luật
-  91/2025 Điều 20 (chuyển xuyên biên giới), 21 (đánh giá tác động xử lý: lập, nộp trong 60 ngày từ khi xử lý), 22 (cập
-  nhật), 38 (doanh nghiệp nhỏ / khởi nghiệp được chọn không làm Điều 21–22 trong 5 năm, trừ dịch vụ xử lý dữ liệu, dữ
-  liệu nhạy cảm, từ 100.000 chủ thể); NĐ 356 Điều 17–20 (thành phần, nội dung báo cáo Điều 18 khoản 3 và Điều 19 khoản
-  3; cập nhật 6 tháng / 10 ngày), Mẫu số 09, 10; NĐ 392/2026/NĐ-CP (hiệu lực 15/11/2026) Điều 43–45 chỉ đổi cách nộp
-  (Cổng dịch vụ công quốc gia, Công an cấp tỉnh xử lý, 11 ngày làm việc, đạt / đạt cần bổ sung / không đạt) — nên
-  `vn.json` có bản 15/11/2026, cùng thời hạn yêu cầu / sự cố.
+  Căn cứ (do AI rà 11/12/2026, đối chiếu từng điều / mẫu trong `vn.json` với ba văn bản gốc ở mục "Căn cứ của module"
+  — Luật bản Công báo, NĐ 356 bản ký số kèm Phụ lục, NĐ 392 bản Công báo; vbpl.vn không vào được từ máy rà): Luật
+  91/2025 Điều 20 (chuyển xuyên biên giới: nộp trong 60 ngày từ ngày đầu tiên chuyển; khoản 6 miễn cơ quan nhà nước,
+  dữ liệu người lao động trên đám mây, chủ thể tự chuyển), 21 (đánh giá tác động xử lý: nộp trong 60 ngày từ ngày đầu
+  tiên xử lý), 22 (cập nhật), 38 khoản 2, 3 (doanh nghiệp nhỏ / khởi nghiệp được chọn không làm Điều 21–22 trong 5 năm,
+  hộ kinh doanh / siêu nhỏ không làm, trừ dịch vụ xử lý dữ liệu, dữ liệu nhạy cảm, "số lượng lớn chủ thể"); NĐ 356 Điều
+  41 (ngưỡng "số lượng lớn" = từ 100.000 chủ thể, tính cộng dồn — trước đây ghi nhầm là của Luật Điều 38, đã sửa), Điều
+  17 khoản 3 (miễn thêm cho hồ sơ chuyển), Điều 18–19 (thành phần khoản 2, nội dung báo cáo khoản 3, nộp 60 ngày khoản 4,
+  kết quả 15 ngày khoản 5, hoàn thiện 30 ngày khoản 6), Điều 20 (cập nhật 6 tháng từ lần nộp đầu / 10 ngày), Mẫu số
+  09, 10 (số mục khớp `basis` từng trường), 01a/01b, 02a/02b, 03a/03b. NĐ 392/2026/NĐ-CP ngày 20/10/2026, hiệu lực
+  15/11/2026 (Điều 48): Điều 43 khoản 1–3 và Điều 44 khoản 1–3 sửa khoản 4–6 của Điều 18, 19 (vẫn 60 ngày; hồ sơ xử lý
+  nộp qua Cổng dịch vụ công quốc gia, hồ sơ chuyển vẫn trực tuyến / trực tiếp / bưu chính; Công an cấp tỉnh xử lý; 11
+  ngày làm việc, đạt / đạt cần bổ sung / không đạt; hoàn thiện 30 ngày), Điều 45 sửa khoản 3 Điều 20 (cập nhật qua Cổng
+  dịch vụ công), Điều 49 khoản 3 (hồ sơ đã tiếp nhận trước 15/11/2026 theo NĐ 356); Điều 42 (thêm khoản 2a Điều 17:
+  phối hợp Bộ Quốc phòng), Điều 46–47 (giấy chứng nhận dịch vụ xử lý dữ liệu) không chạm hồ sơ của module — nên
+  `vn.json` có bản 15/11/2026, cùng thời hạn yêu cầu / sự cố. Bản trước ghi nhầm số khoản của NĐ 392 ("Điều 43 khoản
+  6", "khoản 4") — là ghi sai nên sửa tại chỗ cả hai bản, không thêm phiên bản.
+  Vênh: Luật Điều 21 khoản 1, 3 chỉ bắt bên kiểm soát / kiểm soát và xử lý nộp, bên xử lý lập theo thoả thuận; NĐ 356
+  Điều 19 khoản 1, 4 (cả bản sửa của NĐ 392) bắt cả bên xử lý lập và nộp — giữ theo nghị định (chặt hơn, văn bản hướng
+  dẫn có hiệu lực mới nhất).
   Giới hạn: luật không đặt nghĩa vụ chung lập "sổ hoạt động xử lý" (chỉ NĐ 356 Điều 8 khoản 1 cho tài chính, ngân hàng:
-  ghi nhật ký) — sổ ở đây gom các mục Mẫu số 10 Phần A mục II, không nộp. Không có thời hạn lưu hồ sơ trong văn bản
+  ghi nhật ký; đã đọc bản gốc) — sổ ở đây gom các mục Mẫu số 10 Phần A mục II, không nộp. Không có thời hạn lưu hồ sơ trong văn bản
   ("luôn có sẵn để kiểm tra"). Nghị quyết 22/2026/NQ-CP (phân cấp tạm cho Công an tỉnh) chỉ đọc qua bản chép có chú
   thích; Thông tư hướng dẫn mẫu của Bộ Công an chưa tìm thấy. File đính kèm (hợp đồng, sơ đồ) ghi tên / số, không lưu.
 - **Quyền**: mọi `privacy.*` của nhân sự không `scoped`, grant ở nút gốc — dữ liệu này của cả khách. Không gia hạn khi

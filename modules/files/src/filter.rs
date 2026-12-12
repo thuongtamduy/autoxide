@@ -1,0 +1,144 @@
+//! Bộ lọc của danh sách file (`GET /api/v1/files`, tool `list_files`) và đổi tên file. Cả REST lẫn MCP đi qua đây.
+
+use autoxide_kernel::db::{Find, Handle};
+use autoxide_kernel::error::{Error, FieldError};
+use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::search::TextSearch;
+use uuid::Uuid;
+
+use crate::config::normalize_type;
+use crate::entity::{
+    FileRow, SCAN_CLEAN, SCAN_FAILED, SCAN_INFECTED, SCAN_PENDING, SCAN_UNSCANNED,
+};
+
+/// Tìm theo tên: cột `search_text` (`word_key` của tên) và chỉ mục "chứa" của kernel; xếp theo tầng khớp.
+pub(crate) const NAME_SEARCH: TextSearch<FileRow> =
+    TextSearch::new(FileRow::SEARCH_TEXT, FileRow::ID);
+
+/// Bộ lọc người gọi nêu, chưa kiểm. Trường để trống: không lọc.
+#[derive(Debug, Default, Clone)]
+pub(crate) struct FileFilter {
+    pub owner_id: Option<Uuid>,
+    /// Từ tìm trong tên.
+    pub q: Option<String>,
+    /// Loại nội dung: đầy đủ (`image/png`) hay tiền tố (`image/`, `image/*`).
+    pub content_type: Option<String>,
+    /// Tạo từ lúc này (gồm cả lúc này).
+    pub created_from: Option<Timestamp>,
+    /// Tạo tới lúc này (gồm cả lúc này).
+    pub created_to: Option<Timestamp>,
+    pub scan_status: Option<String>,
+}
+
+enum TypeMatch {
+    Exact(String),
+    Prefix(String),
+}
+
+/// [`FileFilter`] đã kiểm: chỉ còn giá trị dùng được.
+pub(crate) struct CheckedFilter {
+    content_type: Option<TypeMatch>,
+    created_from: Option<Timestamp>,
+    created_to: Option<Timestamp>,
+    scan_status: Option<String>,
+    q: Option<String>,
+}
+
+const SCAN_STATUSES: [&str; 5] =
+    [SCAN_UNSCANNED, SCAN_PENDING, SCAN_CLEAN, SCAN_INFECTED, SCAN_FAILED];
+
+impl FileFilter {
+    /// Chỉ lọc theo chủ file (hay không lọc: `None`); cho test.
+    #[cfg(test)]
+    pub(crate) fn by_owner(owner_id: Option<Uuid>) -> Self {
+        FileFilter { owner_id, ..FileFilter::default() }
+    }
+
+    /// Kiểm mọi tham số, gom mọi lỗi báo một lần (422).
+    pub(crate) fn check(&self) -> Result<CheckedFilter, Error> {
+        let mut problems = Vec::new();
+        let content_type = self.content_type.as_deref().map(str::trim).filter(|v| !v.is_empty());
+        let content_type = content_type.and_then(|raw| type_match(raw, &mut problems));
+        let scan_status = self.scan_status.as_deref().map(str::trim).filter(|v| !v.is_empty());
+        if let Some(status) = scan_status
+            && !SCAN_STATUSES.contains(&status)
+        {
+            problems.push(FieldError::new(
+                "scan_status",
+                "invalid",
+                "must be one of `unscanned`, `pending_scan`, `clean`, `infected`, `scan_failed`",
+            ));
+        }
+        if let (Some(from), Some(to)) = (self.created_from, self.created_to)
+            && from > to
+        {
+            problems.push(FieldError::new(
+                "created_to",
+                "invalid",
+                "must not be before `created_from`",
+            ));
+        }
+        if !problems.is_empty() {
+            return Err(Error::validation(problems));
+        }
+        Ok(CheckedFilter {
+            content_type,
+            created_from: self.created_from,
+            created_to: self.created_to,
+            scan_status: scan_status.map(str::to_owned),
+            q: self.q.clone(),
+        })
+    }
+}
+
+// `image/png` → đúng loại; `image/` hay `image/*` → mọi loại con. Loại nội dung lưu đã chuẩn hoá (chữ thường).
+fn type_match(raw: &str, problems: &mut Vec<FieldError>) -> Option<TypeMatch> {
+    let raw = raw.to_ascii_lowercase();
+    let matched = match raw.strip_suffix("/*").or_else(|| raw.strip_suffix('/')) {
+        // Tiền tố: kiểm phần loại bằng cùng luật với loại đầy đủ.
+        Some(kind) => {
+            normalize_type(&format!("{kind}/x")).map(|_| TypeMatch::Prefix(format!("{kind}/")))
+        }
+        None => normalize_type(&raw).map(TypeMatch::Exact),
+    };
+    if matched.is_none() {
+        problems.push(FieldError::new(
+            "content_type",
+            "invalid",
+            "must be a media type like `application/pdf`, or a prefix like `image/`",
+        ));
+    }
+    matched
+}
+
+impl CheckedFilter {
+    /// Thêm điều kiện lọc (không gồm `owner_id`, `q`) vào `select`.
+    pub(crate) fn apply<'h, H: Handle>(
+        &self,
+        mut select: Find<'h, H, FileRow>,
+    ) -> Find<'h, H, FileRow> {
+        match &self.content_type {
+            Some(TypeMatch::Exact(kind)) => {
+                select = select.filter(FileRow::CONTENT_TYPE.eq(kind.clone()))
+            }
+            Some(TypeMatch::Prefix(prefix)) => {
+                select = select.filter(FileRow::CONTENT_TYPE.starts_with_verbatim(prefix));
+            }
+            None => {}
+        }
+        if let Some(from) = self.created_from {
+            select = select.filter(FileRow::CREATED_AT.gte(from));
+        }
+        if let Some(to) = self.created_to {
+            select = select.filter(FileRow::CREATED_AT.lte(to));
+        }
+        if let Some(status) = &self.scan_status {
+            select = select.filter(FileRow::SCAN_STATUS.eq(status.clone()));
+        }
+        select
+    }
+
+    pub(crate) fn q(&self) -> Option<&str> {
+        self.q.as_deref()
+    }
+}

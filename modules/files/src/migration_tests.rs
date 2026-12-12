@@ -1,0 +1,89 @@
+//! Migration `m0003`: file có sẵn (kể cả trong thùng rác) được điền `updated_at` và `search_text`, tìm theo tên được
+//! ngay sau khi nâng cấp; `down` rồi `up` lại chạy được (cả hai database).
+
+use autoxide_kernel::config::ConfigReader;
+use autoxide_kernel::database::Database;
+use autoxide_kernel::migration::ModuleMigrations;
+use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::config::{Config, ConfigSource};
+use autoxide_kernel::unstable::db::SqlQueries as _;
+use autoxide_kernel::unstable::migration::Migrator;
+use autoxide_testkit::TestDatabase;
+use uuid::Uuid;
+
+async fn connect(test: &TestDatabase) -> Database {
+    let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
+    let mut reader = ConfigReader::new(&source);
+    let config = Config::read(&mut reader);
+    let (config, _) = reader.finish(config).unwrap();
+    Database::connect(&config.database).await.unwrap()
+}
+
+fn migrator(count: usize) -> Migrator {
+    let migrations = crate::migration::all().into_iter().take(count).collect();
+    Migrator::new(vec![ModuleMigrations::new("files", migrations)]).unwrap()
+}
+
+async fn insert(database: &Database, name: &str, trashed: bool) -> Uuid {
+    let id = Uuid::now_v7();
+    let transaction = autoxide_testkit::all_tenants(database).begin_write().await.unwrap();
+    let deleted_at = trashed.then(Timestamp::now);
+    transaction
+        .sql(
+            "INSERT INTO files_file (tenant_id, id, owner_id, name, content_type, size, sha256, created_at, \
+             scan_status, deleted_at) VALUES (:tid, :id, :owner, :name, 'text/plain', 1, 'ab', :created, \
+             'unscanned', :deleted)",
+        )
+        .bind("tid", Uuid::now_v7())
+        .bind("id", id)
+        .bind("owner", Uuid::now_v7())
+        .bind("name", name.to_owned())
+        .bind("created", Timestamp::now())
+        .bind("deleted", deleted_at)
+        .execute()
+        .await
+        .unwrap();
+    transaction.commit().await.unwrap();
+    id
+}
+
+#[tokio::test]
+async fn nang_cap_dien_ten_tim_kiem_va_phien_ban_cho_file_co_san() {
+    TestDatabase::run(async |test| {
+        let database = connect(test).await;
+        migrator(2).up(&database).await.unwrap();
+        let live = insert(&database, "Báo cáo 2026.pdf", false).await;
+        let trashed = insert(&database, "Đã xoá.txt", true).await;
+        let punctuation = insert(&database, "...", false).await;
+
+        migrator(3).up(&database).await.unwrap();
+        let sql = "SELECT id, search_text, created_at, updated_at FROM files_file";
+        let rows = autoxide_testkit::all_tenants(&database)
+            .read()
+            .sql(sql)
+            .all::<(Uuid, String, Timestamp, Timestamp)>()
+            .await
+            .unwrap();
+        let row = |id: Uuid| rows.iter().find(|row| row.0 == id).unwrap();
+        assert_eq!(row(live).1, " bao cao 2026 pdf ");
+        assert_eq!(row(trashed).1, " da xoa txt ");
+        assert_eq!(row(punctuation).1, "");
+        for (_, _, created, updated) in &rows {
+            assert_eq!(created, updated, "updated_at starts as created_at");
+        }
+
+        // Quay lại rồi lên lại: không mất, không lỗi.
+        migrator(3).down(&database, "files", 1).await.unwrap();
+        migrator(3).up(&database).await.unwrap();
+        let count = autoxide_testkit::all_tenants(&database)
+            .read()
+            .sql("SELECT id FROM files_file WHERE search_text <> ''")
+            .all::<(Uuid,)>()
+            .await
+            .unwrap()
+            .len();
+        assert_eq!(count, 2);
+    })
+    .await
+    .unwrap();
+}

@@ -195,3 +195,33 @@
     column locked_until timestamp with time zone NULL
     UNIQUE index (auto) (tenant_id, key)
     index notifications_throttle_window_sweep_idx (window_started_at)
+
+## m0002_mail_extras
+~ table notifications_messages
+    column id uuid NOT NULL
+    column tenant_id uuid NOT NULL
+    column kind character varying(100) NOT NULL
+    column category character varying(16) NOT NULL
+    column channel character varying(16) NOT NULL
+    column user_id uuid NULL
+    column address character varying(320) NULL
+    column locale character varying(16) NOT NULL
+    column params text NOT NULL
+    column link character varying(2000) NULL
+    column status character varying(16) NOT NULL
+    column skip_reason character varying(32) NOT NULL
+    column attempts integer NOT NULL
+    column provider_reference character varying(200) NULL
+    column error_code character varying(64) NULL
+    column dedupe_key character varying(200) NOT NULL
+    column created_at timestamp with time zone NOT NULL
+    column sent_at timestamp with time zone NULL
+    column reason character varying(32) NOT NULL DEFAULT 'activity'::character varying
+    column deliver_after timestamp with time zone NULL
+    column mail_extras text NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index notifications_messages_dedupe_idx (tenant_id, dedupe_key, channel)
+    index notifications_messages_retention_sweep_idx (created_at)
+    index notifications_messages_status_idx (tenant_id, status)
+    index notifications_messages_user_idx (tenant_id, user_id, id)
+    index notifications_messages_user_status_idx (tenant_id, user_id, status)

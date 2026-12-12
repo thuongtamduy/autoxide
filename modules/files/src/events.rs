@@ -8,6 +8,9 @@ use uuid::Uuid;
 
 pub(crate) const FILE_UPLOADED: EventInfo =
     EventInfo::of::<FileUploaded>("A file was uploaded; `after` holds its details.").about_tenant();
+pub(crate) const FILE_UPDATED: EventInfo =
+    EventInfo::of::<FileUpdated>("A file was renamed; `before` and `after` hold its details.")
+        .about_tenant();
 pub(crate) const FILE_DELETED: EventInfo =
     EventInfo::of::<FileDeleted>("A file was moved to the trash; `before` holds its details.")
         .about_tenant();
@@ -96,6 +99,14 @@ impl Event for FileUploaded {
     const NAME: &'static str = "files.file_uploaded";
 }
 
+/// Payload of `files.file_updated`: `before` and `after` are the file around the change.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct FileUpdated(pub Change<FileSnapshot>);
+
+impl Event for FileUpdated {
+    const NAME: &'static str = "files.file_updated";
+}
+
 /// Payload of `files.file_deleted`: `before` is the file moved to the trash.
 #[derive(Debug, Serialize, Schema)]
 pub(crate) struct FileDeleted(pub Change<FileSnapshot>);
@@ -137,6 +148,7 @@ impl Event for FileInfected {
 pub(crate) fn all() -> Vec<EventInfo> {
     vec![
         FILE_UPLOADED,
+        FILE_UPDATED,
         FILE_DELETED,
         FILE_RESTORED,
         FILE_PURGED,
