@@ -11202,7 +11202,7 @@ export interface paths {
   "/api/v1/address/units": {
     /** Search administrative units by name. */
     get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { country?: string; q?: string; province?: string; level?: number; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      parameters: { header: { "Accept-Language"?: string }; query: { country?: string; q?: string; province?: string; level?: number; as_of?: string; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
       responses: {
         200: Page_AdministrativeUnit;
         422: Problem;
@@ -11214,11 +11214,12 @@ export interface paths {
   "/api/v1/address/units/{code}": {
     /** Get an administrative unit by code. */
     get: {
-      parameters: { header: { "Accept-Language"?: string }; path: { code: string }; query: { country?: string }; };
+      parameters: { header: { "Accept-Language"?: string }; path: { code: string }; query: { country?: string; as_of?: string }; };
       responses: {
         200: Data_AdministrativeUnitDetail;
         304: void;
         404: Problem;
+        422: Problem;
         429: Problem;
         default: Problem;
       };
@@ -11227,7 +11228,7 @@ export interface paths {
   "/api/v1/address/validate": {
     /** Check an address and fill in the names. */
     post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; query: { as_of?: string }; };
       requestBody: AddressInput;
       responses: {
         200: Data_Address;

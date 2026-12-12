@@ -32190,7 +32190,7 @@
     },
     "/api/v1/address/units": {
       "get": {
-        "description": "No sign-in needed. Units in force today, in code order.",
+        "description": "No sign-in needed. Units in force on `as_of` (default: today in Vietnam), in code order unless\n`order=desc`; paged with `limit` / `cursor`.",
         "operationId": "address_search_administrative_units",
         "parameters": [
           {
@@ -32234,6 +32234,16 @@
             }
           },
           {
+            "description": "Search the units in force on this day (`YYYY-MM-DD`); defaults to today in Vietnam.",
+            "example": "2025-07-01",
+            "in": "query",
+            "name": "as_of",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
             "example": 50,
             "in": "query",
@@ -32256,12 +32266,12 @@
             }
           },
           {
-            "description": "`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).",
+            "description": "`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).",
             "in": "query",
             "name": "order",
             "required": false,
             "schema": {
-              "default": "desc",
+              "default": "asc",
               "enum": [
                 "asc",
                 "desc"
@@ -32301,7 +32311,7 @@
                 }
               }
             },
-            "description": "One page of units."
+            "description": "One page of units in force, in code order."
           },
           "422": {
             "content": {
@@ -32311,7 +32321,7 @@
                 }
               }
             },
-            "description": "A parameter is invalid; see `errors`."
+            "description": "A parameter is invalid (`as_of` is not a date, a paging parameter is invalid); see `errors`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -32338,7 +32348,7 @@
     },
     "/api/v1/address/units/{code}": {
       "get": {
-        "description": "No sign-in needed.",
+        "description": "No sign-in needed. The unit in force on `as_of` (default: today in Vietnam).",
         "operationId": "address_get_administrative_unit",
         "parameters": [
           {
@@ -32355,6 +32365,16 @@
             "example": "VN",
             "in": "query",
             "name": "country",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The unit in force on this day (`YYYY-MM-DD`); defaults to today in Vietnam.",
+            "example": "2025-07-01",
+            "in": "query",
+            "name": "as_of",
             "required": false,
             "schema": {
               "type": "string"
@@ -32397,6 +32417,16 @@
             },
             "description": "No unit in force with this code; code `address.unit_not_found`."
           },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`as_of` is not a date, or no list for this country; see `errors`."
+          },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
           },
@@ -32422,9 +32452,19 @@
     },
     "/api/v1/address/validate": {
       "post": {
-        "description": "No sign-in needed. The commune must be in force and belong to the province.",
+        "description": "No sign-in needed. The commune must be in force on `as_of` (default: today in Vietnam) and belong to\nthe province.",
         "operationId": "address_validate_address",
         "parameters": [
+          {
+            "description": "Check the address against the units in force on this day (`YYYY-MM-DD`); defaults to today in\nVietnam.",
+            "example": "2025-07-01",
+            "in": "query",
+            "name": "as_of",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
           {
             "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
             "in": "header",
@@ -32480,7 +32520,7 @@
                 }
               }
             },
-            "description": "The country is not supported, a unit does not exist, or the commune is not in the province (`address.commune_not_in_province`); see `errors`."
+            "description": "The country is not supported, `as_of` is not a date, a unit does not exist, or the commune is not in the province (`address.commune_not_in_province`); see `errors`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"

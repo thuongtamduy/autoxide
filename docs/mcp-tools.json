@@ -24,6 +24,132 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "Get an administrative unit by code, with the province above it for a commune.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "One administrative unit.",
+        "properties": {
+          "as_of": {
+            "description": "The unit in force on this day (`YYYY-MM-DD`); defaults to today in Vietnam.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "code": {
+            "description": "Code of the unit, e.g. `01` (province) or `00004` (commune).",
+            "type": "string"
+          },
+          "country": {
+            "description": "ISO 3166-1 alpha-2 country code, e.g. `VN`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "name": "address.get_unit",
+      "output_schema": {
+        "$defs": {
+          "AdministrativeUnit": {
+            "description": "An administrative unit.",
+            "properties": {
+              "code": {
+                "example": "01",
+                "type": "string"
+              },
+              "kind": {
+                "description": "`province`, `city` (centrally governed city), `commune`, `ward` or `special_zone`.",
+                "example": "city",
+                "type": "string"
+              },
+              "level": {
+                "description": "1: province level; 2: commune level.",
+                "format": "int32",
+                "type": "integer"
+              },
+              "name": {
+                "example": "Thanh pho Ha Noi",
+                "type": "string"
+              },
+              "parent_code": {
+                "description": "Code of the province, for a commune.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "valid_from": {
+                "description": "First day in force (`YYYY-MM-DD`).",
+                "example": "2025-07-01",
+                "type": "string"
+              },
+              "valid_to": {
+                "description": "First day no longer in force; `null` while in force.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "code",
+              "name",
+              "kind",
+              "level",
+              "valid_from"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/AdministrativeUnit"
+              },
+              {
+                "properties": {
+                  "parent": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/$defs/AdministrativeUnit",
+                        "description": "The province, for a commune."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "type": "object"
+              }
+            ],
+            "description": "An administrative unit with the unit above it."
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "Get unit"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "List the communes, wards and special zones of a province, in code order. Follow `pagination.next_cursor` for more.",
       "input_schema": {
         "additionalProperties": false,
@@ -371,11 +497,18 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Search administrative units by name, with or without accents (`ha noi` also finds the accented name).",
+      "description": "Search administrative units by name, with or without accents (`ha noi` also finds the accented name), in code order. Follow `pagination.next_cursor` for more.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A search by name.",
         "properties": {
+          "as_of": {
+            "description": "Search the units in force on this day (`YYYY-MM-DD`); defaults to today in Vietnam.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
             "type": [
@@ -408,6 +541,13 @@
             "minimum": 0,
             "type": [
               "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`asc` (code order, the default) or `desc`.",
+            "type": [
+              "string",
               "null"
             ]
           },
@@ -554,6 +694,13 @@
         "additionalProperties": false,
         "description": "An address to check.",
         "properties": {
+          "as_of": {
+            "description": "Check against the units in force on this day (`YYYY-MM-DD`); defaults to today in Vietnam.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "commune_code": {
             "description": "Code of the commune, ward or special zone; must belong to the province.",
             "type": "string"
