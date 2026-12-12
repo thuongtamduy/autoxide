@@ -552,3 +552,128 @@ async fn loc_theo_tung_trang_thai_quet_va_doi_ten_file_nhiem() {
     .await
     .unwrap();
 }
+
+/// Khách đánh dấu `files.manage` là nhạy cảm: xem, đổi tên, xoá file CỦA NGƯỜI KHÁC bằng phiên cũ đòi xác nhận lại,
+/// dù người gọi qua cổng nhờ `files.upload`; file của mình thì không.
+#[tokio::test]
+async fn file_cua_nguoi_khac_doi_xac_nhan_lai_khi_khach_danh_dau_nhay_cam() {
+    use autoxide_kernel::access::Principal;
+    use autoxide_kernel::time::Duration;
+    use autoxide_kernel::unstable::access::StepUp;
+
+    TestDatabase::run(async |test| {
+        let (files, database) = crate::testing::service(test, crate::testing::no_limits()).await;
+        let tenant = autoxide_kernel::tenancy::TenantContext::default_on(database.clone());
+        let step_up =
+            StepUp::new(None, Duration::from_mins(15)).with_marked(["files.manage".to_owned()]);
+        let eve = Principal::new(Uuid::now_v7(), ["files.upload".to_owned()]);
+        let ada =
+            Principal::new(Uuid::now_v7(), ["files.upload".to_owned(), "files.manage".to_owned()])
+                .with_step_up(step_up);
+        let theirs =
+            crate::testing::upload(&files, &tenant, &eve, "e.txt", "text/plain", b"x").await;
+        let mine = crate::testing::upload(&files, &tenant, &ada, "a.txt", "text/plain", b"x").await;
+
+        let code = |error: autoxide_kernel::error::Error| error.code().to_owned();
+        assert_eq!(
+            code(files.get(&tenant, &ada, theirs.id).await.unwrap_err()),
+            "step_up_required"
+        );
+        assert_eq!(
+            code(files.rename(&tenant, &ada, theirs.id, "x.txt", None).await.unwrap_err()),
+            "step_up_required"
+        );
+        assert_eq!(
+            code(files.delete(&tenant, &ada, theirs.id).await.unwrap_err()),
+            "step_up_required"
+        );
+        // File của mình: không bị hỏi.
+        assert!(files.get(&tenant, &ada, mine.id).await.is_ok());
+        assert!(files.rename(&tenant, &ada, mine.id, "b.txt", None).await.is_ok());
+        assert!(files.delete(&tenant, &ada, mine.id).await.is_ok());
+        // Người chỉ có `files.upload` vẫn thấy 404 với file của người khác, không phải lỗi xác nhận.
+        let bob = Principal::new(Uuid::now_v7(), ["files.upload".to_owned()]);
+        assert_eq!(
+            code(files.rename(&tenant, &bob, theirs.id, "x.txt", None).await.unwrap_err()),
+            "files.file_not_found"
+        );
+        // Không gắn `StepUp` (API key): không bị hỏi.
+        let key = Principal::new(Uuid::now_v7(), ["files.manage".to_owned()]);
+        assert!(files.rename(&tenant, &key, theirs.id, "ok.txt", None).await.is_ok());
+    })
+    .await
+    .unwrap();
+}
+
+/// Đổi tên đồng thời: không `If-Match` thì xếp hàng, mỗi event có `before` là tên thật trước lần đổi đó; cùng phiên
+/// bản `If-Match` thì đúng một bên thắng, bên kia 412 kèm bản hiện tại.
+#[tokio::test]
+async fn doi_ten_dong_thoi_khong_ghi_event_sai_va_if_match_chi_mot_ben_thang() {
+    use autoxide_kernel::access::Principal;
+
+    TestDatabase::run(async |test| {
+        let (files, database) = crate::testing::service(test, crate::testing::no_limits()).await;
+        let tenant = autoxide_kernel::tenancy::TenantContext::default_on(database.clone());
+        let ada = Principal::new(Uuid::now_v7(), ["files.upload".to_owned()]);
+        let file = crate::testing::upload(&files, &tenant, &ada, "0.txt", "text/plain", b"x").await;
+
+        let names: Vec<String> = (1..=6).map(|n| format!("n{n}.txt")).collect();
+        let renames = names.iter().map(|name| files.rename(&tenant, &ada, file.id, name, None));
+        for result in futures_util::future::join_all(renames).await {
+            result.unwrap();
+        }
+        let rows = autoxide_testkit::all_tenants(&database)
+            .read()
+            .sql("SELECT payload FROM files_events WHERE name = 'files.file_updated' ORDER BY id")
+            .all::<(String,)>()
+            .await
+            .unwrap();
+        assert_eq!(rows.len(), 6);
+        let mut expected_before = "0.txt".to_owned();
+        for (payload,) in rows {
+            let payload: Value = serde_json::from_str(&payload).unwrap();
+            assert_eq!(payload["before"]["name"], expected_before.as_str(), "{payload}");
+            expected_before = payload["after"]["name"].as_str().unwrap().to_owned();
+        }
+
+        let current = files.get(&tenant, &ada, file.id).await.unwrap();
+        let racers = ["x.txt", "y.txt", "z.txt"]
+            .map(|name| files.rename(&tenant, &ada, file.id, name, Some(current.updated_at)));
+        let results = futures_util::future::join_all(racers).await;
+        let wins = results.iter().filter(|result| result.is_ok()).count();
+        assert_eq!(wins, 1, "{results:?}");
+        for error in results.into_iter().filter_map(Result::err) {
+            assert_eq!(error.code(), "precondition_failed");
+        }
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn if_match_cu_tra_412_kem_ban_hien_tai_va_loi_loc_gom_chung_loi_trang() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let (id, _) = uploaded(&app, "ada").await;
+        let old = app.get(&format!("/api/v1/files/{id}")).token("ada").send().await.unwrap();
+        let old = old.header("etag").to_owned();
+        let first = patch_name(&app, "ada", &id, "first.txt", Some(&old)).await;
+        let stale = patch_name(&app, "ada", &id, "second.txt", Some(&old)).await;
+        assert_eq!(stale.status_code(), StatusCode::PRECONDITION_FAILED);
+        assert_eq!(stale.json()["current"]["name"], "first.txt", "{}", stale.text());
+        assert_eq!(stale.header("etag"), first.header("etag"));
+
+        // Trang xin và bộ lọc cùng sai: một lỗi 422 mang cả hai.
+        let (status, bad) = rest(&app, "ada", "?limit=0&content_type=nonsense").await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{bad}");
+        let fields: Vec<&str> = bad["errors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["field"].as_str().unwrap())
+            .collect();
+        assert!(fields.contains(&"limit") && fields.contains(&"content_type"), "{bad}");
+    })
+    .await
+    .unwrap();
+}

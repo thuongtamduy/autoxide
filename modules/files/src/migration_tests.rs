@@ -25,6 +25,10 @@ fn migrator(count: usize) -> Migrator {
 }
 
 async fn insert(database: &Database, name: &str, trashed: bool) -> Uuid {
+    insert_for(database, Uuid::now_v7(), name, trashed).await
+}
+
+async fn insert_for(database: &Database, tenant: Uuid, name: &str, trashed: bool) -> Uuid {
     let id = Uuid::now_v7();
     let transaction = autoxide_testkit::all_tenants(database).begin_write().await.unwrap();
     let deleted_at = trashed.then(Timestamp::now);
@@ -34,7 +38,7 @@ async fn insert(database: &Database, name: &str, trashed: bool) -> Uuid {
              scan_status, deleted_at) VALUES (:tid, :id, :owner, :name, 'text/plain', 1, 'ab', :created, \
              'unscanned', :deleted)",
         )
-        .bind("tid", Uuid::now_v7())
+        .bind("tid", tenant)
         .bind("id", id)
         .bind("owner", Uuid::now_v7())
         .bind("name", name.to_owned())
@@ -83,6 +87,48 @@ async fn nang_cap_dien_ten_tim_kiem_va_phien_ban_cho_file_co_san() {
             .unwrap()
             .len();
         assert_eq!(count, 2);
+    })
+    .await
+    .unwrap();
+}
+
+/// Hơn một lô (500 dòng): lần chuyển lô không bỏ sót dòng nào, và `q` tìm được ngay sau khi nâng cấp.
+#[tokio::test]
+async fn nang_cap_qua_nhieu_lo_va_tim_theo_ten_ngay() {
+    use autoxide_kernel::db::Queries as _;
+    use autoxide_kernel::unstable::search::word_key;
+
+    use crate::entity::FileRow;
+    use crate::filter::NAME_SEARCH;
+
+    TestDatabase::run(async |test| {
+        let database = connect(test).await;
+        let tenant = autoxide_kernel::tenancy::TenantContext::default_on(database.clone());
+        migrator(2).up(&database).await.unwrap();
+        for n in 0..1100 {
+            let name =
+                if n % 100 == 7 { format!("Báo cáo {n}.pdf") } else { format!("tep {n}.txt") };
+            insert_for(&database, tenant.id().as_uuid(), &name, n % 250 == 0).await;
+        }
+        migrator(3).up(&database).await.unwrap();
+
+        let rows = autoxide_testkit::all_tenants(&database)
+            .read()
+            .sql("SELECT name, search_text, created_at, updated_at FROM files_file")
+            .all::<(String, String, Timestamp, Timestamp)>()
+            .await
+            .unwrap();
+        assert_eq!(rows.len(), 1100);
+        for (name, text, created, updated) in &rows {
+            assert_eq!(text, &word_key(name), "{name}");
+            assert_eq!(created, updated, "{name}");
+        }
+        let read = tenant.db().read();
+        let request = autoxide_kernel::pagination::PageRequest::first(200, Default::default());
+        let found =
+            NAME_SEARCH.page(read.find::<FileRow>(), Some("bao cao"), &request).await.unwrap();
+        // 11 tên khớp (n = 7, 107, … 1007); không có dòng nào của thùng rác (n chia hết 250 không rơi vào 7 mod 100).
+        assert_eq!(found.data.len(), 11);
     })
     .await
     .unwrap();

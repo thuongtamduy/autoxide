@@ -30,6 +30,24 @@ pub(crate) struct FileFilter {
     pub scan_status: Option<String>,
 }
 
+/// Trang xin và bộ lọc, kiểm cùng lúc: cả hai sai thì một lỗi 422 mang mọi trường sai. Lỗi không phải lỗi trường
+/// (vd. hỏng ở nơi khác) giữ nguyên.
+pub(crate) fn with_filter_errors<P>(
+    page: Result<P, Error>,
+    filter: &FileFilter,
+) -> Result<P, Error> {
+    let Err(filter_error) = filter.check().map(|_| ()) else { return page };
+    match page {
+        Err(page_error) if !page_error.fields().is_empty() => {
+            let mut fields = page_error.fields().to_vec();
+            fields.extend_from_slice(filter_error.fields());
+            Err(Error::validation(fields))
+        }
+        Err(other) => Err(other),
+        Ok(_) => Err(filter_error),
+    }
+}
+
 enum TypeMatch {
     Exact(String),
     Prefix(String),
