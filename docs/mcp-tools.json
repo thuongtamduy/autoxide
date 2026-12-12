@@ -15911,6 +15911,74 @@
     {
       "annotations": {
         "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Count the work waiting for you at `org_id`, by source; `work` is the total.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which unit, for `kernel.count_work`.",
+        "properties": {
+          "org_id": {
+            "description": "The organization unit chosen; omitted: the whole tenant.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "kernel.count_work",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "Counts for the menu.",
+            "properties": {
+              "counts": {
+                "additionalProperties": {
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "description": "Pending work by source (the `counter` of navigation items); `work` is the total.",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "incomplete": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "counts",
+              "incomplete"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "Count work"
+    },
+    {
+      "annotations": {
+        "destructive": false,
         "idempotent": false,
         "open_world": false,
         "read_only": false,
@@ -17128,6 +17196,152 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "Find records across modules whose title (or name, email…) contains `q`, among the types you may read at `org_id`; grouped by type, each with the screen that opens it. Operators: `is:<type>`, `field:value`, `field>value`, `field:from..to`, `-` to exclude. Sources that failed are named in `incomplete`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "What to find, for the MCP tool `kernel.find_records` (the query parameters of `GET /kernel/find`).",
+        "properties": {
+          "limit": {
+            "description": "At most this many records per type, 1 to 20. Defaults to 5.",
+            "format": "int32",
+            "maximum": 20,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "org_id": {
+            "description": "The organization unit chosen; omitted: the whole tenant.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "q": {
+            "description": "Words (at least 2 characters; any case, with or without accents) and operators:\n`is:<type>` / `-is:<type>` (e.g. `is:entry`), `field:value`, `field>value`, `field<value`,\n`field>=value`, `field<=value`, `field:from..to`, and `-` before a filter to exclude. Quote a\nphrase to search it as written.",
+            "type": "string"
+          },
+          "scope": {
+            "description": "`accessible` (the default: every unit you may see), `node` (only records of `org_id`) or\n`subtree` (records of `org_id` and the units below it); the last two need `org_id`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "q"
+        ],
+        "type": "object"
+      },
+      "name": "kernel.find_records",
+      "output_schema": {
+        "$defs": {
+          "FoundGroup": {
+            "description": "Records of one type.",
+            "properties": {
+              "items": {
+                "items": {
+                  "$ref": "#/$defs/FoundView"
+                },
+                "type": "array"
+              },
+              "kind": {
+                "example": "notes.note",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "items"
+            ],
+            "type": "object"
+          },
+          "FoundView": {
+            "description": "One record found.",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "screen": {
+                "description": "Screen id of the navigation that opens the record.",
+                "example": "notes.notes",
+                "type": "string"
+              },
+              "subtitle": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "screen"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "Records found, by type.",
+            "properties": {
+              "groups": {
+                "description": "One group per record type that found something, in the order modules start.",
+                "items": {
+                  "$ref": "#/$defs/FoundGroup"
+                },
+                "type": "array"
+              },
+              "ignored": {
+                "description": "Parts of `q` no searched type understands (unknown fields, `-word`), left out of the search.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "incomplete": {
+                "description": "Sources that did not answer in time or failed.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "groups",
+              "incomplete",
+              "ignored"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "Find records"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "Read one approval request with `details`: every field of the command the AI agent asked to run (secrets masked), shown to the agent's credential and to people who may decide it.",
       "input_schema": {
         "additionalProperties": false,
@@ -17507,6 +17721,146 @@
       "permissions": [],
       "stability": "official",
       "title": "Get import"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Get a tracked background job: its status, progress, result, and the error when it failed.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which job.",
+        "properties": {
+          "id": {
+            "description": "Id of the job.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "kernel.get_job",
+      "output_schema": {
+        "$defs": {
+          "JobProgress": {
+            "description": "How far a job is.",
+            "properties": {
+              "done": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "total": {
+                "format": "int64",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "done",
+              "total"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "A tracked background job.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "error": {
+                "description": "Why it failed, when `failed`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "finished_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "label": {
+                "description": "What it does, in English.",
+                "type": "string"
+              },
+              "module": {
+                "description": "Module that runs it.",
+                "type": "string"
+              },
+              "org_id": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "progress": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/JobProgress",
+                    "description": "`{done, total}` once the job reports it."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "requested_by": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "result": {
+                "description": "What the job produced (counts, ids, per-record results…), once it reports it."
+              },
+              "status": {
+                "description": "`queued`, `running`, `succeeded` or `failed`.",
+                "example": "running",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "module",
+              "kind",
+              "label",
+              "status",
+              "created_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "Get job"
     },
     {
       "annotations": {
@@ -18338,6 +18692,172 @@
       ],
       "stability": "official",
       "title": "Get plan"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Get the activity of a record you may read: the events the audit log recorded about it (who did what, when), newest first. Needs the `audit` module.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which record, and which page of its activity.",
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "Where to continue: the `next_cursor` of the previous page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Id of the record.",
+            "type": "string"
+          },
+          "kind": {
+            "description": "Type of the record, e.g. `notes.note` (see `list_record_types`).",
+            "type": "string"
+          },
+          "limit": {
+            "description": "Maximum number of lines to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "maximum": 200,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`desc` (newest first, the default) or `asc` (oldest first).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "kernel.get_record_activity",
+      "output_schema": {
+        "$defs": {
+          "ActivityItem": {
+            "description": "One line of a record's activity: an event recorded about it.",
+            "properties": {
+              "action": {
+                "description": "The event's name, e.g. `organizations.unit_created`.",
+                "example": "organizations.unit_created",
+                "type": "string"
+              },
+              "actor_id": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "actor_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "text": {
+                "description": "What happened, in the language of `Accept-Language`, when the event has a readable sentence.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "at",
+              "action"
+            ],
+            "type": "object"
+          },
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/ActivityItem"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "Get record activity"
     },
     {
       "annotations": {
@@ -19500,6 +20020,366 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "List the events that one subscribing module never got because its handler kept failing (the dead-letter queue of events), newest first, with the last error. Fix the cause, then queue each again with `retry_dead_event_delivery`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which failed event deliveries, and which page.",
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` (the number of matching deliveries) on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "Where to continue: the `next_cursor` of the previous page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Maximum number of deliveries to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "maximum": 200,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "module": {
+            "description": "Only events emitted by this module, e.g. `notes`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`desc` (newest first, the default) or `asc` (oldest first).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "subscriber": {
+            "description": "Only deliveries to this subscribing module, e.g. `audit`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "kernel.list_dead_event_deliveries",
+      "output_schema": {
+        "$defs": {
+          "DeadDeliveryView": {
+            "description": "An event that one subscribing module never got.",
+            "properties": {
+              "attempts": {
+                "format": "int32",
+                "type": "integer"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "event_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "failed_at": {
+                "description": "`null` once queued again.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "description": "Id of the delivery (to retry it).",
+                "format": "uuid",
+                "type": "string"
+              },
+              "last_error": {
+                "description": "The error of the last attempt.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "module": {
+                "description": "The module that emitted the event.",
+                "example": "notes",
+                "type": "string"
+              },
+              "subscriber": {
+                "description": "The module that did not get it.",
+                "example": "audit",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "module",
+              "event_id",
+              "subscriber",
+              "attempts",
+              "created_at"
+            ],
+            "type": "object"
+          },
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/DeadDeliveryView"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "kernel.jobs.read"
+      ],
+      "stability": "official",
+      "title": "List dead event deliveries"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "List the jobs of one module's queue that failed for good (the dead-letter queue), newest first, with the error of their last run. Fix the cause, then queue them again with `retry_dead_job`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which failed jobs, and which page.",
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` (the number of matching jobs) on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "Where to continue: the `next_cursor` of the previous page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "description": "Only this kind of job, e.g. `mail.send`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Maximum number of jobs to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "maximum": 200,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "module": {
+            "description": "The module whose job queue to read, e.g. `mail`.",
+            "type": "string"
+          },
+          "order": {
+            "description": "`desc` (newest first, the default) or `asc` (oldest first).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "module"
+        ],
+        "type": "object"
+      },
+      "name": "kernel.list_dead_jobs",
+      "output_schema": {
+        "$defs": {
+          "DeadJobView": {
+            "description": "A module job that failed for good.",
+            "properties": {
+              "attempts": {
+                "description": "How many times it ran.",
+                "format": "int32",
+                "type": "integer"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "failed_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "example": "mail.send",
+                "type": "string"
+              },
+              "last_error": {
+                "description": "The error of its last run.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "max_attempts": {
+                "format": "int32",
+                "type": "integer"
+              },
+              "module": {
+                "description": "The module whose queue holds the job.",
+                "example": "mail",
+                "type": "string"
+              }
+            },
+            "required": [
+              "module",
+              "id",
+              "kind",
+              "attempts",
+              "max_attempts",
+              "failed_at",
+              "created_at"
+            ],
+            "type": "object"
+          },
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/DeadJobView"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "kernel.jobs.read"
+      ],
+      "stability": "official",
+      "title": "List dead jobs"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "List the current tenant's own domains, newest first, with their status (`pending`, `verified`, `failed`) and the DNS TXT record that verifies each.",
       "input_schema": {
         "additionalProperties": false,
@@ -20477,6 +21357,228 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "List tracked background jobs (imports, exports, rebuilds…), newest first: the ones you started, or every one of your tenant with `kernel.jobs.read`. Filter by `status` (`queued`, `running`, `succeeded`, `failed`) or `kind`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which jobs, and which page.",
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` (the number of matching jobs) on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "Where to continue: the `next_cursor` of the previous page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "description": "Only this kind of job, e.g. `forms.export`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Maximum number of jobs to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "maximum": 200,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`desc` (newest first, the default) or `asc` (oldest first).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "description": "Only `queued`, `running`, `succeeded` or `failed` jobs.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "kernel.list_jobs",
+      "output_schema": {
+        "$defs": {
+          "JobProgress": {
+            "description": "How far a job is.",
+            "properties": {
+              "done": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "total": {
+                "format": "int64",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "done",
+              "total"
+            ],
+            "type": "object"
+          },
+          "JobRunView": {
+            "description": "A tracked background job.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "error": {
+                "description": "Why it failed, when `failed`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "finished_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "label": {
+                "description": "What it does, in English.",
+                "type": "string"
+              },
+              "module": {
+                "description": "Module that runs it.",
+                "type": "string"
+              },
+              "org_id": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "progress": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/JobProgress",
+                    "description": "`{done, total}` once the job reports it."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "requested_by": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "result": {
+                "description": "What the job produced (counts, ids, per-record results…), once it reports it."
+              },
+              "status": {
+                "description": "`queued`, `running`, `succeeded` or `failed`.",
+                "example": "running",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "module",
+              "kind",
+              "label",
+              "status",
+              "created_at"
+            ],
+            "type": "object"
+          },
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/JobRunView"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "List jobs"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "List the modules installed in this server, in start order, with the permissions, events, jobs, schedules, MCP tools, deprecated endpoints and migrations each declares. Use it to learn what this server can do.",
       "input_schema": {
         "additionalProperties": false,
@@ -21237,6 +22339,109 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "List what needs attention on the server (platform staff only): the `autoxide doctor` checks that are not fine (mail server, file storage, signing keys…), failed ones first, each with what to do. Results are kept for a minute; `refresh: true` runs the checks now.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Whether to run the checks again, for `kernel.list_ops_alerts`.",
+        "properties": {
+          "refresh": {
+            "description": "`true`: run every check now instead of using the result of the last minute.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "kernel.list_ops_alerts",
+      "output_schema": {
+        "$defs": {
+          "Alert": {
+            "description": "Something about the server that needs attention.",
+            "properties": {
+              "hint": {
+                "description": "What to do about it (a setting, a command), in English; `null` when the check gives none.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "message": {
+                "description": "What was found, in English.",
+                "type": "string"
+              },
+              "name": {
+                "description": "The check that found it, `<module>.<check>` (as in `autoxide doctor`).",
+                "example": "mail.smtp",
+                "type": "string"
+              },
+              "severity": {
+                "description": "`failed` (what depends on it does not work) or `warning` (works, but fix it before\nrunning for real).",
+                "example": "warning",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "severity",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "The current alerts.",
+            "properties": {
+              "alerts": {
+                "description": "Failed ones first, then warnings; empty when everything is fine.",
+                "items": {
+                  "$ref": "#/$defs/Alert"
+                },
+                "type": "array"
+              },
+              "checked_at": {
+                "description": "When the checks ran (up to a minute ago; `refresh=true` runs them now).",
+                "format": "date-time",
+                "type": "string"
+              },
+              "checks": {
+                "description": "How many checks ran.",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "checked_at",
+              "checks",
+              "alerts"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "kernel.tenants.read"
+      ],
+      "stability": "official",
+      "title": "List ops alerts"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "List the plans of the platform with their modules, features and limit levels, oldest first (platform staff only).",
       "input_schema": {
         "additionalProperties": false,
@@ -21416,6 +22621,140 @@
       ],
       "stability": "official",
       "title": "List plans"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "List the types of record whose activity you may open (the modules whose `<module>.read` you hold across the tenant), by name; use a type with `find_records` (`is:<type>`) or `get_record_activity`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "maximum": 200,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`desc` (newest first, the default) or `asc` (oldest first).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "kernel.list_record_types",
+      "output_schema": {
+        "$defs": {
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          },
+          "RecordType": {
+            "description": "A type of record in the resource directory.",
+            "properties": {
+              "has_children": {
+                "description": "`true` when records of this type form a tree (e.g. categories): a menu item can list a\nrecord's children automatically.",
+                "type": "boolean"
+              },
+              "kind": {
+                "description": "`<module>.<type>`, e.g. `notes.note`.",
+                "example": "organizations.unit",
+                "type": "string"
+              },
+              "module": {
+                "description": "The module that owns the type.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "module",
+              "has_children"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/RecordType"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "List record types"
     },
     {
       "annotations": {
@@ -22276,6 +23615,148 @@
       ],
       "stability": "official",
       "title": "List tenants"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "List the work waiting for you (comments to approve, new submissions, reviews…) from the sources you have permission for at `org_id`, most urgent first, each with the screen and record where it is done. Sources that failed are named in `incomplete`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Where the caller works, for the MCP tools (the query parameters of `GET /kernel/work`).",
+        "properties": {
+          "limit": {
+            "description": "At most this many items, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "maximum": 200,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "org_id": {
+            "description": "The organization unit chosen; omitted: the whole tenant.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "kernel.list_work",
+      "output_schema": {
+        "$defs": {
+          "Severity": {
+            "description": "How urgent a piece of work is.",
+            "enum": [
+              "blocking",
+              "attention",
+              "info"
+            ],
+            "type": "string"
+          },
+          "WorkItemView": {
+            "description": "One piece of work.",
+            "properties": {
+              "due_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "key": {
+                "description": "Stable key, `<source>:<record id>`.",
+                "example": "auth.scim_unmapped_groups:0190a1b2-…",
+                "type": "string"
+              },
+              "severity": {
+                "$ref": "#/$defs/Severity"
+              },
+              "source": {
+                "example": "auth.scim_unmapped_groups",
+                "type": "string"
+              },
+              "target": {
+                "$ref": "#/$defs/WorkTarget",
+                "description": "Where to do it: the screen of `GET /api/v1/kernel/navigation` and the record."
+              },
+              "title": {
+                "description": "What to do, in the language of `Accept-Language`.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "key",
+              "source",
+              "severity",
+              "title",
+              "target"
+            ],
+            "type": "object"
+          },
+          "WorkTarget": {
+            "description": "Where a piece of work is done.",
+            "properties": {
+              "record_id": {
+                "type": "string"
+              },
+              "screen": {
+                "description": "Screen id of the navigation, e.g. `settings.audit`.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "screen",
+              "record_id"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "The inbox.",
+            "properties": {
+              "incomplete": {
+                "description": "Sources that did not answer in time or failed: the list may miss their work.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "items": {
+                "description": "Most urgent first (`blocking`, `attention`, `info`), then soonest due.",
+                "items": {
+                  "$ref": "#/$defs/WorkItemView"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "items",
+              "incomplete"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "List work"
     },
     {
       "annotations": {
@@ -23825,6 +25306,316 @@
       ],
       "stability": "official",
       "title": "Request log"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": false,
+        "open_world": true,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Deliver an event that failed for good to its one subscribing module again, from the first attempt. Fix what made it fail first; the retry is recorded in the audit log.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which failed event delivery.",
+        "properties": {
+          "id": {
+            "description": "Id of the failed delivery.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "kernel.retry_dead_event_delivery",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "An event that one subscribing module never got.",
+            "properties": {
+              "attempts": {
+                "format": "int32",
+                "type": "integer"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "event_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "failed_at": {
+                "description": "`null` once queued again.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "description": "Id of the delivery (to retry it).",
+                "format": "uuid",
+                "type": "string"
+              },
+              "last_error": {
+                "description": "The error of the last attempt.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "module": {
+                "description": "The module that emitted the event.",
+                "example": "notes",
+                "type": "string"
+              },
+              "subscriber": {
+                "description": "The module that did not get it.",
+                "example": "audit",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "module",
+              "event_id",
+              "subscriber",
+              "attempts",
+              "created_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "kernel.jobs.manage"
+      ],
+      "stability": "official",
+      "title": "Retry dead event delivery"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": false,
+        "open_world": true,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Queue a job that failed for good again, as new (attempts start again). Fix what made it fail first; the retry is recorded in the audit log.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which failed job.",
+        "properties": {
+          "id": {
+            "description": "Id of the job.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "module": {
+            "description": "The module whose queue holds the job, e.g. `mail`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "module",
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "kernel.retry_dead_job",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "A module job queued again.",
+            "properties": {
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "example": "mail.send",
+                "type": "string"
+              },
+              "module": {
+                "example": "mail",
+                "type": "string"
+              }
+            },
+            "required": [
+              "module",
+              "id",
+              "kind"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "kernel.jobs.manage"
+      ],
+      "stability": "official",
+      "title": "Retry dead job"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": false,
+        "open_world": true,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Run a tracked background job that failed for good again, as new (needs `kernel.jobs.manage`). Fix what made it fail first; the retry is recorded in the audit log.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which job.",
+        "properties": {
+          "id": {
+            "description": "Id of the job.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "kernel.retry_job",
+      "output_schema": {
+        "$defs": {
+          "JobProgress": {
+            "description": "How far a job is.",
+            "properties": {
+              "done": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "total": {
+                "format": "int64",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "done",
+              "total"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "A tracked background job.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "error": {
+                "description": "Why it failed, when `failed`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "finished_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "label": {
+                "description": "What it does, in English.",
+                "type": "string"
+              },
+              "module": {
+                "description": "Module that runs it.",
+                "type": "string"
+              },
+              "org_id": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "progress": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/JobProgress",
+                    "description": "`{done, total}` once the job reports it."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "requested_by": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "result": {
+                "description": "What the job produced (counts, ids, per-record results…), once it reports it."
+              },
+              "status": {
+                "description": "`queued`, `running`, `succeeded` or `failed`.",
+                "example": "running",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "module",
+              "kind",
+              "label",
+              "status",
+              "created_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "kernel.jobs.manage"
+      ],
+      "stability": "official",
+      "title": "Retry job"
     },
     {
       "annotations": {

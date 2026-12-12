@@ -116,11 +116,38 @@ async fn job_dai_duoc_gia_han_lease() {
         let first = modules.worker(1).unwrap().lease(Duration::from_secs(2));
         let second = modules.worker(1).unwrap().lease(Duration::from_secs(2));
         let running = tokio::spawn(async move { first.run_once().await.unwrap() });
+        // Chờ tới khi worker thứ nhất THẬT SỰ đã nhận và bắt đầu job, rồi worker thứ hai mới thử lấy. Trước đây test
+        // ngủ 500 ms rồi cho worker thứ hai chạy: trên máy CI chậm (Postgres), `run_once` của worker thứ nhất còn đang
+        // dọn / xếp lịch nên chưa nhận job sau 500 ms, worker thứ hai nhận trước — test đỏ dù gia hạn đúng. Hạn chỉ
+        // chặn treo vô hạn.
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+        while sleeper.started.load(Ordering::SeqCst) == 0 && tokio::time::Instant::now() < deadline
+        {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert_eq!(
+            sleeper.started.load(Ordering::SeqCst),
+            1,
+            "the first worker never started the job"
+        );
+        let started_at = tokio::time::Instant::now();
+        // Thử lấy suốt lúc job chạy (4 giây, gấp đôi hạn giữ 2 giây): không gia hạn thì hạn giữ ban đầu hết giữa chừng
+        // và worker thứ hai lấy được. Đợi theo trạng thái (job xong), không theo số vòng cố định.
         let mut stolen = 0;
-        for _ in 0..6 {
-            tokio::time::sleep(Duration::from_millis(500)).await;
+        let mut tried_after_first_lease = false;
+        loop {
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            if running.is_finished() {
+                break;
+            }
+            tried_after_first_lease |= started_at.elapsed() >= Duration::from_secs(2);
             stolen += second.run_once().await.unwrap();
         }
+        // Có ít nhất một lần thử sau lúc hạn giữ ban đầu đã hết: chỉ khi đó test mới kiểm được việc gia hạn.
+        assert!(
+            tried_after_first_lease,
+            "the second worker never tried after the first lease ended"
+        );
         assert_eq!(running.await.unwrap(), 1);
         assert_eq!(stolen, 0, "the second worker must not take the job while it runs");
         assert_eq!(sleeper.started.load(Ordering::SeqCst), 1);

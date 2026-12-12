@@ -135,6 +135,23 @@ async fn job_hong_hien_failed_va_chay_lai_duoc() {
             1,
             "`kernel.jobs.read` thấy job của người khác"
         );
+
+        // Qua MCP: job hỏng lại thì tool chạy lại và xem được như REST.
+        while worker.run_once().await.unwrap() > 0 {}
+        let mcp = app.mcp("ops").await.unwrap();
+        let call = async |name: &str| {
+            let result = mcp
+                .call_tool(autoxide_testkit::tool(name, serde_json::json!({"id": id})))
+                .await
+                .unwrap();
+            assert_eq!(result.is_error, Some(false), "{result:?}");
+            result.structured_content.unwrap()
+        };
+        assert_eq!(call("kernel.get_job").await["data"]["status"], "failed");
+        assert_eq!(call("kernel.retry_job").await["data"]["status"], "queued");
+        let rest = app.get(&format!("/api/v1/kernel/jobs/{id}")).token("ops").send().await.unwrap();
+        assert_eq!(call("kernel.get_job").await, rest.json());
+        mcp.cancel().await.unwrap();
     })
     .await
     .unwrap();
@@ -234,6 +251,61 @@ async fn danh_sach_job_phan_trang_theo_con_tro() {
             .map(|error| error["field"].as_str().unwrap().to_owned())
             .collect();
         assert_eq!(fields, ["status", "limit"]);
+    })
+    .await
+    .unwrap();
+}
+
+// Lệnh `autoxide jobs retry` đi cùng đường với REST: job về hàng đợi, dòng theo dõi về `queued`, ghi event
+// `kernel.job_retried` trong đúng khách của job.
+#[tokio::test]
+async fn lenh_chay_lai_dua_dong_theo_doi_ve_queued_va_ghi_event() {
+    use autoxide_kernel::unstable::db::SqlQueries as _;
+    TestDatabase::run(async |test| {
+        let queue = Arc::new(Mutex::new(None));
+        let app = TestApp::builder(test)
+            .user("ops", 1, &["kernel.jobs.read"])
+            .module(Demo(queue.clone()))
+            .build()
+            .await
+            .unwrap();
+        let jobs = queue.lock().unwrap().clone().unwrap();
+        let tenant = app.default_tenant();
+        let transaction = tenant.db().begin_write().await.unwrap();
+        let id = jobs
+            .enqueue(&transaction, &tenant, &Boom, EnqueueOptions::default().max_attempts(1))
+            .await
+            .unwrap()
+            .unwrap();
+        autoxide_kernel::unstable::job::runs::track(
+            &transaction,
+            &tenant,
+            "demo",
+            id,
+            Boom::KIND,
+            "Demo job",
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+        transaction.commit().await.unwrap();
+        let worker = app.modules().worker(1).unwrap();
+        while worker.run_once().await.unwrap() > 0 {}
+
+        worker.retry("demo", id).await.unwrap();
+        let view =
+            app.get(&format!("/api/v1/kernel/jobs/{id}")).token("ops").send().await.unwrap().json();
+        assert_eq!(view["data"]["status"], "queued", "{view}");
+        let events = tenant
+            .db()
+            .read_latest()
+            .sql("SELECT name FROM kernel_events WHERE tenant_id = :tenant AND name = 'kernel.job_retried'")
+            .all::<(String,)>()
+            .await
+            .unwrap();
+        assert_eq!(events.len(), 1, "{events:?}");
+        assert_eq!(worker.retry("demo", id).await.unwrap_err().code(), "job_not_found");
     })
     .await
     .unwrap();

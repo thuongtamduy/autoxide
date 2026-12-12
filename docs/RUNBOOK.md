@@ -97,12 +97,17 @@ it, unset `DATABASE_READ_URL` and restart (reads then use the main database). `a
 2. **Which module?** `jobs_pending`, `jobs_oldest_pending_seconds` by `module` and `database`, or
    `curl -H "Authorization: Bearer $TOKEN" "$API/api/v1/kernel/ops/backlog"` (`kernel.ops.read`).
 3. **Multi-tenant:** a database being migrated (`503 tenant_maintenance`) waits for `autoxide migrate up --all`.
-4. **Jobs that gave up:** `autoxide jobs failed [--module <module>] [--limit <n>]` shows the last error. Fix the cause
-   (SMTP password, partner down) **before** `autoxide jobs retry <module> <id>`.
-5. **Events that gave up:** logs say `event delivery failed`. Each `kernel_event_deliveries` row with `failed_at` is one
-   subscriber module that never got one event (`last_error`). After fixing,
-   `UPDATE kernel_event_deliveries SET failed_at = NULL, attempts = 0 WHERE id = '<id>';` retries that module only. A
-   `<module>_events` row with `failed_at` could not be read at all (damaged payload, tenant gone).
+4. **Jobs that gave up:** `GET /api/v1/kernel/dead-letter/jobs?module=<module>` (`kernel.jobs.read`; MCP
+   `kernel.list_dead_jobs`) lists a tenant's failed jobs with the last error. Fix the cause (SMTP password, partner
+   down) **before** `POST /api/v1/kernel/dead-letter/jobs/<module>/<id>/retry` (`kernel.jobs.manage`; MCP
+   `kernel.retry_dead_job`). Platform staff reach another tenant with the `Autoxide-Tenant` header. Jobs of a whole
+   database (no tenant), or every tenant at once: `autoxide jobs failed [--module <module>] [--limit <n>]` and
+   `autoxide jobs retry <module> <id>`.
+5. **Events that gave up:** logs say `event delivery failed`. `GET /api/v1/kernel/dead-letter/events`
+   (`kernel.jobs.read`; MCP `kernel.list_dead_event_deliveries`) lists each event one subscriber module never got,
+   with `last_error`. After fixing, `POST /api/v1/kernel/dead-letter/events/<id>/retry` (`kernel.jobs.manage`; MCP
+   `kernel.retry_dead_event_delivery`) delivers it to that module only, from its first attempt. A `<module>_events` row
+   with `failed_at` could not be read at all (damaged payload, tenant gone).
 6. **Still behind with a healthy worker:** raise `AUTOXIDE_JOBS_CONCURRENCY` or add workers.
 
 ## Backups

@@ -2072,6 +2072,106 @@ type DatabaseBacklog {
 }
 
 """
+An event that one subscribing module never got.
+"""
+type DeadDeliveryView {
+	attempts: Int
+	created_at: String
+	event_id: ID
+	"""
+	`null` once queued again.
+	"""
+	failed_at: String
+	"""
+	Id of the delivery (to retry it).
+	"""
+	id: ID
+	"""
+	The error of the last attempt.
+	"""
+	last_error: String
+	"""
+	The module that emitted the event.
+	"""
+	module: String
+	"""
+	The module that did not get it.
+	"""
+	subscriber: String
+}
+
+"""
+One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
+"""
+type DeadDeliveryViewConnection {
+	edges: [DeadDeliveryViewEdge!]!
+	nodes: [DeadDeliveryView]!
+	pageInfo: PageInfo!
+	"""
+	Items matching the filters over all pages: only on the first page with `count: true`.
+	"""
+	totalCount: Int64
+}
+
+"""
+One item of a page, with where to continue after it.
+"""
+type DeadDeliveryViewEdge {
+	node: DeadDeliveryView
+	"""
+	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
+	"""
+	cursor: String
+}
+
+"""
+A module job that failed for good.
+"""
+type DeadJobView {
+	"""
+	How many times it ran.
+	"""
+	attempts: Int
+	created_at: String
+	failed_at: String
+	id: ID
+	kind: String
+	"""
+	The error of its last run.
+	"""
+	last_error: String
+	max_attempts: Int
+	"""
+	The module whose queue holds the job.
+	"""
+	module: String
+}
+
+"""
+One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
+"""
+type DeadJobViewConnection {
+	edges: [DeadJobViewEdge!]!
+	nodes: [DeadJobView]!
+	pageInfo: PageInfo!
+	"""
+	Items matching the filters over all pages: only on the first page with `count: true`.
+	"""
+	totalCount: Int64
+}
+
+"""
+One item of a page, with where to continue after it.
+"""
+type DeadJobViewEdge {
+	node: DeadJobView
+	"""
+	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
+	"""
+	cursor: String
+}
+
+"""
 A new delegation to a child tenant.
 """
 input DelegationRequestInput {
@@ -7074,6 +7174,48 @@ type Mutation {
 		"""
 		idempotency_key: String!
 	): TenantExport
+	"""
+	Queue a failed event delivery again.
+	
+	Requires `kernel.jobs.manage`. Delivers the event to that one subscribing module again, from
+	its first attempt; the other subscribers are not called. Fix what made it fail first. The
+	retry is recorded in the audit log (event `kernel.event_delivery_retried`).
+	
+	REST: `POST /api/v1/kernel/dead-letter/events/{id}/retry`. Permission: `kernel.jobs.manage`.
+	"""
+	kernel_retry_dead_event_delivery(
+		"""
+		Id of the failed delivery.
+		"""
+		id: ID!,
+		"""
+		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
+		"""
+		idempotency_key: String!
+	): DeadDeliveryView
+	"""
+	Queue a failed job again.
+	
+	Requires `kernel.jobs.manage`. Puts a job that failed for good back in its module's queue, as
+	new (attempts start again); a tracked job (`GET /kernel/jobs/{id}`) goes back to `queued`. Fix
+	what made it fail first. The retry is recorded in the audit log (event `kernel.job_retried`).
+	
+	REST: `POST /api/v1/kernel/dead-letter/jobs/{module}/{id}/retry`. Permission: `kernel.jobs.manage`.
+	"""
+	kernel_retry_dead_job(
+		"""
+		The module whose queue holds the job, e.g. `mail`.
+		"""
+		module: String!,
+		"""
+		Id of the job.
+		"""
+		id: ID!,
+		"""
+		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
+		"""
+		idempotency_key: String!
+	): RequeuedJob
 	"""
 	Run a failed background job again.
 	
@@ -12904,6 +13046,79 @@ type Query {
 		count: Boolean
 	): ConnectionWebhookConnection
 	"""
+	List the event deliveries that failed for good.
+	
+	Requires `kernel.jobs.read`. Each item is one event of your tenant that one subscribing module
+	never got (its handler kept failing), with the error of the last attempt; the other
+	subscribers got it. Fix the cause, then queue it again with
+	`POST /kernel/dead-letter/events/{id}/retry`. Newest first unless `order=asc`; paged with
+	`limit` / `cursor`.
+	
+	REST: `GET /api/v1/kernel/dead-letter/events`. Permission: `kernel.jobs.read`.
+	"""
+	kernel_list_dead_event_deliveries(
+		"""
+		Only events emitted by this module, e.g. `notes`.
+		"""
+		module: String,
+		"""
+		Only deliveries to this subscribing module, e.g. `audit`.
+		"""
+		subscriber: String,
+		"""
+		How many items to return (the REST `limit`).
+		"""
+		first: Int,
+		"""
+		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
+		"""
+		after: String,
+		"""
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
+		"""
+		order: String,
+		"""
+		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
+		"""
+		count: Boolean
+	): DeadDeliveryViewConnection
+	"""
+	List the jobs of a module that failed for good.
+	
+	Requires `kernel.jobs.read`. The dead-letter queue of one module's job queue in your tenant: jobs
+	that ran out of attempts, with the error of their last run. Fix the cause, then queue them again
+	with `POST /kernel/dead-letter/jobs/{module}/{id}/retry`. Newest first unless `order=asc`; paged
+	with `limit` / `cursor`.
+	
+	REST: `GET /api/v1/kernel/dead-letter/jobs`. Permission: `kernel.jobs.read`.
+	"""
+	kernel_list_dead_jobs(
+		"""
+		The module whose job queue to read, e.g. `mail` (required).
+		"""
+		module: String,
+		"""
+		Only this kind of job, e.g. `mail.send`.
+		"""
+		kind: String,
+		"""
+		How many items to return (the REST `limit`).
+		"""
+		first: Int,
+		"""
+		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
+		"""
+		after: String,
+		"""
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
+		"""
+		order: String,
+		"""
+		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
+		"""
+		count: Boolean
+	): DeadJobViewConnection
+	"""
 	List the feature flags.
 	
 	Requires `kernel.flags.read`. Every flag the installed modules declare, by key, with its platform-wide
@@ -15497,6 +15712,15 @@ type RequestResponseEdge {
 	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
 	"""
 	cursor: String
+}
+
+"""
+A module job queued again.
+"""
+type RequeuedJob {
+	id: ID
+	kind: String
+	module: String
 }
 
 """

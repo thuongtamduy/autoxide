@@ -87,9 +87,9 @@ impl KernelModule {
             routes = routes.merge(crate::ops::navigation::routes(state));
         }
         if let Some(outbox) = &self.outbox {
-            routes = routes.merge(crate::job::runs::routes(crate::job::runs::JobsState {
-                outbox: outbox.clone(),
-            }));
+            routes = routes
+                .merge(crate::job::runs::routes(crate::job::runs::JobRuns::new(outbox.clone())));
+            routes = routes.merge(crate::job::dead_letter::routes(self.dead_letter(outbox)));
         }
         if let Some(outbox) = &self.outbox {
             routes = routes.merge(crate::ops::approvals::routes(
@@ -110,26 +110,11 @@ impl KernelModule {
         routes = routes.merge(crate::ops::connections::routes(
             crate::ops::connections::ConnectionsState { probes: self.catalog.connection_probes() },
         ));
-        if let Some((resources, permissions)) = &self.resources {
-            routes = routes.merge(crate::ops::records::routes(crate::ops::records::RecordsState {
-                resources: resources.clone(),
-                permissions: permissions.clone(),
-                history: self.catalog.history(),
-            }));
+        if let Some(state) = self.records_state() {
+            routes = routes.merge(crate::ops::records::routes(state));
         }
-        if let Some(entitlements) = &self.entitlements {
-            let state = crate::ops::work::WorkState::new(
-                self.catalog.work_sources(),
-                entitlements.clone(),
-                self.translations.clone(),
-                self.source_timeout,
-            );
-            routes = routes.merge(crate::ops::work::routes(state));
-            let find = crate::ops::find::FindState {
-                sources: self.catalog.finder_sources(),
-                entitlements: entitlements.clone(),
-                timeout: self.source_timeout,
-            };
+        if let Some((work, find)) = self.work_and_find() {
+            routes = routes.merge(crate::ops::work::routes(work));
             routes = routes.merge(crate::ops::find::routes(find));
         }
         if let (Some(settings), Some(registry)) = (&self.settings, &self.registry) {
@@ -162,11 +147,19 @@ impl KernelModule {
 
     fn tools(&self) -> (Vec<crate::mcp::Tool>, usize) {
         let mut tools = self.catalog_state().map_or_else(Vec::new, module_catalog::tools);
+        tools.extend(crate::ops::alerts::tools(self.alerts.clone()));
         if let Some(state) = self.backlog_state() {
             tools.extend(crate::job::backlog_api::tools(state));
         }
         if let Some(state) = self.navigation_state() {
             tools.extend(crate::ops::navigation::tools(state));
+        }
+        if let Some(state) = self.records_state() {
+            tools.extend(crate::ops::records::tools(state));
+        }
+        if let Some((work, find)) = self.work_and_find() {
+            tools.extend(crate::ops::work::tools(work));
+            tools.extend(crate::ops::find::tools(find));
         }
         if let Some(settings) = &self.settings {
             tools.extend(crate::tenancy::settings::tools(settings.clone()));
@@ -197,6 +190,10 @@ impl KernelModule {
         }
         tools.extend(self.imports.tools());
         if let Some(outbox) = &self.outbox {
+            tools.extend(crate::job::runs::tools(crate::job::runs::JobRuns::new(outbox.clone())));
+            tools.extend(crate::job::dead_letter::tools(self.dead_letter(outbox)));
+        }
+        if let Some(outbox) = &self.outbox {
             tools.extend(crate::ops::approvals::tools(crate::ops::approvals::ApprovalsState {
                 outbox: outbox.clone(),
                 permissions: self.resources.as_ref().map(|(_, catalog)| catalog.clone()),
@@ -204,6 +201,38 @@ impl KernelModule {
             }));
         }
         (tools, exports_at)
+    }
+
+    /// The record activity and record types service (REST and MCP share it).
+    fn records_state(&self) -> Option<crate::ops::records::RecordsState> {
+        let (resources, permissions) = self.resources.as_ref()?;
+        Some(crate::ops::records::RecordsState {
+            resources: resources.clone(),
+            permissions: permissions.clone(),
+            history: self.catalog.history(),
+        })
+    }
+
+    /// The work inbox and cross-module search services (REST and MCP share them).
+    fn work_and_find(&self) -> Option<(crate::ops::work::WorkState, crate::ops::find::FindState)> {
+        let entitlements = self.entitlements.as_ref()?;
+        let work = crate::ops::work::WorkState::new(
+            self.catalog.work_sources(),
+            entitlements.clone(),
+            self.translations.clone(),
+            self.source_timeout,
+        );
+        let find = crate::ops::find::FindState {
+            sources: self.catalog.finder_sources(),
+            entitlements: entitlements.clone(),
+            timeout: self.source_timeout,
+        };
+        Some((work, find))
+    }
+
+    /// The dead-letter service of the tenant API (REST and MCP share it).
+    fn dead_letter(&self, outbox: &crate::event::Outbox) -> crate::job::dead_letter::DeadLetter {
+        crate::job::dead_letter::DeadLetter::new(outbox.clone(), self.backlog.clone())
     }
 
     fn jobs(&self) -> (Vec<crate::job::JobRegistration>, usize) {

@@ -1857,6 +1857,26 @@ export type Data_CurrentTenant = {
 };
 
 /** Envelope of a single result. */
+export type Data_DeadDeliveryView = {
+  /** An event that one subscribing module never got. */
+  data: {
+    attempts: number;
+    created_at: string;
+    event_id: string;
+    /** `null` once queued again. */
+    failed_at?: string | null;
+    /** Id of the delivery (to retry it). */
+    id: string;
+    /** The error of the last attempt. */
+    last_error?: string | null;
+    /** The module that emitted the event. */
+    module: string;
+    /** The module that did not get it. */
+    subscriber: string;
+  };
+};
+
+/** Envelope of a single result. */
 export type Data_DelegationResponse = {
   /** A delegation: holders of a role of the parent tenant work in a child tenant with it. */
   data: {
@@ -3203,6 +3223,16 @@ export type Data_RequestResponse = {
 };
 
 /** Envelope of a single result. */
+export type Data_RequeuedJob = {
+  /** A module job queued again. */
+  data: {
+    id: string;
+    kind: string;
+    module: string;
+  };
+};
+
+/** Envelope of a single result. */
 export type Data_RoleResponse = {
   /** A role: a named set of permissions given to users. */
   data: {
@@ -4183,6 +4213,38 @@ export type DatabaseBacklog = {
   modules: ModuleQueue[];
   /** The `read` and `write` connection pools. */
   pools: Pool[];
+};
+
+/** An event that one subscribing module never got. */
+export type DeadDeliveryView = {
+  attempts: number;
+  created_at: string;
+  event_id: string;
+  /** `null` once queued again. */
+  failed_at?: string | null;
+  /** Id of the delivery (to retry it). */
+  id: string;
+  /** The error of the last attempt. */
+  last_error?: string | null;
+  /** The module that emitted the event. */
+  module: string;
+  /** The module that did not get it. */
+  subscriber: string;
+};
+
+/** A module job that failed for good. */
+export type DeadJobView = {
+  /** How many times it ran. */
+  attempts: number;
+  created_at: string;
+  failed_at: string;
+  id: string;
+  kind: string;
+  /** The error of its last run. */
+  last_error?: string | null;
+  max_attempts: number;
+  /** The module whose queue holds the job. */
+  module: string;
 };
 
 /** A new delegation to a child tenant. */
@@ -6773,6 +6835,46 @@ export type Page_ConsentStateResponse = {
     reconsent_required: boolean;
     updated_at: string;
     user_id: string;
+  }[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
+export type Page_DeadDeliveryView = {
+  /** The items of this page, in the requested order. */
+  data: {
+    attempts: number;
+    created_at: string;
+    event_id: string;
+    /** `null` once queued again. */
+    failed_at?: string | null;
+    /** Id of the delivery (to retry it). */
+    id: string;
+    /** The error of the last attempt. */
+    last_error?: string | null;
+    /** The module that emitted the event. */
+    module: string;
+    /** The module that did not get it. */
+    subscriber: string;
+  }[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
+export type Page_DeadJobView = {
+  /** The items of this page, in the requested order. */
+  data: {
+    /** How many times it ran. */
+    attempts: number;
+    created_at: string;
+    failed_at: string;
+    id: string;
+    kind: string;
+    /** The error of its last run. */
+    last_error?: string | null;
+    max_attempts: number;
+    /** The module whose queue holds the job. */
+    module: string;
   }[];
   pagination: Pagination;
 };
@@ -9385,6 +9487,13 @@ export type RequestRule = {
   respond_working_days: number;
   /** Days from receipt when a processor or third party must act too. */
   third_party_days: number;
+};
+
+/** A module job queued again. */
+export type RequeuedJob = {
+  id: string;
+  kind: string;
+  module: string;
 };
 
 /** A new password, with the token from the reset mail. */
@@ -14224,6 +14333,63 @@ export interface paths {
         401: Problem;
         403: Problem;
         422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/kernel/dead-letter/events": {
+    /** List the event deliveries that failed for good. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; query: { module?: string; subscriber?: string; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      responses: {
+        200: Page_DeadDeliveryView;
+        401: Problem;
+        403: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/kernel/dead-letter/events/{id}/retry": {
+    /** Queue a failed event delivery again. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
+      responses: {
+        200: Data_DeadDeliveryView;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/kernel/dead-letter/jobs": {
+    /** List the jobs of a module that failed for good. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; query: { module?: string; kind?: string; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      responses: {
+        200: Page_DeadJobView;
+        401: Problem;
+        403: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/kernel/dead-letter/jobs/{module}/{id}/retry": {
+    /** Queue a failed job again. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { module: string; id: string }; };
+      responses: {
+        200: Data_RequeuedJob;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
         429: Problem;
         default: Problem;
       };

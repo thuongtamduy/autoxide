@@ -330,11 +330,13 @@ pub(crate) async fn list<C: ConnectionTrait>(
 }
 
 /// Puts a permanently failed job back into the queue, as new. `false` if there is no failed job with this
-/// ID in the module.
+/// ID in the module (of `tenant`, when given: the REST / MCP path; `None` only for the operator's CLI, which sees
+/// every tenant of the database).
 pub(crate) async fn retry<C: ConnectionTrait>(
     connection: &C,
     module: &str,
     id: Uuid,
+    tenant: Option<TenantId>,
 ) -> Result<bool, Error> {
     let mut update = Query::update();
     update
@@ -346,6 +348,9 @@ pub(crate) async fn retry<C: ConnectionTrait>(
         .value(Alias::new("claimed_until"), Option::<Timestamp>::None)
         .and_where(Expr::col(Alias::new("id")).eq(id))
         .and_where(Expr::col(Alias::new("failed_at")).is_not_null());
+    if let Some(tenant) = tenant {
+        update.and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.as_uuid()));
+    }
     Ok(connection.execute(&update).await?.rows_affected() == 1)
 }
 
