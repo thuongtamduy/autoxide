@@ -24,6 +24,7 @@ mod admin;
 mod create;
 mod credentials;
 mod delete;
+pub(crate) mod labels;
 pub(crate) use admin::{UserAdmin, end_user_not_found};
 pub(crate) use credentials::wrong_password;
 mod lock_out;
@@ -748,3 +749,6 @@ mod update_tests;
 
 #[cfg(test)]
 mod admin_tests;
+
+#[cfg(test)]
+mod labels_tests;

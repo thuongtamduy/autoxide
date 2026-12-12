@@ -28417,6 +28417,7 @@
           "current_password": {
             "description": "Your current password: a stolen access token alone must not add a passkey.",
             "type": "string",
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "reauth_token": {
@@ -28425,6 +28426,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           }
         },
@@ -28487,6 +28489,7 @@
           "current_password": {
             "description": "Your current password.",
             "type": "string",
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "reauth_token": {
@@ -28495,6 +28498,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           }
         },
@@ -34562,7 +34566,7 @@
     },
     "/api/v1/auth/delegations/{id}": {
       "delete": {
-        "description": "Requires `auth.delegations.manage` in the parent tenant that granted it. The people it let\nin lose access at their next request. Revoking again changes nothing.",
+        "description": "Requires `auth.delegations.manage` in the parent tenant that granted it, or in the child tenant that received\nit. The people it let in lose access at their next request. Revoking again changes nothing.",
         "operationId": "auth_revoke_delegation",
         "parameters": [
           {
@@ -34640,7 +34644,7 @@
                 }
               }
             },
-            "description": "This tenant granted no delegation with this id; code `auth.delegation_not_found`."
+            "description": "This tenant neither granted nor received a delegation with this id; code `auth.delegation_not_found`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"

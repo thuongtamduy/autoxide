@@ -2495,8 +2495,8 @@ class Operations:
     ) -> DelegationResponse:
         """`DELETE /api/v1/auth/delegations/{id}`: Revoke a delegation.
 
-        Requires `auth.delegations.manage` in the parent tenant that granted it. The people it let
-        in lose access at their next request. Revoking again changes nothing.
+        Requires `auth.delegations.manage` in the parent tenant that granted it, or in the child tenant that received
+        it. The people it let in lose access at their next request. Revoking again changes nothing.
         """
         return cast(
             'DelegationResponse',

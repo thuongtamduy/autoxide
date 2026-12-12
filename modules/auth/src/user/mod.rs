@@ -3,6 +3,7 @@
 pub(crate) mod entity;
 pub(crate) use entity::realm_of;
 mod service;
+pub(crate) use service::labels;
 
 pub(crate) use service::{AccountFacts, UserStatus};
 pub(crate) use service::{NewUser, PreparedUser, display_name};
