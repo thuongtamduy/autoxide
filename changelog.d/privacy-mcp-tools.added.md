@@ -1,1 +1,1 @@
-- **privacy**: 15 more MCP tools for `privacy` (purposes and notices, consent history, recording consent for a person, requests, breaches, dossiers, legal deadlines), same permissions, scope and agent approval as REST. `export_privacy_request_data` stays approval-gated for agents.
+- **privacy**: 19 more MCP tools for `privacy` (purposes and notices, consent history, recording consent for a person, requests, breaches, dossiers, legal deadlines), same permissions, scope and agent approval as REST. `export_privacy_request_data` stays approval-gated for agents.
