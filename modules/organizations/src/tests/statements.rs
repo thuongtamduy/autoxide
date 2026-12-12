@@ -27,7 +27,8 @@ async fn tao_nut_doc_cay_ba_lan() {
         assert_eq!(answer.status_code(), StatusCode::CREATED, "{}", answer.json());
         // Trước: 4 lần (khoá gốc, khoá chia sẻ lại gốc, đọc nhánh, khoá gốc + đọc cha), 11 câu.
         assert_eq!(reads_tree(&statements), 3, "{statements:#?}");
-        assert_eq!(statements.len(), 10, "{statements:#?}");
+        // Gốc đã biết là có (nhớ sau lần hỏi đầu) nên khỏi query kiểm gốc: 9 câu, trước là 10.
+        assert_eq!(statements.len(), 9, "{statements:#?}");
     })
     .await
     .unwrap();

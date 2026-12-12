@@ -40,13 +40,9 @@ impl LocalStore {
     pub(super) async fn put(&self, key: &str, mut content: ByteStream) -> Result<u64, Error> {
         let path = self.path(key);
         let parent = path.parent().unwrap_or(&self.root).to_path_buf();
-        tokio::fs::create_dir_all(&parent)
-            .await
-            .map_err(|error| io_error("create directory", error))?;
+        create_directories(&parent).await?;
         let staging = Staging::new(&path);
-        let mut file = tokio::fs::File::create(&staging.path)
-            .await
-            .map_err(|error| io_error("create file", error))?;
+        let mut file = create_private_file(&staging.path).await?;
         let mut written: u64 = 0;
         while let Some(chunk) = content.next().await {
             // Lỗi của luồng (vd quá lớn) trả lại nguyên vẹn; `staging` bị bỏ thì file tạm bị xoá.
@@ -200,6 +196,27 @@ impl LocalStore {
     }
 }
 
+/// Tạo thư mục (và các thư mục cha còn thiếu) với quyền `0700` trên unix: chỉ người chạy máy chủ vào được. Quyền
+/// đặt ngay lúc tạo (không `chmod` sau) nên không có khoảng hở nào thư mục mở cho người khác; thư mục đã có giữ nguyên.
+/// Windows dùng quyền thừa kế của thư mục cha.
+async fn create_directories(path: &Path) -> Result<(), Error> {
+    let mut builder = tokio::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    builder.mode(0o700);
+    builder.create(path).await.map_err(|error| io_error("create directory", error))
+}
+
+/// Tạo file tạm mới với quyền `0600` trên unix (đặt lúc tạo, không `chmod` sau); `rename` giữ nguyên quyền này.
+/// `create_new`: file tạm có tên duy nhất, không bao giờ ghi đè file có sẵn.
+async fn create_private_file(path: &Path) -> Result<tokio::fs::File, Error> {
+    let mut options = tokio::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    options.mode(0o600);
+    options.open(path).await.map_err(|error| io_error("create file", error))
+}
+
 /// Đọc tối đa `remaining` byte của `file` thành luồng từng đoạn.
 fn read_stream(file: tokio::fs::File, remaining: u64) -> ByteStream {
     let stream =
@@ -249,5 +266,50 @@ impl Drop for Staging {
             // `Drop` không chờ được: xoá đồng bộ (nhanh, một file).
             let _ = std::fs::remove_file(&self.path);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[cfg(unix)]
+    use std::os::unix::fs::PermissionsExt as _;
+
+    #[cfg(unix)]
+    use super::*;
+
+    #[cfg(unix)]
+    fn mode(path: &Path) -> u32 {
+        std::fs::metadata(path).unwrap().permissions().mode() & 0o777
+    }
+
+    /// Thư mục mới `0700`, file `0600`: cả thư mục con tạo dọc đường; thư mục gốc đã có không bị đổi quyền.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn thu_muc_0700_va_file_0600() {
+        let temp = std::env::temp_dir().join(format!("autoxide-files-{}", uuid::Uuid::now_v7()));
+        std::fs::create_dir(&temp).unwrap();
+        let root = temp.join("files");
+        let store = LocalStore::new(root.clone());
+        store
+            .put("a/b/c.bin", Box::pin(futures_util::stream::iter([Ok(Bytes::from_static(b"hi"))])))
+            .await
+            .unwrap();
+        for directory in [&root, &root.join("a"), &root.join("a/b")] {
+            assert_eq!(mode(directory), 0o700, "{}", directory.display());
+        }
+        assert_eq!(mode(&root.join("a/b/c.bin")), 0o600);
+
+        // Thư mục gốc người vận hành đã tạo với quyền khác: giữ nguyên, file mới vẫn `0600`.
+        let shared = temp.join("shared");
+        std::fs::create_dir(&shared).unwrap();
+        std::fs::set_permissions(&shared, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let store = LocalStore::new(shared.clone());
+        store
+            .put("x.bin", Box::pin(futures_util::stream::iter([Ok(Bytes::from_static(b"hi"))])))
+            .await
+            .unwrap();
+        assert_eq!(mode(&shared), 0o755);
+        assert_eq!(mode(&shared.join("x.bin")), 0o600);
+        std::fs::remove_dir_all(&temp).unwrap();
     }
 }

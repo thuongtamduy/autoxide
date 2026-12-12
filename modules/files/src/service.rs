@@ -670,13 +670,12 @@ impl autoxide_kernel::unstable::entitlement::UsageCounter for StorageCounter {
     async fn count(&self, tenant: &TenantContext) -> Result<i64, Error> {
         // `sum` của kernel ép về `BIGINT` và trả 0 khi không có dòng, như nhau trên hai database. Tính cả file trong
         // thùng rác: nội dung của nó còn chiếm nơi lưu.
-        let read = tenant.db().read();
+        // `read_latest()`: số này dẫn tới một lần ghi (số dùng của `plans`), bản sao đọc trễ sẽ ghi số cũ.
+        let read = tenant.db().read_latest();
         let totals: Vec<(i64,)> =
             read.find::<FileRow>().with_deleted().select((sum(FileRow::SIZE),)).all().await?;
         // Lượt tải lên chưa xong giữ chỗ theo cỡ khai (`uploads.rs`): nội dung tải dở cũng chiếm nơi lưu.
-        let held: Vec<(i64,)> = tenant
-            .db()
-            .read()
+        let held: Vec<(i64,)> = read
             .find::<crate::entity::UploadRow>()
             .filter(crate::entity::UploadRow::STATUS.is_in([
                 crate::entity::UPLOAD_PENDING.to_owned(),

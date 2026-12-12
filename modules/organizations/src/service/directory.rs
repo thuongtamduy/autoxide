@@ -84,9 +84,10 @@ impl OrgDirectory for OrgService {
 #[autoxide_kernel::async_trait]
 impl autoxide_kernel::unstable::tenancy::OrgNodes for OrgService {
     async fn has_node(&self, tenant: &TenantContext, org: OrgId) -> Result<bool, Error> {
+        // `read_latest()`: kết quả quyết định một lần ghi (gắn tên miền), bản sao đọc có thể trễ.
         let found = tenant
             .db()
-            .read()
+            .read_latest()
             .find::<UnitRow>()
             .filter(UnitRow::ID.eq(org.as_uuid()))
             .one()

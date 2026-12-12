@@ -52,7 +52,19 @@ impl FileService {
             .await?;
         let upload = still_open(Some(upload), id)?;
         let expected = part_length(&upload, number);
+        self.store_part(tenant, id, number, expected, content).await
+    }
 
+    /// Ghi nội dung của phần `number` (đúng `expected` byte) và dòng của nó; dùng chung cho link có token và cho tool
+    /// `upload_file` (nội dung đã nằm trong request, không có link).
+    pub(crate) async fn store_part(
+        &self,
+        tenant: &TenantContext,
+        id: Uuid,
+        number: u64,
+        expected: u64,
+        content: ByteStream,
+    ) -> Result<PartRow, Error> {
         let part_id = Uuid::now_v7();
         let key = part_key(id, part_id);
         let store = self.store(tenant);
