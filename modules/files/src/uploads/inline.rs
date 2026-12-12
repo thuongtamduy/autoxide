@@ -48,7 +48,13 @@ impl FileService {
             for number in 1..=super::as_u64(upload.part_count) {
                 let length =
                     usize::try_from(part_length(upload, number)).map_err(Error::internal)?;
-                let part = content.slice(start..start + length);
+                let end = start
+                    .checked_add(length)
+                    .ok_or_else(|| Error::internal("part offset overflow"))?;
+                let part = content
+                    .get(start..end)
+                    .map(|slice| content.slice_ref(slice))
+                    .ok_or_else(|| Error::internal("an inline upload part beyond its content"))?;
                 self.store_part(tenant, upload.id, number, length as u64, stream(part)).await?;
                 start += length;
             }

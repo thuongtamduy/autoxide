@@ -14981,7 +14981,7 @@
     {
       "annotations": {
         "destructive": false,
-        "idempotent": true,
+        "idempotent": false,
         "open_world": false,
         "read_only": false,
         "requires_approval_for_agent": false,
@@ -14989,13 +14989,13 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Add a small file (up to 1 MiB) in one call: give its name, media type and content as base64. Checked, scanned and counted against the quota exactly like an upload started with `files.start_upload`; larger files need `files.start_upload`. Answers like `files.complete_upload`: `status` `completed` with the `file` (a server set to cut uploads into small parts answers `completing`: poll `files.get_upload`). Needs `files.upload`.",
+      "description": "Add a small file (up to 512 KiB) in one call: give its name, media type and content as base64. Checked, scanned and counted against the quota exactly like an upload started with `files.start_upload`; larger files need `files.start_upload`. Answers like `files.complete_upload`: `status` `completed` with the `file` (a server set to cut uploads into small parts answers `completing`: poll `files.get_upload`). Needs `files.upload`.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A small file to add with its content.",
         "properties": {
           "content_base64": {
-            "description": "The content, base64-encoded: at most 1 MiB once decoded.",
+            "description": "The content, base64-encoded: at most 512 KiB once decoded.",
             "type": "string"
           },
           "content_type": {

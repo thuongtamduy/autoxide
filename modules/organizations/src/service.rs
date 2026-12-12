@@ -96,7 +96,8 @@ pub(crate) struct OrgService {
     /// lưu. `None` chỉ khi app không có module `kernel` (không xảy ra ở app thật).
     pub(crate) settings: Option<autoxide_kernel::unstable::tenancy::SettingSystem>,
     /// Khách đã biết chắc có nút gốc. Gốc không bao giờ bị xoá nên chỉ cần hỏi database một lần mỗi
-    /// khách mỗi lần chạy; mọi lượt list/get sau đó khỏi tốn thêm một query.
+    /// khách mỗi lần chạy; mọi lượt list/get sau đó khỏi tốn thêm một query. Cố ý không giới hạn cỡ: mỗi khách
+    /// chỉ thêm một UUID (16 byte), nên tập lớn dần theo số khách chứ không theo lưu lượng.
     rooted: std::sync::Mutex<std::collections::HashSet<Uuid>>,
 }
 

@@ -23,6 +23,11 @@ use crate::service::FileService;
 /// Lớn nhất mà `read_file` trả (base64 to hơn khoảng một phần ba).
 pub(crate) const MAX_TOOL_BYTES: u64 = 1024 * 1024;
 
+/// Lớn nhất mà `upload_file` nhận. Nhỏ hơn trần trả về vì nội dung đi trong thân JSON (base64 to hơn một phần ba) mà
+/// thân request mặc định giới hạn 1 MiB (`AUTOXIDE_HTTP_BODY_LIMIT_BYTES`): 512 KiB thành ~683 KB base64, còn dư chỗ
+/// cho phần JSON-RPC bọc ngoài.
+pub(crate) const MAX_UPLOAD_TOOL_BYTES: u64 = 512 * 1024;
+
 /// A file to act on.
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
@@ -78,7 +83,7 @@ pub(crate) struct UploadFileInput {
     /// Media type of the file. The server reads the real type from the content: it must be in the same group
     /// (`image/…`, `application/…`) and allowed here, or the upload fails.
     content_type: String,
-    /// The content, base64-encoded: at most 1 MiB once decoded.
+    /// The content, base64-encoded: at most 512 KiB once decoded.
     content_base64: String,
     /// SHA-256 of the content as 64 hex digits; when given, it is checked.
     sha256: Option<String>,
@@ -192,9 +197,10 @@ pub(crate) fn all(service: &Arc<FileService>) -> Vec<Tool> {
         .requires(FILES_UPLOAD)
         .or_requires(FILES_MANAGE)
         .read_only(),
+        // Không `.idempotent()`: mỗi lần gọi tạo thêm một file và tính vào hạn mức, nên gọi lại không an toàn.
         Tool::new(
             "upload_file",
-            "Add a small file (up to 1 MiB) in one call: give its name, media type and content as base64. Checked, \
+            "Add a small file (up to 512 KiB) in one call: give its name, media type and content as base64. Checked, \
              scanned and counted against the quota exactly like an upload started with `files.start_upload`; \
              larger files need `files.start_upload`. Answers like `files.complete_upload`: `status` `completed` \
              with the `file` (a server set to cut uploads into small parts answers `completing`: poll \
@@ -214,7 +220,6 @@ pub(crate) fn all(service: &Arc<FileService>) -> Vec<Tool> {
                 }
             },
         )
-        .idempotent()
         .requires(FILES_UPLOAD),
         Tool::new(
             "get_download_url",
@@ -305,9 +310,9 @@ fn decode_content(encoded: &str) -> Result<Bytes, Error> {
             "The content is larger than {max} bytes, the most a tool takes. Upload it with \
              `files.start_upload`.",
         )
-        .with_param("max", MAX_TOOL_BYTES)
+        .with_param("max", MAX_UPLOAD_TOOL_BYTES)
     };
-    let max_encoded = usize::try_from(MAX_TOOL_BYTES.div_ceil(3) * 4).unwrap_or(usize::MAX);
+    let max_encoded = usize::try_from(MAX_UPLOAD_TOOL_BYTES.div_ceil(3) * 4).unwrap_or(usize::MAX);
     if encoded.len() > max_encoded {
         return Err(too_large());
     }
@@ -315,7 +320,7 @@ fn decode_content(encoded: &str) -> Result<Bytes, Error> {
     if bytes.is_empty() {
         return Err(invalid("empty"));
     }
-    if bytes.len() as u64 > MAX_TOOL_BYTES {
+    if bytes.len() as u64 > MAX_UPLOAD_TOOL_BYTES {
         return Err(too_large());
     }
     Ok(Bytes::from(bytes))
@@ -452,18 +457,18 @@ mod tests {
     async fn upload_file_qua_tran_cua_tool_thi_tu_choi() {
         TestDatabase::run(async |test| {
             let limits =
-                crate::config::Limits { max_bytes: 4 * MAX_TOOL_BYTES, allowed_types: None };
+                crate::config::Limits { max_bytes: 4 * MAX_UPLOAD_TOOL_BYTES, allowed_types: None };
             let (files, database) = service(test, limits).await;
             let tools = all(&files);
             let tool = tools.iter().find(|tool| tool.name() == "upload_file").unwrap();
             let tenant = TenantContext::default_on(database);
             let ada = Principal::new(Uuid::now_v7(), ["files.upload".to_owned()]);
-            let big = STANDARD.encode(vec![b'x'; usize::try_from(MAX_TOOL_BYTES).unwrap() + 1]);
+            let big = STANDARD.encode(vec![b'x'; usize::try_from(MAX_UPLOAD_TOOL_BYTES).unwrap() + 1]);
             let args = json!({"name": "big.bin", "content_type": "application/octet-stream", "content_base64": big});
             let error = tool.call(tenant.clone(), ada.clone(), args).await.unwrap_err();
             assert_eq!(error.code(), "files.upload_too_large_for_tool");
             // Đúng trần thì nhận.
-            let edge = STANDARD.encode(vec![b'x'; usize::try_from(MAX_TOOL_BYTES).unwrap()]);
+            let edge = STANDARD.encode(vec![b'x'; usize::try_from(MAX_UPLOAD_TOOL_BYTES).unwrap()]);
             let args = json!({"name": "edge.bin", "content_type": "application/octet-stream", "content_base64": edge});
             let done = tool.call(tenant, ada, args).await.unwrap();
             assert_eq!(done["status"], "completed", "{done}");
