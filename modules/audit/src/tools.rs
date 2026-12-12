@@ -109,6 +109,7 @@ pub(crate) fn all(service: &Arc<AuditService>) -> Vec<Tool> {
                 }
             },
         )
+        .for_any_signed_in()
         .read_only(),
         Tool::new(
             "list_entries",

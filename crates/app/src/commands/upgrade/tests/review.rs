@@ -58,6 +58,25 @@ impl Multi {
         self.migrator.down(&target, "audit", count).await.unwrap();
         target.close().await.unwrap();
     }
+
+    /// Gỡ ở database `url` các bước cuối của `audit`, tới hết bước mới nhất ĐÃ PHÁT HÀNH (bảng
+    /// `migration-releases.json`): database như bản phát hành trước. Bước chưa phát hành phía sau cũng gỡ (không viết
+    /// cứng số bước: thêm migration cho `audit` không làm hỏng test). Trả số bước đã gỡ.
+    async fn behind_release(&self, url: &str, dir: &std::path::Path) -> u32 {
+        let table = crate::releases::MigrationReleases::embedded().unwrap();
+        let latest = table.releases().last().unwrap().clone();
+        let steps: Vec<String> = self
+            .migrator
+            .names()
+            .into_iter()
+            .filter_map(|name| name.strip_prefix("audit/").map(str::to_owned))
+            .collect();
+        let released =
+            steps.iter().rposition(|name| table.in_release(&latest, "audit", name)).unwrap();
+        let count = u32::try_from(steps.len() - released).unwrap();
+        self.behind(url, dir, count).await;
+        count
+    }
 }
 
 /// Một dòng `kernel_backups` tốt cho `database`, xong lúc `at`, kèm (nếu `manifest`) file `backup.json` trong kho file.
@@ -293,9 +312,9 @@ async fn bang_tuong_thich_tung_placement() {
     TestDatabase::run(async |test| {
         let dir = scratch("per-placement");
         let setup = multi(test, &dir, &["p1"], false).await;
-        // Gỡ bước cuối của bản phát hành gần nhất (upgrade dữ liệu `audit/u0001`): placement như bản cũ hơn bản đang
-        // chạy (module `audit` đã cài mà thiếu một bước của bản đó).
-        setup.behind(&setup.urls[0], &dir, 1).await;
+        // Gỡ tới hết bước cuối của bản phát hành gần nhất: placement như bản cũ hơn bản đang chạy (module `audit` đã
+        // cài mà thiếu một bước của bản đó).
+        let removed = setup.behind_release(&setup.urls[0], &dir).await;
         let steps = [ManualStep {
             id: "test-step",
             since: env!("CARGO_PKG_VERSION"),
@@ -325,7 +344,7 @@ async fn bang_tuong_thich_tung_placement() {
         })
         .await;
         assert_eq!(done.outcome, Outcome::Done, "{done:?}");
-        assert_eq!(done.databases[1].applied, 1, "{done:?}");
+        assert_eq!(done.databases[1].applied, removed as usize, "{done:?}");
         setup.database.close().await.unwrap();
         let _ = std::fs::remove_dir_all(dir);
     })

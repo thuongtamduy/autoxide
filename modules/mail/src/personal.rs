@@ -28,8 +28,24 @@ use crate::messages::entity::MailMessage;
 /// Số dòng nhật ký thư đọc mỗi lô.
 const BATCH: u64 = 1000;
 
+/// Nơi lấy module tài khoản: lúc bật thì `later` (auth đăng ký sau mail); lúc tắt (chế độ nghỉ) thì bản `auth` đang
+/// bật đã công bố, hay không có.
+pub(crate) enum UsersSource {
+    Later(Later<dyn autoxide_auth::api::Users>),
+    Fixed(Option<Arc<dyn autoxide_auth::api::Users>>),
+}
+
+impl UsersSource {
+    fn get(&self) -> Result<Option<Arc<dyn autoxide_auth::api::Users>>, Error> {
+        match self {
+            UsersSource::Later(later) => later.get(),
+            UsersSource::Fixed(users) => Ok(users.clone()),
+        }
+    }
+}
+
 pub(crate) struct MailPersonalData {
-    pub users: Later<dyn autoxide_auth::api::Users>,
+    pub users: UsersSource,
     pub messages: Arc<MessageLog>,
 }
 

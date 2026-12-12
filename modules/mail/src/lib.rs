@@ -188,7 +188,10 @@ impl Module for MailModule {
         // nên lấy bằng `later`).
         let users = context.later::<dyn autoxide_auth::api::Users>();
         context.contribute::<dyn autoxide_kernel::privacy::PersonalData>(Arc::new(
-            personal::MailPersonalData { users, messages: messages.clone() },
+            personal::MailPersonalData {
+                users: personal::UsersSource::Later(users),
+                messages: messages.clone(),
+            },
         ))?;
         let bounces = Arc::new(bounces::Bounces {
             hard_limit: config.hard_bounce_limit,
@@ -268,6 +271,16 @@ impl Module for MailModule {
         context.retention_job(JobRegistration::new(
             messages::CLEANUP,
             Arc::new(messages::Cleanup(config.message_retention_days)),
-        ))
+        ))?;
+        // Bản xuất dữ liệu cá nhân vẫn có phần của mail khi module tắt (như lúc bật).
+        let Some(secrets) = context.api::<autoxide_kernel::secret::SecretKey>() else {
+            return Err(Error::internal(
+                "turned-off module `mail`: the server secret key is not published",
+            ));
+        };
+        context.personal_data(Arc::new(personal::MailPersonalData {
+            users: personal::UsersSource::Fixed(context.api::<dyn autoxide_auth::api::Users>()),
+            messages: Arc::new(messages::MessageLog::new(secrets)),
+        }))
     }
 }

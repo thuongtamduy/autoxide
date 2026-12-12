@@ -213,6 +213,14 @@ impl Module for AuditModule {
         context.routes(http::routes(service.clone()))?;
         context.tools(tools::all(&service))
     }
+
+    // Chế độ "nghỉ": audit tắt mà database còn bảng của nó thì bản xuất dữ liệu cá nhân vẫn có phần audit, như khi bật.
+    fn dormant(
+        &self,
+        context: &mut autoxide_kernel::module::DormantContext<'_>,
+    ) -> Result<(), Error> {
+        context.personal_data(Arc::new(personal::AuditPersonalData))
+    }
 }
 
 /// Gieo đầu chuỗi băm trống (đã ký) cho khách mới.
