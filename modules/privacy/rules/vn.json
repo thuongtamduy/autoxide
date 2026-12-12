@@ -194,7 +194,7 @@
               "description": "One line per party: name, tax code, address, contact, role, and the agreement with it (number, date).",
               "required": true,
               "list": true,
-              "prefill": "recipients",
+              "prefill": "controller_and_recipients",
               "basis": "Nghị định 356/2025/NĐ-CP Điều 19 khoản 3 điểm a; Mẫu số 10 Phần A mục I và Phần B"
             },
             {
@@ -203,7 +203,7 @@
               "description": "Contact of the personal data protection unit or staff, and of the data protection service provider if any.",
               "required": true,
               "list": false,
-              "prefill": null,
+              "prefill": "protection_contacts",
               "basis": "Nghị định 356/2025/NĐ-CP Điều 19 khoản 3 điểm b; Mẫu số 10 Phần A mục I.8"
             },
             {
@@ -382,7 +382,7 @@
               "description": "One line per party: name, country, address, contact, role, and the agreement with it.",
               "required": true,
               "list": true,
-              "prefill": "processors_abroad",
+              "prefill": "controller_and_processors_abroad",
               "basis": "Nghị định 356/2025/NĐ-CP Điều 18 khoản 3 điểm a; Mẫu số 09 Phần B"
             },
             {
@@ -391,7 +391,7 @@
               "description": "Contact of the personal data protection unit or staff of the sender and of the recipient.",
               "required": true,
               "list": false,
-              "prefill": null,
+              "prefill": "protection_contacts",
               "basis": "Nghị định 356/2025/NĐ-CP Điều 18 khoản 3 điểm b"
             },
             {
@@ -746,7 +746,7 @@
               "description": "One line per party: name, tax code, address, contact, role, and the agreement with it (number, date).",
               "required": true,
               "list": true,
-              "prefill": "recipients",
+              "prefill": "controller_and_recipients",
               "basis": "Nghị định 356/2025/NĐ-CP Điều 19 khoản 3 điểm a; Mẫu số 10 Phần A mục I và Phần B"
             },
             {
@@ -755,7 +755,7 @@
               "description": "Contact of the personal data protection unit or staff, and of the data protection service provider if any.",
               "required": true,
               "list": false,
-              "prefill": null,
+              "prefill": "protection_contacts",
               "basis": "Nghị định 356/2025/NĐ-CP Điều 19 khoản 3 điểm b; Mẫu số 10 Phần A mục I.8"
             },
             {
@@ -934,7 +934,7 @@
               "description": "One line per party: name, country, address, contact, role, and the agreement with it.",
               "required": true,
               "list": true,
-              "prefill": "processors_abroad",
+              "prefill": "controller_and_processors_abroad",
               "basis": "Nghị định 356/2025/NĐ-CP Điều 18 khoản 3 điểm a; Mẫu số 09 Phần B"
             },
             {
@@ -943,7 +943,7 @@
               "description": "Contact of the personal data protection unit or staff of the sender and of the recipient.",
               "required": true,
               "list": false,
-              "prefill": null,
+              "prefill": "protection_contacts",
               "basis": "Nghị định 356/2025/NĐ-CP Điều 18 khoản 3 điểm b"
             },
             {

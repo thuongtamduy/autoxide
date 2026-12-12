@@ -23,6 +23,7 @@ use autoxide_kernel::time::Timestamp;
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
+use crate::controller;
 use crate::entity::{Dossier, Notice, Purpose};
 use crate::events::{self, DossierSnapshot};
 use crate::permissions::{DOSSIERS_MANAGE, DOSSIERS_READ};
@@ -506,7 +507,8 @@ impl PrivacyService {
     }
 
     /// Bản nháp đầu tiên của các trường có nguồn (`prefill`), từ dữ liệu core: mục đích khách đã khai (bảng của chính
-    /// module), sổ bên xử lý và hạn lưu (công cụ kernel). Không đọc bảng của module khác.
+    /// module), hồ sơ pháp nhân của khách (cũng bảng của module), sổ bên xử lý và hạn lưu (công cụ kernel). Không đọc
+    /// bảng của module khác.
     async fn prefilled(
         &self,
         tenant: &TenantContext,
@@ -519,6 +521,8 @@ impl PrivacyService {
         }
         let purposes = declared_purposes(tenant).await?;
         let processors = self.processors.for_tenant(tenant).await?;
+        // Hồ sơ pháp nhân CHÉP vào nội dung ngay đây: sửa hồ sơ pháp nhân sau này không đổi hồ sơ đã có.
+        let controller = controller::profile(tenant).await?;
         let mut filled = Vec::new();
         for field in &rule.fields {
             let Some(source) = field.prefill.as_deref() else { continue };
@@ -542,6 +546,24 @@ impl PrivacyService {
                     })
                     .collect(),
                 "recipients" => processors.iter().map(processor_line).collect(),
+                "controller_and_recipients" => controller
+                    .iter()
+                    .map(controller::party_line)
+                    .chain(processors.iter().map(processor_line))
+                    .collect(),
+                "controller_and_processors_abroad" => controller
+                    .iter()
+                    .map(controller::party_line)
+                    .chain(
+                        processors
+                            .iter()
+                            .filter(|processor| processor.outside(self.rules.country()))
+                            .map(processor_line),
+                    )
+                    .collect(),
+                "protection_contacts" => {
+                    controller.iter().flat_map(controller::protection_lines).collect()
+                }
                 "processors_abroad" => processors
                     .iter()
                     .filter(|processor| processor.outside(self.rules.country()))
