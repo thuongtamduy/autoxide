@@ -4,10 +4,11 @@
 //! [`MailFeedback`]: how a provider connector (a module in your own repository that receives a mail provider's
 //! bounce and complaint webhooks and checks their signature) tells the core what happened to a mail, in a shape
 //! that names no provider. Get it in `start` with `context.require::<dyn MailFeedback>()`, registering your
-//! module after `mail`.
+//! module after `mail`. [`MailCheck`] checks a mail against the sending rules without queuing it.
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::mail::Mail;
 
 /// What a mail provider reported about one recipient address.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,4 +69,19 @@ pub trait MailFeedback: Send + Sync {
         tenant: &TenantContext,
         feedback: Feedback,
     ) -> Result<FeedbackOutcome, Error>;
+}
+
+/// Checks a mail exactly as `Mailer::send` would before queuing it, without queuing anything: addresses, extra
+/// headers, the limits on recipients and attachments (`AUTOXIDE_MAIL_MAX_*`), and that every attachment exists and
+/// [`Mail::on_behalf_of`] may view it, within the total size limit. A module that queues a mail for later (a
+/// background job sends it) uses it to report these errors when the request comes in. Get it in `start` with
+/// `context.require::<dyn MailCheck>()`, registering your module after `mail`.
+///
+/// Passing the check does not reserve anything: the mail is checked again when sent (rights revoked or files deleted
+/// meanwhile fail it), and a file not yet cleared by the virus scan is only refused when sent.
+#[autoxide_kernel::async_trait]
+pub trait MailCheck: Send + Sync {
+    /// The same errors as `Mailer::send` for `mail` of `tenant` (`validation_failed` with every field problem,
+    /// `mail.attachment_not_found`…); `Ok` when `send` would queue it.
+    async fn check(&self, tenant: &TenantContext, mail: &Mail) -> Result<(), Error>;
 }

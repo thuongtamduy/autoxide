@@ -9135,6 +9135,74 @@
     {
       "audience": false,
       "deprecation": null,
+      "description": "Someone asked for a notification email with copies or attachments (`message_id`, `kind`, the number of `to`, `cc` and `bcc` recipients, `attachments`, `skipped`). Never carries an address.",
+      "module": "notifications",
+      "name": "notifications.email_requested",
+      "payload": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `notifications.email_requested`: counts and ids only — no address (blind copies above all).",
+        "properties": {
+          "attachments": {
+            "description": "Ids of the attached files (module `files`).",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "bcc": {
+            "description": "Number of blind copy recipients.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "cc": {
+            "description": "Number of copy recipients.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "kind": {
+            "description": "The notification kind.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "message_id": {
+            "description": "The email message of the send log (`GET /api/v1/notifications/messages/{id}`).",
+            "format": "uuid",
+            "type": "string"
+          },
+          "skipped": {
+            "description": "Why the email will not be sent (see `NotificationSkipReason`); `null` when it is queued.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "to": {
+            "description": "Number of main recipients (always 1).",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "message_id",
+          "kind",
+          "to",
+          "cc",
+          "bcc",
+          "attachments"
+        ],
+        "title": "EmailRequested",
+        "type": "object"
+      },
+      "recipient": false,
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
       "description": "A person marked every notification of their inbox read (`changed`). Sent through the real-time stream to that person alone; not audited, not sent to webhooks.",
       "module": "notifications",
       "name": "notifications.inbox_all_read",

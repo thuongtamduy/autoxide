@@ -2,6 +2,7 @@
   "field:give exactly one of `user_id` or `email`": "nêu đúng một trong `user_id` hay `email`",
   "field:give exactly one of `user_id`, `email`, `phone` or `tenant_admins`": "nêu đúng một trong `user_id`, `email`, `phone` hay `tenant_admins`",
   "field:has no `email` channel": "không có kênh `email`",
+  "field:is not a declared notification kind; see `GET /api/v1/notifications/kinds`": "không phải loại thông báo đã khai; xem `GET /api/v1/notifications/kinds`",
   "field:is not a variable of this kind of template": "không phải biến của loại mẫu này",
   "field:is only used on the `email` channel": "chỉ dùng cho kênh `email`",
   "field:is sent by the server itself when the event happens; it cannot be sent by hand": "do máy chủ tự gửi khi việc xảy ra; không gửi tay được",
@@ -35,6 +36,7 @@
   "field:send at least one of `done`, `saved` or `read`": "gửi ít nhất một trong `done`, `saved` hoặc `read`",
   "field:send both `quiet_start` and `quiet_end`, or neither": "gửi cả `quiet_start` và `quiet_end`, hoặc không gửi cả hai",
   "field:there is no such file, or you may not view it": "không có file này, hoặc bạn không được xem",
+  "field:there is no user with this id in the tenant": "không có người dùng nào mang id này trong khách",
   "notifications.attachments_unavailable": "Đính kèm cần module `files`, mà máy chủ này không chạy module đó.",
   "notifications.device_token_not_found": "Không có thiết bị này của bạn.",
   "notifications.digest.body": "Đây là các thông báo bạn nhận được từ lần tổng hợp trước:\n\n{items}",
@@ -109,6 +111,7 @@
   "text:See the send log of notifications (addresses of recipients included).": "Xem nhật ký gửi thông báo (có cả địa chỉ người nhận).",
   "text:Send security and transactional notifications of a declared kind to people of the tenant.": "Gửi thông báo bảo mật và giao dịch thuộc một loại đã khai tới người của khách.",
   "text:Settings": "Cài đặt",
+  "text:Someone asked for a notification email with copies or attachments (`message_id`, `kind`, the number of `to`, `cc` and `bcc` recipients, `attachments`, `skipped`). Never carries an address.": "Có người yêu cầu gửi email thông báo kèm bản sao hay đính kèm (`message_id`, `kind`, số người nhận `to`, `cc` và `bcc`, `attachments`, `skipped`). Không bao giờ mang địa chỉ.",
   "text:The branding of the tenant's HTML emails changed.": "Thương hiệu của mail HTML của khách đã đổi.",
   "text:The draft of a notification template was saved for the tenant (`kind`, `channel`, `locale`).": "Bản nháp của một mẫu thông báo vừa được lưu cho khách (`kind`, `channel`, `locale`)."
 }

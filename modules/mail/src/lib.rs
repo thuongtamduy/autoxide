@@ -226,7 +226,10 @@ impl Module for MailModule {
             attachments,
             config.limits,
         );
-        context.provide::<dyn Mailer>(Arc::new(service))?;
+        let service = Arc::new(service);
+        context.provide::<dyn Mailer>(service.clone())?;
+        // Kiểm trước một thư (cùng luật với `send`) cho module khác báo lỗi ngay lúc nhận yêu cầu.
+        context.provide::<dyn api::MailCheck>(service)?;
         // Bộ nối nhà cung cấp (module đăng ký sau) báo dội / khiếu nại qua trait này.
         context.provide::<dyn api::MailFeedback>(bounces.clone())?;
         // Lấy lại `dyn Mailer` từ kernel: bản đã bọc lớp cách ly sandbox, để thư thử của khách sandbox không ra ngoài.

@@ -279,9 +279,17 @@ fn not_an_address(field: String) -> FieldError {
     FieldError::new(field, "email", "must be a mail address, like `ada@example.com`")
 }
 
-#[autoxide_kernel::async_trait]
-impl Mailer for MailService {
-    async fn send(&self, tenant: &TenantContext, mail: Mail) -> Result<(), Error> {
+/// Thư đã kiểm: người nhận đã bỏ trùng (theo thứ tự `to`, `cc`, `bcc`) và ID file đã bỏ trùng.
+struct Checked {
+    recipients: Vec<(Role, String)>,
+    attachments: Vec<uuid::Uuid>,
+}
+
+impl MailService {
+    /// Mọi kiểm tra của [`Mailer::send`] trước khi xếp hàng: địa chỉ, header, giới hạn số người nhận / số file, người
+    /// gửi khi có đính kèm, rồi quyền xem và tổng dung lượng file (đọc qua module `files`, ngoài transaction). Dùng
+    /// chung cho `send` và [`api::MailCheck`](crate::api::MailCheck): một chỗ giữ luật.
+    async fn checked(&self, tenant: &TenantContext, mail: &Mail) -> Result<Checked, Error> {
         let mut problems = Vec::new();
         if !mailbox_ok(&mail.to) {
             problems.push(not_an_address("to".to_owned()));
@@ -359,6 +367,21 @@ impl Mailer for MailService {
         {
             self.attachments.check(tenant, snapshot, &attachments).await?;
         }
+        Ok(Checked { recipients, attachments })
+    }
+}
+
+#[autoxide_kernel::async_trait]
+impl crate::api::MailCheck for MailService {
+    async fn check(&self, tenant: &TenantContext, mail: &Mail) -> Result<(), Error> {
+        self.checked(tenant, mail).await.map(|_| ())
+    }
+}
+
+#[autoxide_kernel::async_trait]
+impl Mailer for MailService {
+    async fn send(&self, tenant: &TenantContext, mail: Mail) -> Result<(), Error> {
+        let Checked { recipients, attachments } = self.checked(tenant, &mail).await?;
         // Header `Cc`: danh sách ĐÃ bỏ trùng (đúng các địa chỉ được đếm vào giới hạn), không phải danh sách gốc.
         let cc_header: Vec<String> = recipients
             .iter()

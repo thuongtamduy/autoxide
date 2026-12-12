@@ -578,6 +578,7 @@ dependencies = [
  "autoxide-auth",
  "autoxide-files",
  "autoxide-kernel",
+ "autoxide-mail",
  "autoxide-testkit",
  "futures-util",
  "mrml",

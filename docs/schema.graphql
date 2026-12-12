@@ -7521,13 +7521,15 @@ type Mutation {
 	"""
 	Send a notification by email with copies and attachments.
 	
-	Requires `notifications.send`. Sends only the `email` channel of the kind, to one user or address,
-	with `cc`, `bcc` and attached files read with your rights (when queued and again when sent: a file
-	you can no longer view fails the message). Copies go only with the recipient's email: when it is
-	skipped (preference off, no address), nobody gets it. Limits on recipients and attachments are the
-	`mail` module's (`AUTOXIDE_MAIL_MAX_*`): a message over them fails with `validation_failed`.
-	`dedupe_key` is shared with `POST /messages`: a key already used there sends nothing new.
-	An AI agent's call waits for a person's approval (202, see `x-approval`).
+	Requires `notifications.send`. Sends only the `email` channel of the kind, to one user or address, with
+	`cc`, `bcc` and attached files read with your rights. Every input problem is reported at once, including
+	files you cannot view and the `mail` module's limits (`AUTOXIDE_MAIL_MAX_*`). The subject and text are
+	built from the template when the request is accepted: later template changes do not change this email,
+	even when it is retried. Files are read again when sent, with your rights at that time: a file you can
+	no longer view, or one not yet cleared by the virus scan, fails the message. Copies go only with the
+	recipient's email: when it is skipped (preference off, no address), nobody gets it. `dedupe_key` is
+	shared with `POST /messages`: a key already used there or here returns the earlier result and sends
+	nothing new. An AI agent's call waits for a person's approval (202, see `x-approval`).
 	
 	REST: `POST /api/v1/notifications/messages/email`. Permission: `notifications.send`.
 	"""

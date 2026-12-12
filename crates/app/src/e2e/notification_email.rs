@@ -1,7 +1,7 @@
 //! Email thông báo gửi tay có cc / bcc / đính kèm (`POST /api/v1/notifications/messages/email`) trên module `mail`,
 //! `files`, `notifications` thật, cả SQLite và Postgres: bcc nhận thư nhưng không nằm trong thư nào; file đọc bằng quyền
 //! người gọi — thu hồi quyền khi tin còn chờ thì tin `failed`, không gửi; người của khách khác không đính kèm được file
-//! của khách này và không thấy nhật ký của khách này.
+//! của khách này và không thấy nhật ký của khách này; giới hạn của module `mail` báo 422 ngay lúc nhận yêu cầu.
 
 use std::path::PathBuf;
 
@@ -49,9 +49,17 @@ impl Drop for Dirs {
 }
 
 async fn app(test: &TestDatabase, dirs: &Dirs) -> TestApp {
-    let app = TestApp::builder(test)
+    app_with(test, dirs, &[]).await
+}
+
+async fn app_with(test: &TestDatabase, dirs: &Dirs, extra: &[(&str, &str)]) -> TestApp {
+    let mut builder = TestApp::builder(test)
         .setting("AUTOXIDE_MAIL_FILE_DIR", dirs.mail().to_str().unwrap())
-        .setting("AUTOXIDE_FILES_DIR", dirs.0.join("files").to_str().unwrap())
+        .setting("AUTOXIDE_FILES_DIR", dirs.0.join("files").to_str().unwrap());
+    for (name, value) in extra {
+        builder = builder.setting(name, value);
+    }
+    let app = builder
         .tenant("other")
         .user("ada", ADA, &ADA_PERMISSIONS)
         .user_in("other", "mallory", 0xbad, &ADA_PERMISSIONS)
@@ -202,6 +210,36 @@ async fn cach_ly_khach() {
         assert!(messages(&app, "mallory").await.is_empty());
         drain(&app).await;
         assert_eq!(dirs.written().len(), 3, "chỉ thư của khách mặc định");
+    })
+    .await
+    .unwrap();
+}
+
+/// Giới hạn của module `mail` (`AUTOXIDE_MAIL_MAX_*`) kiểm ngay lúc nhận yêu cầu, qua `autoxide_mail::api::MailCheck`:
+/// một 422, không tin nào được ghi.
+#[tokio::test]
+async fn gioi_han_cua_mail_bao_ngay() {
+    TestDatabase::run(async |test| {
+        let dirs = Dirs::new();
+        let app = app_with(
+            test,
+            &dirs,
+            &[("AUTOXIDE_MAIL_MAX_RECIPIENTS", "2"), ("AUTOXIDE_MAIL_MAX_ATTACHMENT_BYTES", "8")],
+        )
+        .await;
+        let file = upload(&app, "ada", b"invoice HD-4 is long").await;
+        let (status, problem) = send(&app, "ada", file, "limits").await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        let codes: Vec<(&str, &str)> = problem["errors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|error| (error["field"].as_str().unwrap(), error["code"].as_str().unwrap()))
+            .collect();
+        assert!(codes.contains(&("bcc", "too_many")), "{problem}");
+        assert!(messages(&app, "ada").await.is_empty());
+        drain(&app).await;
+        assert!(dirs.written().is_empty());
     })
     .await
     .unwrap();
