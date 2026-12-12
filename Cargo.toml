@@ -12,7 +12,7 @@ resolver = "3"
 members = ["crates/*", "modules/*", "xtask"]
 
 [workspace.package]
-version = "0.0.3"
+version = "0.0.4"
 edition = "2024"
 rust-version = "1.99"
 license = "MIT OR Apache-2.0"
@@ -45,22 +45,22 @@ dbg_macro = "deny"
 # `version` ghim đúng phiên bản của workspace: cả bộ phát hành cùng nhau, và crates.io đòi phụ thuộc có
 # phiên bản. Đổi `version` của workspace thì đổi cả các dòng này —
 # `cargo xtask check` (luật `publish-ready`) chặn chỗ lệch. Module mẫu `notes` không đăng nên không có.
-autoxide-kernel = { path = "crates/kernel", version = "=0.0.3" }
-autoxide-macros = { path = "crates/macros", version = "=0.0.3" }
-autoxide-host = { path = "crates/host", version = "=0.0.3" }
-autoxide-testkit = { path = "crates/testkit", version = "=0.0.3" }
-autoxide-cli = { path = "crates/cli", version = "=0.0.3" }
-autoxide-audit = { path = "modules/audit", version = "=0.0.3" }
-autoxide-auth = { path = "modules/auth", version = "=0.0.3" }
-autoxide-idempotency = { path = "modules/idempotency", version = "=0.0.3" }
-autoxide-mail = { path = "modules/mail", version = "=0.0.3" }
-autoxide-files = { path = "modules/files", version = "=0.0.3" }
+autoxide-kernel = { path = "crates/kernel", version = "=0.0.4" }
+autoxide-macros = { path = "crates/macros", version = "=0.0.4" }
+autoxide-host = { path = "crates/host", version = "=0.0.4" }
+autoxide-testkit = { path = "crates/testkit", version = "=0.0.4" }
+autoxide-cli = { path = "crates/cli", version = "=0.0.4" }
+autoxide-audit = { path = "modules/audit", version = "=0.0.4" }
+autoxide-auth = { path = "modules/auth", version = "=0.0.4" }
+autoxide-idempotency = { path = "modules/idempotency", version = "=0.0.4" }
+autoxide-mail = { path = "modules/mail", version = "=0.0.4" }
+autoxide-files = { path = "modules/files", version = "=0.0.4" }
 autoxide-notes = { path = "modules/notes" }
-autoxide-webhooks = { path = "modules/webhooks", version = "=0.0.3" }
-autoxide-address = { path = "modules/address", version = "=0.0.3" }
-autoxide-organizations = { path = "modules/organizations", version = "=0.0.3" }
-autoxide-notifications = { path = "modules/notifications", version = "=0.0.3" }
-autoxide-privacy = { path = "modules/privacy", version = "=0.0.3" }
+autoxide-webhooks = { path = "modules/webhooks", version = "=0.0.4" }
+autoxide-address = { path = "modules/address", version = "=0.0.4" }
+autoxide-organizations = { path = "modules/organizations", version = "=0.0.4" }
+autoxide-notifications = { path = "modules/notifications", version = "=0.0.4" }
+autoxide-privacy = { path = "modules/privacy", version = "=0.0.4" }
 
 # --- Thư viện nền (docs/STACK.md, bảng "Nền") ---
 tokio = { version = "1.54", features = ["macros", "rt-multi-thread", "net", "signal", "sync", "time"] }
