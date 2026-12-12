@@ -415,8 +415,12 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 ### Lỗi, đầu vào, i18n
 - **Lỗi là Problem (RFC 9457).** Lớp ngoài cùng đổi mọi lỗi, kể cả lỗi thư viện (404, 405, 413…), về Problem; lỗi nội
   bộ ra ngoài luôn là `internal_error` + câu chung, nguyên nhân chỉ vào log. Không đọc được request → 400; thân JSON thiếu
-  trường / sai kiểu → 422 `invalid_body` (có mảng `errors` với `field` của trường serde báo; serde dừng ở lỗi đầu tiên nên
-  lỗi kiểu chỉ ra MỘT trường mỗi lần và chưa gom với lỗi giá trị của service — giới hạn có chủ ý, ghi ở OpenAPI); tham số
+  trường / sai kiểu / trường lạ → 422 `invalid_body`, mảng `errors` nêu MỌI trường sai hình dạng một lần (`required` /
+  `invalid`). Vì serde dừng ở lỗi đầu tiên, khi serde từ chối thân (chỉ đường lỗi, thân đúng không tốn thêm) kernel đọc
+  thân thành JSON và đối chiếu với JSON Schema của kiểu (`ValidJson<T>` đòi `T: Schema`, cùng schema OpenAPI), cộng
+  trường serde nêu nếu schema bỏ sót; chỉ kiểm hình dạng (kiểu JSON, UUID / thời điểm / ngày, số ngoài dải của kiểu,
+  bắt buộc, trường lạ), luật giá trị vẫn ở `Validate` / service. Giới hạn: lỗi hình dạng và lỗi giá trị của service
+  là hai lượt (chưa có `T` thì không gọi được service; không chép luật giá trị ra ngoài service), ghi ở OpenAPI; tham số
   đường dẫn sai kiểu → 400 `invalid_path_parameter` (giữ tên, giá trị, lý do để bản dịch nêu đúng chỗ sai); giá trị sai, query sai / thiếu → 422 `validation_failed` kèm ô sai. Không thêm trường `hint`: `detail` đã nói phải sửa gì.
 - **`type` trỏ danh mục lỗi trên GitHub nhánh `main`** (`docs/error-codes.md#<code>`, sinh bằng `cargo xtask regen`);
   module ngoài repo khai trang riêng bằng `Manifest::error_docs`.
