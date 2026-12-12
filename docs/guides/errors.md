@@ -78,7 +78,7 @@ Show `detail` to the user (already in their language). A module code without a s
 | --- | --- | --- |
 | 401 | `auth.token_expired` | Refresh once, resend (the SDK's `refresh` option does it) |
 | 401 | `auth.missing_token`, `auth.invalid_token`, `auth.session_ended` | Forget the tokens, show sign-in |
-| 401 | `auth.invalid_refresh_token`, `auth.refresh_token_reused` | Sign in again; never refresh twice at once |
+| 401 | `auth.invalid_refresh_token`, `auth.refresh_token_reused`, `auth.session_expired` | Sign in again; never refresh twice at once |
 | 401 | `auth.invalid_credentials` | Say "wrong email or password", not which |
 | 401 | `auth.invalid_mfa_code` / `auth.invalid_mfa_token` | Ask for the next code / start again with the password |
 | 401 | `step_up_required` | Ask for proof (`POST /api/v1/auth/me/reauth`), retry |

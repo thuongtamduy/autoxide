@@ -257,8 +257,8 @@ async fn dong_cu_khong_co_luc_bat_dau_tinh_tu_luc_cap() {
     .unwrap();
 }
 
-/// Hết mốc tự nhiên: token cuối của phiên đã hết hạn đúng ở mốc. Refresh sau đó vẫn nhận mã riêng và phiên kết thúc; access
-/// token của phiên không còn dùng được dù chưa tới `exp`.
+/// Hết mốc tự nhiên: token cuối của phiên đã hết hạn đúng ở mốc. Refresh sau đó vẫn nhận mã riêng và phiên kết thúc;
+/// access token của phiên không còn dùng được dù chưa tới `exp`.
 #[tokio::test]
 async fn het_moc_tu_nhien_bao_session_expired_va_access_token_dung_theo() {
     TestDatabase::run(async |test| {
@@ -332,6 +332,158 @@ async fn xac_nhan_lai_khong_keo_dai_phien() {
             (status, ended["code"].as_str()),
             (StatusCode::UNAUTHORIZED, Some("auth.session_ended"))
         );
+    })
+    .await
+    .unwrap();
+}
+
+/// Dời mọi phiên của người dùng `user` ở khách `tenant` quá mốc: bắt đầu 31 ngày trước, token cuối hết hạn hôm qua.
+async fn expire_sessions_of(tenant: &TenantContext, user: uuid::Uuid) {
+    let transaction = tenant.db().begin_write().await.unwrap();
+    transaction
+        .update::<RefreshTokenRow>()
+        .set(RefreshTokenRow::SESSION_STARTED_AT, Some(days_ago(31)))
+        .set(RefreshTokenRow::EXPIRES_AT, days_ago(1))
+        .filter(RefreshTokenRow::USER_ID.eq(user))
+        .exec()
+        .await
+        .unwrap();
+    transaction.commit().await.unwrap();
+}
+
+/// Phiên "xem như" dựa trên phiên đăng nhập của người xem: phiên đó quá mốc thì phiên xem cũng dừng, dù chính nó
+/// (30 phút) chưa hết hạn.
+#[tokio::test]
+async fn xem_nhu_dung_o_moc_phien_cua_nguoi_xem() {
+    TestDatabase::run(async |test| {
+        let (app, services) = crate::http::test_support::app(test).await;
+        let tenant = &services.tenant;
+        let root = crate::api::NewAccount {
+            email: "root@example.com".to_owned(),
+            name: "Root".to_owned(),
+            password: Some(PASSWORD.to_owned()),
+            admin: true,
+        };
+        let root =
+            crate::api::Accounts::create(services.users.as_ref(), tenant, root).await.unwrap();
+        let admin = crate::http::test_support::bearer(&app, "root@example.com", PASSWORD).await;
+        let ada = services.users.find_by_email(tenant, "ada@example.com").await.unwrap().unwrap();
+        let body = json!({"target_user_id": ada.id});
+        let (status, _, opened) = call(&app, "POST", "/view-as", Some(&admin), Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{opened}");
+        let view = format!("Bearer {}", opened["data"]["token"].as_str().unwrap());
+        let (status, _, seen) = call(&app, "GET", "/me", Some(&view), None).await;
+        assert_eq!(status, StatusCode::OK, "{seen}");
+
+        expire_sessions_of(tenant, root.id).await;
+        let (status, _, ended) = call(&app, "GET", "/me", Some(&view), None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{ended}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Như trên, với nhân sự nền tảng xem như một người của khách khác bằng lần cấp hỗ trợ: mốc là của phiên đăng nhập
+/// ở khách nền tảng.
+#[tokio::test]
+async fn xem_nhu_bang_lan_cap_ho_tro_dung_o_moc_phien_cua_nguoi_xem() {
+    use crate::support_tests::{call as support_call, set_mode, setup_in};
+    TestDatabase::run(async |test| {
+        let (setup, services) = setup_in(test).await;
+        set_mode(&setup, "standing").await;
+        let role = crate::role::RoleInput {
+            denies: Vec::new(),
+            requires_mfa: false,
+            name: "support_view".to_owned(),
+            description: String::new(),
+            permissions: vec!["auth.view_as".to_owned(), "auth.users.read".to_owned()],
+            grants: Vec::new(),
+        };
+        let actor = autoxide_kernel::event::Actor::system();
+        let role_id = services.roles.create(&services.tenant, actor, role).await.unwrap().id;
+        let clerk = crate::user::NewUser {
+            email: "clerk@shop.example".to_owned(),
+            name: "Clerk".to_owned(),
+            password: Some(PASSWORD.to_owned()),
+        };
+        let actor = autoxide_kernel::event::Actor::system();
+        let clerk = services.users.create(&setup.shop, actor, clerk).await.unwrap().id;
+        let grant = json!({
+            "tenant_id": setup.shop.id().as_uuid(),
+            "staff_user_id": setup.agent_id,
+            "role_id": role_id,
+            "basis": "support",
+            "reason": "Customer asked for help with their accounts",
+            "hours": 2,
+        });
+        let admin = setup.platform_admin.clone();
+        let (status, granted) =
+            support_call(&setup, "POST", "/support-grants", &admin, None, Some(grant)).await;
+        assert_eq!(status, StatusCode::CREATED, "{granted}");
+        let body = json!({"target_user_id": clerk});
+        let agent = setup.agent.clone();
+        let (status, opened) =
+            support_call(&setup, "POST", "/view-as", &agent, Some("shop"), Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{opened}");
+        let view = opened["data"]["token"].as_str().unwrap().to_owned();
+        let (status, seen) = support_call(&setup, "GET", "/me", &view, None, None).await;
+        assert_eq!(status, StatusCode::OK, "{seen}");
+
+        expire_sessions_of(&services.tenant, setup.agent_id).await;
+        let (status, ended) = support_call(&setup, "GET", "/me", &view, None, None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{ended}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Hai lượt refresh đồng thời cùng một token sát mốc: đúng một lượt thắng, token nó nhận và mọi dòng còn sống của phiên
+/// không quá mốc. Quá mốc thì cả hai bị từ chối và không còn dòng sống.
+#[tokio::test]
+async fn refresh_dong_thoi_sat_moc_khong_cap_qua_moc() {
+    TestDatabase::run(async |test| {
+        let (app, tenant, _) = setup(test).await;
+        let live_rows = async |family: uuid::Uuid| {
+            tenant
+                .db()
+                .read_latest()
+                .find::<RefreshTokenRow>()
+                .filter(RefreshTokenRow::FAMILY_ID.eq(family))
+                .filter(RefreshTokenRow::USED_AT.is_null())
+                .filter(RefreshTokenRow::REVOKED_AT.is_null())
+                .all()
+                .await
+                .unwrap()
+        };
+
+        let tokens = login(&app).await;
+        let session = tokens["session_id"].as_str().unwrap().to_owned();
+        let family: uuid::Uuid = session.parse().unwrap();
+        let started = days_ago(30) + Duration::from_secs(120);
+        start_session_at(&tenant, &session, Some(started)).await;
+        let deadline = started + Duration::from_days(30);
+        let (first, second) = tokio::join!(refresh(&app, &tokens), refresh(&app, &tokens));
+        let won: Vec<&Value> = [&first, &second]
+            .into_iter()
+            .filter(|(status, _)| *status == StatusCode::OK)
+            .map(|(_, answer)| answer)
+            .collect();
+        assert!(won.len() <= 1, "{first:?} {second:?}");
+        for answer in won {
+            assert!(refresh_expiry(&answer["data"]) <= deadline, "{answer}");
+        }
+        let rows = live_rows(family).await;
+        assert!(rows.iter().all(|row| row.expires_at <= deadline), "{rows:?}");
+
+        // Quá mốc: cả hai lượt đồng thời bị từ chối, phiên không còn dòng sống.
+        let tokens = login(&app).await;
+        let session = tokens["session_id"].as_str().unwrap().to_owned();
+        let family: uuid::Uuid = session.parse().unwrap();
+        start_session_at(&tenant, &session, Some(days_ago(31))).await;
+        let (first, second) = tokio::join!(refresh(&app, &tokens), refresh(&app, &tokens));
+        assert_eq!(first.0, StatusCode::UNAUTHORIZED, "{first:?}");
+        assert_eq!(second.0, StatusCode::UNAUTHORIZED, "{second:?}");
+        assert!(live_rows(family).await.is_empty());
     })
     .await
     .unwrap();
