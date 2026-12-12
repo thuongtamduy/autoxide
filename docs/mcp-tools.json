@@ -1233,7 +1233,7 @@
     {
       "annotations": {
         "destructive": false,
-        "idempotent": false,
+        "idempotent": true,
         "open_world": false,
         "read_only": false,
         "requires_approval_for_agent": true,
@@ -4531,9 +4531,18 @@
           },
           "direction": {
             "description": "`outgoing` (given by this tenant to its children, the default) or `incoming` (received from tenants above).",
-            "type": [
-              "string",
-              "null"
+            "oneOf": [
+              {
+                "description": "Which delegations to list.",
+                "enum": [
+                  "outgoing",
+                  "incoming"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "limit": {
@@ -7174,12 +7183,19 @@
       "description": "Send an invitation again with a new link (the old one stops working). Only for a pending invitation at a unit in your scope.",
       "input_schema": {
         "additionalProperties": false,
-        "description": "A role or user to act on.",
+        "description": "An invitation to send again.",
         "properties": {
           "id": {
-            "description": "The id.",
+            "description": "Id of the invitation.",
             "format": "uuid",
             "type": "string"
+          },
+          "language": {
+            "description": "Language of the mail, `en` or `vi`; defaults to English.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [

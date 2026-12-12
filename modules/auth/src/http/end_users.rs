@@ -206,6 +206,7 @@ async fn update_end_user(
     if_match: IfMatch,
     ValidJson(input): ValidJson<UpdateEndUserRequest>,
 ) -> Result<Masked<Tagged<EndUserResponse>>, Error> {
+    principal.require(&END_USERS_MANAGE)?;
     let expected = if_match.expected()?;
     let (data, masked) =
         update(&state, &tenant, &principal, id, input.name, input.disabled, expected).await?;

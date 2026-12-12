@@ -280,3 +280,78 @@ async fn tool_quan_tri_scim() {
     .await
     .unwrap();
 }
+
+/// Người gọi có `auth.users.manage` nhưng ít quyền hơn người đích (quản trị viên): mọi tool tác động lên người đó bị
+/// từ chối `auth.target_has_more_permissions`; id của khách khác thì 404.
+#[tokio::test]
+async fn tool_quan_tri_khong_tac_dong_len_nguoi_quyen_cao_hon_hay_khach_khac() {
+    TestDatabase::run(async |test| {
+        let (app, services) = app(test).await;
+        let (session, _) = boss(&app, &services).await;
+        let tenant = services.tenant.clone();
+        let boss_id = services.users.find_by_email(&tenant, "boss@example.com").await.unwrap().unwrap().id;
+        // Khoá API của quản trị viên, để thử `revoke_any_api_key` lên key của người quyền cao hơn.
+        let body = json!({"name": "report", "permissions": ["auth.users.read"], "current_password": PASSWORD});
+        let (status, _, made) = call(&app, "POST", "/api-keys", Some(&session), Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+        let key = made["data"]["id"].as_str().unwrap().to_owned();
+
+        // Người quản lý hạn chế: chỉ có ba permission, không phải admin.
+        let role = crate::role::RoleInput {
+            denies: Vec::new(),
+            requires_mfa: false,
+            grants: Vec::new(),
+            name: "manager".to_owned(),
+            description: String::new(),
+            permissions: ["auth.users.manage", "auth.passkeys.manage", "auth.api_keys.manage"]
+                .map(str::to_owned)
+                .to_vec(),
+        };
+        let role = services.roles.create(&tenant, Actor::system(), role).await.unwrap().id;
+        let low = NewUser { email: "low@example.com".into(), name: "Low".into(), password: Some(PASSWORD.into()) };
+        let low = services.users.create(&tenant, Actor::system(), low).await.unwrap().id;
+        services.roles.set_user_roles(&tenant, Actor::system(), low, vec![role]).await.unwrap();
+        let token = bearer(&app, "low@example.com", PASSWORD).await;
+        let client = app.mcp(token.trim_start_matches("Bearer ")).await.unwrap();
+
+        let id = json!({"id": boss_id});
+        for (name, input) in [
+            ("auth.delete_user", id.clone()),
+            ("auth.end_user_sessions", id.clone()),
+            ("auth.remove_user_passkeys", id.clone()),
+            ("auth.remove_user_passkey", json!({"id": boss_id, "passkey_id": Uuid::now_v7()})),
+            ("auth.revoke_any_api_key", json!({"id": key})),
+        ] {
+            let answer = client.call_tool(tool(name, input)).await.unwrap();
+            assert_eq!(refused(&answer), "auth.target_has_more_permissions", "{name}");
+        }
+
+        // Người của khách khác: với khách này là không tồn tại.
+        let other = autoxide_kernel::tenancy::TenantContext::new(
+            autoxide_kernel::tenancy::TenantId::from_uuid(Uuid::now_v7()),
+            "shop-b",
+            "Shop B",
+            autoxide_kernel::unstable::tenancy::TenantStatus::Active,
+            autoxide_kernel::unstable::tenancy::MAIN_PLACEMENT,
+            services.database.clone(),
+        );
+        let theirs = NewUser { email: "x@example.com".into(), name: "X".into(), password: None };
+        let theirs = services.users.create(&other, Actor::system(), theirs).await.unwrap().id;
+        let theirs_end = NewUser { email: "y@example.com".into(), name: "Y".into(), password: None };
+        let theirs_end = services.users.create_end_user(&other, Actor::system(), theirs_end).await.unwrap().id;
+        let admin = app.mcp(session.trim_start_matches("Bearer ")).await.unwrap();
+        for (name, input) in [
+            ("auth.get_user", json!({"id": theirs})),
+            ("auth.delete_user", json!({"id": theirs})),
+            ("auth.end_user_sessions", json!({"id": theirs})),
+            ("auth.remove_user_passkeys", json!({"id": theirs})),
+            ("auth.get_end_user", json!({"id": theirs_end})),
+            ("auth.update_end_user", json!({"id": theirs_end, "name": "Z"})),
+        ] {
+            let answer = admin.call_tool(tool(name, input)).await.unwrap();
+            assert!(refused(&answer).ends_with("not_found"), "{name}: {answer:?}");
+        }
+    })
+    .await
+    .unwrap();
+}

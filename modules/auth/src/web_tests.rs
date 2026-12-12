@@ -135,6 +135,7 @@ async fn agent_doi_quyen_nguoi_khac_phai_cho_duyet() {
                 "auth.support.grant",
                 "auth.guardrails.manage",
                 "auth.users.manage",
+                "auth.service_accounts.manage",
             ]
             .map(str::to_owned),
         )
@@ -191,6 +192,9 @@ async fn agent_doi_quyen_nguoi_khac_phai_cho_duyet() {
                 json!({"id": Uuid::now_v7(), "name": "x", "description": "", "permissions": []}),
             ),
             ("auth.create_invitation", json!({"email": "x@example.com", "role_ids": []})),
+            ("auth.delete_user", json!({"id": user})),
+            ("auth.delete_service_account", json!({"id": id})),
+            ("auth.set_guardrail", json!({"tenant_id": id, "max_permissions": []})),
         ] {
             let refused = agent.call_tool(autoxide_testkit::tool(tool, arguments)).await.unwrap();
             assert_eq!(refused.structured_content.unwrap()["code"], "approval_required", "{tool}");

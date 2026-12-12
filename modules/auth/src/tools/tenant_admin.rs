@@ -18,7 +18,7 @@ use uuid::Uuid;
 use super::IdInput;
 use crate::http::HttpState;
 use crate::http::api_keys::{ApiKeyResponse, ManagedApiKeyResponse};
-use crate::http::delegations::DelegationResponse;
+use crate::http::delegations::{DelegationResponse, Direction};
 use crate::http::guardrails::GuardrailResponse;
 use crate::http::invitations::InvitationResponse;
 use crate::http::oidc::ProviderResponse;
@@ -88,7 +88,8 @@ pub(crate) struct TenantIdInput {
 #[serde(deny_unknown_fields)]
 pub(crate) struct ListDelegationsInput {
     /// `outgoing` (given by this tenant to its children, the default) or `incoming` (received from tenants above).
-    direction: Option<String>,
+    #[schema(inline)]
+    direction: Option<Direction>,
     /// Maximum number of items to return, 1 to 200. Defaults to 50.
     #[schema(minimum = 1, maximum = 200)]
     limit: Option<u32>,
@@ -98,6 +99,16 @@ pub(crate) struct ListDelegationsInput {
     order: Option<String>,
     /// `true` to also get `pagination.total` (the number of matching items) on the first page.
     count: Option<bool>,
+}
+
+/// An invitation to send again.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ResendInvitationInput {
+    /// Id of the invitation.
+    id: Uuid,
+    /// Language of the mail, `en` or `vi`; defaults to English.
+    language: Option<String>,
 }
 
 /// A rule that gives the members of a SCIM group a role.
@@ -287,18 +298,9 @@ fn config(state: &Arc<HttpState>) -> Vec<Tool> {
                     let page = PageInput::new(input.limit, input.cursor, input.order)
                         .with_count(input.count.unwrap_or(false))
                         .page()?;
-                    let rows = match input.direction.as_deref() {
-                        None | Some("outgoing") => state.delegations.outgoing(&tenant, &page).await?,
-                        Some("incoming") => state.delegations.incoming(&tenant, &page).await?,
-                        Some(_) => {
-                            return Err(Error::validation(vec![
-                                autoxide_kernel::error::FieldError::new(
-                                    "direction",
-                                    "invalid",
-                                    "must be `outgoing` or `incoming`",
-                                ),
-                            ]));
-                        }
+                    let rows = match input.direction.unwrap_or_default() {
+                        Direction::Outgoing => state.delegations.outgoing(&tenant, &page).await?,
+                        Direction::Incoming => state.delegations.incoming(&tenant, &page).await?,
                     };
                     Ok::<Page<DelegationResponse>, Error>(rows.map(Into::into))
                 }
@@ -324,11 +326,11 @@ fn config(state: &Arc<HttpState>) -> Vec<Tool> {
             "resend_invitation",
             "Send an invitation again with a new link (the old one stops working). Only for a pending invitation \
              at a unit in your scope.",
-            move |tenant: TenantContext, principal: Principal, input: IdInput| {
+            move |tenant: TenantContext, principal: Principal, input: ResendInvitationInput| {
                 let state = resend.clone();
                 async move {
                     principal.may_attempt(&INVITATIONS_MANAGE)?;
-                    let language = autoxide_kernel::i18n::Language::En;
+                    let language = autoxide_kernel::i18n::Language::negotiate(input.language.as_deref());
                     let row =
                         state.invitations.resend(&tenant, &principal, input.id, language).await?;
                     Ok::<InvitationResponse, Error>(row.into())
@@ -402,6 +404,7 @@ fn scim(state: &Arc<HttpState>) -> Vec<Tool> {
                 }
             },
         )
+        .idempotent()
         .requires(SCIM_MANAGE)
         .requires_approval_for_agent(),
         Tool::new(
