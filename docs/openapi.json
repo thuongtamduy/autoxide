@@ -762,7 +762,7 @@
             "type": "string"
           },
           "kind": {
-            "description": "Who uses the key: `human` (you), `agent` (an AI agent: risky commands wait for a person's\napproval) or `service` (another program). The audit log records it as `actor_kind`.",
+            "description": "Who uses the key: `human` (its owner, a person), `agent` (an AI agent: risky commands wait for a person's\napproval) or `service` (a key of a service account). The audit log records it as `actor_kind`.",
             "example": "agent",
             "type": "string",
             "x-autoxide-untrusted": true
@@ -1094,7 +1094,7 @@
             ]
           },
           "actor_kind": {
-            "description": "Who made the change: `user` (a person, signed in or through an API key of kind `human`),\n`agent` (an AI agent's API key), `service` (another program's API key), `support` (platform\nstaff through a support grant), `system` (command line, background jobs) or `public`\n(someone not signed in, such as a visitor sending a form).",
+            "description": "Who made the change: `user` (a person, signed in or through an API key of kind `human`),\n`agent` (an AI agent's API key), `service` (a service account, through its API key), `support` (platform\nstaff through a support grant), `system` (command line, background jobs) or `public`\n(someone not signed in, such as a visitor sending a form).",
             "example": "user",
             "type": "string",
             "x-autoxide-untrusted": true
@@ -2629,7 +2629,7 @@
             ]
           },
           "kind": {
-            "description": "Who will use the key: `human` (you, the default), `agent` (an AI agent: commands marked\nfor approval wait for a person to approve them) or `service` (another program).",
+            "description": "Who will use the key: `human` (you or a program acting as you, the default) or `agent` (an AI agent: commands\nmarked for approval wait for a person to approve them). `service` is only for keys of service accounts\n(`POST /api/v1/auth/service-accounts/{id}/api-keys`): sent here it gets 422 `auth.api_key_kind_reserved`.",
             "example": "agent",
             "type": [
               "string",
@@ -2847,6 +2847,114 @@
           "name": {
             "description": "1–100 characters, e.g. the identity provider it is for.",
             "example": "Microsoft Entra ID",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "CreateServiceAccountKeyRequest": {
+        "additionalProperties": false,
+        "description": "An API key to create for a service account.",
+        "properties": {
+          "allowed_ips": {
+            "description": "IP addresses or ranges the key may be used from, at most 50. Omit for any address.",
+            "example": [
+              "203.0.113.0/24"
+            ],
+            "items": {
+              "type": "string",
+              "x-autoxide-untrusted": true
+            },
+            "type": "array"
+          },
+          "current_password": {
+            "description": "YOUR current password (the person creating the key): a stolen access token alone must not create a key. Or\nconfirm with `totp_code`, a passkey (`passkey_ceremony_id` and `passkey_credential`) or a `reauth_token`\ninstead — exactly one of them.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "expires_at": {
+            "description": "When the key stops working (RFC 3339, in the future, at most `AUTOXIDE_AUTH_API_KEY_MAX_DAYS` days ahead —\n365 by default). Omit for that longest lifetime: every key expires.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "What the key is for, 1 to 100 characters.",
+            "example": "billing sync, production",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "org_id": {
+            "description": "Bind the key to an organization unit you work in: it then acts only on data of that unit and the units below\nit. Omit for the whole tenant.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "passkey_ceremony_id": {
+            "description": "One of your passkeys, instead of the password: see `POST /api/v1/auth/api-keys`.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "passkey_credential": {
+            "description": "The browser's `AuthenticationResponseJSON` for `passkey_ceremony_id`.",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "permissions": {
+            "description": "Permissions the key may use: at least one, each held both by the service account (through its roles) and by\nyou. The key never has more than the service account has at the moment of the request.",
+            "example": [
+              "notes.read"
+            ],
+            "items": {
+              "type": "string",
+              "x-autoxide-untrusted": true
+            },
+            "type": "array"
+          },
+          "reauth_token": {
+            "description": "A confirmation token from `POST /api/v1/auth/me/reauth`, instead of the password.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "totp_code": {
+            "description": "A code from your authenticator app, instead of the password.",
+            "example": "123456",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "name",
+          "permissions"
+        ],
+        "type": "object"
+      },
+      "CreateServiceAccountRequest": {
+        "additionalProperties": false,
+        "description": "A service account to create.",
+        "properties": {
+          "name": {
+            "description": "What the service account is for, 1 to 200 characters.",
+            "example": "billing sync",
             "type": "string",
             "x-autoxide-untrusted": true
           }
@@ -3566,7 +3674,7 @@
                 "type": "string"
               },
               "kind": {
-                "description": "Who uses the key: `human` (you), `agent` (an AI agent: risky commands wait for a person's\napproval) or `service` (another program). The audit log records it as `actor_kind`.",
+                "description": "Who uses the key: `human` (its owner, a person), `agent` (an AI agent: risky commands wait for a person's\napproval) or `service` (a key of a service account). The audit log records it as `actor_kind`.",
                 "example": "agent",
                 "type": "string",
                 "x-autoxide-untrusted": true
@@ -3867,7 +3975,7 @@
                 ]
               },
               "actor_kind": {
-                "description": "Who made the change: `user` (a person, signed in or through an API key of kind `human`),\n`agent` (an AI agent's API key), `service` (another program's API key), `support` (platform\nstaff through a support grant), `system` (command line, background jobs) or `public`\n(someone not signed in, such as a visitor sending a form).",
+                "description": "Who made the change: `user` (a person, signed in or through an API key of kind `human`),\n`agent` (an AI agent's API key), `service` (a service account, through its API key), `support` (platform\nstaff through a support grant), `system` (command line, background jobs) or `public`\n(someone not signed in, such as a visitor sending a form).",
                 "example": "user",
                 "type": "string",
                 "x-autoxide-untrusted": true
@@ -8937,6 +9045,53 @@
         ],
         "type": "object"
       },
+      "Data_ServiceAccountResponse": {
+        "description": "Envelope of a single result.",
+        "properties": {
+          "data": {
+            "description": "A service account: an identity that is not a person. It never signs in and has no password, email or other\npersonal data; it acts only through its API keys, with the roles it was given. Its id is a user id: give it roles\nwith `PUT /api/v1/auth/users/{id}/memberships`.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "disabled_at": {
+                "description": "When it was disabled; `null` while it is active. Disabling revoked all its API keys.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "name": {
+                "description": "What the service account is for.",
+                "example": "billing sync",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
       "Data_Share": {
         "description": "Envelope of a single result.",
         "properties": {
@@ -10739,6 +10894,12 @@
                 "format": "uuid",
                 "type": "string"
               },
+              "kind": {
+                "description": "`person`, or `service` for a service account: no password, email or sign-in; manage it at\n`/api/v1/auth/service-accounts/{id}`.",
+                "example": "person",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
               "last_sign_in_at": {
                 "description": "When the user last started a session (sign-in, password change); `null` if not since\nthis field exists.",
                 "format": "date-time",
@@ -10776,6 +10937,7 @@
               "id",
               "email",
               "name",
+              "kind",
               "has_password",
               "mfa_enabled",
               "created_at",
@@ -17902,7 +18064,7 @@
                   "type": "string"
                 },
                 "kind": {
-                  "description": "Who uses the key: `human` (you), `agent` (an AI agent: risky commands wait for a person's\napproval) or `service` (another program). The audit log records it as `actor_kind`.",
+                  "description": "Who uses the key: `human` (its owner, a person), `agent` (an AI agent: risky commands wait for a person's\napproval) or `service` (a key of a service account). The audit log records it as `actor_kind`.",
                   "example": "agent",
                   "type": "string",
                   "x-autoxide-untrusted": true
@@ -18200,7 +18362,7 @@
                   ]
                 },
                 "actor_kind": {
-                  "description": "Who made the change: `user` (a person, signed in or through an API key of kind `human`),\n`agent` (an AI agent's API key), `service` (another program's API key), `support` (platform\nstaff through a support grant), `system` (command line, background jobs) or `public`\n(someone not signed in, such as a visitor sending a form).",
+                  "description": "Who made the change: `user` (a person, signed in or through an API key of kind `human`),\n`agent` (an AI agent's API key), `service` (a service account, through its API key), `support` (platform\nstaff through a support grant), `system` (command line, background jobs) or `public`\n(someone not signed in, such as a visitor sending a form).",
                   "example": "user",
                   "type": "string",
                   "x-autoxide-untrusted": true
@@ -23101,6 +23263,61 @@
         ],
         "type": "object"
       },
+      "Page_ServiceAccountResponse": {
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "description": "A service account: an identity that is not a person. It never signs in and has no password, email or other\npersonal data; it acts only through its API keys, with the roles it was given. Its id is a user id: give it roles\nwith `PUT /api/v1/auth/users/{id}/memberships`.",
+              "properties": {
+                "created_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "disabled_at": {
+                  "description": "When it was disabled; `null` while it is active. Disabling revoked all its API keys.",
+                  "format": "date-time",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "id": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "name": {
+                  "description": "What the service account is for.",
+                  "example": "billing sync",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "updated_at": {
+                  "format": "date-time",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "created_at",
+                "updated_at"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
       "Page_SessionResponse": {
         "description": "One page of a list.",
         "properties": {
@@ -24505,6 +24722,12 @@
                   "format": "uuid",
                   "type": "string"
                 },
+                "kind": {
+                  "description": "`person`, or `service` for a service account: no password, email or sign-in; manage it at\n`/api/v1/auth/service-accounts/{id}`.",
+                  "example": "person",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
                 "last_sign_in_at": {
                   "description": "When the user last started a session (sign-in, password change); `null` if not since\nthis field exists.",
                   "format": "date-time",
@@ -24542,6 +24765,7 @@
                 "id",
                 "email",
                 "name",
+                "kind",
                 "has_password",
                 "mfa_enabled",
                 "created_at",
@@ -27705,6 +27929,44 @@
         ],
         "type": "object"
       },
+      "ServiceAccountResponse": {
+        "description": "A service account: an identity that is not a person. It never signs in and has no password, email or other\npersonal data; it acts only through its API keys, with the roles it was given. Its id is a user id: give it roles\nwith `PUT /api/v1/auth/users/{id}/memberships`.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "disabled_at": {
+            "description": "When it was disabled; `null` while it is active. Disabling revoked all its API keys.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "description": "What the service account is for.",
+            "example": "billing sync",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
       "SessionResponse": {
         "description": "A signed-in session: one device or client that stays signed in by refreshing its\ntokens.",
         "properties": {
@@ -30334,6 +30596,28 @@
         },
         "type": "object"
       },
+      "UpdateServiceAccountRequest": {
+        "additionalProperties": false,
+        "description": "Changes to a service account. Omitted fields stay as they are.",
+        "properties": {
+          "disabled": {
+            "description": "`true` disables the service account and revokes all its API keys at once; `false` enables it (its old keys do\nnot come back: create new ones).",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "New name, 1 to 200 characters.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          }
+        },
+        "type": "object"
+      },
       "UpdateUnitRequest": {
         "additionalProperties": false,
         "description": "Changes to a unit; omitted fields stay as they are.",
@@ -30676,6 +30960,12 @@
             "format": "uuid",
             "type": "string"
           },
+          "kind": {
+            "description": "`person`, or `service` for a service account: no password, email or sign-in; manage it at\n`/api/v1/auth/service-accounts/{id}`.",
+            "example": "person",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
           "last_sign_in_at": {
             "description": "When the user last started a session (sign-in, password change); `null` if not since\nthis field exists.",
             "format": "date-time",
@@ -30713,6 +31003,7 @@
           "id",
           "email",
           "name",
+          "kind",
           "has_password",
           "mfa_enabled",
           "created_at",
@@ -32255,7 +32546,7 @@
             }
           },
           {
-            "description": "Only changes made by these kinds of actor, comma-separated: `user` (a person), `agent`,\n`service`, `support`, `app`, `scim`, `system` or `public` (see `actor_kind`).",
+            "description": "Only changes made by these kinds of actor, comma-separated: `user` (a person), `agent`,\n`service` (a service account), `support`, `app`, `scim`, `system` or `public` (see `actor_kind`).",
             "example": "agent,service",
             "in": "query",
             "name": "actor_kind",
@@ -32583,7 +32874,7 @@
             }
           },
           {
-            "description": "Only changes made by these kinds of actor, comma-separated: `user` (a person), `agent`,\n`service`, `support`, `app`, `scim`, `system` or `public` (see `actor_kind`).",
+            "description": "Only changes made by these kinds of actor, comma-separated: `user` (a person), `agent`,\n`service` (a service account), `support`, `app`, `scim`, `system` or `public` (see `actor_kind`).",
             "example": "agent,service",
             "in": "query",
             "name": "actor_kind",
@@ -33475,7 +33766,7 @@
                 }
               }
             },
-            "description": "A value is invalid, e.g. a permission you do not have (`not_granted`), a wrong `totp_code`, or both a password and a second factor; see `errors`."
+            "description": "A value is invalid, e.g. a permission you do not have (`not_granted`), a wrong `totp_code`, or both a password and a second factor (code `validation_failed`); or `kind` is `service`, which is only for service accounts (code `auth.api_key_kind_reserved`); see `errors`."
           },
           "429": {
             "content": {
@@ -47089,6 +47380,1008 @@
         "x-public": true
       }
     },
+    "/api/v1/auth/service-accounts": {
+      "get": {
+        "description": "Requires `auth.service_accounts.read`. Newest first unless `order=asc`. Service accounts are not in\n`GET /api/v1/auth/users`.",
+        "operationId": "auth_list_service_accounts",
+        "parameters": [
+          {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "example": 50,
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page. Treat the value as opaque.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "default": "desc",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.",
+            "example": true,
+            "in": "query",
+            "name": "count",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_ServiceAccountResponse"
+                }
+              }
+            },
+            "description": "One page of service accounts."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `auth.service_accounts.read`; code `permission_denied`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A paging parameter is invalid; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "List the service accounts.",
+        "tags": [
+          "auth"
+        ],
+        "x-permissions": [
+          "auth.service_accounts.read"
+        ]
+      },
+      "post": {
+        "description": "Requires `auth.service_accounts.manage`. It starts with no role: give it roles with\n`PUT /api/v1/auth/users/{id}/memberships` (never `admin` or a role that requires two-step sign-in), then create an\nAPI key with `POST /api/v1/auth/service-accounts/{id}/api-keys`. At most 50 per tenant.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
+        "operationId": "auth_create_service_account",
+        "parameters": [
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateServiceAccountRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_ServiceAccountResponse"
+                }
+              }
+            },
+            "description": "The service account was created.",
+            "headers": {
+              "Location": {
+                "description": "Where the new record is, e.g. `/api/v1/auth/users/<id>`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `auth.service_accounts.manage`; code `permission_denied`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The tenant already has 50 service accounts; code `auth.service_account_limit`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`name` is not 1 to 200 characters; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The approval request of this command is changing (`kernel.approval_busy`): send the same request again."
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Create a service account.",
+        "tags": [
+          "auth"
+        ],
+        "x-approval": "agent",
+        "x-permissions": [
+          "auth.service_accounts.manage"
+        ]
+      }
+    },
+    "/api/v1/auth/service-accounts/{id}": {
+      "delete": {
+        "description": "Requires `auth.service_accounts.manage`, and every permission the service account has. Its keys stop working at\nonce; records it made stay, and modules that keep data about users delete theirs shortly after. This cannot be\nundone; to only stop it, disable it with `PATCH /api/v1/auth/service-accounts/{id}`.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
+        "operationId": "auth_delete_service_account",
+        "parameters": [
+          {
+            "description": "Id of the service account.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+          },
+          "204": {
+            "description": "The service account was deleted."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `auth.service_accounts.manage` (code `permission_denied`), or the service account has permissions you lack (code `auth.target_has_more_permissions`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No service account has this id; code `auth.service_account_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The approval request of this command is changing (`kernel.approval_busy`): send the same request again."
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Delete a service account with its API keys and roles.",
+        "tags": [
+          "auth"
+        ],
+        "x-approval": "agent",
+        "x-permissions": [
+          "auth.service_accounts.manage"
+        ]
+      },
+      "get": {
+        "description": "Requires `auth.service_accounts.read`. Its roles: `GET /api/v1/auth/users/{id}/memberships`.",
+        "operationId": "auth_get_service_account",
+        "parameters": [
+          {
+            "description": "Id of the service account.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_ServiceAccountResponse"
+                }
+              }
+            },
+            "description": "The service account.",
+            "headers": {
+              "ETag": {
+                "description": "Version of the record: send it back in `If-Match` when changing it.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `auth.service_accounts.read`; code `permission_denied`."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No service account has this id; code `auth.service_account_not_found`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Get a service account.",
+        "tags": [
+          "auth"
+        ],
+        "x-permissions": [
+          "auth.service_accounts.read"
+        ]
+      },
+      "patch": {
+        "description": "Requires `auth.service_accounts.manage`, and every permission the service account has. Disabling revokes all its\nAPI keys at once (they stop working at the next request); enabling it again does not bring them back.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
+        "operationId": "auth_update_service_account",
+        "parameters": [
+          {
+            "description": "Id of the service account.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `ETag` you read. When given, the change is made only if nobody changed the record since; otherwise `412`.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateServiceAccountRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_ServiceAccountResponse"
+                }
+              }
+            },
+            "description": "The service account after the change.",
+            "headers": {
+              "ETag": {
+                "description": "Version of the record: send it back in `If-Match` when changing it.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `auth.service_accounts.manage` (code `permission_denied`), or the service account has permissions you lack (code `auth.target_has_more_permissions`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No service account has this id; code `auth.service_account_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
+          },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`If-Match` does not match: the record changed since you read it. Get it again and retry; code `precondition_failed`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A value is invalid; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The approval request of this command is changing (`kernel.approval_busy`): send the same request again."
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Rename, disable or enable a service account.",
+        "tags": [
+          "auth"
+        ],
+        "x-approval": "agent",
+        "x-permissions": [
+          "auth.service_accounts.manage"
+        ]
+      }
+    },
+    "/api/v1/auth/service-accounts/{id}/api-keys": {
+      "get": {
+        "description": "Requires `auth.service_accounts.read`. Newest first unless `order=asc`; secrets are never listed. Revoke one with\n`DELETE /api/v1/auth/all-api-keys/{id}`.",
+        "operationId": "auth_list_service_account_api_keys",
+        "parameters": [
+          {
+            "description": "Id of the service account.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "example": 50,
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page. Treat the value as opaque.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "default": "desc",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.",
+            "example": true,
+            "in": "query",
+            "name": "count",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_ApiKeyResponse"
+                }
+              }
+            },
+            "description": "One page of its keys."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `auth.service_accounts.read`; code `permission_denied`."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No service account has this id; code `auth.service_account_not_found`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A paging parameter is invalid; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "List the API keys of a service account.",
+        "tags": [
+          "auth"
+        ],
+        "x-permissions": [
+          "auth.service_accounts.read"
+        ]
+      },
+      "post": {
+        "description": "Requires `auth.service_accounts.manage`, a signed-in session (an API key cannot create keys) that confirmed it is\nyou recently (step-up, `POST /api/v1/auth/me/reauth`), and every permission the service account has. Confirm with\nYOUR password or second factor, as for your own keys. The key acts as the service account (`actor_kind` `service`\nin the audit log), limited to the permissions listed, each held by both of you. The response carries the key\nitself, shown only once.",
+        "operationId": "auth_create_service_account_api_key",
+        "parameters": [
+          {
+            "description": "Id of the service account.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateServiceAccountKeyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_CreatedApiKeyResponse"
+                }
+              }
+            },
+            "description": "The key was created; `key` holds the secret.",
+            "headers": {
+              "Location": {
+                "description": "Where the new record is, e.g. `/api/v1/auth/users/<id>`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Your current password is wrong; code `auth.wrong_password`."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in (see `GET /api/v1/auth/me` for the codes), the session ended meanwhile (code `auth.session_ended`), the passkey is not one of yours (code `auth.passkey_sign_in_failed`), or the sign-in is not recent enough: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `auth.service_accounts.manage` (code `permission_denied`), the service account has permissions you lack (code `auth.target_has_more_permissions`), it is disabled (code `auth.user_disabled`), the request used an API key (code `auth.api_key_cannot_create_keys`), or the plan does not include `auth.api_keys` (code `feature_not_enabled`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No service account has this id; code `auth.service_account_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The service account has too many keys; code `auth.api_key_limit`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A value is invalid, e.g. a permission the service account or you do not have (`not_granted`); see `errors`."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too many wrong passwords (code `auth.login_throttled`) or codes (code `auth.mfa_locked`). Wait the number of seconds in the `Retry-After` header.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create an API key for a service account.",
+        "tags": [
+          "auth"
+        ],
+        "x-permissions": [
+          "auth.service_accounts.manage"
+        ]
+      }
+    },
     "/api/v1/auth/support-access": {
       "get": {
         "description": "Requires `auth.support_access.read`. Every grant, newest first unless `order=asc` (paged with\n`limit` / `cursor`), with when it was first used and whether it was revoked. Changes made under\na grant are in the audit log with `access.kind = support`.",
@@ -48589,7 +49882,7 @@
     },
     "/api/v1/auth/users": {
       "get": {
-        "description": "Requires `auth.users.read`. Newest first unless `order=asc`. Add `search` to find\nusers by words of their email or name (full-text, best matches first), `status` to keep active or disabled\nones, `include=roles` to get each user's roles in the same answer.",
+        "description": "Requires `auth.users.read`. Newest first unless `order=asc`. Add `search` to find\nusers by words of their email or name (full-text, best matches first), `status` to keep active or disabled\nones, `include=roles` to get each user's roles in the same answer. Service accounts are not listed here: see\n`GET /api/v1/auth/service-accounts`.",
         "operationId": "auth_list_users",
         "parameters": [
           {
@@ -48967,7 +50260,7 @@
                 }
               }
             },
-            "description": "This is the last active administrator; code `auth.last_admin`."
+            "description": "This is the last active administrator (code `auth.last_admin`), or a service account: delete it with `DELETE /api/v1/auth/service-accounts/{id}` (code `auth.not_a_person`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -49221,7 +50514,7 @@
                 }
               }
             },
-            "description": "No active user would keep the `admin` role; code `auth.last_admin`."
+            "description": "No active user would keep the `admin` role (code `auth.last_admin`), or it is a service account: change it with `PATCH /api/v1/auth/service-accounts/{id}` (code `auth.not_a_person`)."
           },
           "412": {
             "content": {
@@ -50582,7 +51875,7 @@
                 }
               }
             },
-            "description": "The account already has a password; code `auth.password_already_set`. Its owner changes it with `POST /api/v1/auth/me/password` or resets it with `POST /api/v1/auth/password-reset`."
+            "description": "The account already has a password (code `auth.password_already_set`; its owner changes it with `POST /api/v1/auth/me/password` or resets it with `POST /api/v1/auth/password-reset`), or it is a service account, which never has one (code `auth.not_a_person`)."
           },
           "422": {
             "content": {
@@ -79030,7 +80323,7 @@
         ]
       },
       "post": {
-        "description": "Requires `webhooks.manage` with a recent sign-in (step-up), and for each subscribed event its `stream_permission`\nand, when its payload carries personal data, its `personal_permission` (`*`: all of them) — all at the endpoint's unit (`org_id`; the whole tenant for an\nendpoint of the whole tenant). An endpoint of one unit receives only events of that unit and the units below it,\nand only while you can still see them: if you lose the permissions, your account or the credential you used, the\nserver turns it off (`paused_reason`, event `webhooks.endpoint_paused`). From now on, every event it subscribes to is sent to\n`url` as a signed `POST` (Standard Webhooks headers `webhook-id`,\n`webhook-timestamp`, `webhook-signature`); answer with any 2xx within 10 seconds\n(`AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS`).\nOther answers are retried with growing delays for about two hours. The response\ncarries the signing secret, shown only once.",
+        "description": "The plan may cap the endpoints a tenant keeps (limit `webhooks.endpoints`, paused and turned-off ones count):\npast it the answer is `403 webhooks.endpoint_limit_exceeded`. Delete one to free a slot.\n\nRequires `webhooks.manage` with a recent sign-in (step-up), and for each subscribed event its `stream_permission`\nand, when its payload carries personal data, its `personal_permission` (`*`: all of them) — all at the endpoint's unit (`org_id`; the whole tenant for an\nendpoint of the whole tenant). An endpoint of one unit receives only events of that unit and the units below it,\nand only while you can still see them: if you lose the permissions, your account or the credential you used, the\nserver turns it off (`paused_reason`, event `webhooks.endpoint_paused`). From now on, every event it subscribes to is sent to\n`url` as a signed `POST` (Standard Webhooks headers `webhook-id`,\n`webhook-timestamp`, `webhook-signature`); answer with any 2xx within 10 seconds\n(`AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS`).\nOther answers are retried with growing delays for about two hours. The response\ncarries the signing secret, shown only once.",
         "operationId": "webhooks_create_webhook_endpoint",
         "parameters": [
           {
@@ -79106,7 +80399,7 @@
                 }
               }
             },
-            "description": "Missing permission `webhooks.manage`, or the `stream_permission` or `personal_permission` of a subscribed event (see `GET /api/v1/kernel/modules`), code `permission_denied`; or held only at other units than `org_id`, code `org_out_of_scope`; or a unit's endpoint asked by someone who entered from another tenant, code `webhooks.owner_outside_tenant`."
+            "description": "Missing permission `webhooks.manage`, or the `stream_permission` or `personal_permission` of a subscribed event (see `GET /api/v1/kernel/modules`), code `permission_denied`; or held only at other units than `org_id`, code `org_out_of_scope`; or a unit's endpoint asked by someone who entered from another tenant, code `webhooks.owner_outside_tenant`; or the tenant's plan already allows no more endpoints (limit `webhooks.endpoints`; paused and turned-off ones count), code `webhooks.endpoint_limit_exceeded` with `used` and `max`."
           },
           "422": {
             "content": {

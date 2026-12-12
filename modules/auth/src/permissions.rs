@@ -23,6 +23,20 @@ pub(crate) const USERS_MANAGE: Permission = Permission::new(
      of an account created without one.",
 );
 
+pub(crate) const SERVICE_ACCOUNTS_READ: Permission = Permission::new(
+    "auth.service_accounts.read",
+    "See the service accounts of the tenant (identities that are not people and act only through their API keys) \
+     and their API keys, never the secrets.",
+)
+.with_risk(Risk::Read);
+
+pub(crate) const SERVICE_ACCOUNTS_MANAGE: Permission = Permission::new(
+    "auth.service_accounts.manage",
+    "Create, rename, disable and delete service accounts, and create API keys for them (only with permissions you \
+     have yourself, after confirming it is you). Give them roles with `auth.roles.manage`.",
+)
+.with_risk(Risk::Destructive);
+
 pub(crate) const PASSKEYS_MANAGE: Permission = Permission::new(
     "auth.passkeys.manage",
     "See and remove the passkeys of other users. Give it only to people who handle account \
@@ -169,6 +183,8 @@ pub(crate) fn all() -> Vec<Permission> {
         ROLES_MANAGE,
         USERS_READ,
         USERS_MANAGE,
+        SERVICE_ACCOUNTS_READ,
+        SERVICE_ACCOUNTS_MANAGE,
         PASSKEYS_MANAGE,
         API_KEYS_MANAGE,
         API_KEYS_APPROVE,

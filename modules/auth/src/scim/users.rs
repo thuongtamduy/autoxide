@@ -449,6 +449,8 @@ impl ScimService {
         let mut same_email = transaction
             .find::<UserRow>()
             .filter(UserRow::REALM.eq("staff".to_owned()))
+            // Tài khoản dịch vụ không bao giờ là User SCIM: không ghép, không nhận về (email rỗng của nó không là ai).
+            .filter(UserRow::KIND.eq(user::PERSON.to_owned()))
             .filter(UserRow::EMAIL.eq(input.email.clone()));
         if let Some(own) = own_id {
             same_email = same_email.filter(UserRow::ID.ne(own));
@@ -499,6 +501,7 @@ impl ScimService {
                         locale: None,
                         time_zone: None,
                         realm: user::realm_str(Realm::Staff).to_owned(),
+                        kind: user::PERSON.to_owned(),
                     };
                     transaction.insert(account.clone()).exec().await.map_err(unique_to_scim)?;
                     (None, account, None)

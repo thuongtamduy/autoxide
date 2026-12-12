@@ -1,0 +1,91 @@
+//! Xoá hẳn một tài khoản: người thật qua `DELETE /users/{id}`, tài khoản dịch vụ qua `DELETE /service-accounts/{id}`.
+//! Một đường cho cả hai (tách khỏi `service.rs` theo trách nhiệm): dữ liệu đi kèm và event cho module khác như nhau.
+
+use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::error::Error;
+use autoxide_kernel::event::Actor;
+use autoxide_kernel::tenancy::TenantContext;
+use uuid::Uuid;
+
+use super::entity::{self, UserRow};
+use super::{UserService, not_a_person, revoke_durable_grants_in, user_not_found};
+use crate::events;
+
+impl UserService {
+    /// Xoá hẳn người dùng `id` (người thật) cùng mọi dữ liệu của nó trong module `auth` (phiên, key,
+    /// passkey, MFA… xoá theo foreign key; token đặt lại mật khẩu và xác minh email trong
+    /// bảng `auth_tokens` của kernel thì xoá ở đây, cùng transaction). Phát event [`USER_DELETED`] trong cùng
+    /// transaction để các module khác xoá phần dữ liệu của người đó. Không xoá được
+    /// admin cuối cùng còn hoạt động. Tài khoản dịch vụ: `auth.not_a_person` (xoá ở `/service-accounts/{id}`).
+    ///
+    /// [`USER_DELETED`]: autoxide_kernel::privacy::USER_DELETED
+    pub(crate) async fn delete(
+        &self,
+        tenant: &TenantContext,
+        actor: Actor,
+        id: Uuid,
+    ) -> Result<(), Error> {
+        self.delete_account(tenant, actor, id, entity::PERSON).await
+    }
+
+    /// Như [`delete`](Self::delete) cho tài khoản loại `kind` (`entity::PERSON` / `entity::SERVICE`). Tài khoản dịch vụ:
+    /// mọi API key của nó bị thu hồi (mỗi key một event) và event `auth.service_account_deleted`, trong cùng transaction.
+    pub(crate) async fn delete_account(
+        &self,
+        tenant: &TenantContext,
+        actor: Actor,
+        id: Uuid,
+        kind: &str,
+    ) -> Result<(), Error> {
+        let transaction = tenant.db().begin_write().await?;
+        // Dòng người dùng trước (khoá tới hết transaction), role toàn quyền sau (xem `update`).
+        let found =
+            transaction.find::<UserRow>().filter(UserRow::ID.eq(id)).for_update().one().await?;
+        let row = match found {
+            Some(row) if row.kind == kind => row,
+            found => {
+                transaction.rollback().await?;
+                return Err(match found {
+                    // Đúng tài khoản nhưng sai đường: người thật xoá ở `/users`, tài khoản dịch vụ ở `/service-accounts`.
+                    Some(_) if kind == entity::PERSON => not_a_person(id),
+                    _ if kind == entity::SERVICE => crate::service_account::not_found(id),
+                    _ => user_not_found(id),
+                });
+            }
+        };
+        let admins_before = crate::role::count_active_admins(&transaction).await?;
+        if row.kind == entity::SERVICE {
+            // Thu hồi từng key trước khi xoá dòng (foreign key cũng xoá, nhưng không để lại event): audit log ghi rõ key
+            // nào chết cùng tài khoản dịch vụ.
+            crate::api_key::revoke_all_in(&transaction, tenant, &self.outbox, actor, id).await?;
+            let event =
+                events::ServiceAccountDeleted { before: super::service_account_snapshot(&row) };
+            let subject = events::user_subject(id);
+            self.outbox.record(&transaction, tenant, actor, subject, &event).await?;
+        }
+        transaction.delete::<UserRow>().filter(UserRow::ID.eq(id)).exec().await?;
+        if admins_before > 0 && crate::role::count_active_admins(&transaction).await? == 0 {
+            transaction.rollback().await?;
+            return Err(crate::role::last_admin());
+        }
+        autoxide_kernel::unstable::tokens::OneTimeTokens::new("auth")
+            .forget(&transaction, tenant, &id.to_string())
+            .await?;
+        // Lần kích hoạt role: không có foreign key; kết thúc, rút yêu cầu duyệt còn chờ.
+        crate::role::activation::end_all_of_user(&transaction, tenant, &self.outbox, actor, id)
+            .await?;
+        // Liên kết đăng nhập ngoài: không có foreign key, xoá cùng transaction.
+        crate::oidc::identity::delete_for_user(&transaction, id).await?;
+        // Liên kết SCIM: không có foreign key, xoá cùng transaction.
+        crate::scim::forget_user(&transaction, id).await?;
+        // Token SCIM và vai người cấu hình nhà cung cấp đăng nhập: không để lại thứ mồ côi.
+        revoke_durable_grants_in(&transaction, tenant, &self.outbox, actor, id, "deleted").await?;
+        // Chỉ ghi id: audit log không giữ lại email hay tên của người đã xin xoá. Module khác xoá phần dữ liệu về tài
+        // khoản này (kể cả tài khoản dịch vụ: bản ghi nó tạo bằng key).
+        let event = events::UserDeleted { before: events::DeletedUser { id } };
+        self.outbox.record(&transaction, tenant, actor, events::user_subject(id), &event).await?;
+        transaction.commit().await?;
+        tracing::info!(user_id = %id, "user deleted");
+        Ok(())
+    }
+}

@@ -21,6 +21,19 @@ impl RoleService {
     where
         F: std::future::Future<Output = Result<(T, bool), Error>>,
     {
+        // Tài khoản dịch vụ không chiếm ghế của gói (trần riêng: `service_account::MAX_PER_TENANT`). Loại tài khoản không
+        // bao giờ đổi; đọc bản vừa commit để tài khoản vừa tạo không bị coi là người thật.
+        let service = tenant
+            .db()
+            .read_latest()
+            .find::<UserRow>()
+            .filter(UserRow::ID.eq(user_id))
+            .filter(UserRow::KIND.eq(crate::user::entity::SERVICE.to_owned()))
+            .exists()
+            .await?;
+        if service {
+            return change.await.map(|(value, _)| value);
+        }
         let held = has_membership(tenant, user_id).await?;
         let reference = member_reference(user_id);
         let joining = !held && will_hold;

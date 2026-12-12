@@ -82,6 +82,7 @@ impl PrivacyService {
         principal: &Principal,
         input: NewRequest,
     ) -> Result<Request, Error> {
+        require_person(principal)?;
         let at = now();
         self.insert_request(tenant, principal, principal.user_id(), input, "self", at, Vec::new())
             .await
@@ -571,6 +572,20 @@ fn overdue(id: Uuid) -> Error {
     .with_param("id", id)
 }
 
+/// Bên gọi việc tự phục vụ (gửi yêu cầu về dữ liệu của chính mình, đồng ý / rút đồng ý) phải là một người: tài khoản
+/// dịch vụ (`ActorKind::Service`, chỉ key của tài khoản dịch vụ mang loại này) không có dữ liệu cá nhân để hỏi hay đồng
+/// ý. Nhân sự ghi thay một người thì dùng đường của nhân sự, có permission riêng.
+pub(crate) fn require_person(principal: &Principal) -> Result<(), Error> {
+    if principal.actor_kind() == autoxide_kernel::access::ActorKind::Service {
+        return Err(Error::forbidden(
+            "privacy.not_a_person",
+            "A service account has no personal data of its own, so it cannot make a data request or give consent for \
+             itself. Staff record a person's request or consent with the staff endpoints instead.",
+        ));
+    }
+    Ok(())
+}
+
 pub(crate) fn request_not_found(id: Uuid) -> Error {
     Error::not_found("privacy.request_not_found", "There is no request `{id}`.")
         .with_param("id", id)
@@ -607,4 +622,55 @@ pub(crate) async fn export(tenant: &TenantContext, user_id: Uuid) -> Result<Valu
         })
         .collect();
     Ok(Value::Array(requests))
+}
+
+/// Tài khoản dịch vụ (bên gọi mang `ActorKind::Service`) không dùng được việc tự phục vụ: gửi yêu cầu về dữ liệu, đồng ý /
+/// rút đồng ý. Người thật gọi bằng key của mình vẫn được.
+#[cfg(test)]
+mod service_account_tests {
+    use autoxide_kernel::access::{ActorKind, Principal};
+    use autoxide_testkit::http::StatusCode;
+    use autoxide_testkit::{TestApp, TestDatabase};
+    use serde_json::json;
+    use uuid::Uuid;
+
+    use crate::tests::{ALL, purpose, rest};
+
+    #[tokio::test]
+    async fn tai_khoan_dich_vu_khong_tu_phuc_vu() {
+        TestDatabase::run(async |test| {
+            let robot = Principal::new(Uuid::from_u128(0x5e1), [])
+                .via_api_key(Uuid::from_u128(0x5e2))
+                .with_actor_kind(ActorKind::Service);
+            let person = Principal::new(Uuid::from_u128(0xada), [])
+                .via_api_key(Uuid::from_u128(0xada2))
+                .with_actor_kind(ActorKind::Human);
+            let app = TestApp::builder(test)
+                .user("dpo", 0xd90, &ALL)
+                .principal("robot", robot)
+                .principal("person", person)
+                .module(crate::module())
+                .build()
+                .await
+                .unwrap();
+            let id = purpose(&app, "newsletter").await["id"].as_str().unwrap().to_owned();
+            let request = json!({"kind": "access", "details": "Send my data."});
+            let consent = json!({"granted": true, "notice_version": 1});
+            let consent_path = format!("/me/consents/{id}");
+            for (method, path, body) in
+                [("POST", "/me/requests", &request), ("PUT", consent_path.as_str(), &consent)]
+            {
+                let (status, problem) = rest(&app, method, path, "robot", Some(body.clone())).await;
+                assert_eq!(
+                    (status, problem["code"].as_str()),
+                    (StatusCode::FORBIDDEN, Some("privacy.not_a_person")),
+                    "{path}"
+                );
+                let (status, answer) = rest(&app, method, path, "person", Some(body.clone())).await;
+                assert!(status.is_success(), "{path}: {answer}");
+            }
+        })
+        .await
+        .unwrap();
+    }
 }

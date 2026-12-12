@@ -99,6 +99,7 @@ mod self_change_tests;
 mod self_grant_race_tests;
 #[cfg(test)]
 mod self_service_tests;
+mod service_account;
 mod session;
 #[cfg(test)]
 mod session_lifetime_tests;
