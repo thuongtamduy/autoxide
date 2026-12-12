@@ -390,6 +390,8 @@ impl UserService {
                 // Trong lúc chờ xác minh, người khác đã lấy email này.
                 if is_unique_violation(&error) { email_taken(email) } else { error }
             })?;
+        // Email đã xác minh: tài khoản không còn là đăng ký chờ xác minh.
+        crate::pending_registration::clear_pending_in(transaction, id).await?;
         Ok(row.email)
     }
 

@@ -72,6 +72,7 @@ mod password;
 mod password_change_tests;
 #[cfg(test)]
 mod password_race_tests;
+mod pending_registration;
 mod permissions;
 #[cfg(test)]
 mod personal_fields_tests;
@@ -564,6 +565,11 @@ impl AuthModule {
         context.routes(http::endpoints((*state).clone()))?;
         let cleanup = cleanup::Cleanup {
             spam: context.require::<autoxide_kernel::unstable::antispam::SpamGuard>().ok(),
+            signups: config.unverified_signup_days.map(|days| cleanup::Signups {
+                users: state.users.clone(),
+                tenants: administrator.tenants.clone(),
+                days,
+            }),
         };
         context.job(JobRegistration::new(cleanup::KIND, Arc::new(cleanup)))?;
         // Nâng quyền đúng lúc: ghi `expired` cho lần kích hoạt hết hạn; nghe kết quả duyệt.
@@ -702,6 +708,7 @@ fn records() -> Vec<autoxide_kernel::db::RecordInfo> {
         autoxide_kernel::db::RecordInfo::of::<api_key::entity::KeyRow>(),
         autoxide_kernel::db::RecordInfo::of::<api_key::entity::KeyPermissionRow>(),
         autoxide_kernel::db::RecordInfo::of::<user::entity::UserRow>(),
+        autoxide_kernel::db::RecordInfo::of::<pending_registration::PendingRegistrationRow>(),
         autoxide_kernel::db::RecordInfo::of::<mfa::entity::TotpRow>(),
         autoxide_kernel::db::RecordInfo::of::<mfa::entity::RecoveryCodeRow>(),
         autoxide_kernel::db::RecordInfo::of::<passkey::entity::PasskeyRow>(),

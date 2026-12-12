@@ -46,6 +46,7 @@ pub(crate) mod entity_for_tests {
             .exec()
             .await
             .unwrap();
+        crate::pending_registration::clear_pending_in(&transaction, id).await.unwrap();
         transaction.commit().await.unwrap();
     }
 }

@@ -37,6 +37,28 @@ impl UserService {
         id: Uuid,
         kind: &str,
     ) -> Result<(), Error> {
+        self.delete_unless(tenant, actor, id, kind, false).await.map(|_| ())
+    }
+
+    /// Job dọn: xoá tài khoản tự đăng ký `id` CHỈ KHI, xét dưới khoá dòng trong chính transaction xoá, nó vẫn là đăng ký
+    /// bỏ dở — còn dấu chờ, email chưa xác minh, chưa từng đăng nhập, không giữ role. `false`: không còn như vậy, không
+    /// xoá gì.
+    pub(crate) async fn delete_abandoned_signup(
+        &self,
+        tenant: &TenantContext,
+        id: Uuid,
+    ) -> Result<bool, Error> {
+        self.delete_unless(tenant, Actor::system(), id, entity::PERSON, true).await
+    }
+
+    async fn delete_unless(
+        &self,
+        tenant: &TenantContext,
+        actor: Actor,
+        id: Uuid,
+        kind: &str,
+        abandoned_only: bool,
+    ) -> Result<bool, Error> {
         let transaction = tenant.db().begin_write().await?;
         // Dòng người dùng trước (khoá tới hết transaction), role toàn quyền sau (xem `update`).
         let found =
@@ -53,6 +75,10 @@ impl UserService {
                 });
             }
         };
+        if abandoned_only && !abandoned_in(&transaction, &row).await? {
+            transaction.rollback().await?;
+            return Ok(false);
+        }
         let admins_before = crate::role::count_active_admins(&transaction).await?;
         if row.kind == entity::SERVICE {
             // Thu hồi từng key trước khi xoá dòng (foreign key cũng xoá, nhưng không để lại event): audit log ghi rõ key
@@ -86,6 +112,25 @@ impl UserService {
         self.outbox.record(&transaction, tenant, actor, events::user_subject(id), &event).await?;
         transaction.commit().await?;
         tracing::info!(user_id = %id, "user deleted");
-        Ok(())
+        Ok(true)
     }
+}
+
+/// `row` (dòng đã khoá) vẫn là đăng ký bỏ dở: còn dấu chờ, chưa xác minh, chưa từng đăng nhập, không giữ role.
+async fn abandoned_in(
+    transaction: &autoxide_kernel::db::TenantTx,
+    row: &UserRow,
+) -> Result<bool, Error> {
+    if row.email_verified_at.is_some() || row.last_sign_in_at.is_some() {
+        return Ok(false);
+    }
+    if !crate::pending_registration::is_pending_in(transaction, row.id).await? {
+        return Ok(false);
+    }
+    let has_role = transaction
+        .find::<crate::role::entity::UserRoleRow>()
+        .filter(crate::role::entity::UserRoleRow::USER_ID.eq(row.id))
+        .exists()
+        .await?;
+    Ok(!has_role)
 }

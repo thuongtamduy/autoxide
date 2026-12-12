@@ -334,3 +334,51 @@ async fn de_altcha_thieu_hay_sai_bi_chan() {
     .await
     .unwrap();
 }
+
+/// Antispam tắt (mặc định): giới hạn theo mạng và theo email vẫn áp cho form công khai.
+#[tokio::test]
+async fn tat_antispam_van_gioi_han_theo_mang_va_email() {
+    TestDatabase::run(async |test| {
+        let (app, services) = app_built(test, true, |builder| {
+            builder
+                .setting("AUTOXIDE_AUTH_ANTISPAM_PER_ADDRESS_PER_HOUR", "3")
+                .setting("AUTOXIDE_AUTH_ANTISPAM_PER_EMAIL_PER_HOUR", "2")
+                .setting("AUTOXIDE_HTTP_CLIENT_IP_HEADER", "X-Forwarded-For")
+                .setting("AUTOXIDE_HTTP_TRUSTED_PROXY_COUNT", "1")
+        })
+        .await;
+        let reset = async |email: &str, ip: &str| {
+            let body = json!({"email": email});
+            call_with(&app, "POST", "/password-reset", &[("x-forwarded-for", ip)], Some(body)).await
+        };
+        for ip in ["198.51.100.1", "198.51.100.2"] {
+            let (status, _, answer) = reset("ada@example.com", ip).await;
+            assert_eq!(status, StatusCode::ACCEPTED, "{answer}");
+        }
+        let (status, _, limited) = reset("ADA@example.com ", "203.0.113.7").await;
+        assert_eq!(
+            (status, limited["code"].as_str()),
+            (StatusCode::TOO_MANY_REQUESTS, Some("auth.form_rate_limited"))
+        );
+        take_jobs(&services, crate::reset::SEND_RESET).await;
+
+        let register = async |email: &str, ip: &str| {
+            let body = json!({"email": email, "name": "Ann", "password": PASSWORD});
+            call_with(&app, "POST", "/registrations", &[("x-forwarded-for", ip)], Some(body)).await
+        };
+        for index in 0..3 {
+            let (status, _, answer) =
+                register(&format!("u{index}@example.com"), "192.0.2.10").await;
+            assert_eq!(status, StatusCode::ACCEPTED, "{answer}");
+        }
+        let (status, _, limited) = register("u9@example.com", "192.0.2.99").await;
+        assert_eq!(
+            (status, limited["code"].as_str()),
+            (StatusCode::TOO_MANY_REQUESTS, Some("auth.form_rate_limited"))
+        );
+        let (status, _, answer) = register("u9@example.com", "192.0.3.1").await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{answer}");
+    })
+    .await
+    .unwrap();
+}

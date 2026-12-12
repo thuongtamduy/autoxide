@@ -2555,7 +2555,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "writeOnly": true
           },
           "default_org_id": {
             "description": "Unit where new accounts get `default_role_id`; omit for the root unit.",

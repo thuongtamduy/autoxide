@@ -111,6 +111,7 @@ pub(crate) struct CallbackRequest {
     state: String,
     /// The `browser_secret` from the start call (required unless it sent `bind_browser: false`).
     #[validate(length(max = 128))]
+    #[schema(write_only)]
     browser_secret: Option<String>,
 }
 
@@ -128,9 +129,11 @@ pub(crate) struct LinkStartRequest {
     bind_browser: bool,
     /// Your current password.
     #[serde(default)]
+    #[schema(write_only)]
     current_password: String,
     /// A confirmation token from `POST /api/v1/auth/me/reauth`, instead of `current_password`
     /// (accounts without a password use this). Exactly one of the two.
+    #[schema(write_only)]
     reauth_token: Option<String>,
 }
 
@@ -247,6 +250,7 @@ pub(crate) struct ProviderRequest {
     client_id: String,
     /// The client secret registered at the provider; write-only. Required except for `oidc`
     /// public clients.
+    #[schema(write_only)]
     client_secret: Option<String>,
     /// Space-separated scopes; default `openid email profile` (`read:user user:email` for GitHub).
     scopes: Option<String>,
@@ -296,6 +300,7 @@ pub(crate) struct ProviderPatch {
     issuer: Option<Option<String>>,
     client_id: Option<String>,
     /// A new client secret (write-only).
+    #[schema(write_only)]
     client_secret: Option<String>,
     scopes: Option<String>,
     redirect_uris: Option<Vec<String>>,

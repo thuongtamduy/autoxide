@@ -555,6 +555,10 @@ impl ScimService {
             _ => update,
         };
         update.filter(UserRow::ID.eq(id)).exec().await.map_err(unique_to_scim)?;
+        if email_changed {
+            // Hệ thống danh tính nắm email từ nay: tài khoản không còn là đăng ký tự làm chờ xác minh.
+            crate::pending_registration::clear_pending_in(transaction, id).await?;
+        }
         if email_changed && link_before.is_some() {
             // Email đổi qua SCIM: mọi cách vào tài khoản gắn với email cũ đóng lại trong CÙNG
             // transaction — mật khẩu, phiên, refresh token, API key, passkey, TOTP, link đăng nhập /

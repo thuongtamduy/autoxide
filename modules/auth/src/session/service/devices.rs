@@ -109,7 +109,8 @@ impl SessionService {
     }
 
     /// Kết thúc phiên `session_id` của người dùng `user_id` (đăng xuất một thiết bị).
-    /// Access token đã cấp cho phiên đó vẫn chạy tới khi hết hạn (mặc định 15 phút).
+    /// Access token đã cấp cho phiên đó cũng hết dùng được ngay: mỗi request kiểm phiên (`sid` trong token) còn sống
+    /// (`access.rs`), phiên bị thu hồi thì 401 `auth.session_ended`.
     pub(crate) async fn revoke_session(
         &self,
         tenant: &TenantContext,

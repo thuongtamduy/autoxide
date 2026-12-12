@@ -160,7 +160,8 @@ impl EmailVerifications {
                 CHANGED_CODE.mail(&job.old_email, &self.translations, language, &params)
             }
         };
-        self.mailer.send(tenant, mail).await
+        // Thư tài khoản: ngân sách gửi riêng, thư thường không làm nó chờ quá hạn của link.
+        self.mailer.send(tenant, mail.account()).await
     }
 
     /// Chủ tài khoản báo "không phải tôi" bằng `token` trong mail gửi tới địa chỉ cũ.
@@ -296,7 +297,8 @@ mod tests {
         let verifications = &services.verifications;
         verifications.change_email(&tenant, ada, PASSWORD, new_email, Language::En).await.unwrap();
         let confirm = token_to(services, new_email);
-        verifications.confirm(Some(&tenant), &confirm, Language::Vi).await.unwrap();
+        let holder = crate::testing::signed_in(services, ada).await;
+        verifications.confirm(Some(&tenant), &confirm, Language::Vi, Some(&holder)).await.unwrap();
         let jobs = take_jobs(services, SEND_EMAIL_CHANGED).await;
         assert_eq!(jobs.len(), 1, "one notice per confirmed change");
         let job: EmailChangedJob = serde_json::from_str(&jobs[0]).unwrap();
@@ -343,8 +345,11 @@ mod tests {
                 password: None,
             };
             services.users.create(&tenant, Actor::system(), bob).await.unwrap();
-            let error =
-                verifications.confirm(Some(&tenant), &pending, Language::En).await.unwrap_err();
+            let holder = crate::testing::signed_in(&services, ada).await;
+            let error = verifications
+                .confirm(Some(&tenant), &pending, Language::En, Some(&holder))
+                .await
+                .unwrap_err();
             assert_eq!(error.code(), "auth.email_taken");
             assert!(take_jobs(&services, SEND_EMAIL_CHANGED).await.is_empty());
         })
@@ -494,7 +499,11 @@ mod tests {
                 .await
                 .unwrap();
             let confirm = token_to(&services, "bob@new.example");
-            verifications.confirm(Some(&tenant), &confirm, Language::En).await.unwrap();
+            let holder = crate::testing::signed_in(&services, bob).await;
+            verifications
+                .confirm(Some(&tenant), &confirm, Language::En, Some(&holder))
+                .await
+                .unwrap();
             let jobs = take_jobs(&services, SEND_EMAIL_CHANGED).await;
             let job: EmailChangedJob = serde_json::from_str(&jobs[0]).unwrap();
             verifications.send_email_changed(&tenant, &job).await.unwrap();

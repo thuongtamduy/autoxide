@@ -199,3 +199,43 @@ async fn thiet_bi_loai_va_tuy_chon_phan_trang() {
     .await
     .unwrap();
 }
+
+/// Tài khoản bị khoá hết cửa vào vì có thể người lạ đã giữ (`locked_out`, `recovered`): token thiết bị của người đó bị
+/// xoá; nhận lại cùng event không lỗi; lý do khác (tự đổi mật khẩu) giữ nguyên.
+#[tokio::test]
+async fn khoa_tai_khoan_go_kenh_day() {
+    TestDatabase::run(async |test| {
+        use autoxide_kernel::event::{Delivered, EventHandler};
+        let fx = fixture(test).await;
+        register(&fx, "alice", "apns-token-1").await;
+        register(&fx, "admin", "apns-token-9").await;
+        let alice = Uuid::from_u128(2);
+        let revoked = |reason: &str| {
+            Delivered::new(
+                fx.app.default_tenant(),
+                "auth",
+                autoxide_kernel::unstable::accounts::ACCESS_REVOKED.to_owned(),
+                json!({"after": {"user_id": alice, "reason": reason}}),
+            )
+        };
+        let listener = crate::revoked_access::AccessRevokedListener;
+        let count = async || {
+            all_tenants(fx.app.database())
+                .read()
+                .find::<crate::entity::DeviceToken>()
+                .all()
+                .await
+                .unwrap()
+                .len()
+        };
+        listener.handle(&revoked("sessions_revoked")).await.unwrap();
+        assert_eq!(count().await, 2);
+        listener.handle(&revoked("locked_out")).await.unwrap();
+        listener.handle(&revoked("locked_out")).await.unwrap();
+        let (_, list) = call(&fx.app, "GET", "/me/device-tokens", "alice", None).await;
+        assert!(list["data"].as_array().unwrap().is_empty(), "{list}");
+        assert_eq!(count().await, 1);
+    })
+    .await
+    .unwrap();
+}

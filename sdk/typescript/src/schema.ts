@@ -11537,6 +11537,8 @@ export interface paths {
       responses: {
         200: Data_UserResponse;
         400: Problem;
+        401: Problem;
+        403: Problem;
         409: Problem;
         422: Problem;
         429: Problem;

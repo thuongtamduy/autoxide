@@ -185,6 +185,8 @@ impl LoginLinks {
             }
         }
         let transaction = tenant.db().begin_write().await?;
+        // Tài khoản tự đăng ký chưa xác minh: ngân sách thư thường, như thư xác minh của nó (ai cũng tạo được hàng loạt).
+        let account = !crate::pending_registration::is_pending_in(&transaction, user.id).await?;
         let recent = tokens().recent(&transaction, tenant, PURPOSE, &subject, since).await?;
         // Giãn cách chỉ khi link vừa gửi có CÙNG ràng buộc thiết bị (cùng gắn với thiết bị này, hay cùng không gắn):
         // link đó dùng được cho người xin lần này. Link vừa gửi gắn thiết bị khác (người lạ xin bằng email của chủ) thì
@@ -216,6 +218,8 @@ impl LoginLinks {
                 CODE_MAIL.mail(&user.email, &self.translations, language, &params)
             }
         };
+        // Thư tài khoản: ngân sách gửi riêng, thư thường không làm nó chờ quá hạn của link.
+        let mail = if account { mail.account() } else { mail };
         self.mailer.send(tenant, mail).await
     }
 
@@ -351,6 +355,21 @@ impl LoginLinks {
         {
             return Ok(Claim::Unchanged);
         }
+        // Tài khoản tự đăng ký chưa xác minh: yếu tố thứ hai (nếu có) do người đăng ký đặt, không chứng minh gì về chủ
+        // hộp thư — nhận tài khoản và gỡ hết, kể cả TOTP / passkey (khác tài khoản do quản trị viên tạo bên dưới).
+        if crate::pending_registration::is_pending_in(transaction, user_id).await? {
+            if let Some(error) = read_only {
+                return Err(error);
+            }
+            crate::pending_registration::claim_pending_in(
+                &self.users,
+                tenant,
+                transaction,
+                user_id,
+            )
+            .await?;
+            return Ok(Claim::Claimed);
+        }
         if crate::mfa::totp_enabled_in(transaction, user_id).await? {
             tracing::info!(%user_id, "unverified account kept: it has TOTP");
             return Ok(Claim::Unchanged);
@@ -374,6 +393,7 @@ impl LoginLinks {
             .filter(UserRow::ID.eq(user_id))
             .exec()
             .await?;
+        crate::pending_registration::clear_pending_in(transaction, user_id).await?;
         self.users.lock_out_in(tenant, transaction, Actor::user(user_id), user_id).await?;
         tracing::info!(%user_id, "unverified account claimed by its email owner");
         Ok(Claim::Claimed)

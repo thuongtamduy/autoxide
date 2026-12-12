@@ -302,6 +302,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="auth.email_already_verified"></a>`auth.email_already_verified` | [409](#status-409) | This email address is already verified. |
 | <a id="auth.email_change_throttled"></a>`auth.email_change_throttled` | [429](#status-429) | Too many email change requests for this account. Wait {seconds} seconds, then try again. |
 | <a id="auth.email_taken"></a>`auth.email_taken` | [409](#status-409) | A user with the email `{email}` already exists. Use another email, or sign in with this one. |
+| <a id="auth.email_verification_required"></a>`auth.email_verification_required` | [403](#status-403) | Confirm your email address first (the link in the verification mail; ask for a new one with `POST /api/v1/auth/me/email/verification`), then try again. |
 | <a id="auth.emergency_admin_only"></a>`auth.emergency_admin_only` | [403](#status-403) | Only an administrator holding every permission marks emergency accounts. |
 | <a id="auth.emergency_needs_admin"></a>`auth.emergency_needs_admin` | [409](#status-409) | An emergency account must hold the built-in `admin` role at the root unit; give it that role first. |
 | <a id="auth.end_user_not_found"></a>`auth.end_user_not_found` | [404](#status-404) | There is no end-user account `{id}`. |
@@ -329,6 +330,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="auth.invitation_not_pending"></a>`auth.invitation_not_pending` | [409](#status-409) | Invitation `{id}` was already accepted or revoked. |
 | <a id="auth.invitation_sign_in_required"></a>`auth.invitation_sign_in_required` | [409](#status-409) | This email already has an account: sign in, then accept the invitation. |
 | <a id="auth.last_admin"></a>`auth.last_admin` | [409](#status-409) | This change would leave no active user with the `admin` role, and nobody could manage the system any more. Give the `admin` role to another user first. |
+| <a id="auth.login_busy"></a>`auth.login_busy` | [429](#status-429) | Other sign-in attempts for this email are still being checked. Wait {seconds} seconds, then try again. |
 | <a id="auth.login_link_disabled"></a>`auth.login_link_disabled` | [404](#status-404) | Signing in with a link is not turned on on this server (AUTOXIDE_AUTH_LOGIN_LINK). |
 | <a id="auth.login_link_invalid"></a>`auth.login_link_invalid` | [401](#status-401) | This sign-in link is wrong, already used or expired; ask for a new one. |
 | <a id="auth.login_link_passkey_required"></a>`auth.login_link_passkey_required` | [403](#status-403) | This account's email is not verified yet and a passkey is its only second step for a role requiring two-step sign-in: sign in with the passkey. |
@@ -412,6 +414,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="auth.token_expired"></a>`auth.token_expired` | [401](#status-401) | Your session has expired. Sign in again. |
 | <a id="auth.user_disabled"></a>`auth.user_disabled` | [403](#status-403) | This account is disabled. Ask an administrator to enable it. |
 | <a id="auth.user_not_found"></a>`auth.user_not_found` | [404](#status-404) | User `{id}` does not exist. |
+| <a id="auth.verification_sign_in_required"></a>`auth.verification_sign_in_required` | [403](#status-403) | This link confirms a new email address for an account: sign in to that account, then open the link again. |
 | <a id="auth.view_as_consent_end_user_only"></a>`auth.view_as_consent_end_user_only` | [403](#status-403) | Only an end user allows support to view their own account. |
 | <a id="auth.view_as_consent_invalid"></a>`auth.view_as_consent_invalid` | [403](#status-403) | The consent code is wrong, used or expired. Ask the end user for a new one. |
 | <a id="auth.view_as_consent_required"></a>`auth.view_as_consent_required` | [403](#status-403) | Viewing as an end user needs the 6-digit code they made in their account ("Allow support to view my account"); send it as `consent_code`. |

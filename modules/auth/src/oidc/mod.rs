@@ -434,7 +434,10 @@ impl OidcService {
         match existing {
             Some(user) => {
                 // Một trong hai phía chưa xác minh: không gộp (ai đó dựng sẵn tài khoản bằng email
-                // của người khác, hay nhà cung cấp cho đặt email tuỳ ý).
+                // của người khác, hay nhà cung cấp cho đặt email tuỳ ý). Phía tài khoản, `email_verified_at` có nghĩa là
+                // người giữ hộp thư đang giữ tài khoản: lần xác minh đầu của tài khoản tự đăng ký không kèm phiên của
+                // chính nó, link đăng nhập và đặt lại mật khẩu đều gỡ mọi cửa vào người đăng ký đặt trước
+                // (`verify::claim_pending_in`); đổi email chỉ xác nhận được khi đang đăng nhập tài khoản đó.
                 // Nhà cung cấp do người quyền thấp hơn chủ tài khoản cấu hình: không tự gộp
                 // — chủ tài khoản đăng nhập rồi tự liên kết.
                 if !external.email_verified
@@ -493,6 +496,9 @@ impl OidcService {
                 Some(crate::user::user_disabled())
             } else if !crate::session::session_live_in(&transaction, principal).await? {
                 Some(crate::token::session_ended())
+            } else if crate::pending_registration::is_pending_in(&transaction, user_id).await? {
+                // Tài khoản tự đăng ký chưa xác minh email: chưa gắn cửa vào bền nào.
+                Some(crate::pending_registration::verify_email_first())
             } else {
                 None
             };

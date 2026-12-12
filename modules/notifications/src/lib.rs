@@ -41,6 +41,7 @@ mod privacy;
 mod provider;
 mod purge;
 mod registry;
+mod revoked_access;
 mod sandbox;
 mod schedule;
 mod service;
@@ -231,6 +232,13 @@ impl Module for NotificationsModule {
                     Arc::new(incidents::IncidentListener(service.clone())),
                 ))?;
             }
+        }
+        // Tài khoản bị khoá hết cửa vào vì có thể người lạ đã giữ nó: gỡ kênh đẩy người đó đã gắn.
+        if context.events().contains(autoxide_kernel::unstable::accounts::ACCESS_REVOKED) {
+            context.subscribe(Subscription::new(
+                autoxide_kernel::unstable::accounts::ACCESS_REVOKED,
+                Arc::new(revoked_access::AccessRevokedListener),
+            ))?;
         }
         // Tài khoản bị xoá (module `auth`): xoá dữ liệu của người đó.
         if context.events().contains(autoxide_kernel::privacy::USER_DELETED) {

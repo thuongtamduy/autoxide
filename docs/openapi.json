@@ -1847,6 +1847,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "code": {
@@ -2017,6 +2018,7 @@
           "current_password": {
             "description": "Your current password.",
             "type": "string",
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "new_email": {
@@ -2031,6 +2033,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           }
         },
@@ -2045,11 +2048,13 @@
         "properties": {
           "current_password": {
             "type": "string",
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "new_password": {
             "description": "15 to 128 characters, not a common or breached password.",
             "type": "string",
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "revoke_other_credentials": {
@@ -12252,6 +12257,7 @@
         "properties": {
           "token": {
             "type": "string",
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           }
         },
@@ -13934,6 +13940,7 @@
           "current_password": {
             "description": "Your current password.",
             "type": "string",
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "reauth_token": {
@@ -13942,6 +13949,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "redirect_uri": {
@@ -14070,10 +14078,12 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "token": {
             "type": "string",
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           }
         },
@@ -14109,6 +14119,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "realm": {
@@ -14148,6 +14159,7 @@
           "mfa_token": {
             "description": "The `mfa_token` returned by `POST /api/v1/auth/login`.",
             "type": "string",
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           }
         },
@@ -14170,6 +14182,7 @@
           "password": {
             "example": "correct horse battery staple",
             "type": "string",
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "realm": {
@@ -25668,6 +25681,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "default_org_id": {
@@ -25754,6 +25768,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "default_org_id": {
@@ -26343,6 +26358,7 @@
         "properties": {
           "refresh_token": {
             "type": "string",
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           }
         },
@@ -26375,6 +26391,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "name": {
@@ -27038,11 +27055,13 @@
           "password": {
             "description": "15 to 128 characters, not a common or breached password.",
             "type": "string",
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "token": {
             "description": "The token from the reset mail.",
             "type": "string",
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           }
         },
@@ -27075,6 +27094,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "realm": {
@@ -31240,6 +31260,7 @@
         "properties": {
           "token": {
             "type": "string",
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           }
         },
@@ -34809,7 +34830,7 @@
     },
     "/api/v1/auth/email-verification/confirm": {
       "post": {
-        "description": "Needs no sign-in: the token proves the mail was received. When the token was sent\nfor a new address (`POST /api/v1/auth/me/email`), the account's email becomes that\naddress; sign in with it from now on. Every other verification token of the\naccount stops working. Needs no tenant header: the token names its tenant.",
+        "description": "Send it signed in to the account (its access token in `Authorization`) when you can: the token proves the mail\nwas received, the sign-in proves it reached the person who set up the account.\n\n- A token sent for a new address (`POST /api/v1/auth/me/email`) needs that sign-in; then the account's email\n  becomes that address (sign in with it from now on).\n- The first confirmation of an account created with `POST /api/v1/auth/registrations` works without it, but then\n  the mailbox owner takes the account over: its password, sessions, two-step sign-in, passkeys, API keys and\n  linked providers are removed (`has_password` is `false` in the answer), and a mail to choose a password goes to\n  the address (in the language of `Accept-Language`).\n\nEvery other verification token of the account stops working. Needs no tenant header: the token names its tenant.",
         "operationId": "auth_confirm_email_verification",
         "parameters": [
           {
@@ -34855,6 +34876,26 @@
               }
             },
             "description": "The token is unknown, expired or used; code `auth.invalid_verification_token`, with `reason` (`expired`, `used` or `unknown`). Ask for a new mail with `POST /api/v1/auth/me/email/verification`."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The `Authorization` header is present but invalid (see `GET /api/v1/auth/me` for the codes)."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The token is for a new address of an account and the call is not signed in to that account; code `auth.verification_sign_in_required`. Sign in, then send the same token again: it still works."
           },
           "409": {
             "content": {
@@ -36606,7 +36647,7 @@
                 }
               }
             },
-            "description": "Wrong email or password; code `auth.invalid_credentials`."
+            "description": "Wrong email or password, or the account is disabled (the same answer, so it does not tell whether the password was right); code `auth.invalid_credentials`."
           },
           "403": {
             "content": {
@@ -36616,7 +36657,7 @@
                 }
               }
             },
-            "description": "The account is disabled (code `auth.user_disabled`), or it holds a role that requires two-step sign-in and its only second step is a passkey, so it must sign in with the passkey (code `auth.passkey_required`)."
+            "description": "The account holds a role that requires two-step sign-in and its only second step is a passkey, so it must sign in with the passkey (code `auth.passkey_required`)."
           },
           "422": {
             "content": {
@@ -36737,7 +36778,7 @@
                 }
               }
             },
-            "description": "With AUTOXIDE_AUTH_ANTISPAM on: too many requests from this network or for this email in the last hour; code `auth.form_rate_limited`. Wait the number of seconds in the `Retry-After` header.",
+            "description": "Too many requests from this network or for this email in the last hour (AUTOXIDE_AUTH_ANTISPAM_PER_ADDRESS_PER_HOUR, AUTOXIDE_AUTH_ANTISPAM_PER_EMAIL_PER_HOUR); code `auth.form_rate_limited`. Wait the number of seconds in the `Retry-After` header.",
             "headers": {
               "RateLimit": {
                 "$ref": "#/components/headers/RateLimit"
@@ -37113,7 +37154,7 @@
     },
     "/api/v1/auth/logout": {
       "post": {
-        "description": "Every refresh token of the session stops working; access tokens already issued\nkeep working until they expire. Safe to repeat. Needs no tenant header: the\nrefresh token names its tenant.",
+        "description": "Every refresh token of the session stops working, and so do the access tokens already\nissued for it: the next request with one gets 401 `auth.session_ended`. Safe to repeat. Needs no tenant header: the\nrefresh token names its tenant.",
         "operationId": "auth_logout",
         "parameters": [
           {
@@ -43219,7 +43260,7 @@
                 }
               }
             },
-            "description": "With AUTOXIDE_AUTH_ANTISPAM on: too many requests from this network or for this email in the last hour; code `auth.form_rate_limited`. Wait the number of seconds in the `Retry-After` header.",
+            "description": "Too many requests from this network or for this email in the last hour (AUTOXIDE_AUTH_ANTISPAM_PER_ADDRESS_PER_HOUR, AUTOXIDE_AUTH_ANTISPAM_PER_EMAIL_PER_HOUR); code `auth.form_rate_limited`. Wait the number of seconds in the `Retry-After` header.",
             "headers": {
               "RateLimit": {
                 "$ref": "#/components/headers/RateLimit"
@@ -43598,7 +43639,7 @@
                 }
               }
             },
-            "description": "With AUTOXIDE_AUTH_ANTISPAM on: too many requests from this network or for this email in the last hour; code `auth.form_rate_limited`. Wait the number of seconds in the `Retry-After` header.",
+            "description": "Too many requests from this network or for this email in the last hour (AUTOXIDE_AUTH_ANTISPAM_PER_ADDRESS_PER_HOUR, AUTOXIDE_AUTH_ANTISPAM_PER_EMAIL_PER_HOUR); code `auth.form_rate_limited`. Wait the number of seconds in the `Retry-After` header.",
             "headers": {
               "RateLimit": {
                 "$ref": "#/components/headers/RateLimit"

@@ -15,7 +15,7 @@ use autoxide_kernel::event::{Actor, Event, Outbox};
 use autoxide_kernel::http::Schema;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler, JobQueue};
 use autoxide_kernel::tenancy::{TenantContext, TenantSetting, TenantSettings};
-use autoxide_kernel::unstable::mail::{DELIVERY_FAILED, Mail, Mailer};
+use autoxide_kernel::unstable::mail::{DELIVERY_FAILED, Mail, MailPriority, Mailer};
 use autoxide_kernel::unstable::tenancy::CONNECTION_GROUP;
 use lettre::Message;
 use lettre::address::Envelope;
@@ -73,6 +73,9 @@ struct SendMail {
     headers: Vec<(String, String)>,
     #[serde(default)]
     dedupe_key: Option<String>,
+    /// Thư tài khoản (`MailPriority::Account`): ngân sách gửi riêng.
+    #[serde(default)]
+    account: bool,
 }
 
 impl Job for SendMail {
@@ -438,6 +441,7 @@ impl Mailer for MailService {
                 attachments: attachments.clone(),
                 on_behalf_of: on_behalf_of.clone(),
                 message_id: Some(message_id),
+                account: mail.priority == MailPriority::Account,
             };
             jobs.push((job, options, entry));
         }
@@ -586,7 +590,7 @@ impl JobHandler for Sender {
         // Hạn mức của khách (sau bước chặn: thư bị bỏ không tốn lượt). Hết lượt: lỗi `Deferred`, worker đưa thư về
         // hàng đợi tới lúc cửa sổ đếm mở lại mà không tính lần thử. Lượt đã lấy vẫn tính khi gửi lỗi (máy chủ SMTP đã
         // nhận một lần thử) — đếm dư chỉ làm chậm hơn, không bao giờ vượt mức.
-        if let Err(error) = self.rate.take(tenant).await {
+        if let Err(error) = self.rate.take(tenant, mail.account).await {
             if Deferred::of(&error).is_some() {
                 self.note(tenant, job.id, Status::Waiting, None).await;
             }
@@ -811,65 +815,5 @@ impl autoxide_kernel::unstable::connections::ConnectionProbe for Sender {
 }
 
 #[cfg(test)]
-mod unit_tests {
-    use super::*;
-
-    #[test]
-    fn dia_chi_la_bi_tu_choi_va_khoa_chong_trung() {
-        assert!(mailbox_ok("Ada <ada@example.com>"));
-        assert!(!mailbox_ok("\"<owner@shop.example>\"@evil.com"));
-        assert!(!mailbox_ok("ada@example.com\r\nBcc: x@example.com"));
-        let long = "k".repeat(400);
-        let key = unique_key(&long, Role::Bcc, "ada@example.com");
-        assert!(key.len() <= 200, "{key}");
-        assert_eq!(unique_key("x:1", Role::To, "ada@example.com"), "mail:x:1");
-        assert_eq!(
-            unique_key("x:1", Role::Cc, "ada@example.com"),
-            unique_key("x:1", Role::Bcc, "ada@example.com")
-        );
-    }
-
-    #[test]
-    fn bcc_chi_o_envelope_khong_o_header() {
-        let mail = SendMail {
-            to: "Ada <ada@example.com>".to_owned(),
-            cc: vec!["bob@example.com".to_owned()],
-            rcpt: Some("spy@example.com".to_owned()),
-            copy: Some("bcc".to_owned()),
-            subject: "Invoice".to_owned(),
-            text: "Hello".to_owned(),
-            html: None,
-            reply_to: None,
-            headers: Vec::new(),
-            dedupe_key: None,
-            attachments: Vec::new(),
-            on_behalf_of: None,
-            message_id: Some(uuid::Uuid::nil()),
-        };
-        let loaded = vec![Loaded {
-            name: crate::attachments::safe_name("in\r\nBcc: eve@example.com.pdf"),
-            content_type: "not a type".to_owned(),
-            bytes: b"%PDF".to_vec(),
-        }];
-        let message = compose(
-            &mail,
-            "Shop <no-reply@shop.example>".parse().unwrap(),
-            mail.to.parse().unwrap(),
-            "spy@example.com".parse().unwrap(),
-            loaded,
-        )
-        .unwrap();
-        let to: Vec<String> = message.envelope().to().iter().map(ToString::to_string).collect();
-        assert_eq!(to, ["spy@example.com"]);
-        let text = String::from_utf8(message.formatted()).unwrap();
-        assert!(!text.contains("spy@example.com"), "{text}");
-        assert!(!text.to_lowercase().contains("\nbcc:"), "{text}");
-        assert!(text.contains("Cc: bob@example.com"), "{text}");
-        assert!(text.contains("application/octet-stream"), "{text}");
-        assert!(
-            text.contains("Message-ID: <00000000-0000-0000-0000-000000000000@shop.example>"),
-            "{text}"
-        );
-        assert_eq!((mail.recipient(), mail.copy()), ("spy@example.com", Role::Bcc));
-    }
-}
+#[path = "service_unit_tests.rs"]
+mod unit_tests;

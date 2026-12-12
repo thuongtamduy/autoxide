@@ -594,3 +594,12 @@
     index auth_user_kind_list_idx (tenant_id, kind, id)
     index auth_user_search_text_text (search_text)
     index auth_user_tenant_list_idx (tenant_id, id)
+
+## m0004_pending_registrations
++ table auth_pending_registration
+    column tenant_id uuid NOT NULL
+    column user_id uuid NOT NULL
+    column created_at timestamp with time zone NOT NULL
+    UNIQUE index (auto) (user_id)
+    index auth_pending_registration_created_sweep_idx (created_at)
+    FOREIGN KEY (user_id) REFERENCES auth_user(id) ON DELETE CASCADE

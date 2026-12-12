@@ -235,6 +235,7 @@ pub(crate) struct RegisterRequest {
     /// Form token from `GET /api/v1/antispam/token?scope=auth:registration`, when the server asks for one
     /// (`antispam` in `GET /api/v1/kernel/client-config`). Works once.
     #[validate(length(max = 1024))]
+    #[schema(write_only)]
     form_token: Option<String>,
     /// The solution of the challenge that came with the form token (the ALTCHA widget's
     /// payload), when there was one.
@@ -518,7 +519,7 @@ async fn delete_user(
         (status = 400, description = "A form token is needed and is missing, wrong, expired or for another form, or its challenge was not solved; codes `antispam.token_missing`, `antispam.token_invalid`, `antispam.token_expired`, `antispam.challenge_required`, `antispam.challenge_failed`. Get a new token and send the form again.", body = Problem),
         (status = 403, description = "Self-registration of staff is turned off for this tenant (setting `auth.staff_registration`, otherwise the server's AUTOXIDE_AUTH_SELF_REGISTRATION; code `auth.registration_disabled`), or the tenant does not let end users create their own accounts (code `auth.end_user_registration_closed`).", body = Problem),
         (status = 422, description = "A value is invalid, e.g. a password that is not 15 to 128 characters (more when the tenant raises `auth.password_min_length`), or is on the list of common or breached passwords (field code `common_password`); see `errors`.", body = Problem),
-        (status = 429, description = "With AUTOXIDE_AUTH_ANTISPAM on: too many requests from this network or for this email in the last hour; code `auth.form_rate_limited`. Wait the number of seconds in the `Retry-After` header.", body = Problem),
+        (status = 429, description = "Too many requests from this network or for this email in the last hour (AUTOXIDE_AUTH_ANTISPAM_PER_ADDRESS_PER_HOUR, AUTOXIDE_AUTH_ANTISPAM_PER_EMAIL_PER_HOUR); code `auth.form_rate_limited`. Wait the number of seconds in the `Retry-After` header.", body = Problem),
     )
 )]
 async fn request_registration(
@@ -549,7 +550,7 @@ async fn request_registration(
     // Kiểm đầu vào và hash mật khẩu xảy ra ở cả hai nhánh: thời gian trả lời không cho biết email đã có
     // tài khoản hay chưa.
     let prepared = state.users.prepare_new(&tenant, input, realm).await?;
-    let created = state.users.insert_new(&tenant, Actor::system(), prepared).await;
+    let created = state.users.insert_registered(&tenant, prepared).await;
     match created {
         Ok(user) => {
             state.verifications.after_signup(&tenant, Actor::system(), &user, language).await;

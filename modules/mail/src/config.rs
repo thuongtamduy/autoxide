@@ -92,6 +92,21 @@ pub(crate) const TENANT_PER_HOUR: Setting = Setting::new(
 )
 .with_default("1000");
 
+pub(crate) const ACCOUNT_PER_MINUTE: Setting = Setting::new(
+    "AUTOXIDE_MAIL_ACCOUNT_PER_MINUTE",
+    "Account mails (email verification, password reset, sign-in link, invitation) one tenant may send per minute, 0 \
+     to 1000000 (`0`: no limit per minute). They use this budget instead of AUTOXIDE_MAIL_TENANT_PER_MINUTE, so a \
+     burst of other mail does not hold them back past the expiry of their link; more wait in the queue.",
+)
+.with_default("30");
+
+pub(crate) const ACCOUNT_PER_HOUR: Setting = Setting::new(
+    "AUTOXIDE_MAIL_ACCOUNT_PER_HOUR",
+    "Account mails one tenant may send per hour, 0 to 1000000 (`0`: no limit per hour); their own budget, apart from \
+     AUTOXIDE_MAIL_TENANT_PER_HOUR. More wait in the queue.",
+)
+.with_default("300");
+
 pub(crate) const MAX_RECIPIENTS: Setting = Setting::new(
     "AUTOXIDE_MAIL_MAX_RECIPIENTS",
     "Most recipients of one mail, `to`, `cc` and `bcc` together, 1 to 1000. Each recipient is sent, counted against \
@@ -132,6 +147,9 @@ pub(crate) struct MailConfig {
     pub tenant_per_minute: u32,
     /// `AUTOXIDE_MAIL_TENANT_PER_HOUR` (`0`: tắt).
     pub tenant_per_hour: u32,
+    /// `AUTOXIDE_MAIL_ACCOUNT_PER_MINUTE`, `AUTOXIDE_MAIL_ACCOUNT_PER_HOUR` (`0`: tắt): ngân sách riêng của thư tài khoản.
+    pub account_per_minute: u32,
+    pub account_per_hour: u32,
     /// `AUTOXIDE_MAIL_MAX_RECIPIENTS`, `AUTOXIDE_MAIL_MAX_ATTACHMENTS`, `AUTOXIDE_MAIL_MAX_ATTACHMENT_BYTES`.
     pub limits: Limits,
 }
@@ -182,6 +200,12 @@ impl MailConfig {
         let tenant_per_hour = reader.get_with(&TENANT_PER_HOUR, |raw| {
             autoxide_kernel::config::parse_in_range(raw, 0u32, 1_000_000)
         });
+        let account_per_minute = reader.get_with(&ACCOUNT_PER_MINUTE, |raw| {
+            autoxide_kernel::config::parse_in_range(raw, 0u32, 1_000_000)
+        });
+        let account_per_hour = reader.get_with(&ACCOUNT_PER_HOUR, |raw| {
+            autoxide_kernel::config::parse_in_range(raw, 0u32, 1_000_000)
+        });
         let recipients = reader.get_with(&MAX_RECIPIENTS, |raw| {
             autoxide_kernel::config::parse_in_range(raw, 1usize, 1000)
         });
@@ -202,6 +226,8 @@ impl MailConfig {
             message_retention_days: message_retention_days?,
             tenant_per_minute: tenant_per_minute?,
             tenant_per_hour: tenant_per_hour?,
+            account_per_minute: account_per_minute?,
+            account_per_hour: account_per_hour?,
             limits: Limits {
                 recipients: recipients?,
                 attachments: attachments?,

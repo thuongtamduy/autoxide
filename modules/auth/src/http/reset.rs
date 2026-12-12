@@ -34,6 +34,7 @@ pub(crate) struct ResetRequest {
     /// Form token from `GET /api/v1/antispam/token?scope=auth:password-reset`, when the server asks for one
     /// (`antispam` in `GET /api/v1/kernel/client-config`). Works once.
     #[validate(length(max = 1024))]
+    #[schema(write_only)]
     form_token: Option<String>,
     /// The solution of the challenge that came with the form token (the ALTCHA widget's
     /// payload), when there was one.
@@ -46,8 +47,10 @@ pub(crate) struct ResetRequest {
 #[serde(deny_unknown_fields)]
 pub(crate) struct ResetConfirmation {
     /// The token from the reset mail.
+    #[schema(write_only)]
     token: String,
     /// 15 to 128 characters, not a common or breached password.
+    #[schema(write_only)]
     password: String,
 }
 
@@ -68,7 +71,7 @@ pub(crate) struct ResetConfirmation {
         (status = 202, description = "If an active account has this email, a reset mail is on its way."),
         (status = 400, description = "A form token is needed and is missing, wrong, expired or for another form, or its challenge was not solved; codes `antispam.token_missing`, `antispam.token_invalid`, `antispam.token_expired`, `antispam.challenge_required`, `antispam.challenge_failed`. Get a new token and send the form again.", body = Problem),
         (status = 422, description = "The body is missing a field or a value is invalid.", body = Problem),
-        (status = 429, description = "With AUTOXIDE_AUTH_ANTISPAM on: too many requests from this network or for this email in the last hour; code `auth.form_rate_limited`. Wait the number of seconds in the `Retry-After` header.", body = Problem),
+        (status = 429, description = "Too many requests from this network or for this email in the last hour (AUTOXIDE_AUTH_ANTISPAM_PER_ADDRESS_PER_HOUR, AUTOXIDE_AUTH_ANTISPAM_PER_EMAIL_PER_HOUR); code `auth.form_rate_limited`. Wait the number of seconds in the `Retry-After` header.", body = Problem),
     )
 )]
 async fn request_reset(
