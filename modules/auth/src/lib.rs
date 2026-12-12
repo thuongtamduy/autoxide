@@ -417,6 +417,9 @@ impl Module for AuthModule {
         context.provide::<dyn api::TenantAdmins>(users.clone())?;
         // Tên hiển thị của người dùng cho module khác (vd tên người làm trong audit log).
         context.resource_type(resource::USER, Arc::new(resource::UserResolver))?;
+        // Tên tài khoản và role cạnh id trong yêu cầu chờ duyệt, cho người được xem chúng.
+        context.record_labels(user::labels::USER_FIELDS, Arc::new(user::labels::UserLabels))?;
+        context.record_labels(role::labels::ROLE_FIELDS, Arc::new(role::labels::RoleLabels))?;
         context.provide::<dyn api::Accounts>(users.clone())?;
         context.provide::<dyn api::AccountRecovery>(Arc::new(recovery::OperatorRecovery {
             users: users.clone(),

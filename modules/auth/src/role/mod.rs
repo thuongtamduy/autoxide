@@ -3,6 +3,7 @@
 
 pub(crate) mod conditions;
 pub(crate) mod entity;
+pub(crate) mod labels;
 pub(crate) use service::{activation, emergency};
 pub(crate) mod service;
 

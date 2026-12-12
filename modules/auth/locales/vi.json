@@ -374,5 +374,6 @@
   "auth.role_held_by_service_account": "Một tài khoản dịch vụ đang giữ role `{role_id}`, mà tài khoản dịch vụ không bao giờ có đăng nhập hai bước: đòi MFA sẽ lặng lẽ lấy mất role của nó. Hãy gỡ role khỏi các tài khoản dịch vụ đó trước, hoặc tạo role khác cho người.",
   "auth.login_busy": "Các lần đăng nhập khác của email này vẫn đang được kiểm. Hãy chờ {seconds} giây rồi thử lại.",
   "auth.verification_sign_in_required": "Link này xác nhận địa chỉ email mới của một tài khoản: hãy đăng nhập tài khoản đó rồi mở lại link.",
-  "auth.email_verification_required": "Hãy xác nhận địa chỉ email trước (link trong thư xác minh; xin thư mới bằng `POST /api/v1/auth/me/email/verification`), rồi thử lại."
+  "auth.email_verification_required": "Hãy xác nhận địa chỉ email trước (link trong thư xác minh; xin thư mới bằng `POST /api/v1/auth/me/email/verification`), rồi thử lại.",
+  "field:the platform tenant does not delegate; platform staff enter a tenant with support access (`POST /api/v1/auth/support-grants`), under that tenant's support policy": "khách nền tảng không cấp uỷ quyền; nhân sự nền tảng vào một khách bằng quyền vào hỗ trợ (`POST /api/v1/auth/support-grants`), theo chính sách hỗ trợ của khách đó"
 }

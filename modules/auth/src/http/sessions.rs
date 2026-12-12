@@ -17,7 +17,6 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::HttpState;
-use crate::permissions::USERS_MANAGE;
 use crate::session::Session;
 
 pub(super) fn routes() -> Routes<Arc<HttpState>> {
@@ -206,10 +205,7 @@ pub(crate) async fn end_sessions_of(
     principal: &Principal,
     id: Uuid,
 ) -> Result<EndedSessionsResponse, Error> {
-    principal.require(&USERS_MANAGE)?;
-    state.users.get(tenant, id).await?.ok_or_else(|| crate::user::user_not_found(id))?;
-    state.roles.require_covers(tenant, principal, id).await?;
-    let ended = state.sessions.revoke_sessions(tenant, Actor::from(principal), id, None).await?;
+    let ended = super::users::user_admin(state).end_sessions(tenant, principal, id).await?;
     Ok(EndedSessionsResponse { ended })
 }
 

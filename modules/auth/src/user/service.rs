@@ -20,9 +20,12 @@ use crate::session::SessionService;
 use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::tenancy::TenantContext;
 
+mod admin;
 mod create;
 mod credentials;
 mod delete;
+pub(crate) mod labels;
+pub(crate) use admin::{UserAdmin, end_user_not_found};
 pub(crate) use credentials::wrong_password;
 mod lock_out;
 pub(crate) use create::PreparedUser;
@@ -178,37 +181,6 @@ impl UserService {
     /// Đổi tên và/hoặc khoá, mở khoá người dùng `id`. Khoá thì đăng xuất người đó ở
     /// mọi nơi; không khoá được admin cuối cùng còn hoạt động.
     /// `expected`: phiên bản (`updated_at`) người gọi đã đọc; khác thì lỗi 412.
-    /// Mở lại tài khoản đang bị khoá (`disabled: false`) là trả cửa vào cho ai giữ credential của nó (có thể là quản trị
-    /// viên đã nghỉ): người mở vừa xác nhận lại (step-up). Khoá, đổi tên, hay gửi lại `false` cho tài khoản
-    /// đang mở thì không đòi. REST và tool MCP gọi chung.
-    pub(crate) async fn require_fresh_to_enable(
-        &self,
-        tenant: &TenantContext,
-        principal: &autoxide_kernel::access::Principal,
-        id: Uuid,
-        disabled: Option<bool>,
-    ) -> Result<(), Error> {
-        if disabled == Some(false)
-            && self.get(tenant, id).await?.is_some_and(|user| !user.is_active())
-        {
-            principal.require_fresh(&crate::permissions::USERS_MANAGE)?;
-        }
-        Ok(())
-    }
-
-    /// `Ok` khi `id` không phải tài khoản dịch vụ (người thật, hay không có — bên gọi báo 404 như thường); tài khoản
-    /// dịch vụ: `auth.not_a_person`. Việc của người thật qua `/users` (đổi, khoá, mật khẩu, xoá) gọi TRƯỚC khi so quyền.
-    pub(crate) async fn require_person(
-        &self,
-        tenant: &TenantContext,
-        id: Uuid,
-    ) -> Result<(), Error> {
-        match self.get_latest(tenant, id).await? {
-            Some(user) if user.service_account => Err(not_a_person(id)),
-            _ => Ok(()),
-        }
-    }
-
     pub(crate) async fn update(
         &self,
         tenant: &TenantContext,
@@ -776,3 +748,9 @@ mod account_tests;
 
 #[cfg(test)]
 mod update_tests;
+
+#[cfg(test)]
+mod admin_tests;
+
+#[cfg(test)]
+mod labels_tests;
