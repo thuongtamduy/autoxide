@@ -8,12 +8,13 @@
 #   kubectl create namespace autoxide
 #   kubectl -n autoxide create secret generic autoxide \
 #     --from-literal=DATABASE_URL='postgres://autoxide:<password>@<host>:5432/autoxide' \
+#     --from-literal=AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD="$(openssl rand -base64 24 | tr -d '\n')" \
 #     --from-literal=AUTOXIDE_AUTH_TOKEN_SECRET="$(openssl rand -base64 48 | tr -d '\n')" \
 #     --from-literal=AUTOXIDE_SECRET_KEY="$(openssl rand -base64 48 | tr -d '\n')" \
 #     --from-literal=AWS_ACCESS_KEY_ID='<key id>' --from-literal=AWS_SECRET_ACCESS_KEY='<secret>' \
 #     --from-literal=AUTOXIDE_MAIL_SMTP_URL='smtps://<user>:<password>@<smtp host>:465'
 #
-# Then replace every `<…>` below: `<version>` is a release such as `0.17.0` (in the Job name write
+# Then replace every `<…>` below: `<version>` is a release such as `1.2.3` (in the Job name write
 # it with dashes, `0-17-0`), the bucket, the domain. Then:
 #
 #   kubectl -n autoxide apply -f deploy/kubernetes/autoxide.yaml
@@ -35,14 +36,21 @@ metadata:
 data:
   AUTOXIDE_HTTP_ADDRESS: "0.0.0.0:8080"
   AUTOXIDE_LOG_FORMAT: json
+  # The first administrator, created on start while there is none, and the reference data (administrative units).
+  # The password is in the Secret (AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD); change it after the first sign-in.
+  AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL: "admin@example.com"
+  AUTOXIDE_STARTUP_TASKS: "address.import"
   # Which modules run (docs/MODULES.md): every official module; an experimental module runs only when named. Name
   # the modules this installation uses: `autoxide upgrade` refuses when a module that holds data is not selected.
   AUTOXIDE_MODULES: "official"
   # Several pods share one database: count the per-key limit there, not per pod.
   AUTOXIDE_HTTP_RATE_LIMIT_STORE: database
-  # The ingress controller is one proxy in front of the pods; it passes the client's address here.
+  # The ingress controller is one proxy in front of the pods; it passes the client's address here. The header is
+  # trusted only from the ingress controller's pods (the pod network range of your cluster, replace the example):
+  # with the NetworkPolicy below, nothing else can reach the pods and forge the header. Without a range, use
+  # AUTOXIDE_HTTP_TRUSTED_PROXY_COUNT: "1" and keep the NetworkPolicy.
   AUTOXIDE_HTTP_CLIENT_IP_HEADER: X-Forwarded-For
-  AUTOXIDE_HTTP_TRUSTED_PROXY_COUNT: "1"
+  AUTOXIDE_HTTP_TRUSTED_PROXIES: "10.0.0.0/8"
   # Drain longer than the readinessProbe needs to take a pod out (5 s × 2 failures).
   AUTOXIDE_HTTP_DRAIN_SECONDS: "15"
   AUTOXIDE_HTTP_SHUTDOWN_SECONDS: "30"
@@ -193,3 +201,23 @@ spec:
                 name: autoxide
                 port:
                   name: http
+---
+# Only the ingress controller may reach the pods: any other pod could otherwise send its own X-Forwarded-For and pick
+# its rate-limit identity. Adjust the namespace label to where your ingress controller runs; needs a CNI that
+# enforces NetworkPolicy.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: autoxide-from-ingress
+spec:
+  podSelector:
+    matchLabels:
+      app: autoxide
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx
+      ports:
+        - port: 8080

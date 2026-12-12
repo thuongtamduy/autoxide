@@ -1594,6 +1594,15 @@
       "tier": "stable"
     },
     {
+      "default": null,
+      "description": "Extra HTTP headers sent with every export to the collector, such as an API key for a hosted backend: `name=value` pairs separated by commas (`api-key=abc,tenant=prod`); a value may use `%XX` escapes. Standard OpenTelemetry variable.",
+      "name": "OTEL_EXPORTER_OTLP_HEADERS",
+      "old_names": [],
+      "required": false,
+      "secret": true,
+      "tier": "advanced"
+    },
+    {
       "default": "60000",
       "description": "With AUTOXIDE_OTEL_METRICS=true: milliseconds between two metric exports.",
       "name": "OTEL_METRIC_EXPORT_INTERVAL",
@@ -1610,6 +1619,24 @@
       "required": false,
       "secret": false,
       "tier": "stable"
+    },
+    {
+      "default": "parentbased_always_on",
+      "description": "Which traces are recorded: `always_on`, `always_off`, `traceidratio` (a fraction, see OTEL_TRACES_SAMPLER_ARG), or the same behind `parentbased_` (follow the caller's decision when there is one; `parentbased_always_on`, `parentbased_always_off`, `parentbased_traceidratio`). Standard OpenTelemetry variable. Only with OTEL_EXPORTER_OTLP_ENDPOINT.",
+      "name": "OTEL_TRACES_SAMPLER",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "With a `traceidratio` sampler: the fraction of traces recorded, from 0 to 1 (`0.1` records one in ten). Default 1. Standard OpenTelemetry variable.",
+      "name": "OTEL_TRACES_SAMPLER_ARG",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
     }
   ]
 }

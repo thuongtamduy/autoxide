@@ -55,6 +55,103 @@ pub const TRUST_TRACEPARENT: Setting = Setting::new(
 )
 .with_default("false");
 
+// Tên và giá trị theo đặc tả OpenTelemetry (SDK environment variables): công cụ và người vận hành đã quen.
+pub const TRACES_SAMPLER: Setting = Setting::new(
+    "OTEL_TRACES_SAMPLER",
+    "Which traces are recorded: `always_on`, `always_off`, `traceidratio` (a fraction, see \
+     OTEL_TRACES_SAMPLER_ARG), or the same behind `parentbased_` (follow the caller's decision when there is \
+     one; `parentbased_always_on`, `parentbased_always_off`, `parentbased_traceidratio`). Standard OpenTelemetry \
+     variable. Only with OTEL_EXPORTER_OTLP_ENDPOINT.",
+)
+.with_default("parentbased_always_on");
+
+pub const TRACES_SAMPLER_ARG: Setting = Setting::new(
+    "OTEL_TRACES_SAMPLER_ARG",
+    "With a `traceidratio` sampler: the fraction of traces recorded, from 0 to 1 (`0.1` records one in ten). \
+     Default 1. Standard OpenTelemetry variable.",
+)
+.with_example("0.1");
+
+pub const OTLP_HEADERS: Setting = Setting::new(
+    "OTEL_EXPORTER_OTLP_HEADERS",
+    "Extra HTTP headers sent with every export to the collector, such as an API key for a hosted backend: \
+     `name=value` pairs separated by commas (`api-key=abc,tenant=prod`); a value may use `%XX` escapes. Standard \
+     OpenTelemetry variable.",
+)
+// Thường chứa khoá API của dịch vụ nhận trace.
+.secret()
+.with_example("api-key=<key>");
+
+/// Which traces are recorded ([`TraceConfig::sampler`]).
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub enum TraceSampler {
+    /// Every trace.
+    AlwaysOn,
+    /// No trace.
+    AlwaysOff,
+    /// A fraction (0 to 1) of traces, decided by the trace id.
+    Ratio(f64),
+    /// The caller's decision when the request carries one; otherwise the inner sampler.
+    ParentBased(Box<TraceSampler>),
+}
+
+// `f64` không có `Eq` vì NaN; cấu hình đọc vào chỉ nhận số từ 0 tới 1 nên không bao giờ có NaN.
+impl Eq for TraceSampler {}
+
+impl TraceSampler {
+    fn parse(name: &str, ratio: f64) -> Result<Self, String> {
+        match name.to_ascii_lowercase().as_str() {
+            "always_on" => Ok(Self::AlwaysOn),
+            "always_off" => Ok(Self::AlwaysOff),
+            "traceidratio" => Ok(Self::Ratio(ratio)),
+            "parentbased_always_on" => Ok(Self::ParentBased(Box::new(Self::AlwaysOn))),
+            "parentbased_always_off" => Ok(Self::ParentBased(Box::new(Self::AlwaysOff))),
+            "parentbased_traceidratio" => Ok(Self::ParentBased(Box::new(Self::Ratio(ratio)))),
+            _ => Err("must be one of always_on, always_off, traceidratio, parentbased_always_on, \
+                      parentbased_always_off, parentbased_traceidratio"
+                .to_owned()),
+        }
+    }
+}
+
+/// Splits `name=value,name2=value2` (OpenTelemetry's header list) into pairs. A value may carry `%XX` escapes.
+fn parse_headers(raw: &str) -> Result<Vec<(String, String)>, String> {
+    let mut headers = Vec::new();
+    for pair in raw.split(',').map(str::trim).filter(|pair| !pair.is_empty()) {
+        let Some((name, value)) = pair.split_once('=') else {
+            return Err("must be `name=value` pairs separated by commas".to_owned());
+        };
+        let name = name.trim();
+        if name.is_empty() || !name.bytes().all(|b| b.is_ascii_graphic() && b != b':') {
+            return Err("a header name is empty or has characters that are not allowed".to_owned());
+        }
+        headers.push((name.to_owned(), percent_decode(value.trim())?));
+    }
+    Ok(headers)
+}
+
+fn percent_decode(value: &str) -> Result<String, String> {
+    let bytes = value.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' {
+            let hex =
+                value.get(index + 1..index + 3).and_then(|hex| u8::from_str_radix(hex, 16).ok());
+            let Some(byte) = hex else {
+                return Err("a `%` in a header value must be followed by two hex digits".to_owned());
+            };
+            decoded.push(byte);
+            index += 3;
+        } else {
+            decoded.push(bytes[index]);
+            index += 1;
+        }
+    }
+    String::from_utf8(decoded).map_err(|_| "a header value is not valid UTF-8".to_owned())
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct TraceConfig {
@@ -69,6 +166,10 @@ pub struct TraceConfig {
     pub metric_export_interval: Duration,
     /// A request's `traceparent` becomes its span's parent; otherwise the span only links to it.
     pub trust_traceparent: bool,
+    /// Which traces are recorded (`OTEL_TRACES_SAMPLER`).
+    pub sampler: TraceSampler,
+    /// Extra headers on every export request (`OTEL_EXPORTER_OTLP_HEADERS`); values are secrets.
+    pub headers: Vec<(String, String)>,
 }
 
 impl TraceConfig {
@@ -82,7 +183,23 @@ impl TraceConfig {
             export_logs: false,
             metric_export_interval: Duration::from_secs(60),
             trust_traceparent: false,
+            sampler: TraceSampler::ParentBased(Box::new(TraceSampler::AlwaysOn)),
+            headers: Vec::new(),
         }
+    }
+
+    /// Record only the traces `sampler` selects.
+    #[must_use]
+    pub fn with_sampler(mut self, sampler: TraceSampler) -> Self {
+        self.sampler = sampler;
+        self
+    }
+
+    /// Send these headers with every export request.
+    #[must_use]
+    pub fn with_headers(mut self, headers: Vec<(String, String)>) -> Self {
+        self.headers = headers;
+        self
     }
 
     /// Also export metrics, every `interval`.
@@ -121,6 +238,15 @@ impl TraceConfig {
         let mut export_metrics = reader.get_with(&OTLP_METRICS, parse_bool);
         let mut export_logs = reader.get_with(&OTLP_LOGS, parse_bool);
         let mut trust_traceparent = reader.get_with(&TRUST_TRACEPARENT, parse_bool);
+        let ratio = reader.optional_with(&TRACES_SAMPLER_ARG, |raw| match raw.parse::<f64>() {
+            Ok(ratio) if (0.0..=1.0).contains(&ratio) => Ok(ratio),
+            _ => Err("must be a number from 0 to 1".to_owned()),
+        });
+        let sampler = reader.get_with(&TRACES_SAMPLER, |name| {
+            // Sai ARG đã được báo ở trên; ở đây chỉ cần giá trị để dựng bộ lấy mẫu.
+            TraceSampler::parse(name, ratio.as_ref().ok().copied().flatten().unwrap_or(1.0))
+        });
+        let headers = reader.optional_with(&OTLP_HEADERS, parse_headers);
         // Từ 1 giây tới 1 giờ: ngắn hơn thì dồn tải lên collector, dài hơn thì số đo mất ý nghĩa.
         let interval_ms = reader
             .get_with(&METRIC_EXPORT_INTERVAL, |raw| parse_in_range(raw, 1_000u64, 3_600_000));
@@ -152,6 +278,8 @@ impl TraceConfig {
             export_logs: export_logs?,
             metric_export_interval: Duration::from_millis(interval_ms?),
             trust_traceparent: trust_traceparent?,
+            sampler: sampler?,
+            headers: headers?.unwrap_or_default(),
         })
     }
 }
@@ -176,6 +304,39 @@ mod tests {
         assert!(!config.export_metrics && !config.export_logs);
         assert_eq!(config.metric_export_interval, Duration::from_secs(60));
         assert!(!config.trust_traceparent, "client traceparent not trusted by default");
+    }
+
+    #[test]
+    fn bo_lay_mau_va_header_theo_chuan_opentelemetry() {
+        let config = read(&[]).unwrap();
+        assert_eq!(config.sampler, TraceSampler::ParentBased(Box::new(TraceSampler::AlwaysOn)));
+        assert!(config.headers.is_empty());
+
+        let config = read(&[
+            ("OTEL_TRACES_SAMPLER", "traceidratio"),
+            ("OTEL_TRACES_SAMPLER_ARG", "0.25"),
+            ("OTEL_EXPORTER_OTLP_HEADERS", "api-key=a%20b, tenant=prod"),
+        ])
+        .unwrap();
+        assert_eq!(config.sampler, TraceSampler::Ratio(0.25));
+        assert_eq!(
+            config.headers,
+            [("api-key".to_owned(), "a b".to_owned()), ("tenant".to_owned(), "prod".to_owned())]
+        );
+        assert_eq!(
+            read(&[("OTEL_TRACES_SAMPLER", "parentbased_traceidratio")]).unwrap().sampler,
+            TraceSampler::ParentBased(Box::new(TraceSampler::Ratio(1.0)))
+        );
+
+        let message = read(&[("OTEL_TRACES_SAMPLER", "sometimes")]).unwrap_err();
+        assert!(message.contains("OTEL_TRACES_SAMPLER"), "{message}");
+        let message = read(&[("OTEL_TRACES_SAMPLER_ARG", "2")]).unwrap_err();
+        assert!(message.contains("from 0 to 1"), "{message}");
+        let message = read(&[("OTEL_EXPORTER_OTLP_HEADERS", "key-without-value")]).unwrap_err();
+        assert!(message.contains("name=value"), "{message}");
+        // Giá trị header là secret: không nằm trong thông báo lỗi.
+        let message = read(&[("OTEL_EXPORTER_OTLP_HEADERS", "k=%zz-hunter2")]).unwrap_err();
+        assert!(!message.contains("hunter2"), "{message}");
     }
 
     #[test]

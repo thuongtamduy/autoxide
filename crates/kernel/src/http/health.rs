@@ -105,9 +105,33 @@ async fn live() -> Data<Health> {
     Health::ok()
 }
 
+/// Asks the read replica (when there is one) and records the answer: gauge `database_read_replica_up` (1 or 0). A
+/// replica that stops answering is logged once, when it changes, not on every probe.
+async fn report_replica(database: &Database) {
+    static WAS_UP: AtomicBool = AtomicBool::new(true);
+    let Some(answer) =
+        tokio::time::timeout(READY_TIMEOUT, database.ping_read_replica()).await.unwrap_or_else(
+            |_| Some(Err(Error::unavailable("not_ready", "read replica ping timed out"))),
+        )
+    else {
+        return;
+    };
+    let up = answer.is_ok();
+    metrics::gauge!("database_read_replica_up").set(if up { 1.0 } else { 0.0 });
+    if WAS_UP.swap(up, Ordering::Relaxed) != up {
+        match answer {
+            Ok(()) => tracing::info!("the read replica answers again"),
+            Err(error) => tracing::warn!(
+                error = %error,
+                "the read replica does not answer: reads on it fail until it is back; readiness only follows the main database"
+            ),
+        }
+    }
+}
+
 /// Readiness probe: can the service handle requests?
 ///
-/// Checks that the database answers. Stop sending traffic when this fails. While the process
+/// Checks that the main database answers (a separate read replica is not part of it; see the metric `database_read_replica_up`). Stop sending traffic when this fails. While the process
 /// is shutting down (`AUTOXIDE_HTTP_DRAIN_SECONDS`), it fails even though requests are still
 /// handled, so load balancers move traffic away before the server stops accepting connections.
 #[utoipa::path(
@@ -140,6 +164,12 @@ async fn ready(State(readiness): State<Readiness>) -> Result<Data<Health>, Error
                 Ok(Err(error)) => Err(error.to_string()),
                 Err(_) => Err("database ping timed out".to_owned()),
             };
+            // Bản sao đọc (nếu có) chỉ báo qua số đo, không làm readiness hỏng: nó hỏng thì mọi instance cùng hỏng,
+            // cả đàn cùng ra khỏi vòng quay còn tệ hơn. Chỉ hỏi khi database chính ổn, và chỉ một lần mỗi
+            // `READY_CACHE` như lần hỏi chính.
+            if outcome.is_ok() {
+                report_replica(&readiness.database).await;
+            }
             *last = Some((Instant::now(), outcome.clone()));
             outcome
         }

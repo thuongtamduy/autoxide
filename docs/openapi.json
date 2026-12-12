@@ -82476,7 +82476,7 @@
     },
     "/health/ready": {
       "get": {
-        "description": "Checks that the database answers. Stop sending traffic when this fails. While the process\nis shutting down (`AUTOXIDE_HTTP_DRAIN_SECONDS`), it fails even though requests are still\nhandled, so load balancers move traffic away before the server stops accepting connections.",
+        "description": "Checks that the main database answers (a separate read replica is not part of it; see the metric `database_read_replica_up`). Stop sending traffic when this fails. While the process\nis shutting down (`AUTOXIDE_HTTP_DRAIN_SECONDS`), it fails even though requests are still\nhandled, so load balancers move traffic away before the server stops accepting connections.",
         "operationId": "health_ready",
         "parameters": [
           {

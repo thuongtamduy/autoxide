@@ -3610,7 +3610,7 @@ class Operations:
     ) -> Health:
         """`GET /health/ready`: Readiness probe: can the service handle requests?
 
-        Checks that the database answers. Stop sending traffic when this fails. While the process
+        Checks that the main database answers (a separate read replica is not part of it; see the metric `database_read_replica_up`). Stop sending traffic when this fails. While the process
         is shutting down (`AUTOXIDE_HTTP_DRAIN_SECONDS`), it fails even though requests are still
         handled, so load balancers move traffic away before the server stops accepting connections.
         """

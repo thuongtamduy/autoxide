@@ -13,7 +13,7 @@
 use autoxide_kernel::database::Database;
 use sea_orm::{ConnectionTrait as _, DbBackend, Statement};
 
-use crate::host_bridge::serve_reads_from;
+use crate::host_bridge::{break_read_replica, serve_reads_from};
 use crate::{Cleanup, TestDatabase, TestDatabaseError};
 
 impl TestDatabase {
@@ -55,6 +55,12 @@ impl TestDatabase {
             }
         };
         serve_reads_from(database, &url).await.map_err(|error| TestDatabaseError(error.to_string()))
+    }
+
+    /// Makes the read replica of `database` (and of every clone) stop answering: reads on `read()` fail and
+    /// `Database::ping_read_replica` reports the failure; the main database works. Once per `database`.
+    pub async fn break_read_replica(&self, database: &Database) -> Result<(), TestDatabaseError> {
+        break_read_replica(database).await.map_err(|error| TestDatabaseError(error.to_string()))
     }
 }
 

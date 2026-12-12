@@ -8,6 +8,8 @@ const HEADER: &str = "\
 # Copy this file to `.env` and uncomment the lines you want to change. Real
 # environment variables take precedence over `.env`. Never commit `.env`.
 # A value with spaces or special characters goes in double quotes: NAME=\"my value\".
+# A secret (a database URL, a key, a password) can also be read from a file, such as a Docker
+# or Kubernetes secret: set NAME_FILE=/run/secrets/name instead of NAME (not both).
 #
 # This file is generated from the settings declared in the code: run
 # `autoxide config --env-example`. A test fails when it is out of date.

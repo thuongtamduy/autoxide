@@ -195,3 +195,22 @@ async fn trang_chu_co_link_trang_xem_api_khi_bat() {
     .await
     .unwrap();
 }
+
+/// Bản sao đọc hỏng: readiness vẫn 200 (chỉ database chính quyết định), bản sao được báo qua `ping_read_replica`.
+#[tokio::test]
+async fn ban_sao_doc_hong_thi_van_san_sang() {
+    TestDatabase::run(async |database| {
+        let (api, db) = start(database).await;
+        // Không có bản sao riêng: không có gì để hỏi.
+        assert!(db.ping_read_replica().await.is_none());
+
+        database.break_read_replica(&db).await.unwrap();
+
+        assert!(db.ping_read_replica().await.is_some_and(|answer| answer.is_err()));
+        db.ping().await.unwrap();
+        assert_eq!(get(&api, "/health/ready").await.0, StatusCode::OK);
+        assert_eq!(get(&api, "/health/live").await.0, StatusCode::OK);
+    })
+    .await
+    .unwrap();
+}

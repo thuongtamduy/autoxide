@@ -308,6 +308,32 @@ async fn so_do_o_port_rieng_khong_o_port_api() {
     .unwrap();
 }
 
+/// Bật `/metrics` mà không có port riêng: từ chối khởi động (không có xác thực thì không được ở port công khai), lỗi
+/// nói cách sửa.
+#[tokio::test]
+async fn so_do_khong_co_port_rieng_thi_tu_choi_khoi_dong() {
+    TestDatabase::run(async |database| {
+        let source = ConfigSource::from_pairs([
+            ("DATABASE_URL", database.url()),
+            ("AUTOXIDE_HTTP_ADDRESS", "127.0.0.1:0"),
+            ("AUTOXIDE_HTTP_METRICS", "true"),
+        ]);
+        let settings = settings::read_with(&source, vec![Box::new(Notes)]).unwrap();
+        autoxide_testkit::prepare_from_template(
+            &settings.config.database,
+            &settings.modules.migrator().unwrap(),
+        )
+        .await;
+        let Err(message) = prepare(settings).await else {
+            panic!("phải từ chối khởi động")
+        };
+        assert!(message.contains("AUTOXIDE_HTTP_METRICS_ADDRESS"), "{message}");
+        assert!(message.contains("no authentication"), "{message}");
+    })
+    .await
+    .unwrap();
+}
+
 /// Trong khoảng rút: `/health/ready` trả 503 `shutting_down`, mà máy chủ vẫn nhận kết nối mới
 /// và vẫn sống; hết khoảng rút thì dừng êm.
 #[tokio::test]

@@ -171,6 +171,29 @@ impl ConfigSource {
         self.get(setting.name).or_else(|| self.old_name_set(setting).map(|(_, value)| value))
     }
 
+    /// Name of the variable that points to a file holding the value of `setting`: `<NAME>_FILE`, for a secret only
+    /// (`DATABASE_URL_FILE`, `AUTOXIDE_SECRET_KEY_FILE`, …). `None` for a setting that is not secret or opted out
+    /// with [`Setting::without_file`](super::Setting::without_file).
+    pub fn file_variable(setting: &super::Setting) -> Option<String> {
+        (setting.secret && setting.file).then(|| format!("{}_FILE", setting.name))
+    }
+
+    /// The content of the file named by `<NAME>_FILE` (see [`file_variable`](Self::file_variable)), without
+    /// surrounding whitespace (a trailing newline is normal in a secret file). `None` when that variable is not set;
+    /// `Some(Err(…))` says what is wrong, without the content.
+    pub(super) fn file_for(&self, setting: &super::Setting) -> Option<Result<String, String>> {
+        let variable = Self::file_variable(setting)?;
+        let path = self.get(&variable)?;
+        // Đọc file ở đây (không ở chỗ khác): `ConfigSource` là nơi duy nhất chạm môi trường bên ngoài của cấu hình.
+        Some(match std::fs::read_to_string(path) {
+            Ok(content) if content.trim().is_empty() => {
+                Err(format!("`{path}` is empty: put the value of {} in it", setting.name))
+            }
+            Ok(content) => Ok(content.trim().to_owned()),
+            Err(error) => Err(format!("cannot read `{path}`: {error}")),
+        })
+    }
+
     /// The first old name of `setting` that is set, with its value.
     pub(super) fn old_name_set(&self, setting: &super::Setting) -> Option<(&'static str, &str)> {
         setting.old_names.iter().find_map(|old| self.get(old).map(|value| (*old, value)))
@@ -234,6 +257,32 @@ mod tests {
         let message = ConfigSource::load(&dotenv).unwrap_err().to_string();
         assert!(message.contains("OTHER"), "{message}");
         assert!(!message.contains("hunter3"), "{message}");
+    }
+
+    #[test]
+    fn bien_file_chi_cho_secret_va_doc_noi_dung_bo_khoang_trang() {
+        use crate::config::Setting;
+        const SECRET: Setting = Setting::new("MY_SECRET", "s.").secret();
+        const OWN: Setting = Setting::new("MY_OWN", "o.").secret().without_file();
+        const PLAIN: Setting = Setting::new("MY_PLAIN", "p.");
+        assert_eq!(ConfigSource::file_variable(&SECRET).as_deref(), Some("MY_SECRET_FILE"));
+        assert_eq!(ConfigSource::file_variable(&OWN), None);
+        assert_eq!(ConfigSource::file_variable(&PLAIN), None);
+
+        let directory = TempDir::new("secret-file");
+        let file = directory.0.join("secret");
+        std::fs::write(&file, "  hunter2\n").unwrap();
+        let path = file.display().to_string();
+        let source = ConfigSource::from_pairs([("MY_SECRET_FILE", path.as_str())]);
+        assert_eq!(source.file_for(&SECRET), Some(Ok("hunter2".to_owned())));
+        assert_eq!(source.file_for(&PLAIN), None);
+
+        std::fs::write(&file, "\n").unwrap();
+        let empty = source.file_for(&SECRET).unwrap().unwrap_err();
+        assert!(empty.contains("is empty"), "{empty}");
+        let missing = ConfigSource::from_pairs([("MY_SECRET_FILE", "/nonexistent/secret")]);
+        let error = missing.file_for(&SECRET).unwrap().unwrap_err();
+        assert!(error.contains("cannot read"), "{error}");
     }
 
     #[test]

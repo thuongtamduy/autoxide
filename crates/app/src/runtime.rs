@@ -16,6 +16,12 @@ use autoxide_kernel::unstable::module::Modules;
 
 use crate::settings::Settings;
 
+/// Lỗi khi bật `/metrics` mà không có port riêng; nói rõ cách sửa.
+const METRICS_WITHOUT_ADDRESS: &str = "AUTOXIDE_HTTP_METRICS is on but AUTOXIDE_HTTP_METRICS_ADDRESS is not set: \
+     /metrics has no authentication and would be public on the API port. Set AUTOXIDE_HTTP_METRICS_ADDRESS to a \
+     separate address that only your monitoring can reach (for example 127.0.0.1:9100), or turn AUTOXIDE_HTTP_METRICS \
+     off (metrics can still be sent with OTEL_EXPORTER_OTLP_ENDPOINT and AUTOXIDE_OTEL_METRICS=true).";
+
 /// Chương trình đã khởi động xong, sẵn sàng phục vụ.
 pub struct Runtime {
     pub config: Config,
@@ -128,27 +134,25 @@ pub async fn start(settings: Settings, migrations: Migrations) -> Result<Runtime
         }
     };
     let draining = autoxide_host::http::Draining::default();
-    let mut root = autoxide_host::http::health_routes(database.clone(), draining.clone());
+    let root = autoxide_host::http::health_routes(database.clone(), draining.clone());
     let mut metrics_router = None;
     // Bộ thu số đo là toàn tiến trình: bật một lần, ở đây — khi phục vụ `/metrics`, khi gửi số đo qua OTLP,
     // hay cả hai (mỗi số đo đi tới cả hai nơi).
     let otlp_meter = telemetry::otlp_meter();
+    // `/metrics` không có xác thực: trên port công khai ai cũng đọc được, nên không chạy với cấu hình đó (từ chối
+    // khởi động thay vì chỉ cảnh báo), rồi người vận hành phải chọn: port riêng hay tắt.
+    if config.http.metrics && config.http.metrics_address.is_none() {
+        let _ = database.close().await;
+        return Err(METRICS_WITHOUT_ADDRESS.to_owned());
+    }
     if config.http.metrics || otlp_meter.is_some() {
         match Metrics::install(otlp_meter) {
             Ok(metrics) => {
                 metrics.spawn_upkeep();
-                if !config.http.metrics {
-                    // Chỉ gửi qua OTLP: không mở `/metrics`.
-                } else if config.http.metrics_address.is_some() {
-                    // Port riêng: số đo không có xác thực, nên không để chung port công khai.
+                if config.http.metrics {
+                    // Port riêng: số đo không có xác thực, nên không để chung port công khai. (Chỉ gửi qua OTLP:
+                    // không mở `/metrics`.)
                     metrics_router = Some(metrics::router(metrics));
-                } else {
-                    tracing::warn!(
-                        "AUTOXIDE_HTTP_METRICS is on without AUTOXIDE_HTTP_METRICS_ADDRESS: /metrics \
-                         is served on the public port without authentication. Set a separate \
-                         address, or block /metrics at your proxy."
-                    );
-                    root = root.merge(metrics::routes(metrics));
                 }
             }
             Err(error) => {

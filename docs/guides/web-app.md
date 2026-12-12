@@ -36,7 +36,7 @@ Sign-in flow, codes, refresh-once rule: [authentication](authentication.md#refre
 
 - Change with the version read: `requestWithHeaders` gives the `ETag`, `ifMatch` sends it; `412` → read again, reapply ([details](errors.md#changing-a-record-if-match-428-and-412)).
 - Errors throw `AutoxideError` (`status`, `code`, `detail`, `errors`, `retryAfter`, `requestId`); what to do per code: [errors](errors.md#what-your-app-should-do).
-- Writes: one `idempotencyKey` (`crypto.randomUUID()`) per user action, the same on every retry ([conventions](../openapi.json)). Never retry a sign-in automatically.
+- Writes: a signed-in `POST` **must** carry `Idempotency-Key` (`400 idempotency_key_required` without it); `PUT`, `PATCH` and `DELETE` may. Pass one `idempotencyKey` (`crypto.randomUUID()`) per user action, the same on every retry ([conventions](../openapi.json)). The SDK invents a new key for a `POST` that has none, so a retry with the same key needs your own. Never retry a sign-in automatically.
 
 ## Files and live updates
 
