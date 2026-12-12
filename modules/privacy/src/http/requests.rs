@@ -10,6 +10,7 @@ use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::http::NoStore;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
@@ -381,7 +382,8 @@ pub(super) async fn close_privacy_request(
 ///
 /// The same export the person gets from `GET /api/v1/auth/me/export`, one entry per module, to send to them.
 /// Recorded in the audit log. Requires `privacy.requests.export` for the whole tenant; the request must be open.
-/// An AI agent's call waits for a person's approval (202).
+/// The answer is not kept for replay: repeating the call with the same `Idempotency-Key` gets
+/// `409 idempotency_result_not_kept`. An AI agent's call waits for a person's approval (202).
 #[endpoint(
     post,
     path = "/requests/{id}/export",
@@ -400,9 +402,9 @@ pub(super) async fn export_privacy_request_data(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<Data<SubjectDataResponse>, Error> {
+) -> Result<NoStore<Data<SubjectDataResponse>>, Error> {
     principal.require(&REQUESTS_EXPORT)?;
     let data = service.export_request_data(&tenant, &principal, id).await?;
     let modules = data.into_iter().map(|(module, value)| (module.to_owned(), value)).collect();
-    Ok(Data { data: SubjectDataResponse { modules } })
+    Ok(NoStore(Data { data: SubjectDataResponse { modules } }))
 }

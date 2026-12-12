@@ -177,6 +177,7 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
             },
         )
         .requires(REQUESTS_EXPORT)
+        .returns_secret()
         .requires_approval_for_agent(),
     ]
 }

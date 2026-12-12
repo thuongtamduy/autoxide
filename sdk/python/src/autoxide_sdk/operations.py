@@ -6725,7 +6725,8 @@ class Operations:
 
         The same export the person gets from `GET /api/v1/auth/me/export`, one entry per module, to send to them.
         Recorded in the audit log. Requires `privacy.requests.export` for the whole tenant; the request must be open.
-        An AI agent's call waits for a person's approval (202).
+        The answer is not kept for replay: repeating the call with the same `Idempotency-Key` gets
+        `409 idempotency_result_not_kept`. An AI agent's call waits for a person's approval (202).
         """
         return cast(
             'SubjectDataResponse | dict[str, Any]',

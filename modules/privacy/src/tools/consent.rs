@@ -313,7 +313,6 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
                 }
             },
         )
-        .requires(CONSENTS_RECORD)
-        .idempotent(),
+        .requires(CONSENTS_RECORD),
     ]
 }

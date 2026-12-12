@@ -15,15 +15,6 @@ async fn call(client: &autoxide_testkit::mcp::McpClient, name: &str, input: Valu
     result.structured_content.unwrap_or(Value::Null)
 }
 
-/// Mã lỗi của lời gọi bị từ chối: tool bị ẩn (`Err`) hay trả lỗi có `code`.
-async fn denied(client: &autoxide_testkit::mcp::McpClient, name: &str, input: Value) -> bool {
-    let name = format!("privacy.{name}");
-    match client.call_tool(tool(&name, input)).await {
-        Err(_) => true,
-        Ok(result) => result.is_error == Some(true),
-    }
-}
-
 /// Mục đích, thông báo, đồng ý, bảng thời hạn.
 #[tokio::test]
 async fn tool_mcp_muc_dich_va_dong_y() {
@@ -148,40 +139,72 @@ async fn tool_mcp_yeu_cau_su_co_ho_so() {
     .unwrap();
 }
 
-/// Thiếu permission hay chỉ có ở nhánh con: mọi tool cần quyền đều bị từ chối.
+/// Kết quả một lời gọi bị từ chối: `code` của lỗi tool, hay chữ "hidden" khi tool không hiện với người gọi.
+async fn outcome(client: &autoxide_testkit::mcp::McpClient, name: &str, input: Value) -> String {
+    let name = format!("privacy.{name}");
+    match client.call_tool(tool(&name, input)).await {
+        Err(_) => "hidden".to_owned(),
+        Ok(result) => match result.structured_content {
+            Some(body) if result.is_error == Some(true) => {
+                body["code"].as_str().unwrap_or("?").to_owned()
+            }
+            _ => "ok".to_owned(),
+        },
+    }
+}
+
+/// Thiếu permission hay chỉ có ở nhánh con: mọi tool cần quyền bị từ chối, với bản ghi có thật.
 #[tokio::test]
 async fn tool_mcp_thieu_quyen() {
     TestDatabase::run(async |test| {
         let app = app(test).await;
-        let id = Uuid::from_u128(1).to_string();
+        let purpose = super::purpose(&app, "offers").await["id"].as_str().unwrap().to_owned();
+        let (_, request) = rest(&app, "POST", "/me/requests", "ada", Some(json!({"kind": "access"}))).await;
+        let request = request["data"]["id"].as_str().unwrap().to_owned();
+        let body = json!({"title": "Lost", "description": "d", "severity": "low", "contact": "c"});
+        let (_, breach) = rest(&app, "POST", "/breaches", "dpo", Some(body)).await;
+        let breach = breach["data"]["id"].as_str().unwrap().to_owned();
+        let body = json!({"kind": "processing_impact", "title": "Một"});
+        let (_, dossier) = rest(&app, "POST", "/dossiers", "dpo", Some(body)).await;
+        let dossier = dossier["data"]["id"].as_str().unwrap().to_owned();
+        let bob = Uuid::from_u128(BOB).to_string();
         let calls: Vec<(&str, Value)> = vec![
             ("create_purpose", json!({"key": "k", "name": "n", "notice": "t"})),
-            ("update_purpose", json!({"id": id, "name": "n"})),
-            ("publish_purpose_notice", json!({"id": id, "text": "t"})),
-            ("list_user_consents", json!({"user_id": id})),
-            ("list_user_consent_history", json!({"user_id": id})),
-            ("record_user_consent", json!({"user_id": id, "purpose_id": id, "granted": true, "notice_version": 1, "channel": "paper"})),
-            ("record_privacy_request", json!({"user_id": id, "kind": "access", "channel": "paper"})),
-            ("get_privacy_request", json!({"id": id})),
-            ("update_privacy_request", json!({"id": id, "responded": true})),
-            ("extend_privacy_request", json!({"id": id, "days": 1, "reason": "r"})),
-            ("export_privacy_request_data", json!({"id": id})),
-            ("get_breach", json!({"id": id})),
-            ("update_breach", json!({"id": id, "status": "closed"})),
-            ("get_dossier", json!({"id": id})),
+            ("update_purpose", json!({"id": purpose, "name": "n"})),
+            ("publish_purpose_notice", json!({"id": purpose, "text": "t"})),
+            ("list_user_consents", json!({"user_id": bob})),
+            ("list_user_consent_history", json!({"user_id": bob})),
+            ("record_user_consent", json!({"user_id": bob, "purpose_id": purpose, "granted": true, "notice_version": 1, "channel": "paper"})),
+            ("record_privacy_request", json!({"user_id": bob, "kind": "access", "channel": "paper"})),
+            ("get_privacy_request", json!({"id": request})),
+            ("update_privacy_request", json!({"id": request, "responded": true})),
+            ("extend_privacy_request", json!({"id": request, "days": 1, "reason": "r"})),
+            ("export_privacy_request_data", json!({"id": request})),
+            ("get_breach", json!({"id": breach})),
+            ("update_breach", json!({"id": breach, "status": "contained"})),
+            ("get_dossier", json!({"id": dossier})),
         ];
         // `ada` không có quyền nào; `branch` có đủ quyền nhưng chỉ ở nút nhánh, không ở gốc.
         for who in ["ada", "branch"] {
             let client = app.mcp(who).await.unwrap();
             for (name, input) in &calls {
-                assert!(denied(&client, name, input.clone()).await, "{who} {name}");
+                let got = outcome(&client, name, input.clone()).await;
+                // Không có permission: tool không hiện (như REST `permission_denied`). Chỉ có ở nhánh: service từ
+                // chối `org_out_of_scope`; đọc một yêu cầu thì thấy như không có (như REST).
+                let want = match (who, *name) {
+                    ("ada", _) => "hidden",
+                    (_, "get_privacy_request") => "privacy.request_not_found",
+                    _ => "org_out_of_scope",
+                };
+                assert_eq!(got, want, "{who} {name}");
             }
             client.cancel().await.unwrap();
         }
-        // Chỉ có `privacy.requests.manage`: không xuất được dữ liệu.
-        let clerk = app.mcp("clerk").await.unwrap();
-        assert!(denied(&clerk, "export_privacy_request_data", json!({"id": id})).await);
-        clerk.cancel().await.unwrap();
+        // `half`: xử lý yêu cầu ở gốc, nhưng quyền xuất chỉ ở nhánh.
+        let half = app.mcp("half").await.unwrap();
+        let got = outcome(&half, "export_privacy_request_data", json!({"id": request})).await;
+        assert_eq!(got, "org_out_of_scope");
+        half.cancel().await.unwrap();
     })
     .await
     .unwrap();
@@ -301,6 +324,90 @@ async fn tool_mcp_agent_xuat_du_lieu_can_duyet() {
         .await;
         assert!(extended["data"]["due_at"].is_string(), "{extended}");
         agent.cancel().await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+/// Hai khách CHUNG một database: lọc `tenant_id` của tool, không nhờ database riêng.
+#[tokio::test]
+async fn tool_mcp_cach_ly_khach_chung_database() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .tenant("one")
+            .tenant("two")
+            .user_in("one", "dpo-one", 0xd1, &ALL)
+            .user_in("two", "dpo-two", 0xd2, &ALL)
+            .user_in("one", "ada-one", 0xada, &[])
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let ada = Uuid::from_u128(ADA).to_string();
+        let body = json!({"key": "offers", "name": "n", "notice": "t"});
+        let (_, purpose) = rest(&app, "POST", "/purposes", "dpo-one", Some(body)).await;
+        let purpose = purpose["data"]["id"].as_str().unwrap().to_owned();
+        let consent = json!({"granted": true, "notice_version": 1});
+        rest(&app, "PUT", &format!("/me/consents/{purpose}"), "ada-one", Some(consent)).await;
+        let (_, request) =
+            rest(&app, "POST", "/me/requests", "ada-one", Some(json!({"kind": "access"}))).await;
+        let request = request["data"]["id"].as_str().unwrap().to_owned();
+        let body = json!({"title": "Lost", "description": "d", "severity": "low", "contact": "c"});
+        let (_, breach) = rest(&app, "POST", "/breaches", "dpo-one", Some(body)).await;
+        let breach = breach["data"]["id"].as_str().unwrap().to_owned();
+
+        let two = app.mcp("dpo-two").await.unwrap();
+        // Cùng người dùng `ada`, hỏi ở khách `two`: không có dòng nào.
+        for name in ["list_user_consents", "list_user_consent_history"] {
+            let got = call(&two, name, json!({"user_id": ada})).await;
+            assert_eq!(got["data"], json!([]), "{name}");
+        }
+        assert_eq!(
+            call(&two, "get_privacy_request", json!({"id": request})).await["code"],
+            "privacy.request_not_found"
+        );
+        assert_eq!(
+            call(&two, "get_breach", json!({"id": breach})).await["code"],
+            "privacy.breach_not_found"
+        );
+        assert_eq!(
+            call(&two, "get_purpose", json!({"id": purpose})).await["code"],
+            "privacy.purpose_not_found"
+        );
+        two.cancel().await.unwrap();
+        // Khách `one` vẫn thấy.
+        let one = app.mcp("dpo-one").await.unwrap();
+        let got = call(&one, "list_user_consents", json!({"user_id": ada})).await;
+        assert_eq!(got["data"].as_array().unwrap().len(), 1);
+        one.cancel().await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+/// Xuất dữ liệu chủ thể mang `Cache-Control: no-store`: lớp idempotency (module `idempotency`, có test riêng cho
+/// `409 idempotency_result_not_kept`) không lưu bản trả lời có dữ liệu cá nhân vào database.
+#[tokio::test]
+async fn xuat_du_lieu_khong_cho_luu_ban_tra_loi() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let (_, request) =
+            rest(&app, "POST", "/me/requests", "ada", Some(json!({"kind": "access"}))).await;
+        let id = request["data"]["id"].as_str().unwrap().to_owned();
+        let answer = app
+            .post(&format!("/api/v1/privacy/requests/{id}/export"))
+            .token("dpo")
+            .json(json!({}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(
+            answer.status_code(),
+            autoxide_testkit::http::StatusCode::OK,
+            "{}",
+            answer.text()
+        );
+        assert_eq!(answer.header("cache-control"), "no-store");
     })
     .await
     .unwrap();

@@ -79700,7 +79700,7 @@
     },
     "/api/v1/privacy/requests/{id}/export": {
       "post": {
-        "description": "The same export the person gets from `GET /api/v1/auth/me/export`, one entry per module, to send to them.\nRecorded in the audit log. Requires `privacy.requests.export` for the whole tenant; the request must be open.\nAn AI agent's call waits for a person's approval (202).",
+        "description": "The same export the person gets from `GET /api/v1/auth/me/export`, one entry per module, to send to them.\nRecorded in the audit log. Requires `privacy.requests.export` for the whole tenant; the request must be open.\nThe answer is not kept for replay: repeating the call with the same `Idempotency-Key` gets\n`409 idempotency_result_not_kept`. An AI agent's call waits for a person's approval (202).",
         "operationId": "privacy_export_privacy_request_data",
         "parameters": [
           {

@@ -206,7 +206,6 @@ pub(crate) fn all(service: &Arc<PrivacyService>) -> Vec<Tool> {
                 }
             },
         )
-        .idempotent()
         .for_any_signed_in(),
         Tool::new(
             "list_my_consents",

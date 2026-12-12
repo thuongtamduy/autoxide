@@ -30889,7 +30889,7 @@
         "open_world": false,
         "read_only": false,
         "requires_approval_for_agent": true,
-        "returns_secret": false
+        "returns_secret": true
       },
       "background": null,
       "deprecation": null,
@@ -35495,7 +35495,7 @@
     {
       "annotations": {
         "destructive": false,
-        "idempotent": true,
+        "idempotent": false,
         "open_world": false,
         "read_only": false,
         "requires_approval_for_agent": false,
@@ -35878,7 +35878,7 @@
     {
       "annotations": {
         "destructive": false,
-        "idempotent": true,
+        "idempotent": false,
         "open_world": false,
         "read_only": false,
         "requires_approval_for_agent": false,
