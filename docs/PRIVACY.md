@@ -31,10 +31,13 @@ texts. A request or breach keeps the version in force on the day it was received
    if consents.has_consent(&tenant, user_id, "marketing.email").await? { /* send */ }
    ```
 
-   `has_consent` answers exactly `effective` above.
+   `has_consent` answers exactly `effective` above, which is also `false` while a `restrict` / `object` request is in
+   force for the purpose (see [Restriction and objection](#restriction-and-objection)). Processing that does not rest
+   on consent asks `is_restricted(&tenant, user_id, key)` instead.
 
    Ongoing processing subscribes to `privacy.consent_recorded` and stops when
-   `autoxide_privacy::api::withdrawal(&event)` returns the person and purpose.
+   `autoxide_privacy::api::withdrawal(&event)` returns the person and purpose; it also subscribes to
+   `privacy.processing_restricted` / `privacy.processing_resumed` (`autoxide_privacy::api::restriction(&event)`).
 
 ## Data subject requests
 
@@ -59,6 +62,28 @@ the withdrawal). `access` / `provide` are answered with the person's own export 
 `delete` is carried out by deleting the account (`DELETE /api/v1/auth/users/{id}` or `DELETE /api/v1/auth/me`): the
 `auth.user_deleted` event closes the person's open requests (`delete` → `completed`, others → `cancelled`), erases
 their free text and drops their current consents. The consent history stays, holding only the person's id.
+
+Closing a `delete` request stores **evidence** on it (in the `privacy.request_updated` event and the person's export):
+closed by the account deletion → `{"account_deleted": {"event_id": …}}` (the `auth.user_deleted` event, kept in the
+audit log); closed by staff as `completed` → `{"confirmed": {"by", "checked_at", "remaining": {module: entries}}}`,
+what the person's export still held then outside `privacy` (a partial deletion is allowed; the remainder is on record).
+
+### Restriction and objection
+
+A `restrict` or `object` request is in force **from the moment it is recorded**, not when it is closed — stricter than
+the decree's 15-day deadline, so processing the person refused does not continue while staff work on it:
+
+- it covers its purpose, or every purpose when it names none;
+- `has_consent` answers `false` and `is_restricted` `true`; `effective` in the consent lists follows;
+- `privacy.processing_restricted` is recorded at once;
+- rejecting it, or its cancellation when the account is deleted, lifts it and records `privacy.processing_resumed`;
+  completing it keeps it in force;
+- a later **consent** to a purpose lifts it for that purpose only (the latest wish wins); a withdrawal lifts nothing.
+  "Later" compares when the request was recorded (not a past `received_at`) with when the consent was recorded; the
+  same millisecond counts as restricted.
+
+After an upgrade, `restrict` / `object` requests completed before it count too: they block the purpose until the
+person consents again.
 
 ## Breach register
 

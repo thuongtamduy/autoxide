@@ -542,6 +542,7 @@ dependencies = [
 name = "autoxide-mail"
 version = "0.0.4"
 dependencies = [
+ "autoxide-auth",
  "autoxide-files",
  "autoxide-kernel",
  "autoxide-testkit",

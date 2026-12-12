@@ -1288,7 +1288,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Chỉ tin bảo mật và giao dịch**, không tin quảng cáo. Gửi quảng cáo là việc của module ở repo riêng, tự chịu luật
   quảng cáo (chủ dự án, 09/12/2026). Loại tin giao dịch vẫn có thể đòi đồng ý (mục dưới).
 - **Kênh qua trait kernel** (`Mailer`, `SmsSender`, `WebPushSender`, `MobilePushSender`) + hộp thư; bộ nối nhà cung cấp
-  thật do người dùng viết ở repo riêng. `notifications` được dùng `autoxide_auth::api`.
+  thật do người dùng viết ở repo riêng. `notifications` được dùng `autoxide_auth::api`. `mail` cũng được (chỉ
+  `autoxide_auth::api::Users`, lấy bằng `later`): mail không giữ ID người dùng, phần xuất dữ liệu cá nhân của nó cần địa
+  chỉ hiện tại của tài khoản.
 - **Event hộp thư realtime chỉ mang ID và trạng thái**, vì bảng event giữ 7 ngày còn nội dung tin để REST trả (xoá tài
   khoản xoá được).
 - **Nhắc hạn `privacy.*`** tới quản trị, nhóm `security`: không tắt được, không bị giới hạn mỗi giờ hay giờ yên lặng.
@@ -1412,6 +1414,45 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   Mức phạt và mẫu biểu không có trong module (khách tự dùng Mẫu số 08).
 - **Yêu cầu dùng đường có sẵn**: "xem" / "cung cấp" bằng `PersonalDataExport`, "xoá" bằng xoá tài khoản (`privacy` nghe
   `auth.user_deleted`); sổ đồng ý giữ (chỉ ID) làm bằng chứng. `privacy` không phụ thuộc `auth`.
+- **Hạn chế / phản đối có hiệu lực từ lúc GHI yêu cầu**, không chờ đóng: `has_consent` trả `false`, `is_restricted` trả
+  `true` cho mục đích nêu (không nêu: mọi mục đích); event `privacy.processing_restricted`. Chặt hơn hạn thực hiện 15
+  ngày của NĐ 356 Điều 5: trong lúc nhân sự xử lý, việc xử lý người đó đã phản đối không tiếp tục. Từ chối hay huỷ (tài
+  khoản bị xoá) thì gỡ, event `privacy.processing_resumed`; hoàn tất thì giữ. **Ý chí mới nhất thắng**: ĐỒNG Ý lại một
+  mục đích sau yêu cầu thì gỡ cho mục đích ấy; rút đồng ý không gỡ gì. "Sau" so lúc ghi yêu cầu (thời gian trong ID
+  UUIDv7) với lúc ghi đồng ý, ở đơn vị mili giây, cùng mili giây thì tính là còn hạn chế; không so `received_at` (nhân
+  sự được ghi lùi ngày nhận, so bằng nó thì event báo dừng mà `has_consent` vẫn `true`). Suy từ `privacy_request`,
+  không bảng riêng. Yêu cầu `restrict` / `object` đã hoàn tất trước khi nâng cấp cũng chặn tới khi người đó đồng ý lại.
+  Căn cứ (do AI rà 12/12/2026; đối chiếu các điều đã đọc ở mục "Căn cứ của module", bản Công báo / bản ký số gốc đọc
+  11/12/2026): Luật 91/2025 Điều 4 khoản 1 (quyền hạn chế, phản đối xử lý), Điều 10 (rút đồng ý, hạn chế xử lý; không
+  áp cho xử lý trước đó); NĐ 356 Điều 5 khoản 2–3 (phản hồi 02 ngày làm việc, thực hiện 15 ngày cho rút đồng ý / hạn
+  chế / phản đối); Điều 9 khoản 4 điểm c (đồng ý có hiệu lực tới khi chủ thể thay đổi — nên lần nói sau cùng của họ là
+  ý chí đang có hiệu lực).
+  Giới hạn: gỡ một hạn chế đã hoàn tất chưa có endpoint riêng (người đó đồng ý lại thì gỡ cho mục đích ấy).
+- **Đóng yêu cầu xoá kèm bằng chứng** (cột `evidence`, trong event `privacy.request_updated` và bản xuất của chủ thể):
+  xoá tài khoản đóng → ID event `auth.user_deleted` (audit log giữ event); nhân sự đóng `completed` → người xác nhận,
+  lúc kiểm, và số mục bản xuất của người đó còn giữ ở từng module (trừ `privacy`: sổ đồng ý và yêu cầu là bằng chứng
+  phải giữ). Không chặn khi còn dữ liệu: người đó có thể chỉ xin xoá một phần; phần còn lại được ghi rõ.
+  Căn cứ (do AI rà 12/12/2026; như mục trên): Luật 91/2025 Điều 4 khoản 1 (quyền xoá), khoản 5 (thực hiện trong thời
+  hạn). Giới hạn: không điều nào nêu riêng hình thức bằng chứng — ghi để bên kiểm soát trả lời được khi bị hỏi đã xoá
+  gì, lúc nào.
+- **Bản xuất dữ liệu cá nhân luôn đủ**, không cắt ở một trần: module đọc theo lô keyset (1000 dòng) tới hết, vì hợp
+  đồng `PersonalData::export` trả một giá trị JSON (không có luồng). `notifications` (hộp thư, nhật ký gửi), `audit`
+  (`actions`: việc người đó làm, không trước / sau vì đó là dữ liệu bản ghi có thể của người khác; `about_you`: thay đổi
+  về tài khoản của họ, có trước / sau), `mail` (dòng sổ dội của địa chỉ hiện tại, nhật ký thư theo `recipient_hash`
+  từ lúc tạo tài khoản — không tiêu đề, không nội dung). Audit và mail xuất cả khi module đang tắt (chế độ nghỉ).
+  Căn cứ (do AI rà 12/12/2026; như mục trên): Luật 91/2025 Điều 4 khoản 1 (quyền được biết, xem, nhận dữ liệu của mình).
+  Giới hạn của `mail`: địa chỉ cũ (trước khi người đó đổi email) không tra được; tài khoản đã có đổi sang một địa chỉ
+  người khác từng dùng thì thư của chủ cũ sau ngày tạo tài khoản vẫn lẫn vào (`autoxide_auth::api` không cho biết từ
+  lúc nào địa chỉ thuộc tài khoản); xoá dữ liệu mail khi tài khoản bị xoá chưa làm (event chỉ mang ID, tới sau khi địa
+  chỉ đã mất) — dữ liệu tự hết hạn theo thời hạn lưu của mail.
+- **Audit không xoá dòng khi tài khoản bị xoá** (giữ chuỗi băm): bộ ghi bỏ trước / sau / chi tiết của dòng về tài khoản
+  đó; dòng người đó là người làm chỉ giữ ID và hết hạn theo thời hạn lưu (ít nhất 12 tháng). Mỗi lần xuất audit log ghi
+  event `audit.log_exported` (ai, bộ lọc, định dạng, số dòng) — đọc nhật ký xử lý cũng để lại dấu vết.
+  Vì sao: xoá dòng giữa chuỗi làm hỏng kiểm chuỗi chống sửa lén; phần dữ liệu của người đó đã bỏ, phần còn lại chỉ là
+  ID. Không có điều luật riêng cho nhật ký audit trong các văn bản đã đọc — quyết định kỹ thuật, có thể đổi nếu có
+  hướng dẫn mới.
+- **Index một phần cho sổ dội của `mail`** (`suppressed_at IS NULL` / `IS NOT NULL`, migration `m0003`): lọc
+  `?suppressed=` đi theo index, chạy được cả SQLite và Postgres (cả hai có index một phần).
 - **Sổ sự cố luôn có hạn báo cơ quan**: Điều 23 khoản 3 bắt báo khi phát hiện vi phạm — áp 72 giờ cho mọi sự cố, chặt
   hơn. Ngành tài chính (NĐ 356 Điều 8) là nghiệp vụ, không vào core.
 - **Tách / gộp khách**: bản ghi `privacy` không bao giờ bỏ (gộp thì khách nhận kế tục nghĩa vụ). Mục đích không chép

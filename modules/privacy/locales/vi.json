@@ -35,6 +35,7 @@
   "privacy.dossier_not_final": "Hồ sơ `{id}` còn là bản nháp; hãy lập hồ sơ (`POST /privacy/dossiers/{id}/finalize`) trước khi ghi đã nộp.",
   "privacy.dossier_not_found": "Không có hồ sơ `{id}`.",
   "privacy.dossier_superseded": "Phiên bản hồ sơ `{id}` đã bị phiên bản mới hơn thay; hãy làm trên bản mới nhất.",
+  "privacy.not_a_person": "Tài khoản dịch vụ không có dữ liệu cá nhân của riêng nó, nên không gửi được yêu cầu về dữ liệu hay đồng ý cho chính nó. Nhân sự ghi yêu cầu hay đồng ý của một người bằng các endpoint dành cho nhân sự.",
   "privacy.notice_of_other_controller": "Thông báo của `{key}` do một khách đã gộp vào khách này đăng. Hãy đăng phiên bản thông báo của chính bạn trước khi xin đồng ý.",
   "privacy.notice_outdated": "Thông báo của `{key}` nay là phiên bản {version}. Hãy cho người đó xem bản này và gửi đúng phiên bản.",
   "privacy.notice_required": "Khoá của `{key}` đã đổi sau khi thông báo được đăng. Hãy đăng phiên bản thông báo mới trước khi xin đồng ý.",
@@ -53,12 +54,14 @@
   "text:A dossier draft changed, was completed (`final`), was filed with the authority (`submitted`) or was replaced by a newer version (`superseded_by`).": "Bản nháp hồ sơ thay đổi, được lập (`final`), đã nộp cơ quan chuyên trách (`submitted`) hay bị phiên bản mới hơn thay (`superseded_by`).",
   "text:A dossier draft was discarded.": "Một bản nháp hồ sơ đã bị bỏ.",
   "text:A notification about a personal data breach is close to its legal deadline, or past it (`overdue`).": "Việc thông báo một sự cố dữ liệu cá nhân sắp tới hạn luật định, hay đã quá hạn (`overdue`).",
+  "text:A person asked to restrict, or objected to, the processing of their data for a purpose (`purpose_key`; `null`: every purpose). Pause that processing now: `Consents::has_consent` answers `false` and `Consents::is_restricted` `true` from now on, until the request is rejected or the person consents to the purpose again.": "Một người yêu cầu hạn chế, hay phản đối, việc xử lý dữ liệu của họ cho một mục đích (`purpose_key`; `null`: mọi mục đích). Dừng việc xử lý đó ngay: từ giờ `Consents::has_consent` trả `false` và `Consents::is_restricted` trả `true`, tới khi yêu cầu bị từ chối hay người đó đồng ý lại với mục đích.",
   "text:A person gave or withdrew consent to a purpose (`after.granted`). Stop processing for that purpose when it is `false`.": "Một người đồng ý hay rút đồng ý với một mục đích (`after.granted`). Khi là `false`, ngừng xử lý cho mục đích đó.",
   "text:A personal data breach record changed, or a notification was recorded.": "Hồ sơ một sự cố dữ liệu cá nhân thay đổi, hay một lần thông báo được ghi lại.",
   "text:A personal data breach was recorded.": "Ghi nhận một sự cố dữ liệu cá nhân.",
   "text:A processing purpose changed, or a new version of its notice was published. Consents stop counting when `after.active` is `false` or `after.consent_from_version` rose above the version they were given to (a notice requiring consent again, or a key change).": "Một mục đích xử lý thay đổi, hay một phiên bản thông báo mới được đăng. Đồng ý thôi tính khi `after.active` là `false` hay `after.consent_from_version` tăng quá phiên bản đã đồng ý (thông báo đòi xin lại đồng ý, hay đổi khoá).",
   "text:A processing purpose was declared.": "Một mục đích xử lý được khai.",
   "text:A processing register or impact assessment dossier was started, or a new version of one was drafted.": "Mở một sổ hoạt động xử lý hay hồ sơ đánh giá tác động, hay soạn phiên bản mới của nó.",
+  "text:A request to restrict, or objection to, the processing of a person's data was rejected, or cancelled because the account was deleted: that restriction no longer applies (`purpose_key`; `null`: every purpose). `Consents::has_consent` and `Consents::is_restricted` answer from the person's remaining requests and consents again.": "Yêu cầu hạn chế, hay phản đối, việc xử lý dữ liệu của một người đã bị từ chối, hoặc bị huỷ vì tài khoản đã bị xoá: hạn chế đó không còn áp dụng (`purpose_key`; `null`: mọi mục đích). `Consents::has_consent` và `Consents::is_restricted` lại trả lời theo các yêu cầu và sự đồng ý còn lại của người đó.",
   "text:Declare the purposes personal data is processed for, and publish new versions of their notices.": "Khai các mục đích xử lý dữ liệu cá nhân, và đăng phiên bản thông báo mới của chúng.",
   "text:Draft, complete, revise the processing register and impact assessment dossiers, and record their filing.": "Soạn, lập, cập nhật sổ hoạt động xử lý và hồ sơ đánh giá tác động, và ghi việc đã nộp.",
   "text:Export all the personal data the server keeps about the subject of an open `access` or `provide` request.": "Xuất toàn bộ dữ liệu cá nhân máy chủ giữ về chủ thể của một yêu cầu `access` hay `provide` đang mở.",
@@ -70,6 +73,5 @@
   "text:See the requests data subjects made (see, correct, delete, restrict, object…) and their deadlines.": "Xem các yêu cầu của chủ thể dữ liệu (xem, sửa, xoá, hạn chế, phản đối…) và thời hạn của chúng.",
   "text:See whether each person consents to each purpose, and the history of their consents.": "Xem từng người có đồng ý với từng mục đích không, và lịch sử đồng ý của họ.",
   "text:The data of a request's subject was exported for them by a staff member.": "Nhân sự đã xuất dữ liệu của chủ thể một yêu cầu để gửi cho họ.",
-  "text:The tenant's legal-entity profile for personal data protection was set or changed. Dossiers already completed keep the copy they were made with.": "Hồ sơ pháp nhân của khách cho mục đích bảo vệ dữ liệu cá nhân được khai hay thay đổi. Hồ sơ đã lập giữ bản sao lúc lập.",
-  "privacy.not_a_person": "Tài khoản dịch vụ không có dữ liệu cá nhân của riêng nó, nên không gửi được yêu cầu về dữ liệu hay đồng ý cho chính nó. Nhân sự ghi yêu cầu hay đồng ý của một người bằng các endpoint dành cho nhân sự."
+  "text:The tenant's legal-entity profile for personal data protection was set or changed. Dossiers already completed keep the copy they were made with.": "Hồ sơ pháp nhân của khách cho mục đích bảo vệ dữ liệu cá nhân được khai hay thay đổi. Hồ sơ đã lập giữ bản sao lúc lập."
 }

@@ -12,6 +12,7 @@ mod config;
 mod doctor;
 mod messages;
 mod migration;
+mod personal;
 mod processors;
 mod rate;
 mod service;
@@ -27,6 +28,8 @@ mod copies_tests;
 mod feature_tests;
 #[cfg(test)]
 mod messages_tests;
+#[cfg(test)]
+mod personal_tests;
 #[cfg(test)]
 mod rate_tests;
 #[cfg(test)]
@@ -181,6 +184,15 @@ impl Module for MailModule {
             Arc::new(messages::Cleanup(config.message_retention_days)),
         ))?;
         context.routes(messages::http::routes(messages.clone()))?;
+        // Phần của mail trong bản xuất dữ liệu cá nhân: địa chỉ của người dùng hỏi module tài khoản (đăng ký SAU `mail`,
+        // nên lấy bằng `later`).
+        let users = context.later::<dyn autoxide_auth::api::Users>();
+        context.contribute::<dyn autoxide_kernel::privacy::PersonalData>(Arc::new(
+            personal::MailPersonalData {
+                users: personal::UsersSource::Later(users),
+                messages: messages.clone(),
+            },
+        ))?;
         let bounces = Arc::new(bounces::Bounces {
             hard_limit: config.hard_bounce_limit,
             retention_days: config.bounce_retention_days,
@@ -259,6 +271,16 @@ impl Module for MailModule {
         context.retention_job(JobRegistration::new(
             messages::CLEANUP,
             Arc::new(messages::Cleanup(config.message_retention_days)),
-        ))
+        ))?;
+        // Bản xuất dữ liệu cá nhân vẫn có phần của mail khi module tắt (như lúc bật).
+        let Some(secrets) = context.api::<autoxide_kernel::secret::SecretKey>() else {
+            return Err(Error::internal(
+                "turned-off module `mail`: the server secret key is not published",
+            ));
+        };
+        context.personal_data(Arc::new(personal::MailPersonalData {
+            users: personal::UsersSource::Fixed(context.api::<dyn autoxide_auth::api::Users>()),
+            messages: Arc::new(messages::MessageLog::new(secrets)),
+        }))
     }
 }

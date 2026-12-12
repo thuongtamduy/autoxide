@@ -45,6 +45,8 @@ pub(crate) struct AuditService {
     translations: autoxide_kernel::i18n::Translations,
     /// Khoá chuỗi và nơi lưu checkpoint, để kiểm chuỗi qua API (`None` ở test dựng service tay).
     chain: Option<ChainAccess>,
+    /// Nơi ghi event của module (lần xuất audit log); `None` ở test dựng service tay.
+    outbox: Option<autoxide_kernel::event::Outbox>,
 }
 
 /// Thứ cần để kiểm chuỗi băm của một khách.
@@ -81,7 +83,13 @@ impl AuditService {
             events: autoxide_kernel::unstable::event::EventCatalog::default(),
             translations: autoxide_kernel::i18n::Translations::default(),
             chain: None,
+            outbox: None,
         }
+    }
+
+    pub(crate) fn with_outbox(mut self, outbox: autoxide_kernel::event::Outbox) -> Self {
+        self.outbox = Some(outbox);
+        self
     }
 
     pub(crate) fn with_chain(mut self, chain: ChainAccess) -> Self {
@@ -225,13 +233,24 @@ impl AuditService {
 
     /// Mọi dòng khớp bộ lọc mà người gọi được thấy, cũ nhất trước, đã che như [`list`](Self::list); quá
     /// [`EXPORT_LIMIT`] dòng thì lỗi `audit.export_too_large` (không cắt lặng lẽ). Một câu truy vấn theo index
-    /// `(tenant_id, id)`.
+    /// `(tenant_id, id)`. Ghi event `audit.log_exported` (ai, bộ lọc, định dạng `format`, số dòng) trong một
+    /// transaction ngắn SAU khi đọc xong: không ghi được event thì không trả bản xuất.
     pub(crate) async fn export(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
         filter: Filter,
+        format: &str,
     ) -> Result<Vec<AuditEntry>, Error> {
+        let used = crate::events::ExportFilter {
+            actor_user_id: filter.actor_user_id,
+            subject: filter.subject.clone(),
+            action: filter.action.clone(),
+            module: filter.module.clone(),
+            actor_kind: filter.actor_kind.clone(),
+            from: filter.from,
+            to: filter.to,
+        };
         let checked = self.check_filter(filter)?;
         let (visible, condition) = (Self::visible(principal)?, Self::condition(checked));
         let read = tenant.db().read();
@@ -268,7 +287,20 @@ impl AuditService {
                 break;
             }
         }
-        self.shown_all(tenant, principal, rows).await
+        let rows = self.shown_all(tenant, principal, rows).await?;
+        if let Some(outbox) = &self.outbox {
+            let event = crate::events::LogExported {
+                filter: used,
+                format: format.to_owned(),
+                entries: rows.len() as u64,
+            };
+            let transaction = tenant.db().begin_write().await?;
+            let actor = autoxide_kernel::event::Actor::from(principal);
+            outbox.record(&transaction, tenant, actor, None, &event).await?;
+            transaction.commit().await?;
+        }
+        tracing::info!(entries = rows.len(), format, "audit log exported");
+        Ok(rows)
     }
 
     /// Kiểm chuỗi băm của khách `tenant` trên một bức ảnh nhất quán, rồi so với checkpoint mới nhất ngoài database

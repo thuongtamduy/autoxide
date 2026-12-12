@@ -3171,6 +3171,13 @@ export type Data_RequestResponse = {
     details: string;
     /** Deadline to carry out the request, extension included. */
     due_at: string;
+    /**
+     * Proof kept when a `delete` request closed; `null` otherwise. `{"account_deleted": {"event_id"}}`: closed by the
+     * account deletion (the `auth.user_deleted` event). `{"confirmed": {"by", "checked_at", "remaining"}}`: closed as
+     * `completed` by staff — who, when, and how many entries each module still held in the person's export then
+     * (`privacy` itself excluded).
+     */
+    evidence?: Record<string, unknown> | null;
     /** Days added by the one extension (0: none). */
     extension_days: number;
     extension_reason?: string | null;
@@ -7876,6 +7883,13 @@ export type Page_RequestResponse = {
     details: string;
     /** Deadline to carry out the request, extension included. */
     due_at: string;
+    /**
+     * Proof kept when a `delete` request closed; `null` otherwise. `{"account_deleted": {"event_id"}}`: closed by the
+     * account deletion (the `auth.user_deleted` event). `{"confirmed": {"by", "checked_at", "remaining"}}`: closed as
+     * `completed` by staff — who, when, and how many entries each module still held in the person's export then
+     * (`privacy` itself excluded).
+     */
+    evidence?: Record<string, unknown> | null;
     /** Days added by the one extension (0: none). */
     extension_days: number;
     extension_reason?: string | null;
@@ -9329,6 +9343,13 @@ export type RequestResponse = {
   details: string;
   /** Deadline to carry out the request, extension included. */
   due_at: string;
+  /**
+   * Proof kept when a `delete` request closed; `null` otherwise. `{"account_deleted": {"event_id"}}`: closed by the
+   * account deletion (the `auth.user_deleted` event). `{"confirmed": {"by", "checked_at", "remaining"}}`: closed as
+   * `completed` by staff — who, when, and how many entries each module still held in the person's export then
+   * (`privacy` itself excluded).
+   */
+  evidence?: Record<string, unknown> | null;
   /** Days added by the one extension (0: none). */
   extension_days: number;
   extension_reason?: string | null;

@@ -62,6 +62,22 @@ impl Consents for FakeConsents {
         }
         Ok(self.answers.lock().unwrap().get(&(tenant.id(), user_id)).copied().unwrap_or(false))
     }
+
+    // Bên giả không có yêu cầu hạn chế nào: đồng ý (hay không) đã nói hết trong `has_consent`.
+    async fn is_restricted(
+        &self,
+        _tenant: &TenantContext,
+        _user_id: Uuid,
+        purpose: &str,
+    ) -> Result<bool, Error> {
+        if purpose != PURPOSE {
+            return Err(Error::not_found(
+                crate::consent::PURPOSE_NOT_FOUND,
+                "There is no purpose `{id}`.",
+            ));
+        }
+        Ok(false)
+    }
 }
 
 async fn consent_fixture(test: &TestDatabase) -> (Fixture, Arc<FakeConsents>) {

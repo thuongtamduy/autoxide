@@ -189,14 +189,20 @@ async fn list_activity(
 ) -> Result<Page<ActivityResponse>, Error> {
     let page = PageRequest::try_from(page)?;
     let lines = service.recent_activity(&tenant, &principal, &page, language).await?;
-    Ok(lines.map(|line| ActivityResponse {
-        id: line.row.id,
-        action: line.row.action,
-        sentence: line.sentence,
-        subject: line.row.subject,
-        actor_user_id: line.row.actor_user_id,
-        occurred_at: line.row.occurred_at,
-    }))
+    Ok(lines.map(ActivityResponse::from))
+}
+
+impl From<crate::service::ActivityLine> for ActivityResponse {
+    fn from(line: crate::service::ActivityLine) -> Self {
+        ActivityResponse {
+            id: line.row.id,
+            action: line.row.action,
+            sentence: line.sentence,
+            subject: line.row.subject,
+            actor_user_id: line.row.actor_user_id,
+            occurred_at: line.row.occurred_at,
+        }
+    }
 }
 
 impl AuditFilter {
@@ -293,7 +299,8 @@ pub(crate) struct ExportQuery {
 /// Requires `audit.read`; the same entries, filters and masking as `GET /api/v1/audit`, oldest
 /// first, as one file. At most 20000 entries and 32 MB of before / after / details: a larger
 /// result answers 422 `audit.export_too_large` — narrow it with `from` / `to`. Use it to hand a period of the log
-/// to an auditor or keep it outside the system.
+/// to an auditor or keep it outside the system. Each export is itself recorded (event `audit.log_exported`: who, the
+/// filters, the format and the number of entries).
 #[endpoint(
     get,
     path = "/export",
@@ -319,11 +326,15 @@ async fn export_entries(
 ) -> Result<Download, Error> {
     principal.may_attempt(&AUDIT_READ)?;
     let (filter, with_actor) = filter.into_filter();
-    let rows = service.export(&tenant, &principal, filter).await?;
+    let format = export.format.unwrap_or_default();
+    let name = match format {
+        ExportFormat::Ndjson => "ndjson",
+        ExportFormat::Csv => "csv",
+    };
+    let rows = service.export(&tenant, &principal, filter, name).await?;
     let page =
         Page { data: rows, pagination: autoxide_kernel::pagination::Pagination::new(0, None) };
     let entries = respond(&service, &tenant, page, with_actor).await?.data;
-    let format = export.format.unwrap_or_default();
     let stamp = Timestamp::now().format("%Y%m%dT%H%M%SZ");
     Ok(match format {
         ExportFormat::Ndjson => Download::new(
