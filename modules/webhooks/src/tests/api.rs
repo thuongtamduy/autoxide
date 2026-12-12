@@ -257,14 +257,14 @@ async fn gui_lai_lan_giao_da_hong() {
         .unwrap();
         let failed = setup
             .service
-            .all_deliveries(&setup.tenant, &admin(), Some("failed"), None, &page)
+            .all_deliveries(&setup.tenant, &admin(), &status("failed"), &page)
             .await
             .unwrap();
         assert_eq!(failed.data.len(), 1);
         assert!(
             setup
                 .service
-                .all_deliveries(&setup.tenant, &admin(), Some("succeeded"), None, &page)
+                .all_deliveries(&setup.tenant, &admin(), &status("succeeded"), &page)
                 .await
                 .unwrap()
                 .data
@@ -273,7 +273,7 @@ async fn gui_lai_lan_giao_da_hong() {
         assert!(
             setup
                 .service
-                .all_deliveries(&setup.tenant, &admin(), Some("lost"), None, &page)
+                .all_deliveries(&setup.tenant, &admin(), &status("lost"), &page)
                 .await
                 .is_err()
         );
@@ -454,4 +454,9 @@ async fn dong_giao_cu_thieu_sandbox_duoc_them_co_qua_sender() {
     })
     .await
     .unwrap();
+}
+
+/// Bộ lọc danh sách lần gửi chỉ theo `status`.
+fn status(status: &str) -> crate::service::DeliveryFilter {
+    crate::service::DeliveryFilter { status: Some(status.to_owned()), ..Default::default() }
 }

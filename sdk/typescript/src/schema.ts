@@ -17085,7 +17085,7 @@ export interface paths {
   "/api/v1/webhooks/deliveries": {
     /** List the deliveries of every endpoint, e.g. the failed ones. */
     get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean; status?: string; endpoint_id?: string }; };
+      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean; status?: string; endpoint_id?: string; event_name?: string; from?: string; to?: string }; };
       responses: {
         200: Page_DeliveryResponse;
         401: Problem;
@@ -17200,11 +17200,15 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
+        422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };

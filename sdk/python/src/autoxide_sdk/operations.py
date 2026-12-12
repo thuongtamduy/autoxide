@@ -7309,7 +7309,7 @@ class Operations:
         `url` as a signed `POST` (Standard Webhooks headers `webhook-id`,
         `webhook-timestamp`, `webhook-signature`); answer with any 2xx within 10 seconds
         (`AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS`).
-        Other answers are retried with growing delays for about two hours. The response
+        Other answers are retried with growing delays (capped at one hour) for about a day and a half (50 attempts). The response
         carries the signing secret, shown only once.
         """
         return cast(
@@ -7322,13 +7322,13 @@ class Operations:
         id: str,
         *,
         idempotency_key: str | None = None,
-    ) -> None:
+    ) -> dict[str, Any] | None:
         """`DELETE /api/v1/webhooks/{id}`: Delete a webhook endpoint and its delivery history.
 
-        Requires `webhooks.manage`. Pending retries are dropped.
+        Requires `webhooks.manage`. Pending retries are dropped. When an AI agent calls it, a person must approve first.
         """
         return cast(
-            'None',
+            'dict[str, Any] | None',
             self._call('delete', '/api/v1/webhooks/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
@@ -7382,15 +7382,18 @@ class Operations:
         count: bool | None = None,
         status: str | None = None,
         endpoint_id: str | None = None,
+        event_name: str | None = None,
+        from_: str | None = None,
+        to: str | None = None,
     ) -> Page_DeliveryResponse:
         """`GET /api/v1/webhooks/deliveries`: List the deliveries of every endpoint, e.g. the failed ones.
 
-        Requires `webhooks.manage`; only deliveries to endpoints you manage. Newest first unless `order=asc`. Kept for
-        30 days.
+        Requires `webhooks.manage`; only deliveries to endpoints you manage. Newest first unless `order=asc`. Filter by
+        `status`, `endpoint_id`, `event_name` and the creation time (`from` inclusive, `to` exclusive). Kept for 30 days.
         """
         return cast(
             'Page_DeliveryResponse',
-            self._call('get', '/api/v1/webhooks/deliveries', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count, 'status': status, 'endpoint_id': endpoint_id}),
+            self._call('get', '/api/v1/webhooks/deliveries', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count, 'status': status, 'endpoint_id': endpoint_id, 'event_name': event_name, 'from': from_, 'to': to}),
         )
 
     def webhooks_list_webhook_deliveries(

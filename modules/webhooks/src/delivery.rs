@@ -31,10 +31,11 @@ use crate::scope::{self, Owners, Verdict};
 use crate::service::{Endpoint, now};
 use crate::signature;
 
-/// Số lần thử gửi tối đa. Job queue chờ 2, 4, 8… giây trước lần thử kế (tối đa một giờ): 13 lần là chờ
-/// 2 + 4 + … + 2048 + 3600 giây, khoảng 2 giờ 8 phút — "khoảng hai giờ" như tài liệu API và mô hình mối đe doạ
-/// nói. 12 lần chỉ còn khoảng 68 phút.
-pub(crate) const MAX_ATTEMPTS: i32 = 13;
+/// Số lần thử gửi tối đa. Job queue chờ 2, 4, 8… giây (tối đa một giờ) trước lần thử kế, nhân hệ số ngẫu nhiên
+/// 0,5–1: 50 lần là 49 lần chờ — 11 lần luỹ thừa rồi 38 lần một giờ, tổng danh nghĩa khoảng 39 giờ, thực tế trung bình
+/// khoảng 29 giờ (từ 19 giờ rưỡi tới 39 giờ) — cỡ một ngày rưỡi như chuẩn ngành (Svix ~1,5 ngày, Stripe 3 ngày).
+/// Tài liệu API và mô hình mối đe doạ nói "khoảng một ngày rưỡi".
+pub(crate) const MAX_ATTEMPTS: i32 = 50;
 
 /// Lần gửi được giữ để xem lại trong ngần này ngày.
 pub(crate) const KEEP_DELIVERIES_DAYS: i64 = 30;
@@ -700,10 +701,12 @@ pub(crate) fn fanout(owners: Owners, outbox: Outbox) -> Arc<Fanout> {
 
 #[cfg(test)]
 mod retry_window {
-    /// Cửa sổ thử lại theo luật chờ của job queue (2^n giây, tối đa một giờ) không ngắn hơn hai giờ mà tài liệu hứa.
+    /// Cửa sổ thử lại theo luật chờ của job queue (2^n giây, tối đa một giờ, nhân 0,5–1): trung bình cỡ một ngày,
+    /// ngay cả khi mọi hệ số ngẫu nhiên ở mức thấp nhất vẫn trên 18 giờ.
     #[test]
-    fn thu_lai_khoang_hai_gio() {
+    fn thu_lai_khoang_mot_ngay_ruoi() {
         let waits: i64 = (1..super::MAX_ATTEMPTS).map(|attempt| (1i64 << attempt).min(3600)).sum();
-        assert!((7200..3 * 3600).contains(&waits), "{waits} seconds");
+        assert!((36 * 3600..48 * 3600).contains(&waits), "{waits} seconds");
+        assert!(waits / 2 > 18 * 3600, "{waits} seconds");
     }
 }

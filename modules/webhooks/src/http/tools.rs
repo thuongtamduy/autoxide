@@ -5,8 +5,8 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::{Schema, Validate};
-use autoxide_kernel::mcp::Tool;
-use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
+use autoxide_kernel::mcp::{Deleted, Tool};
+use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageQuery, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
 use serde::Deserialize;
@@ -15,9 +15,14 @@ use uuid::Uuid;
 use super::deliveries::{
     AttemptResponse, DeliveryDetailResponse, DeliveryResponse, RecoverResponse,
 };
-use super::{EndpointStatus, EventExampleResponse, endpoint_page, event_example};
+use super::{
+    CreateEndpointRequest, CreatedEndpointResponse, EndpointResponse, EndpointStatus,
+    EventExampleResponse, EventTypeResponse, SecretResponse, UpdateEndpointRequest,
+    create_endpoint_for, endpoint_detail, endpoint_page, event_example, event_type_page,
+    rotate_secret_for, update_endpoint_for,
+};
 use crate::permissions::WEBHOOKS_MANAGE;
-use crate::service::WebhookService;
+use crate::service::{DeliveryFilter, WebhookService};
 
 /// Which deliveries to list.
 #[derive(Debug, Default, Deserialize, Validate, Schema)]
@@ -27,10 +32,18 @@ pub(crate) struct DeliveriesInput {
     status: Option<String>,
     /// Only deliveries to this endpoint.
     endpoint_id: Option<Uuid>,
+    /// Only deliveries of this event kind, e.g. `auth.user_created` (exact name).
+    event_name: Option<String>,
+    /// Only deliveries created at or after this moment (UTC, RFC 3339).
+    from: Option<Timestamp>,
+    /// Only deliveries created before this moment (UTC, RFC 3339); must be after `from`.
+    to: Option<Timestamp>,
     /// 1 to 200; 50 by default.
     limit: Option<u32>,
     /// `next_cursor` of the previous page.
     cursor: Option<String>,
+    /// `desc` (newest first, the default) or `asc` (oldest first).
+    order: Option<String>,
     /// `true` to also get `pagination.total` (the number of matching items) on the first page.
     count: Option<bool>,
 }
@@ -46,6 +59,8 @@ pub(crate) struct EndpointsInput {
     limit: Option<u32>,
     /// `next_cursor` of the previous page.
     cursor: Option<String>,
+    /// `desc` (newest first, the default) or `asc` (oldest first).
+    order: Option<String>,
     /// `true` to also get `pagination.total` (the number of matching items) on the first page.
     count: Option<bool>,
 }
@@ -68,6 +83,8 @@ pub(crate) struct AttemptsInput {
     limit: Option<u32>,
     /// `next_cursor` of the previous page.
     cursor: Option<String>,
+    /// `desc` (newest first, the default) or `asc` (oldest first).
+    order: Option<String>,
     /// `true` to also get `pagination.total` (the number of matching items) on the first page.
     count: Option<bool>,
 }
@@ -102,27 +119,217 @@ pub(crate) struct RecoverInput {
 fn page(
     limit: Option<u32>,
     cursor: Option<String>,
+    order: Option<String>,
     count: Option<bool>,
 ) -> Result<PageRequest, Error> {
     PageRequest::try_from(
-        PageQuery::new(limit.map(|limit| limit.to_string()), cursor, None)
+        PageQuery::new(limit.map(|limit| limit.to_string()), cursor, order)
             .with_count(count.unwrap_or(false)),
     )
+}
+
+/// Trang theo tên (`asc` mặc định), như `NaturalOrderPageQuery` của REST.
+fn natural_page(
+    limit: Option<u32>,
+    cursor: Option<String>,
+    order: Option<String>,
+    count: Option<bool>,
+) -> Result<PageRequest, Error> {
+    PageRequest::try_from(
+        NaturalOrderPageQuery::new(limit.map(|limit| limit.to_string()), cursor, order)
+            .with_count(count.unwrap_or(false)),
+    )
+}
+
+/// Which page of the event kinds to list.
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EventTypesInput {
+    /// 1 to 200; 50 by default.
+    limit: Option<u32>,
+    /// `next_cursor` of the previous page.
+    cursor: Option<String>,
+    /// `asc` (by name, the default) or `desc`.
+    order: Option<String>,
+    /// `true` to also get `pagination.total` (the number of matching items) on the first page.
+    count: Option<bool>,
+}
+
+/// An endpoint to change: omitted fields stay as they are.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct UpdateEndpointInput {
+    /// Id of the endpoint.
+    id: Uuid,
+    /// New address: an `https://` address, up to 2048 characters.
+    url: Option<String>,
+    /// New description, up to 200 characters.
+    description: Option<String>,
+    /// Event names to receive (see `list_event_types`), or `["*"]` for every event; replaces the list.
+    events: Option<Vec<String>>,
+    /// `true` stops sending to it (pending retries are dropped); `false` starts again.
+    disabled: Option<bool>,
+    /// Replaces every extra header (`{}` removes them all); omitted while `url` moves to another host, scheme or
+    /// port: the headers are dropped.
+    #[schema(write_only)]
+    headers: Option<std::collections::BTreeMap<String, String>>,
+}
+
+impl From<UpdateEndpointInput> for UpdateEndpointRequest {
+    fn from(input: UpdateEndpointInput) -> Self {
+        UpdateEndpointRequest {
+            url: input.url,
+            description: input.description,
+            events: input.events,
+            disabled: input.disabled,
+            headers: input.headers,
+        }
+    }
+}
+
+/// An endpoint's signing secret to replace.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RotateSecretInput {
+    /// Id of the endpoint.
+    id: Uuid,
+    /// For how many hours (0 to 72) the old secret keeps signing every request next to the new one. `0` (the
+    /// default) stops the old secret at once: use it when the secret leaked.
+    #[serde(default)]
+    #[schema(maximum = 72)]
+    keep_previous_hours: u32,
 }
 
 pub(crate) fn tools(service: Arc<WebhookService>) -> Vec<Tool> {
     let (endpoints, list, get, test, recover) =
         (service.clone(), service.clone(), service.clone(), service.clone(), service.clone());
     let (attempts, example) = (service.clone(), service.clone());
+    let (types, one, create, update, delete, rotate) = (
+        service.clone(),
+        service.clone(),
+        service.clone(),
+        service.clone(),
+        service.clone(),
+        service.clone(),
+    );
     vec![
         Tool::new(
+            "list_event_types",
+            "List the kinds of events a webhook endpoint can subscribe to, by name (`order`: `desc` \
+             to reverse), each with its description and the JSON Schema of its payload.",
+            move |_: TenantContext, principal: Principal, input: EventTypesInput| {
+                let service = types.clone();
+                async move {
+                    let page = natural_page(input.limit, input.cursor, input.order, input.count)?;
+                    event_type_page(
+                        &service,
+                        &principal,
+                        autoxide_kernel::i18n::Language::En,
+                        &page,
+                    )
+                    .map(|page: Page<EventTypeResponse>| page)
+                }
+            },
+        )
+        .requires(WEBHOOKS_MANAGE)
+        .read_only(),
+        Tool::new(
+            "get_endpoint",
+            "Get one webhook endpoint with its newest delivery (`last_delivery`). Never shows the secret.",
+            move |tenant: TenantContext, principal: Principal, input: EndpointInput| {
+                let service = one.clone();
+                async move {
+                    let endpoint = endpoint_detail(&service, &tenant, &principal, input.id).await?;
+                    Ok::<EndpointResponse, Error>(endpoint.data)
+                }
+            },
+        )
+        .requires(WEBHOOKS_MANAGE)
+        .read_only(),
+        Tool::new(
+            "create_endpoint",
+            "Create a webhook endpoint: every event it subscribes to is then sent to `url` as a signed POST \
+             (Standard Webhooks). Needs a recent sign-in (error `step_up_required`: confirm with `POST \
+             /api/v1/auth/me/reauth`, then retry) and the `stream_permission` of every subscribed event. The \
+             result carries the signing `secret`, shown only once: store it now; the result is never replayed \
+             for a repeated call (calling again creates another endpoint).",
+            move |tenant: TenantContext, principal: Principal, input: CreateEndpointRequest| {
+                let service = create.clone();
+                async move {
+                    let (_, created) =
+                        create_endpoint_for(&service, &tenant, &principal, input).await?;
+                    Ok::<CreatedEndpointResponse, Error>(created)
+                }
+            },
+        )
+        .requires(WEBHOOKS_MANAGE)
+        .returns_secret(),
+        Tool::new(
+            "update_endpoint",
+            "Change a webhook endpoint (`url`, `description`, `events`, `headers`), or turn it off \
+             (`disabled: true`, pending retries are dropped) and on (`disabled: false`). Omitted fields stay as \
+             they are. Changing `url` or `events`, or turning it on, needs a recent sign-in (error \
+             `step_up_required`) and the `stream_permission` of every event it receives. Never shows the secret.",
+            move |tenant: TenantContext, principal: Principal, input: UpdateEndpointInput| {
+                let service = update.clone();
+                async move {
+                    let id = input.id;
+                    let endpoint =
+                        update_endpoint_for(&service, &tenant, &principal, id, input.into(), None)
+                            .await?;
+                    Ok::<EndpointResponse, Error>(endpoint.into())
+                }
+            },
+        )
+        .idempotent()
+        .requires(WEBHOOKS_MANAGE),
+        Tool::new(
+            "delete_endpoint",
+            "Delete a webhook endpoint and its delivery history; pending retries are dropped. Cannot be undone. An AI agent needs a person's approval first \
+             (error `approval_required`: ask for it with `DELETE /api/v1/webhooks/{id}`).",
+            move |tenant: TenantContext, principal: Principal, input: EndpointInput| {
+                let service = delete.clone();
+                async move {
+                    service.delete(&tenant, &principal, input.id).await?;
+                    Ok::<Deleted, Error>(Deleted::new(input.id))
+                }
+            },
+        )
+        .idempotent()
+        .destructive()
+        .requires(WEBHOOKS_MANAGE)
+        .requires_approval_for_agent(),
+        Tool::new(
+            "rotate_secret",
+            "Replace the signing secret of a webhook endpoint. By default the old secret stops working at \
+             once (update the receiver right after); with `keep_previous_hours` (0 to 72) requests carry \
+             both signatures until then. Needs a recent sign-in (error `step_up_required`). The result carries \
+             the new `secret`, shown only once: store it now; the result is never replayed for a repeated call.",
+            move |tenant: TenantContext, principal: Principal, input: RotateSecretInput| {
+                let service = rotate.clone();
+                async move {
+                    let secret = rotate_secret_for(
+                        &service,
+                        &tenant,
+                        &principal,
+                        input.id,
+                        input.keep_previous_hours,
+                    )
+                    .await?;
+                    Ok::<SecretResponse, Error>(secret)
+                }
+            },
+        )
+        .requires(WEBHOOKS_MANAGE)
+        .returns_secret(),
+        Tool::new(
             "list_attempts",
-            "List every attempt to send one webhook delivery, newest first: when, the HTTP status, how long it took \
+            "List every attempt to send one webhook delivery, newest first (`order`: `asc` for oldest first): when, the HTTP status, how long it took \
              (`duration_ms`) and why it failed.",
             move |tenant: TenantContext, principal: Principal, input: AttemptsInput| {
                 let service = attempts.clone();
                 async move {
-                    let page = page(input.limit, input.cursor, input.count)?;
+                    let page = page(input.limit, input.cursor, input.order, input.count)?;
                     let page =
                         service.attempts(&tenant, &principal, input.delivery_id, &page).await?;
                     Ok::<Page<AttemptResponse>, Error>(page.map(AttemptResponse::from))
@@ -147,12 +354,12 @@ pub(crate) fn tools(service: Arc<WebhookService>) -> Vec<Tool> {
         .read_only(),
         Tool::new(
             "list_endpoints",
-            "List the webhook endpoints you manage, newest first, each with its newest delivery; filter by \
+            "List the webhook endpoints you manage, newest first (`order`: `asc` for oldest first), each with its newest delivery; filter by \
              `status` (`active`, `disabled`). Never shows secrets.",
             move |tenant: TenantContext, principal: Principal, input: EndpointsInput| {
                 let service = endpoints.clone();
                 async move {
-                    let page = page(input.limit, input.cursor, input.count)?;
+                    let page = page(input.limit, input.cursor, input.order, input.count)?;
                     endpoint_page(&service, &tenant, &principal, input.status, &page).await
                 }
             },
@@ -161,21 +368,21 @@ pub(crate) fn tools(service: Arc<WebhookService>) -> Vec<Tool> {
         .read_only(),
         Tool::new(
             "list_deliveries",
-            "List webhook deliveries of every endpoint you manage, newest first; filter by `status` \
-             (`pending`, `succeeded`, `failed`, `sandboxed`) or `endpoint_id`.",
+            "List webhook deliveries of every endpoint you manage, newest first (`order`: `asc` for oldest \
+             first); filter by `status` (`pending`, `succeeded`, `failed`, `sandboxed`), `endpoint_id`, \
+             `event_name` and the creation time (`from` inclusive, `to` exclusive).",
             move |tenant: TenantContext, principal: Principal, input: DeliveriesInput| {
                 let service = list.clone();
                 async move {
-                    let page = page(input.limit, input.cursor, input.count)?;
-                    let page = service
-                        .all_deliveries(
-                            &tenant,
-                            &principal,
-                            input.status.as_deref(),
-                            input.endpoint_id,
-                            &page,
-                        )
-                        .await?;
+                    let page = page(input.limit, input.cursor, input.order, input.count)?;
+                    let filter = DeliveryFilter {
+                        status: input.status,
+                        endpoint_id: input.endpoint_id,
+                        event_name: input.event_name,
+                        from: input.from,
+                        to: input.to,
+                    };
+                    let page = service.all_deliveries(&tenant, &principal, &filter, &page).await?;
                     Ok::<Page<DeliveryResponse>, Error>(page.map(DeliveryResponse::from))
                 }
             },
