@@ -117,9 +117,17 @@ async fn applied_guardrails(
     State(state): State<Arc<HttpState>>,
     principal: Principal,
 ) -> Result<Data<AppliedGuardrailsResponse>, Error> {
-    let (rails, allowed) = state.guardrails.applied(&principal).await?;
+    Ok(Data { data: applied(&state, &principal).await? })
+}
+
+/// Thân của `applied_guardrails`; tool MCP cùng gọi hàm này.
+pub(crate) async fn applied(
+    state: &HttpState,
+    principal: &Principal,
+) -> Result<AppliedGuardrailsResponse, Error> {
+    let (rails, allowed) = state.guardrails.applied(principal).await?;
     let guardrails = rails.into_iter().map(GuardrailResponse::from).collect();
-    Ok(Data { data: AppliedGuardrailsResponse { max_permissions: allowed, guardrails } })
+    Ok(AppliedGuardrailsResponse { max_permissions: allowed, guardrails })
 }
 
 /// Set the most permissions a tenant below this one can use.

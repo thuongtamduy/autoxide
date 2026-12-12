@@ -268,7 +268,7 @@ async fn delete_passkey(
 
 /// Checks for the administrator endpoints: permission, the user exists, and the user has no
 /// permission the caller lacks.
-async fn check_admin(
+pub(crate) async fn check_admin(
     state: &HttpState,
     tenant: &TenantContext,
     principal: &Principal,

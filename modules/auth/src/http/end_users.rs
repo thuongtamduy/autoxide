@@ -108,14 +108,26 @@ async fn list_end_users(
 ) -> Result<Page<EndUserResponse>, Error> {
     principal.require(&END_USERS_READ)?;
     filter.check()?;
+    list(&state, &tenant, &principal, filter.q, filter.status, PageRequest::try_from(query)).await
+}
+
+/// Thân của `list_end_users` (sau khi kiểm quyền và bộ lọc); tool MCP cùng gọi hàm này.
+pub(crate) async fn list(
+    state: &HttpState,
+    tenant: &TenantContext,
+    principal: &Principal,
+    q: Option<String>,
+    status: Option<UserStatusFilter>,
+    page: Result<PageRequest, Error>,
+) -> Result<Page<EndUserResponse>, Error> {
+    principal.require(&END_USERS_READ)?;
     // `q` khớp cả email: tìm theo chữ đòi `auth.read_personal`.
-    super::users::require_search(&principal, filter.q.as_deref())?;
-    let page = PageRequest::try_from(query)?;
-    let status = filter.status.map(UserStatus::from);
-    let found =
-        state.users.list_in(&tenant, Realm::EndUser, filter.q.as_deref(), status, &page).await?;
-    let personal = super::users::sees_personal(&principal)?;
-    Ok(found.map(|user| EndUserResponse::shown(&principal, personal, user)))
+    super::users::require_search(principal, q.as_deref())?;
+    let page = page?;
+    let status = status.map(UserStatus::from);
+    let found = state.users.list_in(tenant, Realm::EndUser, q.as_deref(), status, &page).await?;
+    let personal = super::users::sees_personal(principal)?;
+    Ok(found.map(|user| EndUserResponse::shown(principal, personal, user)))
 }
 
 async fn end_user(state: &HttpState, tenant: &TenantContext, id: Uuid) -> Result<User, Error> {
@@ -149,12 +161,22 @@ async fn get_end_user(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Masked<Tagged<EndUserResponse>>, Error> {
-    principal.require(&END_USERS_READ)?;
-    let user = end_user(&state, &tenant, id).await?;
-    let masked = super::users::masked_for(&principal, user.id)?;
-    let personal = !masked || user.id == principal.user_id();
-    let data = EndUserResponse::shown(&principal, personal, user);
+    let (data, masked) = get(&state, &tenant, &principal, id).await?;
     Ok(Masked::new(masked, Tagged { version: data.updated_at, data }))
+}
+
+/// Thân của `get_end_user`: tài khoản và có bị che email không; tool MCP cùng gọi hàm này.
+pub(crate) async fn get(
+    state: &HttpState,
+    tenant: &TenantContext,
+    principal: &Principal,
+    id: Uuid,
+) -> Result<(EndUserResponse, bool), Error> {
+    principal.require(&END_USERS_READ)?;
+    let user = end_user(state, tenant, id).await?;
+    let masked = super::users::masked_for(principal, user.id)?;
+    let personal = !masked || user.id == principal.user_id();
+    Ok((EndUserResponse::shown(principal, personal, user), masked))
 }
 
 /// Rename, disable or enable an end-user account.
@@ -185,18 +207,31 @@ async fn update_end_user(
     ValidJson(input): ValidJson<UpdateEndUserRequest>,
 ) -> Result<Masked<Tagged<EndUserResponse>>, Error> {
     principal.require(&END_USERS_MANAGE)?;
-    end_user(&state, &tenant, id).await?;
-    let changes = UserChanges { name: input.name, disabled: input.disabled, ..Default::default() };
-    // Có quyền mà phiên cần xác nhận lại: báo TRƯỚC khi ghi (sau commit mới báo thì client gọi lại sẽ ghi hai lần).
-    super::users::masked_for(&principal, id)?;
-    let user = state
-        .users
-        .update(&tenant, Actor::from(&principal), id, changes, if_match.expected()?)
-        .await?;
-    let masked = super::users::masked_for(&principal, user.id)?;
-    let personal = !masked || user.id == principal.user_id();
-    let data = EndUserResponse::shown(&principal, personal, user);
+    let expected = if_match.expected()?;
+    let (data, masked) =
+        update(&state, &tenant, &principal, id, input.name, input.disabled, expected).await?;
     Ok(Masked::new(masked, Tagged { version: data.updated_at, data }))
+}
+
+/// Thân của `update_end_user`: tài khoản sau khi đổi và có bị che email không; tool MCP cùng gọi hàm này.
+pub(crate) async fn update(
+    state: &HttpState,
+    tenant: &TenantContext,
+    principal: &Principal,
+    id: Uuid,
+    name: Option<String>,
+    disabled: Option<bool>,
+    expected: Option<Timestamp>,
+) -> Result<(EndUserResponse, bool), Error> {
+    principal.require(&END_USERS_MANAGE)?;
+    end_user(state, tenant, id).await?;
+    let changes = UserChanges { name, disabled, ..Default::default() };
+    // Có quyền mà phiên cần xác nhận lại: báo TRƯỚC khi ghi (sau commit mới báo thì client gọi lại sẽ ghi hai lần).
+    super::users::masked_for(principal, id)?;
+    let user = state.users.update(tenant, Actor::from(principal), id, changes, expected).await?;
+    let masked = super::users::masked_for(principal, user.id)?;
+    let personal = !masked || user.id == principal.user_id();
+    Ok((EndUserResponse::shown(principal, personal, user), masked))
 }
 
 fn end_user_not_found(id: Uuid) -> Error {

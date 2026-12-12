@@ -134,7 +134,8 @@ pub enum ActorKind {
     Human,
     /// An AI agent, through an API key of kind `agent`.
     Agent,
-    /// Another program, through an API key of kind `service`.
+    /// A service account of the `auth` module: a non-human identity (no sign-in, password, email or personal data) that
+    /// holds roles and acts only through its own API keys, which are of kind `service`.
     Service,
     /// The program itself (jobs, CLI).
     System,
