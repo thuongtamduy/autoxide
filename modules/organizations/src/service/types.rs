@@ -31,7 +31,7 @@ impl OrgService {
         principal: &Principal,
         page: &PageRequest,
     ) -> Result<Page<UnitTypeRow>, Error> {
-        principal.require(&UNITS_READ)?;
+        principal.may_attempt(&UNITS_READ)?;
         self.ensure_root(tenant).await?;
         tenant
             .db()

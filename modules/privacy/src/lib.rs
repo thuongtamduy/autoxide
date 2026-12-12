@@ -9,13 +9,16 @@
 //! - **Sổ sự cố lộ lọt:** mức độ, hạn báo cơ quan chuyên trách / chủ thể, đã báo lúc nào.
 //! - **Hồ sơ theo luật:** sổ hoạt động xử lý, hồ sơ đánh giá tác động xử lý, hồ sơ đánh giá tác động chuyển dữ liệu ra
 //!   nước ngoài — nội dung bắt buộc là dữ liệu có ngày hiệu lực (`rules/vn.json`), có phiên bản, trạng thái nháp / đã
-//!   lập / đã nộp, xuất JSON; điền sẵn từ dữ liệu core (mục đích, sổ bên xử lý, hạn lưu).
+//!   lập / đã nộp, xuất JSON; điền sẵn từ dữ liệu core (mục đích, sổ bên xử lý, hạn lưu) và từ hồ sơ pháp nhân của
+//!   khách (`privacy_controller`: tên, địa chỉ, mã số, người đại diện, người phụ trách bảo vệ dữ liệu cá nhân).
 //!
 //! Không phụ thuộc module nào: xoá tài khoản nghe qua event `auth.user_deleted` của kernel.
 
 pub mod api;
 mod breaches;
 mod consent;
+mod controller;
+mod dossier_prefill;
 mod dossiers;
 mod entity;
 mod events;
@@ -64,6 +67,7 @@ impl Module for PrivacyModule {
             autoxide_kernel::db::RecordInfo::of::<entity::Request>(),
             autoxide_kernel::db::RecordInfo::of::<entity::Breach>(),
             autoxide_kernel::db::RecordInfo::of::<entity::Dossier>(),
+            autoxide_kernel::db::RecordInfo::of::<entity::Controller>(),
         ])
         .permissions(permissions::all())
         .events(events::all())
@@ -72,6 +76,7 @@ impl Module for PrivacyModule {
         .cross_tenant([reminders::REMIND_REASON])
         // Sổ sự cố có dữ liệu vị trí / sinh trắc học phải giữ tối thiểu 5 năm sau khi khắc phục xong (Nghị định
         // 356/2025 Điều 29 khoản 1 điểm c): giữ cả khi khách bị xoá hẳn.
+        // `privacy_controller` cũng không giữ: thông tin pháp nhân của chính khách, không phải hồ sơ luật bắt phải lưu.
         // `privacy_dossier` cố ý KHÔNG giữ: văn bản không nêu thời hạn giữ hồ sơ sau khi thôi xử lý (docs/DECISIONS.md).
         .retained_tables(["privacy_breach"])
         // Tách / gộp khách (bảng của module không theo nút tổ chức — dữ liệu này của cả khách, tức bên kiểm soát):
@@ -83,6 +88,8 @@ impl Module for PrivacyModule {
         //   bao giờ dùng chung một ID mục đích: gộp lại không lệch phiên bản, không lẫn đồng ý / rút đồng ý của hai bên.
         //   Hai bên cùng khai một `key` thì kế hoạch gộp báo trùng; đổi `key` một bên (`PATCH /privacy/purposes/{id}`)
         //   rồi gộp. Sổ đồng ý, yêu cầu, sự cố là hồ sơ của bên kiểm soát đã nhận: khách nhận kế tục, hạn còn mở vẫn nhắc.
+        // - `privacy_controller` (hồ sơ pháp nhân, mỗi khách đúng một dòng): không đi đâu. Gộp thì khách nhận giữ hồ sơ
+        //   của chính mình (chuyển sang sẽ đụng chỉ mục duy nhất); tách thì khách mới tự khai pháp nhân của nó.
         // - `privacy_consent_state` (trạng thái đồng ý hiện tại): không đi đâu. Đồng ý cho khách đã gộp không thành đồng
         //   ý cho khách nhận: mặc định "chưa đồng ý" là chặt (im lặng không là đồng ý); lịch sử vẫn đi theo sổ đồng ý.
         .relocation(
@@ -95,7 +102,7 @@ impl Module for PrivacyModule {
                     "privacy_breach",
                     "privacy_dossier",
                 ])
-                .ephemeral(&["privacy_consent_state"]),
+                .ephemeral(&["privacy_consent_state", "privacy_controller"]),
         )
         .retention([
             RetentionPolicy::new(

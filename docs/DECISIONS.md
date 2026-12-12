@@ -415,8 +415,12 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 ### Lỗi, đầu vào, i18n
 - **Lỗi là Problem (RFC 9457).** Lớp ngoài cùng đổi mọi lỗi, kể cả lỗi thư viện (404, 405, 413…), về Problem; lỗi nội
   bộ ra ngoài luôn là `internal_error` + câu chung, nguyên nhân chỉ vào log. Không đọc được request → 400; thân JSON thiếu
-  trường / sai kiểu → 422 `invalid_body` (có mảng `errors` với `field` của trường serde báo; serde dừng ở lỗi đầu tiên nên
-  lỗi kiểu chỉ ra MỘT trường mỗi lần và chưa gom với lỗi giá trị của service — giới hạn có chủ ý, ghi ở OpenAPI); tham số
+  trường / sai kiểu / trường lạ → 422 `invalid_body`, mảng `errors` nêu MỌI trường sai hình dạng một lần (`required` /
+  `invalid`). Vì serde dừng ở lỗi đầu tiên, khi serde từ chối thân (chỉ đường lỗi, thân đúng không tốn thêm) kernel đọc
+  thân thành JSON và đối chiếu với JSON Schema của kiểu (`ValidJson<T>` đòi `T: Schema`, cùng schema OpenAPI), cộng
+  trường serde nêu nếu schema bỏ sót; chỉ kiểm hình dạng (kiểu JSON, UUID / thời điểm / ngày, số ngoài dải của kiểu,
+  bắt buộc, trường lạ), luật giá trị vẫn ở `Validate` / service. Giới hạn: lỗi hình dạng và lỗi giá trị của service
+  là hai lượt (chưa có `T` thì không gọi được service; không chép luật giá trị ra ngoài service), ghi ở OpenAPI; tham số
   đường dẫn sai kiểu → 400 `invalid_path_parameter` (giữ tên, giá trị, lý do để bản dịch nêu đúng chỗ sai); giá trị sai, query sai / thiếu → 422 `validation_failed` kèm ô sai. Không thêm trường `hint`: `detail` đã nói phải sửa gì.
 - **`type` trỏ danh mục lỗi trên GitHub nhánh `main`** (`docs/error-codes.md#<code>`, sinh bằng `cargo xtask regen`);
   module ngoài repo khai trang riêng bằng `Manifest::error_docs`.
@@ -1054,9 +1058,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   chốt sớm `may_attempt`; kiểm bản ghi `require_at` / `require_write_at` / `check`; danh sách `scope`.
 - **`own` đọc ở mọi nút, GHI chỉ trong nhánh của nút grant `own`**; lệnh ghi (cả chia sẻ / trao quan hệ) kiểm bằng hàm
   ghi. API key gắn nút là hàng rào.
-- **Đường cũ** (`Permission::new(..).scoped()`, `OrgTarget::new`, `home_org`, `grants`) gỡ khi chuyển xong module;
-  baseline `xtask/scoped-baseline.txt` chỉ giảm. Luật `scoped-check` đỏ khi crate chỉ kiểm "có ở đâu đó"; cố ý thì
-  `// scoped-check: <lý do>`.
+- **Một cách khai duy nhất**: `ScopedPermission::new`, đích `OrgTarget::owned` / `unowned`, nút mặc định
+  `default_unit` (422 `org_required` chung, không mã riêng của module). Đường cũ (`Permission::scoped`,
+  `OrgTarget::new`, `Principal::grants` / `home_org` công khai) đã gỡ khỏi kernel; `grants` / `home_org` chỉ còn nội bộ
+  kernel. Luật `scoped-check` (không baseline) đỏ khi crate chỉ kiểm "có ở đâu đó", hay khai permission theo nút mang
+  kiểu `Permission` (lách kiểu); cố ý thì `// scoped-check: <lý do>`.
   Giới hạn: tính theo cả crate, không bắt một đường phụ quên kiểm — phần đó do test rò nhánh và người rà.
 - **`is_session()` chỉ đúng cho phiên đăng nhập của chính người** (`Credential::Automation`, `Job` tách riêng), để chỗ
   "chỉ phiên của người" (duyệt, tạo credential, xác nhận) không tự loại từng đường vào.
@@ -1347,6 +1353,14 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   ghi nhật ký; đã đọc bản gốc) — sổ ở đây gom các mục Mẫu số 10 Phần A mục II, không nộp. Không có thời hạn lưu hồ sơ trong văn bản
   ("luôn có sẵn để kiểm tra"). Nghị quyết 22/2026/NQ-CP (phân cấp tạm cho Công an tỉnh) chỉ đọc qua bản chép có chú
   thích; Thông tư hướng dẫn mẫu của Bộ Công an chưa tìm thấy. File đính kèm (hợp đồng, sơ đồ) ghi tên / số, không lưu.
+- **Hồ sơ pháp nhân của khách (`privacy_controller`)**: mỗi khách một dòng (tên, mã số, địa chỉ, người đại diện, liên lạc,
+  bộ phận phụ trách bảo vệ dữ liệu cá nhân) — đúng các mục "bên kiểm soát" của NĐ 356/2025 Điều 18 khoản 3 điểm a, b và
+  Điều 19 khoản 3 điểm a, b (Mẫu 09, 10); không thêm trường của ngành nào. Kernel chưa có chỗ lưu (cài đặt khách chỉ là cặp
+  khoá / giá trị khai theo module, không có thông tin pháp nhân), nên module giữ bảng riêng. Dùng lại `privacy.dossiers.read`
+  / `privacy.dossiers.manage` thay vì permission mới: dữ liệu này chỉ để lập hồ sơ, người lập hồ sơ nào cũng cần cả hai, thêm
+  permission chỉ buộc khách cấp thêm một quyền cho cùng một người. Điền sẵn CHÉP nội dung vào hồ sơ lúc tạo (không tham
+  chiếu): bản đã lập / đã nộp giữ nguyên, phiên bản mới chép bản trước. Gộp khách: không chuyển (khách nhận giữ hồ sơ của
+  mình; chuyển sẽ đụng chỉ mục duy nhất).
 - **Quyền**: mọi `privacy.*` của nhân sự không `scoped`, grant ở nút gốc — dữ liệu này của cả khách. Không gia hạn khi
   đã quá hạn, không ghi lùi lần báo, không bỏ `special_data` khi hạn báo chủ thể đã qua mà chưa báo — chặn đường lách hạn.
 

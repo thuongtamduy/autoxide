@@ -133,7 +133,7 @@ impl NavigationState {
         };
         let platform = crate::tenancy::require_platform(principal).is_ok();
         let entitlements = self.entitlements.snapshot(tenant.id()).await?;
-        let target = OrgTarget::new(org_id.map_or(root_of(tenant.id()), OrgId::from_uuid), None);
+        let target = OrgTarget::unowned(org_id.map_or(root_of(tenant.id()), OrgId::from_uuid));
         let read = tenant.database().read();
         let mut groups = Vec::new();
         for group in visible_groups(catalog, platform) {

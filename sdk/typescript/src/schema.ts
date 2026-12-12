@@ -902,6 +902,45 @@ export type ConsentStateResponse = {
   user_id: string;
 };
 
+/**
+ * The tenant's legal-entity profile, as the personal data forms (Decree 356/2025/ND-CP, Forms 09 and 10) ask for the
+ * controller. It replaces the whole profile: an omitted text means "not given".
+ */
+export type ControllerRequest = {
+  /** Address of the head office, up to 500 characters. */
+  address?: string;
+  /** Contact details of the organisation (phone, email), up to 500 characters. */
+  contact?: string;
+  /** Name of the organisation, 1 to 200 characters. */
+  name: string;
+  /** Contact details of that unit or staff (phone, email), up to 500 characters. */
+  protection_contact?: string;
+  /** Unit or staff in charge of personal data protection (name, title), up to 500 characters. */
+  protection_unit?: string;
+  /** Legal representative, up to 200 characters. */
+  representative?: string;
+  /** Enterprise or tax code, up to 50 characters. */
+  tax_code?: string;
+};
+
+/** The tenant's legal-entity profile for personal data protection. */
+export type ControllerResponse = {
+  address: string;
+  contact: string;
+  created_at: string;
+  id: string;
+  name: string;
+  protection_contact: string;
+  /** Unit or staff in charge of personal data protection. */
+  protection_unit: string;
+  representative: string;
+  /** Enterprise or tax code; empty when not given. */
+  tax_code: string;
+  updated_at: string;
+  /** Who made the last change. */
+  updated_by?: string | null;
+};
+
 /** A key to create. */
 export type CreateApiKeyRequest = {
   /**
@@ -1623,6 +1662,27 @@ export type Data_ConsentStateResponse = {
     reconsent_required: boolean;
     updated_at: string;
     user_id: string;
+  };
+};
+
+/** Envelope of a single result. */
+export type Data_ControllerResponse = {
+  /** The tenant's legal-entity profile for personal data protection. */
+  data: {
+    address: string;
+    contact: string;
+    created_at: string;
+    id: string;
+    name: string;
+    protection_contact: string;
+    /** Unit or staff in charge of personal data protection. */
+    protection_unit: string;
+    representative: string;
+    /** Enterprise or tax code; empty when not given. */
+    tax_code: string;
+    updated_at: string;
+    /** Who made the last change. */
+    updated_by?: string | null;
   };
 };
 
@@ -4149,7 +4209,10 @@ export type DossierField = {
    * Where `prefill: true` takes a first draft of it from: `purposes` (the tenant's declared purposes),
    * `data_kinds` (kinds of personal data in the purposes' notices and the processors register), `sensitive_data`,
    * `recipients` (the processors register), `processors_abroad`, `destination_countries` (processors outside
-   * Vietnam), `retention` (the retention periods of every module); `null`: written by hand.
+   * Vietnam), `retention` (the retention periods of every module), `controller_and_recipients` and
+   * `controller_and_processors_abroad` (the tenant's own line from its legal-entity profile, then `recipients` or
+   * `processors_abroad`), `protection_contacts` (the data protection unit or staff of that profile); `null`:
+   * written by hand.
    */
   prefill?: string | null;
   /** `true`: the dossier cannot be completed (`final`) without it. */
@@ -16161,6 +16224,34 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/privacy/controller": {
+    /** Get the legal-entity profile. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; };
+      responses: {
+        200: Data_ControllerResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Set the legal-entity profile. */
+    put: {
+      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; };
+      requestBody: ControllerRequest;
+      responses: {
+        200: Data_ControllerResponse;
+        401: Problem;
+        403: Problem;
+        412: Problem;
         422: Problem;
         429: Problem;
         default: Problem;

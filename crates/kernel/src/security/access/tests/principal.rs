@@ -7,7 +7,7 @@ use crate::time::Duration;
 
 const READ: Permission = Permission::new("notes.read", "Read notes.");
 const WRITE: Permission = Permission::new("notes.write", "Write notes.");
-const SCOPED_READ: Permission = Permission::new("notes.read", "Read notes.").scoped();
+const SCOPED_READ: Permission = ScopedPermission::new("notes.read", "Read notes.").permission();
 
 fn catalog() -> PermissionCatalog {
     PermissionCatalog::new(vec![("notes", vec![READ, WRITE])]).unwrap()
@@ -154,7 +154,7 @@ fn key_chi_ban_ghi_da_chon_dong_duong_khong_xet_chia_se() {
 async fn key_khong_xet_chia_se_bi_tu_choi_va_quyen_thieu_la_permission_denied() {
     let tenant = test_tenant();
     let db = crate::db::Raw::of(tenant.database().read());
-    let target = OrgTarget::new(unit(1), None);
+    let target = OrgTarget::unowned(unit(1));
     let nobody = holding(&[]);
     assert_eq!(nobody.check(&db, &READ, target).await.unwrap(), Decision::Missing);
     let error = nobody.require_at(&db, &READ, target).await.unwrap_err();
@@ -311,7 +311,8 @@ async fn endpoint_cong_khai_khong_header_la_khach() {
 mod bounded {
     use super::*;
 
-    const SCOPED_WRITE: Permission = Permission::new("notes.write", "Write notes.").scoped();
+    const SCOPED_WRITE: Permission =
+        ScopedPermission::new("notes.write", "Write notes.").permission();
 
     fn mixed() -> PermissionCatalog {
         // `notes.read` scoped, `notes.write` không.

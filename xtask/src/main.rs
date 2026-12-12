@@ -460,13 +460,8 @@ fn check() -> ExitCode {
         violations.extend(cross_tenant::check(&workspace.root)?);
         // Handler kiểm quyền trước khi đọc tham số trang.
         violations.extend(permission_first::check(&workspace.root)?);
-        // Permission theo nút phải được kiểm theo nút của dữ liệu; đường cũ chờ chuyển ở `scoped-baseline.txt`, chỉ giảm.
-        let scoped = scoped_check::check(&workspace.root)?;
-        let scoped = baseline::apply_file(&workspace.root, scoped_check::BASELINE, scoped)?;
-        for warning in &scoped.warnings {
-            eprintln!("{warning}");
-        }
-        violations.extend(scoped.violations);
+        // Permission theo nút phải được kiểm theo nút của dữ liệu (không baseline: chỗ cố ý ghi `// scoped-check: …`).
+        violations.extend(scoped_check::check(&workspace.root)?);
         violations.extend(toolchain::check(&workspace.root)?);
         violations.extend(osv_ignores::check(&workspace.root)?);
         // Khuôn nhúng của `cargo autoxide new` khớp `examples/external-module` (rẻ: chỉ đọc file).

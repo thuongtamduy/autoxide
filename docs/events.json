@@ -10838,6 +10838,78 @@
     {
       "audience": false,
       "deprecation": null,
+      "description": "The tenant's legal-entity profile for personal data protection was set or changed. Dossiers already completed keep the copy they were made with.",
+      "module": "privacy",
+      "name": "privacy.controller_updated",
+      "payload": {
+        "$defs": {
+          "Change_ControllerSnapshot": {
+            "description": "A record before and after a change: `before` is absent when the record was created, `after` when it was\ndeleted.",
+            "properties": {
+              "after": {
+                "description": "What the legal-entity profile looked like (without its text: only the organisation's name).",
+                "properties": {
+                  "id": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "name": {
+                    "description": "The organisation's name as in the profile.",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "updated_at": {
+                    "format": "date-time",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "updated_at"
+                ],
+                "type": "object"
+              },
+              "before": {
+                "description": "What the legal-entity profile looked like (without its text: only the organisation's name).",
+                "properties": {
+                  "id": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "name": {
+                    "description": "The organisation's name as in the profile.",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "updated_at": {
+                    "format": "date-time",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "updated_at"
+                ],
+                "type": "object"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/Change_ControllerSnapshot",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ControllerUpdated"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
       "description": "A processing register or impact assessment dossier was started, or a new version of one was drafted.",
       "module": "privacy",
       "name": "privacy.dossier_created",

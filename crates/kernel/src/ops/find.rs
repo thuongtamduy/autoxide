@@ -367,7 +367,7 @@ impl FindState {
         query: &SearchQuery,
         limit: u16,
     ) -> Result<FindView, Error> {
-        let target = OrgTarget::new(org_id.map_or(root_of(tenant.id()), OrgId::from_uuid), None);
+        let target = OrgTarget::unowned(org_id.map_or(root_of(tenant.id()), OrgId::from_uuid));
         let read = tenant.database().read();
         let mut allowed = Vec::new();
         // Gói của khách đọc một lần cho mọi nguồn, chỉ khi có nguồn thuộc module bị gói chi phối; quyền kiểm một lần

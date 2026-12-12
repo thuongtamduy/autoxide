@@ -40,7 +40,7 @@ const COLUMNS: [ImportColumn; 3] = [
 pub(crate) const NOTES_IMPORT: Importer = Importer::new(
     "notes.notes",
     "Notes, one per row: a title, a body, and optionally the organization unit (`org_id`).",
-    NOTES_WRITE,
+    NOTES_WRITE.permission(),
     &COLUMNS,
 );
 
@@ -60,7 +60,7 @@ impl ImportHandler for NotesImport {
         // Kiểm sớm bằng chính hàm kiểm của service (độ dài, nút mặc định), rồi quyền ghi ở nút và tên chưa trùng — không
         // khoá: lúc ghi, `insert_in` kiểm lại quyền trong transaction và index unique chặn tên trùng (cả trùng trong file).
         let (tenant, principal) = (context.tenant(), context.principal());
-        let prepared = prepare(tenant, principal, input, Uuid::now_v7())?;
+        let prepared = prepare(principal, input, Uuid::now_v7())?;
         principal
             .require_write_at_unlocked(
                 &tenant.db().read(),

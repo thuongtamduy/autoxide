@@ -86,7 +86,7 @@ impl Principal {
     }
 
     /// [`sees_personal`](Self::sees_personal) for a record at unit `target`: `permission` must also reach that unit
-    /// (declare it `scoped` so a role grants it at some units only). A caller reading a page asks once per distinct
+    /// (declare it a `ScopedPermission` so a role grants it at some units only). A caller reading a page asks once per distinct
     /// unit.
     pub async fn sees_personal_at<D: crate::db::Executor>(
         &self,
