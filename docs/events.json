@@ -4420,6 +4420,217 @@
     {
       "audience": false,
       "deprecation": null,
+      "description": "A service account was created (`after.name`): an identity that is not a person and acts only through its API keys.",
+      "module": "auth",
+      "name": "auth.service_account_created",
+      "payload": {
+        "$defs": {
+          "ServiceAccountSnapshot": {
+            "description": "A service account, as events tell it: it has no email or other personal data.",
+            "properties": {
+              "disabled_at": {
+                "description": "When the service account was disabled; `null` while it is enabled.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "name": {
+                "description": "The display name.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `auth.service_account_created`: `after` is the new service account; the subject names it.",
+        "properties": {
+          "after": {
+            "$ref": "#/$defs/ServiceAccountSnapshot",
+            "description": "The new service account."
+          }
+        },
+        "required": [
+          "after"
+        ],
+        "title": "ServiceAccountCreated",
+        "type": "object"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A service account was deleted with its API keys and roles (`before.name`); `auth.user_deleted` follows for the same id.",
+      "module": "auth",
+      "name": "auth.service_account_deleted",
+      "payload": {
+        "$defs": {
+          "ServiceAccountSnapshot": {
+            "description": "A service account, as events tell it: it has no email or other personal data.",
+            "properties": {
+              "disabled_at": {
+                "description": "When the service account was disabled; `null` while it is enabled.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "name": {
+                "description": "The display name.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `auth.service_account_deleted`: the service account as it was; the subject names it.",
+        "properties": {
+          "before": {
+            "$ref": "#/$defs/ServiceAccountSnapshot",
+            "description": "The deleted service account."
+          }
+        },
+        "required": [
+          "before"
+        ],
+        "title": "ServiceAccountDeleted",
+        "type": "object"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A service account was renamed, disabled or enabled; disabling revoked all its API keys.",
+      "module": "auth",
+      "name": "auth.service_account_updated",
+      "payload": {
+        "$defs": {
+          "Change_ServiceAccountSnapshot": {
+            "description": "A record before and after a change: `before` is absent when the record was created, `after` when it was\ndeleted.",
+            "properties": {
+              "after": {
+                "description": "A service account, as events tell it: it has no email or other personal data.",
+                "properties": {
+                  "disabled_at": {
+                    "description": "When the service account was disabled; `null` while it is enabled.",
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "name": {
+                    "description": "The display name.",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "type": "object"
+              },
+              "before": {
+                "description": "A service account, as events tell it: it has no email or other personal data.",
+                "properties": {
+                  "disabled_at": {
+                    "description": "When the service account was disabled; `null` while it is enabled.",
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "name": {
+                    "description": "The display name.",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "type": "object"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/Change_ServiceAccountSnapshot",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `auth.service_account_updated`: the service account before and after.",
+        "title": "ServiceAccountUpdated"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A session reached its absolute lifetime (AUTOXIDE_AUTH_SESSION_MAX_DAYS or the tenant's `auth.session_max_days`) and was ended when it was next used; `after.session_id` names it.",
+      "module": "auth",
+      "name": "auth.session_expired",
+      "payload": {
+        "$defs": {
+          "EndedSession": {
+            "description": "A session ended from the session list, or one that reached its lifetime.",
+            "properties": {
+              "session_id": {
+                "description": "The session's id.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "session_id"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `auth.session_expired`.",
+        "properties": {
+          "after": {
+            "$ref": "#/$defs/EndedSession",
+            "description": "The session that reached its lifetime."
+          }
+        },
+        "required": [
+          "after"
+        ],
+        "title": "SessionExpired",
+        "type": "object"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
       "description": "Several sessions of a user were ended at once: by the user (`after.kept` is the session they kept) or by an administrator; `after.count` is how many.",
       "module": "auth",
       "name": "auth.sessions_revoked",
@@ -4519,7 +4730,7 @@
       "payload": {
         "$defs": {
           "EndedSession": {
-            "description": "A session ended from the session list.",
+            "description": "A session ended from the session list, or one that reached its lifetime.",
             "properties": {
               "session_id": {
                 "description": "The session's id.",
@@ -6344,6 +6555,105 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "description": "Payload of `files.file_restored`: `after` is the restored file.",
         "title": "FileRestored"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A file was renamed; `before` and `after` hold its details.",
+      "module": "files",
+      "name": "files.file_updated",
+      "payload": {
+        "$defs": {
+          "Change_FileSnapshot": {
+            "description": "A record before and after a change: `before` is absent when the record was created, `after` when it was\ndeleted.",
+            "properties": {
+              "after": {
+                "description": "A stored file, as events tell it.",
+                "properties": {
+                  "content_type": {
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "name": {
+                    "description": "The file name given at upload.",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "owner_id": {
+                    "description": "The user who owns the file.",
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "sha256": {
+                    "description": "SHA-256 of the content, hex.",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "size": {
+                    "description": "Size in bytes.",
+                    "format": "int64",
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "name",
+                  "content_type",
+                  "size",
+                  "sha256",
+                  "owner_id"
+                ],
+                "type": "object"
+              },
+              "before": {
+                "description": "A stored file, as events tell it.",
+                "properties": {
+                  "content_type": {
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "name": {
+                    "description": "The file name given at upload.",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "owner_id": {
+                    "description": "The user who owns the file.",
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "sha256": {
+                    "description": "SHA-256 of the content, hex.",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "size": {
+                    "description": "Size in bytes.",
+                    "format": "int64",
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "name",
+                  "content_type",
+                  "size",
+                  "sha256",
+                  "owner_id"
+                ],
+                "type": "object"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/Change_FileSnapshot",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `files.file_updated`: `before` and `after` are the file around the change.",
+        "title": "FileUpdated"
       },
       "recipient": false,
       "scope": "tenant",
@@ -8994,6 +9304,74 @@
     {
       "audience": false,
       "deprecation": null,
+      "description": "Someone asked for a notification email with copies or attachments (`message_id`, `kind`, the number of `to`, `cc` and `bcc` recipients, `attachments`, `skipped`). Never carries an address.",
+      "module": "notifications",
+      "name": "notifications.email_requested",
+      "payload": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `notifications.email_requested`: counts and ids only — no address (blind copies above all).",
+        "properties": {
+          "attachments": {
+            "description": "Ids of the attached files (module `files`).",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "bcc": {
+            "description": "Number of blind copy recipients.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "cc": {
+            "description": "Number of copy recipients.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "kind": {
+            "description": "The notification kind.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "message_id": {
+            "description": "The email message of the send log (`GET /api/v1/notifications/messages/{id}`).",
+            "format": "uuid",
+            "type": "string"
+          },
+          "skipped": {
+            "description": "Why the email will not be sent (see `NotificationSkipReason`); `null` when it is queued.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "to": {
+            "description": "Number of main recipients (always 1).",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "message_id",
+          "kind",
+          "to",
+          "cc",
+          "bcc",
+          "attachments"
+        ],
+        "title": "EmailRequested",
+        "type": "object"
+      },
+      "recipient": false,
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
       "description": "A person marked every notification of their inbox read (`changed`). Sent through the real-time stream to that person alone; not audited, not sent to webhooks.",
       "module": "notifications",
       "name": "notifications.inbox_all_read",
@@ -10730,6 +11108,78 @@
         "$ref": "#/$defs/Change_ConsentSnapshot",
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "ConsentRecorded"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The tenant's legal-entity profile for personal data protection was set or changed. Dossiers already completed keep the copy they were made with.",
+      "module": "privacy",
+      "name": "privacy.controller_updated",
+      "payload": {
+        "$defs": {
+          "Change_ControllerSnapshot": {
+            "description": "A record before and after a change: `before` is absent when the record was created, `after` when it was\ndeleted.",
+            "properties": {
+              "after": {
+                "description": "What the legal-entity profile looked like (without its text: only the organisation's name).",
+                "properties": {
+                  "id": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "name": {
+                    "description": "The organisation's name as in the profile.",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "updated_at": {
+                    "format": "date-time",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "updated_at"
+                ],
+                "type": "object"
+              },
+              "before": {
+                "description": "What the legal-entity profile looked like (without its text: only the organisation's name).",
+                "properties": {
+                  "id": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "name": {
+                    "description": "The organisation's name as in the profile.",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "updated_at": {
+                    "format": "date-time",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "updated_at"
+                ],
+                "type": "object"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/Change_ControllerSnapshot",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ControllerUpdated"
       },
       "recipient": false,
       "scope": "tenant",

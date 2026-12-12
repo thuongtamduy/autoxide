@@ -243,6 +243,9 @@ async fn run(
         tokio::time::Instant::now() + settings.request_timeout + LOCK_MARGIN - SAVE_MARGIN;
     let begin =
         settings.store.begin(&tenant, &scope, &key, &fingerprint, Timestamp::now() + lock).await?;
+    // Số đo theo kết quả của `begin`: nhãn thuộc tập nhỏ cố định.
+    metrics::counter!("idempotency_requests_total", "outcome" => outcome_label(&begin, streamed))
+        .increment(1);
     let id = match begin {
         Begin::Started { id } => id,
         // Thân chảy thẳng vào handler (lớn hơn giới hạn mặc định) chỉ ghi độ dài vào dấu: cùng key, cùng cỡ mà khác nội
@@ -322,6 +325,19 @@ async fn run(
         response
     }));
     saving.await.map_err(Error::internal)
+}
+
+/// Label of the `idempotency_requests_total` metric: `started` (first run), `replayed` (stored result returned),
+/// `in_progress` (409, the first attempt still runs), `key_reused` (422, same key, different request),
+/// `streamed_conflict` (409, key reused by an upload whose body was not compared).
+fn outcome_label(begin: &Begin, streamed: bool) -> &'static str {
+    match begin {
+        Begin::Started { .. } => "started",
+        Begin::Replay(_) if streamed => "streamed_conflict",
+        Begin::Replay(_) => "replayed",
+        Begin::InProgress => "in_progress",
+        Begin::Mismatch => "key_reused",
+    }
 }
 
 /// Authenticates the caller through the same path the handler's `Principal` extractor uses
@@ -410,12 +426,13 @@ async fn settle(
             return (error.into_response(), abandoned);
         }
     };
+    // Response gốc có thể là lỗi 4xx (không tạm) cũng quá cỡ: câu không được nói "đã thành công".
     let outcome = if body.len() > MAX_STORED_BODY {
         let refusal = not_kept(Error::conflict(
             "idempotency_result_too_large",
-            "The first request with this `Idempotency-Key` succeeded, but its response was \
-             too large to keep. Do not repeat it: look the result up instead, or use a new \
-             key to do it again.",
+            "The first request with this `Idempotency-Key` was already handled (it may have \
+             succeeded or failed), but its response was too large to keep. Do not repeat it: \
+             look the result up instead, or use a new key to send it again.",
         ));
         keep(settings, tenant, id, save_by, refusal).await
     } else {

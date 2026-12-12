@@ -226,12 +226,14 @@ fn schema_has_root(schema: &TemplateSchema, key: &str) -> bool {
     })
 }
 
-/// Ngữ cảnh dựng lúc gửi: tham số của tin cộng `link`.
+/// Ngữ cảnh dựng lúc gửi: tham số của tin (trừ khoá nội bộ) cộng `link`.
 pub(crate) fn send_context(params: &str, link: Option<&str>) -> Value {
     let mut map = match serde_json::from_str::<Value>(params) {
         Ok(Value::Object(map)) => map,
         _ => Map::new(),
     };
+    // Khoá nội bộ của mail tổng hợp (mục đích cần đồng ý), không phải biến của mẫu.
+    map.remove(crate::consent::DIGEST_PURPOSES);
     map.insert("link".to_owned(), link.map_or(Value::String(String::new()), |link| json!(link)));
     Value::Object(map)
 }

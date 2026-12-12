@@ -44,7 +44,12 @@ fn active_admins<'h, H: Handle<Access = InTenant>>(
     handle: &'h H,
 ) -> autoxide_kernel::db::Find<'h, H, UserRoleRow> {
     let full = handle.sub(RoleRow::ID).filter(RoleRow::ALL_PERMISSIONS.eq(true));
-    let active = handle.sub(UserRow::ID).filter(UserRow::DISABLED_AT.is_null());
+    // Chỉ người thật: tài khoản dịch vụ không bao giờ là quản trị viên (không được giữ role toàn quyền; lọc thêm ở đây để
+    // đếm admin cuối và danh sách quản trị viên nhận thông báo không bao giờ tính nó).
+    let active = handle
+        .sub(UserRow::ID)
+        .filter(UserRow::DISABLED_AT.is_null())
+        .filter(UserRow::KIND.eq(crate::user::entity::PERSON.to_owned()));
     let denying = handle
         .sub(RolePermissionRow::ROLE_ID)
         .filter(RolePermissionRow::EFFECT.eq(DENY.to_owned()));

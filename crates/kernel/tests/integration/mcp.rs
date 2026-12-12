@@ -207,6 +207,7 @@ async fn chi_liet_ke_va_goi_duoc_tool_co_permission() {
                 "kernel.cancel_import",
                 "kernel.list_import_errors",
                 "kernel.list_approvals",
+                "kernel.get_approval",
                 "kernel.decide_approval",
                 "notes.whoami",
                 "notes.add",
@@ -227,6 +228,7 @@ async fn chi_liet_ke_va_goi_duoc_tool_co_permission() {
                 "kernel.cancel_import",
                 "kernel.list_import_errors",
                 "kernel.list_approvals",
+                "kernel.get_approval",
                 "kernel.decide_approval",
                 "notes.whoami",
                 "notes.issue_key",
@@ -291,6 +293,7 @@ async fn endpoint_rieng_cua_module_chi_co_tool_cua_module() {
                 "kernel.cancel_import",
                 "kernel.list_import_errors",
                 "kernel.list_approvals",
+                "kernel.get_approval",
                 "kernel.decide_approval",
             ]
         );

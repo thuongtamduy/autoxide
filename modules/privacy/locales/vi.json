@@ -27,6 +27,7 @@
   "privacy.breach_not_found": "Không có sự cố `{id}`.",
   "privacy.breach_notification_overdue": "Đã tới hạn báo chủ thể dữ liệu của sự cố `{id}`; hãy ghi lần báo đó trước.",
   "privacy.breach_notification_pending": "Chưa đóng được sự cố `{id}` khi chưa báo cơ quan chuyên trách (và chủ thể dữ liệu, khi luật đòi).",
+  "privacy.controller_not_set": "Khách chưa khai hồ sơ pháp nhân (`PUT /privacy/controller`).",
   "privacy.dossier_already_submitted": "Đã ghi việc nộp hồ sơ `{id}`; không ghi đè được.",
   "privacy.dossier_draft_exists": "Hồ sơ `{id}` đã có bản nháp (`{draft}`); hãy sửa hay lập bản đó.",
   "privacy.dossier_not_draft": "Hồ sơ `{id}` đã lập, không sửa được nữa; hãy lập phiên bản mới (`POST /privacy/dossiers/{id}/revisions`).",
@@ -68,5 +69,7 @@
   "text:See the register of personal data breaches.": "Xem sổ sự cố dữ liệu cá nhân.",
   "text:See the requests data subjects made (see, correct, delete, restrict, object…) and their deadlines.": "Xem các yêu cầu của chủ thể dữ liệu (xem, sửa, xoá, hạn chế, phản đối…) và thời hạn của chúng.",
   "text:See whether each person consents to each purpose, and the history of their consents.": "Xem từng người có đồng ý với từng mục đích không, và lịch sử đồng ý của họ.",
-  "text:The data of a request's subject was exported for them by a staff member.": "Nhân sự đã xuất dữ liệu của chủ thể một yêu cầu để gửi cho họ."
+  "text:The data of a request's subject was exported for them by a staff member.": "Nhân sự đã xuất dữ liệu của chủ thể một yêu cầu để gửi cho họ.",
+  "text:The tenant's legal-entity profile for personal data protection was set or changed. Dossiers already completed keep the copy they were made with.": "Hồ sơ pháp nhân của khách cho mục đích bảo vệ dữ liệu cá nhân được khai hay thay đổi. Hồ sơ đã lập giữ bản sao lúc lập.",
+  "privacy.not_a_person": "Tài khoản dịch vụ không có dữ liệu cá nhân của riêng nó, nên không gửi được yêu cầu về dữ liệu hay đồng ý cho chính nó. Nhân sự ghi yêu cầu hay đồng ý của một người bằng các endpoint dành cho nhân sự."
 }

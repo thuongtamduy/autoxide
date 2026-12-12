@@ -403,7 +403,7 @@ impl WorkState {
 }
 
 fn target_of(tenant: &TenantContext, org_id: Option<Uuid>) -> OrgTarget {
-    OrgTarget::new(org_id.map_or(root_of(tenant.id()), OrgId::from_uuid), None)
+    OrgTarget::unowned(org_id.map_or(root_of(tenant.id()), OrgId::from_uuid))
 }
 
 pub(crate) fn routes(state: WorkState) -> OpenApiRouter {

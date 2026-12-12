@@ -452,8 +452,8 @@ type ApiKeyResponse {
 	expires_at: String
 	id: ID
 	"""
-	Who uses the key: `human` (you), `agent` (an AI agent: risky commands wait for a person's
-	approval) or `service` (another program). The audit log records it as `actor_kind`.
+	Who uses the key: `human` (its owner, a person), `agent` (an AI agent: risky commands wait for a person's
+	approval) or `service` (a key of a service account). The audit log records it as `actor_kind`.
 	"""
 	kind: String
 	"""
@@ -536,6 +536,32 @@ type AppliedGuardrailsResponse {
 }
 
 """
+What the command would do, for the person who decides.
+"""
+type ApprovalDetails {
+	"""
+	`@path` when the summary had to cut the path, every query parameter, then every body field, complete (never
+	cut).
+	"""
+	fields: [ApprovalField]
+}
+
+"""
+One field of the command.
+"""
+type ApprovalField {
+	"""
+	`@path`, a query parameter (`?force`), or a body field (`cc`).
+	"""
+	name: String
+	"""
+	The value as JSON (a text in quotes); invisible and direction-changing characters as `\uXXXX`. A secret reads
+	`"•••"`.
+	"""
+	value: String
+}
+
+"""
 A command an AI agent asked to run, or a request a module raised (`kind`), waiting for a person.
 """
 type ApprovalRequest {
@@ -543,6 +569,7 @@ type ApprovalRequest {
 	created_at: String
 	decided_at: String
 	decided_by: ID
+	details: ApprovalDetails
 	expires_at: String
 	id: ID
 	"""
@@ -695,7 +722,7 @@ type AuditEntryResponse {
 	actor_api_key_id: ID
 	"""
 	Who made the change: `user` (a person, signed in or through an API key of kind `human`),
-	`agent` (an AI agent's API key), `service` (another program's API key), `support` (platform
+	`agent` (an AI agent's API key), `service` (a service account, through its API key), `support` (platform
 	staff through a support grant), `system` (command line, background jobs) or `public`
 	(someone not signed in, such as a visitor sending a form).
 	"""
@@ -1615,6 +1642,67 @@ type ConsentStateResponseEdge {
 }
 
 """
+The tenant's legal-entity profile, as the personal data forms (Decree 356/2025/ND-CP, Forms 09 and 10) ask for the
+controller. It replaces the whole profile: an omitted text means "not given".
+"""
+input ControllerRequestInput {
+	"""
+	Address of the head office, up to 500 characters.
+	"""
+	address: String
+	"""
+	Contact details of the organisation (phone, email), up to 500 characters.
+	"""
+	contact: String
+	"""
+	Name of the organisation, 1 to 200 characters.
+	"""
+	name: String!
+	"""
+	Contact details of that unit or staff (phone, email), up to 500 characters.
+	"""
+	protection_contact: String
+	"""
+	Unit or staff in charge of personal data protection (name, title), up to 500 characters.
+	"""
+	protection_unit: String
+	"""
+	Legal representative, up to 200 characters.
+	"""
+	representative: String
+	"""
+	Enterprise or tax code, up to 50 characters.
+	"""
+	tax_code: String
+}
+
+"""
+The tenant's legal-entity profile for personal data protection.
+"""
+type ControllerResponse {
+	address: String
+	contact: String
+	created_at: String
+	id: ID
+	name: String
+	protection_contact: String
+	"""
+	Unit or staff in charge of personal data protection.
+	"""
+	protection_unit: String
+	representative: String
+	"""
+	Enterprise or tax code; empty when not given.
+	"""
+	tax_code: String
+	updated_at: String
+	"""
+	Who made the last change.
+	"""
+	updated_by: ID
+}
+
+"""
 A key to create.
 """
 input CreateApiKeyRequestInput {
@@ -1636,8 +1724,9 @@ input CreateApiKeyRequestInput {
 	"""
 	expires_at: String
 	"""
-	Who will use the key: `human` (you, the default), `agent` (an AI agent: commands marked
-	for approval wait for a person to approve them) or `service` (another program).
+	Who will use the key: `human` (you or a program acting as you, the default) or `agent` (an AI agent: commands
+	marked for approval wait for a person to approve them). `service` is only for keys of service accounts
+	(`POST /api/v1/auth/service-accounts/{id}/api-keys`): sent here it gets 422 `auth.api_key_kind_reserved`.
 	"""
 	kind: String
 	"""
@@ -1774,6 +1863,67 @@ A new SCIM token.
 input CreateScimTokenRequestInput {
 	"""
 	1–100 characters, e.g. the identity provider it is for.
+	"""
+	name: String!
+}
+
+"""
+An API key to create for a service account.
+"""
+input CreateServiceAccountKeyRequestInput {
+	"""
+	IP addresses or ranges the key may be used from, at most 50. Omit for any address.
+	"""
+	allowed_ips: [String]
+	"""
+	YOUR current password (the person creating the key): a stolen access token alone must not create a key. Or
+	confirm with `totp_code`, a passkey (`passkey_ceremony_id` and `passkey_credential`) or a `reauth_token`
+	instead — exactly one of them.
+	"""
+	current_password: String
+	"""
+	When the key stops working (RFC 3339, in the future, at most `AUTOXIDE_AUTH_API_KEY_MAX_DAYS` days ahead —
+	365 by default). Omit for that longest lifetime: every key expires.
+	"""
+	expires_at: String
+	"""
+	What the key is for, 1 to 100 characters.
+	"""
+	name: String!
+	"""
+	Bind the key to an organization unit you work in: it then acts only on data of that unit and the units below
+	it. Omit for the whole tenant.
+	"""
+	org_id: ID
+	"""
+	One of your passkeys, instead of the password: see `POST /api/v1/auth/api-keys`.
+	"""
+	passkey_ceremony_id: ID
+	"""
+	The browser's `AuthenticationResponseJSON` for `passkey_ceremony_id`.
+	"""
+	passkey_credential: JSON
+	"""
+	Permissions the key may use: at least one, each held both by the service account (through its roles) and by
+	you. The key never has more than the service account has at the moment of the request.
+	"""
+	permissions: [String]!
+	"""
+	A confirmation token from `POST /api/v1/auth/me/reauth`, instead of the password.
+	"""
+	reauth_token: String
+	"""
+	A code from your authenticator app, instead of the password.
+	"""
+	totp_code: String
+}
+
+"""
+A service account to create.
+"""
+input CreateServiceAccountRequestInput {
+	"""
+	What the service account is for, 1 to 200 characters.
 	"""
 	name: String!
 }
@@ -2585,6 +2735,11 @@ type FileResponse {
 	Size in bytes.
 	"""
 	size: Int64
+	"""
+	When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the
+	file is this version.
+	"""
+	updated_at: String
 }
 
 """
@@ -4644,6 +4799,48 @@ type Mutation {
 		idempotency_key: String!,		input: CreateScimTokenRequestInput!
 	): JSON
 	"""
+	Create a service account.
+	
+	Requires `auth.service_accounts.manage`. It starts with no role: give it roles with
+	`PUT /api/v1/auth/users/{id}/memberships` (never `admin` or a role that requires two-step sign-in), then create an
+	API key with `POST /api/v1/auth/service-accounts/{id}/api-keys`. At most 50 per tenant.
+	
+	An AI agent's call waits for a person's approval (202, see `x-approval`).
+	
+	REST: `POST /api/v1/auth/service-accounts`. Permission: `auth.service_accounts.manage`.
+	"""
+	auth_create_service_account(
+		"""
+		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
+		"""
+		idempotency_key: String!,
+		"""
+		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
+		"""
+		approval: ID,		input: CreateServiceAccountRequestInput!
+	): ServiceAccountResponse
+	"""
+	Create an API key for a service account.
+	
+	Requires `auth.service_accounts.manage`, a signed-in session (an API key cannot create keys) that confirmed it is
+	you recently (step-up, `POST /api/v1/auth/me/reauth`), and every permission the service account has. Confirm with
+	YOUR password or second factor, as for your own keys. The key acts as the service account (`actor_kind` `service`
+	in the audit log), limited to the permissions listed, each held by both of you. The response carries the key
+	itself, shown only once.
+	
+	REST: `POST /api/v1/auth/service-accounts/{id}/api-keys`. Permission: `auth.service_accounts.manage`.
+	"""
+	auth_create_service_account_api_key(
+		"""
+		Id of the service account.
+		"""
+		id: ID!,
+		"""
+		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
+		"""
+		idempotency_key: String!,		input: CreateServiceAccountKeyRequestInput!
+	): JSON
+	"""
 	Create a user account.
 	
 	Requires `auth.users.manage`. The account has no role; give it roles with
@@ -4773,6 +4970,31 @@ type Mutation {
 	auth_delete_scim_group_mapping(
 		"""
 		Id of the rule.
+		"""
+		id: ID!,
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String,
+		"""
+		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
+		"""
+		approval: ID
+	): Boolean
+	"""
+	Delete a service account with its API keys and roles.
+	
+	Requires `auth.service_accounts.manage`, and every permission the service account has. Its keys stop working at
+	once; records it made stay, and modules that keep data about users delete theirs shortly after. This cannot be
+	undone; to only stop it, disable it with `PATCH /api/v1/auth/service-accounts/{id}`.
+	
+	An AI agent's call waits for a person's approval (202, see `x-approval`).
+	
+	REST: `DELETE /api/v1/auth/service-accounts/{id}`. Permission: `auth.service_accounts.manage`.
+	"""
+	auth_delete_service_account(
+		"""
+		Id of the service account.
 		"""
 		id: ID!,
 		"""
@@ -6049,6 +6271,34 @@ type Mutation {
 		idempotency_key: String,		input: ProviderPatchInput!
 	): ProviderResponse
 	"""
+	Rename, disable or enable a service account.
+	
+	Requires `auth.service_accounts.manage`, and every permission the service account has. Disabling revokes all its
+	API keys at once (they stop working at the next request); enabling it again does not bring them back.
+	
+	An AI agent's call waits for a person's approval (202, see `x-approval`).
+	
+	REST: `PATCH /api/v1/auth/service-accounts/{id}`. Permission: `auth.service_accounts.manage`.
+	"""
+	auth_update_service_account(
+		"""
+		Id of the service account.
+		"""
+		id: ID!,
+		"""
+		The `ETag` you read. When given, the change is made only if nobody changed the record since; otherwise `412`.
+		"""
+		if_match: String,
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String,
+		"""
+		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
+		"""
+		approval: ID,		input: UpdateServiceAccountRequestInput!
+	): ServiceAccountResponse
+	"""
 	Rename, disable or enable a user account.
 	
 	Requires `auth.users.manage`. Disabling signs the user out everywhere: their
@@ -6254,6 +6504,29 @@ type Mutation {
 		"""
 		idempotency_key: String!,		input: StartUploadRequestInput!
 	): UploadResponse
+	"""
+	Rename a file.
+	
+	Requires `files.upload` for your own files, `files.manage` for anyone's (the same access as deleting). Send the
+	`ETag` you read in `If-Match` to avoid overwriting a rename made meanwhile. Renaming to the current name changes
+	nothing. Emits `files.file_updated`.
+	
+	REST: `PATCH /api/v1/files/{id}`. Permission: `files.upload` or `files.manage`.
+	"""
+	files_update_file(
+		"""
+		Id of the file.
+		"""
+		id: ID!,
+		"""
+		The `ETag` you read. When given, the rename is made only if nobody changed the file since; otherwise `412`.
+		"""
+		if_match: String,
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String,		input: UpdateFileRequestInput!
+	): FileResponse
 	"""
 	Add a domain to this tenant.
 	
@@ -7430,6 +7703,32 @@ type Mutation {
 		idempotency_key: String!,		input: NotificationRequestInput!
 	): NotificationOutcome
 	"""
+	Send a notification by email with copies and attachments.
+	
+	Requires `notifications.send`. Sends only the `email` channel of the kind, to one user or address, with
+	`cc`, `bcc` and attached files read with your rights. Every input problem is reported at once, including
+	files you cannot view and the `mail` module's limits (`AUTOXIDE_MAIL_MAX_*`). The subject and text are
+	built from the template when the request is accepted: later template changes do not change this email,
+	even when it is retried. Files are read again when sent, with your rights at that time: a file you can
+	no longer view, or one not yet cleared by the virus scan, fails the message. Copies go only with the
+	recipient's email: when it is skipped (preference off, no address), nobody gets it. `dedupe_key` is
+	unique within the kind, shared with `POST /messages`: the same kind and key used there or here returns the
+	earlier result and sends nothing new; the same key with another kind is a new notification. A kind that
+	needs the recipient's consent takes no `cc` or `bcc`. An AI agent's call waits for a person's approval (202, see `x-approval`).
+	
+	REST: `POST /api/v1/notifications/messages/email`. Permission: `notifications.send`.
+	"""
+	notifications_send_notification_email(
+		"""
+		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
+		"""
+		idempotency_key: String!,
+		"""
+		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
+		"""
+		approval: ID,		input: NotificationEmailRequestInput!
+	): NotificationOutcome
+	"""
 	Send a notice to the admins of every tenant.
 	
 	Requires `notifications.platform_notices.send` and an account of the platform tenant. Goes in
@@ -8136,6 +8435,25 @@ type Mutation {
 		idempotency_key: String!
 	): DossierResponse
 	"""
+	Set the legal-entity profile.
+	
+	Creates the profile or replaces it as a whole; sending the stored values again changes nothing. Dossiers read it
+	only when they are started with `prefill: true`: a dossier already started or completed keeps the details it was
+	made with. Requires `privacy.dossiers.manage` for the whole tenant.
+	
+	REST: `PUT /api/v1/privacy/controller`. Permission: `privacy.dossiers.manage`.
+	"""
+	privacy_set_controller(
+		"""
+		The `ETag` you read. When given, the change is made only if nobody changed the profile since; otherwise `412`.
+		"""
+		if_match: String,
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String,		input: ControllerRequestInput!
+	): ControllerResponse
+	"""
 	Give or withdraw your consent to a purpose.
 	
 	`granted: true` consents to the notice version you read, which must be the one in use; `granted: false`
@@ -8241,6 +8559,9 @@ type Mutation {
 	): PurposeResponse
 	"""
 	Create a webhook endpoint.
+	
+	The plan may cap the endpoints a tenant keeps (limit `webhooks.endpoints`, paused and turned-off ones count):
+	past it the answer is `403 webhooks.endpoint_limit_exceeded`. Delete one to free a slot.
 	
 	Requires `webhooks.manage` with a recent sign-in (step-up), and for each subscribed event its `stream_permission`
 	and, when its payload carries personal data, its `personal_permission` (`*`: all of them) — all at the endpoint's unit (`org_id`; the whole tenant for an
@@ -8879,6 +9200,49 @@ input NotificationDeviceTokenRequestInput {
 }
 
 """
+A notification sent only by email, with copies and attachments.
+"""
+input NotificationEmailRequestInput {
+	"""
+	Ids of files (module `files`) to attach; you must be able to view each of them.
+	"""
+	attachments: [ID]
+	"""
+	Blind copy recipients (email addresses). Never shown to other recipients, nor in any response or log; only an
+	AI agent's approval request shows them, to the people who may decide it.
+	"""
+	bcc: [String]
+	"""
+	Copy recipients (email addresses), shown to every recipient.
+	"""
+	cc: [String]
+	"""
+	Required, unique within the kind: sending the same kind again with the same key sends nothing new.
+	"""
+	dedupe_key: String!
+	"""
+	Key of a declared kind that has the `email` channel (`GET /kinds`).
+	"""
+	kind: String!
+	"""
+	Page opened from the notification: an http(s) URL or a path.
+	"""
+	link: String
+	"""
+	`en` or `vi`; default the language of the user, else English.
+	"""
+	locale: String
+	"""
+	Values for the `{name}` places of the text (display text only).
+	"""
+	params: JSON
+	"""
+	Exactly one of `user_id` or `email`.
+	"""
+	recipient: NotificationRecipientInput!
+}
+
+"""
 A notification in your in-app inbox.
 """
 type NotificationInboxItem {
@@ -8964,6 +9328,11 @@ type NotificationKindInfo {
 	Channels this kind may go to.
 	"""
 	channels: [String]
+	"""
+	Key of the `privacy` purpose the recipient must consent to; absent when no consent is needed. Without a
+	consent that counts at sending time, every channel is skipped with `no_consent`.
+	"""
+	consent_purpose: String
 	"""
 	`<module>.<name>`, e.g. `orders.order_shipped`.
 	"""
@@ -9051,8 +9420,17 @@ type NotificationMessage {
 	Email or phone number; `null` for push and in-app, and after the retention time.
 	"""
 	address: String
+	"""
+	Ids of the files attached to an email sent with `POST /messages/email`.
+	"""
+	attachments: [ID]
 	attempts: Int
 	category: String
+	"""
+	Copy recipients of an email sent with `POST /messages/email`; emptied after the retention time. Blind copies
+	are never shown.
+	"""
+	cc: [String]
 	channel: String
 	created_at: String
 	dedupe_key: String
@@ -9117,7 +9495,7 @@ What `notify` did.
 """
 type NotificationOutcome {
 	"""
-	Messages queued for delivery (or already queued with the same `dedupe_key`).
+	Messages queued for delivery (or already queued with the same kind and `dedupe_key`).
 	"""
 	message_ids: [ID]
 	"""
@@ -9220,7 +9598,8 @@ A notification to send.
 """
 input NotificationRequestInput {
 	"""
-	Required: sending again with the same key sends nothing new.
+	Required, unique within the kind: sending the same kind again with the same key sends nothing new; the same
+	key with another kind is a new notification.
 	"""
 	dedupe_key: String!
 	"""
@@ -10573,7 +10952,7 @@ type Query {
 		module: String,
 		"""
 		Only changes made by these kinds of actor, comma-separated: `user` (a person), `agent`,
-		`service`, `support`, `app`, `scim`, `system` or `public` (see `actor_kind`).
+		`service` (a service account), `support`, `app`, `scim`, `system` or `public` (see `actor_kind`).
 		"""
 		actor_kind: String,
 		"""
@@ -10806,6 +11185,19 @@ type Query {
 		"""
 		id: ID!
 	): ActivationRuleResponse
+	"""
+	Get a service account.
+	
+	Requires `auth.service_accounts.read`. Its roles: `GET /api/v1/auth/users/{id}/memberships`.
+	
+	REST: `GET /api/v1/auth/service-accounts/{id}`. Permission: `auth.service_accounts.read`.
+	"""
+	auth_get_service_account(
+		"""
+		Id of the service account.
+		"""
+		id: ID!
+	): ServiceAccountResponse
 	"""
 	Show how platform staff may enter this tenant's data.
 	
@@ -11560,6 +11952,62 @@ type Query {
 		count: Boolean
 	): ScimTokenResponseConnection
 	"""
+	List the API keys of a service account.
+	
+	Requires `auth.service_accounts.read`. Newest first unless `order=asc`; secrets are never listed. Revoke one with
+	`DELETE /api/v1/auth/all-api-keys/{id}`.
+	
+	REST: `GET /api/v1/auth/service-accounts/{id}/api-keys`. Permission: `auth.service_accounts.read`.
+	"""
+	auth_list_service_account_api_keys(
+		"""
+		Id of the service account.
+		"""
+		id: ID!,
+		"""
+		How many items to return (the REST `limit`).
+		"""
+		first: Int,
+		"""
+		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
+		"""
+		after: String,
+		"""
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
+		"""
+		order: String,
+		"""
+		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
+		"""
+		count: Boolean
+	): ApiKeyResponseConnection
+	"""
+	List the service accounts.
+	
+	Requires `auth.service_accounts.read`. Newest first unless `order=asc`. Service accounts are not in
+	`GET /api/v1/auth/users`.
+	
+	REST: `GET /api/v1/auth/service-accounts`. Permission: `auth.service_accounts.read`.
+	"""
+	auth_list_service_accounts(
+		"""
+		How many items to return (the REST `limit`).
+		"""
+		first: Int,
+		"""
+		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
+		"""
+		after: String,
+		"""
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
+		"""
+		order: String,
+		"""
+		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
+		"""
+		count: Boolean
+	): ServiceAccountResponseConnection
+	"""
 	List your signed-in sessions.
 	
 	Signed in with a password session only (an API key cannot do this). One entry per
@@ -11713,7 +12161,8 @@ type Query {
 	
 	Requires `auth.users.read`. Newest first unless `order=asc`. Add `search` to find
 	users by words of their email or name (full-text, best matches first), `status` to keep active or disabled
-	ones, `include=roles` to get each user's roles in the same answer.
+	ones, `include=roles` to get each user's roles in the same answer. Service accounts are not listed here: see
+	`GET /api/v1/auth/service-accounts`.
 	
 	REST: `GET /api/v1/auth/users`. Permission: `auth.users.read`.
 	"""
@@ -11844,7 +12293,8 @@ type Query {
 	List files.
 	
 	Requires `files.upload` or `files.manage`. Your own files; with `files.manage`, every file of the tenant, and
-	`owner_id` narrows them to one uploader. Newest first unless `order=asc`.
+	`owner_id` narrows them to one uploader. Narrow further by name (`q`), media type, creation time and scan state.
+	Newest first unless `order=asc` (with `q`, best name matches first).
 	
 	REST: `GET /api/v1/files`. Permission: `files.upload` or `files.manage`.
 	"""
@@ -11853,6 +12303,29 @@ type Query {
 		Only the files uploaded by this user. Anyone may pass their own id; another user's id needs `files.manage`.
 		"""
 		owner_id: ID,
+		"""
+		Search words: only files whose name has every word as the start of one of its words, ignoring case and
+		accents (`bao cao` finds `Báo cáo 2026.pdf`). Best matches first (the words as whole words in the order
+		typed, then as word starts in that order, then in any order), then by `order` within each group.
+		"""
+		q: String,
+		"""
+		Only files of this media type: a full type (`application/pdf`) or a prefix ending in `/` or `/*`
+		(`image/` for every image).
+		"""
+		content_type: String,
+		"""
+		Only files created at or after this time (RFC 3339).
+		"""
+		created_from: String,
+		"""
+		Only files created at or before this time (RFC 3339).
+		"""
+		created_to: String,
+		"""
+		Only files with this virus scan state: `unscanned`, `pending_scan`, `clean`, `infected` or `scan_failed`.
+		"""
+		scan_status: String,
 		"""
 		How many items to return (the REST `limit`).
 		"""
@@ -12057,7 +12530,9 @@ type Query {
 	"""
 	Get an approval request.
 	
-	Your own agent's request, or one you may decide.
+	Your own agent's request, or one you may decide. `details` (every field of the command) is shown to the
+	credential that asked (or its owner in a session) and to people who may decide it, reaching at least as far as
+	the agent; `null` for others.
 	
 	REST: `GET /api/v1/kernel/approvals/{id}`.
 	"""
@@ -12331,7 +12806,8 @@ type Query {
 	one of the command's permissions). Newest first unless `order=asc`; paged with `limit` /
 	`cursor`. The rows read per request are bounded: a page may hold fewer than `limit` items (even
 	none) while `pagination.next_cursor` is set — keep following it until it is `null`. With
-	`count=true`, `total` is left out when the list is too long to count in one request.
+	`count=true`, `total` is left out when the list is too long to count in one request. Items leave
+	`details` out (`null`): read one request with `GET /approvals/{id}`.
 	
 	REST: `GET /api/v1/kernel/approvals`.
 	"""
@@ -13852,6 +14328,15 @@ type Query {
 		"""
 		id: ID!
 	): BreachResponse
+	"""
+	Get the legal-entity profile.
+	
+	The organisation's own details that fill the controller line and the data protection contact of a new dossier
+	(`prefill: true`). Requires `privacy.dossiers.read` for the whole tenant.
+	
+	REST: `GET /api/v1/privacy/controller`. Permission: `privacy.dossiers.read`.
+	"""
+	privacy_get_controller: ControllerResponse
 	"""
 	Get one dossier version.
 	
@@ -15534,6 +16019,49 @@ type SecretResponse {
 }
 
 """
+A service account: an identity that is not a person. It never signs in and has no password, email or other
+personal data; it acts only through its API keys, with the roles it was given. Its id is a user id: give it roles
+with `PUT /api/v1/auth/users/{id}/memberships`.
+"""
+type ServiceAccountResponse {
+	created_at: String
+	"""
+	When it was disabled; `null` while it is active. Disabling revoked all its API keys.
+	"""
+	disabled_at: String
+	id: ID
+	"""
+	What the service account is for.
+	"""
+	name: String
+	updated_at: String
+}
+
+"""
+One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
+"""
+type ServiceAccountResponseConnection {
+	edges: [ServiceAccountResponseEdge!]!
+	nodes: [ServiceAccountResponse]!
+	pageInfo: PageInfo!
+	"""
+	Items matching the filters over all pages: only on the first page with `count: true`.
+	"""
+	totalCount: Int64
+}
+
+"""
+One item of a page, with where to continue after it.
+"""
+type ServiceAccountResponseEdge {
+	node: ServiceAccountResponse
+	"""
+	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
+	"""
+	cursor: String
+}
+
+"""
 A signed-in session: one device or client that stays signed in by refreshing its
 tokens.
 """
@@ -16948,7 +17476,8 @@ type TokenResponse {
 	"""
 	refresh_token: String
 	"""
-	When `refresh_token` expires; after that, sign in again.
+	When `refresh_token` expires; after that, sign in again. Never after the session's absolute lifetime
+	(`AUTOXIDE_AUTH_SESSION_MAX_DAYS`), however often it is refreshed.
 	"""
 	refresh_token_expires_at: String
 	"""
@@ -17239,6 +17768,18 @@ input UpdateEndpointRequestInput {
 }
 
 """
+Changes to a file.
+"""
+input UpdateFileRequestInput {
+	"""
+	New file name, 1 to 255 characters, without `/`, `\\`, control or invisible formatting characters (the same
+	rule as at upload; surrounding spaces are removed). It becomes the name in `Content-Disposition` when the
+	file is downloaded. The content and its type do not change.
+	"""
+	name: String!
+}
+
+"""
 Changes to a unit group; omitted fields stay as they are.
 """
 input UpdateGroupRequestInput {
@@ -17312,6 +17853,21 @@ input UpdateRequestBodyInput {
 	A processor or third party must act too: the longer legal deadline applies.
 	"""
 	third_parties: Boolean
+}
+
+"""
+Changes to a service account. Omitted fields stay as they are.
+"""
+input UpdateServiceAccountRequestInput {
+	"""
+	`true` disables the service account and revokes all its API keys at once; `false` enables it (its old keys do
+	not come back: create new ones).
+	"""
+	disabled: Boolean
+	"""
+	New name, 1 to 200 characters.
+	"""
+	name: String
 }
 
 """
@@ -17562,6 +18118,11 @@ type UserResponse {
 	"""
 	has_password: Boolean
 	id: ID
+	"""
+	`person`, or `service` for a service account: no password, email or sign-in; manage it at
+	`/api/v1/auth/service-accounts/{id}`.
+	"""
+	kind: String
 	"""
 	When the user last started a session (sign-in, password change); `null` if not since
 	this field exists.

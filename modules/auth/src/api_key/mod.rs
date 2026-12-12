@@ -15,7 +15,7 @@ pub(crate) use authenticate::{invalid_api_key, tenant_of};
 pub(crate) use rotate::Rotation;
 pub(crate) use rules::exists;
 pub(crate) use service::{
-    ApiKey, ApiKeyService, CreatedApiKey, KeyKind, NewApiKey, Reauth, revoke_all_in,
+    ApiKey, ApiKeyService, CreatedApiKey, KeyKind, KeyOwner, NewApiKey, Reauth, revoke_all_in,
 };
 
 /// Tính năng theo gói: tạo API key — khách bị gói giới hạn cần tính năng này.

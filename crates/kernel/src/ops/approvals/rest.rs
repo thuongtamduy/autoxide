@@ -35,7 +35,8 @@ pub(crate) struct ApprovalsState {
 /// one of the command's permissions). Newest first unless `order=asc`; paged with `limit` /
 /// `cursor`. The rows read per request are bounded: a page may hold fewer than `limit` items (even
 /// none) while `pagination.next_cursor` is set — keep following it until it is `null`. With
-/// `count=true`, `total` is left out when the list is too long to count in one request.
+/// `count=true`, `total` is left out when the list is too long to count in one request. Items leave
+/// `details` out (`null`): read one request with `GET /approvals/{id}`.
 #[utoipa::path(
     get,
     path = "/approvals",
@@ -61,7 +62,9 @@ pub(super) async fn list_approvals(
 
 /// Get an approval request.
 ///
-/// Your own agent's request, or one you may decide.
+/// Your own agent's request, or one you may decide. `details` (every field of the command) is shown to the
+/// credential that asked (or its owner in a session) and to people who may decide it, reaching at least as far as
+/// the agent; `null` for others.
 #[utoipa::path(
     get,
     path = "/approvals/{id}",
@@ -76,14 +79,13 @@ pub(super) async fn list_approvals(
     )
 )]
 pub(super) async fn get_approval(
+    State(state): State<Arc<ApprovalsState>>,
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<ApprovalView>, Error> {
-    let approval = find_view(&tenant, id).await?;
-    if !may_see(&principal, &approval) {
-        return Err(not_found(id));
-    }
+    let approval =
+        view_for(&state, &tenant, &principal, id, false).await?.ok_or_else(|| not_found(id))?;
     Ok(Data { data: approval })
 }
 
@@ -206,7 +208,8 @@ pub(super) async fn decide(
         )
         .await?;
     transaction.commit().await?;
-    find_view(tenant, id).await
+    // Vừa commit: đọc bản mới nhất (bản sao đọc có thể trễ).
+    view_for(state, tenant, principal, id, true).await?.ok_or_else(|| not_found(id))
 }
 
 /// Approve an agent's command.
@@ -295,6 +298,14 @@ pub(crate) struct ListApprovalsInput {
     count: Option<bool>,
 }
 
+/// Which approval request to read.
+#[derive(Debug, Deserialize, crate::http::Validate, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct GetApprovalInput {
+    /// Id of the request.
+    id: Uuid,
+}
+
 /// A decision on an approval request.
 #[derive(Debug, Deserialize, crate::http::Validate, ToSchema)]
 #[serde(deny_unknown_fields)]
@@ -311,19 +322,37 @@ pub(crate) struct DecideApprovalInput {
 pub(crate) fn tools(state: ApprovalsState) -> Vec<crate::mcp::Tool> {
     use crate::mcp::Tool;
     let state = Arc::new(state);
+    let reading = state.clone();
     vec![
         Tool::new(
             "list_approvals",
             "List approval requests: those of your own AI agents, and those you may decide. An \
-             agent sees here whether a person approved its command yet. A page may hold fewer items \
-             than `limit`, even none, and still have `pagination.next_cursor`: keep following it \
-             until it is null.",
+             agent sees here whether a person approved its command yet. Items leave `details` out: \
+             read one with `get_approval`. A page may hold fewer items than `limit`, even none, and \
+             still have `pagination.next_cursor`: keep following it until it is null.",
             |tenant: TenantContext, principal: Principal, input: ListApprovalsInput| async move {
                 // Cùng kiểu tham số trang và cùng hàm với REST.
                 let page = crate::mcp::PageInput::new(input.limit, input.cursor, input.order)
                     .with_count(input.count.unwrap_or(false))
                     .page();
                 page_for(&tenant, &principal, input.status.as_deref(), page).await
+            },
+        )
+        .for_any_signed_in()
+        .read_only(),
+        Tool::new(
+            "get_approval",
+            "Read one approval request with `details`: every field of the command the AI agent \
+             asked to run (secrets masked), shown to the agent's credential and to people who may \
+             decide it.",
+            move |tenant: TenantContext, principal: Principal, input: GetApprovalInput| {
+                let state = reading.clone();
+                async move {
+                    // Cùng hàm với REST `GET /approvals/{id}`.
+                    view_for(&state, &tenant, &principal, input.id, false)
+                        .await?
+                        .ok_or_else(|| not_found(input.id))
+                }
             },
         )
         .for_any_signed_in()

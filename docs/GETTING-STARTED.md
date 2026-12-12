@@ -58,7 +58,8 @@ in `/api/docs`; task guides are in [`guides/`](guides/README.md).
 
 ### Your first organization tree
 
-A fresh install has one unit type, `tenant` (the root unit). Create your own types first (permission
+Every tenant starts with one unit type, `tenant`, and one root unit of that type (named `Default`); both appear on the
+first request that touches the organization tree. Create your own types first (permission
 `organizations.types.manage`; the admin account has it), then units under the root (`organizations.units.write`):
 
 ```bash
@@ -83,8 +84,8 @@ for trying things out:
 AUTOXIDE_HTTP_CORS_ORIGINS=http://localhost:5173,http://localhost:3000 ./autoxide demo
 ```
 
-The browser may send `Authorization`, `Content-Type`, `Accept-Language`, `If-Match`, `If-None-Match`,
-`Idempotency-Key`, `Autoxide-Tenant` and `X-Request-Id` with `GET`, `POST`, `PUT`, `PATCH`, `DELETE`. Readable answer
+The browser may send `Authorization`, `Accept`, `Content-Type`, `Accept-Language`, `If-Match`, `If-None-Match`,
+`If-Range`, `Range`, `Idempotency-Key`, `Autoxide-Tenant`, `X-Request-Id` and `Last-Event-ID` with `GET`, `POST`, `PUT`, `PATCH`, `DELETE`. Readable answer
 headers, tokens without cookies and a whole client: [Building a web app](guides/web-app.md).
 
 ## 2. The quickstart (a real single-server install)

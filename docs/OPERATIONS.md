@@ -517,6 +517,7 @@ server):
 | `auth.end_user_registration` | `false` closes end-user sign-up |
 | `auth.password_min_length` | 15–128; only raises the minimum of 15 |
 | `auth.session_days` | 1–365; only shortens `AUTOXIDE_AUTH_REFRESH_TOKEN_DAYS` |
+| `auth.session_max_days` | 1–365; only shortens `AUTOXIDE_AUTH_SESSION_MAX_DAYS` (absolute session lifetime) |
 | `auth.totp_issuer` | Name in authenticator apps (no `:`), instead of `AUTOXIDE_AUTH_TOTP_ISSUER` |
 
 - **Passwords** (NIST SP 800-63B-4): 15–128 characters, not on the built-in list of ~56,000 common or breached

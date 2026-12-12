@@ -112,6 +112,27 @@ curl -sS "$API$DOWNLOAD"
 # expect: 200
 ```
 
+## List, filter and rename
+
+`GET /api/v1/files` lists your files (with `files.manage`, everyone's in the tenant), newest first, paged by cursor. Every filter given must match:
+
+| Parameter | Matches |
+| --- | --- |
+| `owner_id` | Files of one uploader (another user's id needs `files.manage`) |
+| `q` | Name search: every word typed is the start of a word of the name, ignoring case and accents (`bao cao` finds `Báo cáo 2026.pdf`). Best matches first, then by `order` |
+| `content_type` | A full type (`application/pdf`) or a prefix ending in `/` or `/*` (`image/`) |
+| `created_from`, `created_to` | Created at or after / at or before an RFC 3339 time |
+| `scan_status` | `unscanned`, `pending_scan`, `clean`, `infected` or `scan_failed` |
+
+An invalid value is `422` naming every bad parameter. The MCP tool `files.list_files` takes the same arguments.
+
+```bash
+curl -sS "$API/api/v1/files?q=report&content_type=image/&created_from=2026-12-01T00:00:00Z&limit=20" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+`PATCH /api/v1/files/{id}` renames a file (`{"name": "report-final.pdf"}`); the content and its type never change. The name is cleaned like at upload (surrounding spaces removed, 1 to 255 characters, no `/`, `\`, control or invisible characters, else `422`) and becomes the name in `Content-Disposition` on download. Access is the same as for deleting: your own files with `files.upload`, anyone's with `files.manage`; a file you may not see is `404`. `GET /api/v1/files/{id}` returns an `ETag`; send it back in `If-Match` and a rename made meanwhile by someone else answers `412 precondition_failed` instead of being overwritten. Every rename emits `files.file_updated` (`before` and `after` details). The MCP tool is `files.rename_file`.
+
 ## Public share links
 
 Needs `files.share` and access to the file. `expires_at` is required (at most `AUTOXIDE_FILES_SHARE_LINK_MAX_DAYS` away); `max_downloads` optional (then each request counts as a whole download and `Range` is ignored).
@@ -144,7 +165,7 @@ Made in the background for downloadable JPEG, PNG, WebP and still GIF images, si
 
 ## MCP
 
-Tools `files.start_upload`, `files.list_upload_parts`, `files.complete_upload`, `files.get_upload`, `files.cancel_upload`, `files.get_download_url`, share-link and variant tools mirror REST with the same permissions. Bytes never travel through MCP: the agent `PUT`s them to `target` itself.
+Tools `files.rename_file`, `files.start_upload`, `files.list_upload_parts`, `files.complete_upload`, `files.get_upload`, `files.cancel_upload`, `files.get_download_url`, share-link and variant tools mirror REST with the same permissions. Bytes never travel through MCP: the agent `PUT`s them to `target` itself.
 
 ## Bucket setup (S3, R2)
 

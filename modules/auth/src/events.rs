@@ -35,11 +35,15 @@ events! {
     USER_CREATED, UserCreated, about_tenant + personal, "auth.user_created", "A user account was created.";
     USER_UPDATED, UserUpdated, about_tenant + personal, "auth.user_updated", "A user account was renamed, disabled or enabled.";
     ACCESS_REVOKED, AccessRevoked, about_tenant, "auth.access_revoked", "Every way into a user account was cut (locked out, recovered by email, all sessions revoked with a password change, disabled or deleted); `after.user_id` is its id, `after.reason` one of `locked_out`, `recovered`, `sessions_revoked`, `disabled`, `deleted`. Modules stop what the account set up to act on its behalf until a person checks it.";
+    SERVICE_ACCOUNT_CREATED, ServiceAccountCreated, about_tenant, "auth.service_account_created", "A service account was created (`after.name`): an identity that is not a person and acts only through its API keys.";
+    SERVICE_ACCOUNT_UPDATED, ServiceAccountUpdated, about_tenant, "auth.service_account_updated", "A service account was renamed, disabled or enabled; disabling revoked all its API keys.";
+    SERVICE_ACCOUNT_DELETED, ServiceAccountDeleted, about_tenant, "auth.service_account_deleted", "A service account was deleted with its API keys and roles (`before.name`); `auth.user_deleted` follows for the same id.";
     USER_DELETED, UserDeleted, about_tenant, "auth.user_deleted", "A user account was deleted; `before.id` is its id. Modules that keep data about users delete theirs when they receive it.";
     PASSWORD_CHANGED, PasswordChanged, about_tenant, "auth.password_changed", "A user's password was changed; their sessions were ended.";
     SIGNED_IN, SignedIn, about_tenant, "auth.signed_in", "A user signed in; `after.method` says how (`password`, `password_and_mfa`, `passkey`, `email_link`, `oidc`…).";
     SIGNED_OUT, SignedOut, about_tenant, "auth.signed_out", "A user signed out of one session; `after.session_id` names it when it was ended from the session list.";
     SESSIONS_REVOKED, SessionsRevoked, about_tenant, "auth.sessions_revoked", "Several sessions of a user were ended at once: by the user (`after.kept` is the session they kept) or by an administrator; `after.count` is how many.";
+    SESSION_EXPIRED, SessionExpired, about_tenant, "auth.session_expired", "A session reached its absolute lifetime (AUTOXIDE_AUTH_SESSION_MAX_DAYS or the tenant's `auth.session_max_days`) and was ended when it was next used; `after.session_id` names it.";
     REFRESH_TOKEN_REUSED, RefreshTokenReused, about_tenant, "auth.refresh_token_reused", "A used refresh token was sent again; the session was ended in case it was stolen.";
     ROLE_CREATED, RoleCreated, about_tenant, "auth.role_created", "A role was created.";
     ROLE_UPDATED, RoleUpdated, about_tenant, "auth.role_updated", "A role's name, description or permissions changed.";

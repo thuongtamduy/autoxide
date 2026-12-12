@@ -7,7 +7,7 @@ use crate::time::Duration;
 
 const READ: Permission = Permission::new("notes.read", "Read notes.");
 const WRITE: Permission = Permission::new("notes.write", "Write notes.");
-const SCOPED_READ: Permission = Permission::new("notes.read", "Read notes.").scoped();
+const SCOPED_READ: Permission = ScopedPermission::new("notes.read", "Read notes.").permission();
 
 fn catalog() -> PermissionCatalog {
     PermissionCatalog::new(vec![("notes", vec![READ, WRITE])]).unwrap()
@@ -154,7 +154,7 @@ fn key_chi_ban_ghi_da_chon_dong_duong_khong_xet_chia_se() {
 async fn key_khong_xet_chia_se_bi_tu_choi_va_quyen_thieu_la_permission_denied() {
     let tenant = test_tenant();
     let db = crate::db::Raw::of(tenant.database().read());
-    let target = OrgTarget::new(unit(1), None);
+    let target = OrgTarget::unowned(unit(1));
     let nobody = holding(&[]);
     assert_eq!(nobody.check(&db, &READ, target).await.unwrap(), Decision::Missing);
     let error = nobody.require_at(&db, &READ, target).await.unwrap_err();
@@ -311,7 +311,8 @@ async fn endpoint_cong_khai_khong_header_la_khach() {
 mod bounded {
     use super::*;
 
-    const SCOPED_WRITE: Permission = Permission::new("notes.write", "Write notes.").scoped();
+    const SCOPED_WRITE: Permission =
+        ScopedPermission::new("notes.write", "Write notes.").permission();
 
     fn mixed() -> PermissionCatalog {
         // `notes.read` scoped, `notes.write` không.
@@ -472,28 +473,15 @@ mod scope_on {
     }
 }
 
-// `ScopedPermission`: không có `require` / `has` (kiểm tra lúc biên dịch); `may_attempt` là chốt "bắt đầu được không";
-// `default_unit` chọn nút của bản ghi mới, áp rào nút và rào bản ghi của key.
+// `ScopedPermission`: không có `require` / `has` (kiểm tra lúc biên dịch); `may_attempt` là chốt "bắt đầu được không".
+// `default_unit` (cần cây tổ chức khi có rào) ở `tests/tree.rs`.
 #[test]
-fn quyen_theo_nut_va_nut_mac_dinh() {
+fn quyen_theo_nut_chot_som() {
     const NOTES: ScopedPermission = ScopedPermission::new("notes.read", "Read notes.");
     assert!(NOTES.permission().is_scoped());
     assert_eq!(Permission::from(NOTES).name(), "notes.read");
     let one = holding(&[(SCOPED_READ, unit(1), Scope::Unit)]);
     one.may_attempt(&NOTES).unwrap();
-    assert_eq!(one.default_unit(&NOTES).unwrap(), unit(1));
-    let two =
-        holding(&[(SCOPED_READ, unit(1), Scope::Unit), (SCOPED_READ, unit(2), Scope::Subtree)]);
-    let error = two.default_unit(&NOTES).unwrap_err();
-    assert_eq!(error.code(), "org_required");
-    assert_eq!(error.fields()[0].field, "org_id");
-    let whole = holding(&[(SCOPED_READ, unit(2), Scope::Tenant)]);
-    assert_eq!(whole.default_unit(&NOTES).unwrap(), root_of(tenant(7)));
-    assert_eq!(whole.clone().with_fence(unit(3)).default_unit(&NOTES).unwrap(), unit(3));
     let none = holding(&[]);
     assert_eq!(none.may_attempt(&NOTES).unwrap_err().code(), "permission_denied");
-    assert_eq!(none.default_unit(&NOTES).unwrap_err().code(), "permission_denied");
-    // Key chỉ bản ghi đã chọn: không có grant theo vai trò cho loại chia sẻ được → không tự chọn nút.
-    let picked = one.via_api_key(Uuid::from_u128(9)).with_record_fence([NOTES.name().to_owned()]);
-    assert_eq!(picked.default_unit(&NOTES).unwrap_err().code(), "permission_denied");
 }

@@ -159,9 +159,20 @@ async fn list_scim_tokens(
     Query(page): Query<PageQuery>,
 ) -> Result<Page<ScimTokenResponse>, Error> {
     principal.require(&SCIM_MANAGE)?;
-    let page = PageRequest::try_from(page)?;
-    let tokens = state.scim.tokens_page(&tenant, &page).await?;
-    let statuses = state.scim.creator_statuses(&tenant, &tokens.data).await?;
+    list_tokens(&state, &tenant, &principal, PageRequest::try_from(page)).await
+}
+
+/// Thân của `list_scim_tokens`; tool MCP cùng gọi hàm này.
+pub(crate) async fn list_tokens(
+    state: &HttpState,
+    tenant: &TenantContext,
+    principal: &Principal,
+    page: Result<PageRequest, Error>,
+) -> Result<Page<ScimTokenResponse>, Error> {
+    principal.require(&SCIM_MANAGE)?;
+    let page = page?;
+    let tokens = state.scim.tokens_page(tenant, &page).await?;
+    let statuses = state.scim.creator_statuses(tenant, &tokens.data).await?;
     Ok(tokens.map(|token| {
         let status = statuses.get(&token.id).copied().unwrap_or(CreatorStatus::Deleted);
         ScimTokenResponse::new(token, status)
@@ -444,20 +455,32 @@ async fn create_scim_group_mapping(
     principal: Principal,
     ValidJson(input): ValidJson<CreateScimGroupMappingRequest>,
 ) -> Result<Created<CreatedScimGroupMappingResponse>, Error> {
+    let body =
+        create_mapping(&state, &tenant, &principal, input.group_id, input.org_id, input.role_id)
+            .await?;
+    let location = format!("/auth/scim/group-mappings/{}", body.mapping.id);
+    Ok(Created::new(location, body))
+}
+
+/// Thân của `create_scim_group_mapping`; tool MCP cùng gọi hàm này.
+pub(crate) async fn create_mapping(
+    state: &HttpState,
+    tenant: &TenantContext,
+    principal: &Principal,
+    group_id: Uuid,
+    org_id: Uuid,
+    role_id: Uuid,
+) -> Result<CreatedScimGroupMappingResponse, Error> {
     principal.require(&SCIM_MANAGE)?;
-    let (row, report) = state
-        .scim
-        .create_mapping(&tenant, &principal, input.group_id, input.org_id, input.role_id)
-        .await?;
-    let location = format!("/auth/scim/group-mappings/{}", row.id);
+    let (row, report) =
+        state.scim.create_mapping(tenant, principal, group_id, org_id, role_id).await?;
     let failed = report.failed.into_iter().map(ScimSyncFailure::from).collect();
-    let body = CreatedScimGroupMappingResponse {
+    Ok(CreatedScimGroupMappingResponse {
         mapping: row.into(),
         granted_user_ids: report.synced,
         waiting_user_ids: report.waiting.into_iter().map(|(user_id, _)| user_id).collect(),
         failed,
-    };
-    Ok(Created::new(location, body))
+    })
 }
 
 /// Remove a mapping rule.
@@ -533,17 +556,27 @@ async fn approve_scim_group_member(
     Path((group_id, user_id)): Path<(Uuid, Uuid)>,
     ValidJson(input): ValidJson<ApproveScimMemberRequest>,
 ) -> Result<Data<ApprovedScimMemberResponse>, Error> {
+    let data = approve_member(&state, &tenant, &principal, group_id, user_id, &input.email).await?;
+    Ok(Data { data })
+}
+
+/// Thân của `approve_scim_group_member`; tool MCP cùng gọi hàm này.
+pub(crate) async fn approve_member(
+    state: &HttpState,
+    tenant: &TenantContext,
+    principal: &Principal,
+    group_id: Uuid,
+    user_id: Uuid,
+    email: &str,
+) -> Result<ApprovedScimMemberResponse, Error> {
     principal.require(&SCIM_MANAGE)?;
-    let report =
-        state.scim.approve_member(&tenant, &principal, group_id, user_id, &input.email).await?;
+    let report = state.scim.approve_member(tenant, principal, group_id, user_id, email).await?;
     let failure = report.failed.into_iter().next().map(ScimSyncFailure::from);
-    Ok(Data {
-        data: ApprovedScimMemberResponse {
-            group_id,
-            user_id,
-            approved_by: principal.user_id(),
-            synced: failure.is_none(),
-            failure,
-        },
+    Ok(ApprovedScimMemberResponse {
+        group_id,
+        user_id,
+        approved_by: principal.user_id(),
+        synced: failure.is_none(),
+        failure,
     })
 }

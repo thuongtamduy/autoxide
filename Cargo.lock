@@ -466,6 +466,7 @@ version = "0.0.3"
 dependencies = [
  "autoxide-kernel",
  "autoxide-testkit",
+ "metrics",
  "serde",
  "serde_json",
  "tokio",
@@ -575,7 +576,10 @@ name = "autoxide-notifications"
 version = "0.0.3"
 dependencies = [
  "autoxide-auth",
+ "autoxide-files",
  "autoxide-kernel",
+ "autoxide-mail",
+ "autoxide-privacy",
  "autoxide-testkit",
  "futures-util",
  "mrml",

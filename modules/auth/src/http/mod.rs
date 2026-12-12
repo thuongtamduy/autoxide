@@ -2,28 +2,29 @@
 //! vào, gọi service và trả envelope; mọi logic nằm ở service.
 
 mod account;
-mod activations;
+pub(crate) mod activations;
 pub(crate) mod api_key_rotation;
 pub(crate) mod api_keys;
-mod delegations;
+pub(crate) mod delegations;
 mod email;
-mod end_users;
-mod guardrails;
+pub(crate) mod end_users;
+pub(crate) mod guardrails;
 pub(crate) mod invitations;
 mod login_link;
 pub(crate) mod memberships;
 mod mfa;
 pub(crate) mod oauth;
 pub(crate) mod oidc;
-mod passkeys;
+pub(crate) mod passkeys;
 mod reauth;
 mod reset;
 pub(crate) mod roles;
 mod scim;
-mod scim_admin;
+pub(crate) mod scim_admin;
 mod scim_groups;
+pub(crate) mod service_accounts;
 pub(crate) mod session;
-mod sessions;
+pub(crate) mod sessions;
 mod support;
 mod support_requests;
 pub(crate) mod users;
@@ -82,6 +83,13 @@ pub(crate) struct HttpState {
     pub country_header: Option<String>,
 }
 
+impl HttpState {
+    /// Service của tài khoản dịch vụ, mượn service người dùng và role.
+    pub(crate) fn service_accounts(&self) -> crate::service_account::ServiceAccounts<'_> {
+        crate::service_account::ServiceAccounts { users: &self.users, roles: &self.roles }
+    }
+}
+
 /// Mọi endpoint của module (`#[endpoint]` của kernel). Response của `auth` hay chứa secret chỉ trả một lần (token,
 /// API key mới, secret TOTP, mã khôi phục): không ai được lưu lại — proxy, trình duyệt, lớp idempotency (RFC 6749
 /// §5.1) — nên mọi response, kể cả lỗi, mang `Cache-Control: no-store`.
@@ -91,6 +99,7 @@ pub(crate) fn endpoints(state: HttpState) -> autoxide_kernel::http::Routes {
         .merge(roles::routes())
         .merge(memberships::routes())
         .merge(users::routes())
+        .merge(service_accounts::routes())
         .merge(api_keys::routes())
         .merge(api_key_rotation::routes())
         .merge(guardrails::routes())

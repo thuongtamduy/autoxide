@@ -675,6 +675,45 @@ class Operations:
             self._call('post', '/api/v1/auth/scim/tokens', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
+    def auth_create_service_account(
+        self,
+        *,
+        body: CreateServiceAccountRequest,
+        idempotency_key: str | None = None,
+    ) -> ServiceAccountResponse | dict[str, Any]:
+        """`POST /api/v1/auth/service-accounts`: Create a service account.
+
+        Requires `auth.service_accounts.manage`. It starts with no role: give it roles with
+        `PUT /api/v1/auth/users/{id}/memberships` (never `admin` or a role that requires two-step sign-in), then create an
+        API key with `POST /api/v1/auth/service-accounts/{id}/api-keys`. At most 50 per tenant.
+
+        An AI agent's call waits for a person's approval (202, see `x-approval`).
+        """
+        return cast(
+            'ServiceAccountResponse | dict[str, Any]',
+            self._call('post', '/api/v1/auth/service-accounts', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
+    def auth_create_service_account_api_key(
+        self,
+        id: str,
+        *,
+        body: CreateServiceAccountKeyRequest,
+        idempotency_key: str | None = None,
+    ) -> CreatedApiKeyResponse:
+        """`POST /api/v1/auth/service-accounts/{id}/api-keys`: Create an API key for a service account.
+
+        Requires `auth.service_accounts.manage`, a signed-in session (an API key cannot create keys) that confirmed it is
+        you recently (step-up, `POST /api/v1/auth/me/reauth`), and every permission the service account has. Confirm with
+        YOUR password or second factor, as for your own keys. The key acts as the service account (`actor_kind` `service`
+        in the audit log), limited to the permissions listed, each held by both of you. The response carries the key
+        itself, shown only once.
+        """
+        return cast(
+            'CreatedApiKeyResponse',
+            self._call('post', '/api/v1/auth/service-accounts/{id}/api-keys', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
     def auth_create_user(
         self,
         *,
@@ -796,6 +835,25 @@ class Operations:
         return cast(
             'dict[str, Any] | None',
             self._call('delete', '/api/v1/auth/scim/group-mappings/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
+        )
+
+    def auth_delete_service_account(
+        self,
+        id: str,
+        *,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any] | None:
+        """`DELETE /api/v1/auth/service-accounts/{id}`: Delete a service account with its API keys and roles.
+
+        Requires `auth.service_accounts.manage`, and every permission the service account has. Its keys stop working at
+        once; records it made stay, and modules that keep data about users delete theirs shortly after. This cannot be
+        undone; to only stop it, disable it with `PATCH /api/v1/auth/service-accounts/{id}`.
+
+        An AI agent's call waits for a person's approval (202, see `x-approval`).
+        """
+        return cast(
+            'dict[str, Any] | None',
+            self._call('delete', '/api/v1/auth/service-accounts/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
     def auth_delete_user(
@@ -1103,6 +1161,19 @@ class Operations:
         return cast(
             'ActivationRuleResponse',
             self._call('get', '/api/v1/auth/roles/{id}/activation', path_params={'id': id}),
+        )
+
+    def auth_get_service_account(
+        self,
+        id: str,
+    ) -> ServiceAccountResponse:
+        """`GET /api/v1/auth/service-accounts/{id}`: Get a service account.
+
+        Requires `auth.service_accounts.read`. Its roles: `GET /api/v1/auth/users/{id}/memberships`.
+        """
+        return cast(
+            'ServiceAccountResponse',
+            self._call('get', '/api/v1/auth/service-accounts/{id}', path_params={'id': id}),
         )
 
     def auth_get_support_access_mode(
@@ -1678,6 +1749,43 @@ class Operations:
             self._call('get', '/api/v1/auth/scim/tokens', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
+    def auth_list_service_account_api_keys(
+        self,
+        id: str,
+        *,
+        limit: int | None = None,
+        cursor: str | None = None,
+        order: Literal["asc", "desc"] | None = None,
+        count: bool | None = None,
+    ) -> Page_ApiKeyResponse:
+        """`GET /api/v1/auth/service-accounts/{id}/api-keys`: List the API keys of a service account.
+
+        Requires `auth.service_accounts.read`. Newest first unless `order=asc`; secrets are never listed. Revoke one with
+        `DELETE /api/v1/auth/all-api-keys/{id}`.
+        """
+        return cast(
+            'Page_ApiKeyResponse',
+            self._call('get', '/api/v1/auth/service-accounts/{id}/api-keys', path_params={'id': id}, query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+        )
+
+    def auth_list_service_accounts(
+        self,
+        *,
+        limit: int | None = None,
+        cursor: str | None = None,
+        order: Literal["asc", "desc"] | None = None,
+        count: bool | None = None,
+    ) -> Page_ServiceAccountResponse:
+        """`GET /api/v1/auth/service-accounts`: List the service accounts.
+
+        Requires `auth.service_accounts.read`. Newest first unless `order=asc`. Service accounts are not in
+        `GET /api/v1/auth/users`.
+        """
+        return cast(
+            'Page_ServiceAccountResponse',
+            self._call('get', '/api/v1/auth/service-accounts', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+        )
+
     def auth_list_sessions(
         self,
         *,
@@ -1790,7 +1898,8 @@ class Operations:
 
         Requires `auth.users.read`. Newest first unless `order=asc`. Add `search` to find
         users by words of their email or name (full-text, best matches first), `status` to keep active or disabled
-        ones, `include=roles` to get each user's roles in the same answer.
+        ones, `include=roles` to get each user's roles in the same answer. Service accounts are not listed here: see
+        `GET /api/v1/auth/service-accounts`.
         """
         return cast(
             'Page_UserResponse',
@@ -2993,6 +3102,26 @@ class Operations:
             self._call('patch', '/api/v1/auth/oidc-providers/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
+    def auth_update_service_account(
+        self,
+        id: str,
+        *,
+        body: UpdateServiceAccountRequest,
+        if_match: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> ServiceAccountResponse | dict[str, Any]:
+        """`PATCH /api/v1/auth/service-accounts/{id}`: Rename, disable or enable a service account.
+
+        Requires `auth.service_accounts.manage`, and every permission the service account has. Disabling revokes all its
+        API keys at once (they stop working at the next request); enabling it again does not bring them back.
+
+        An AI agent's call waits for a person's approval (202, see `x-approval`).
+        """
+        return cast(
+            'ServiceAccountResponse | dict[str, Any]',
+            self._call('patch', '/api/v1/auth/service-accounts/{id}', path_params={'id': id}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
     def auth_update_user(
         self,
         id: str,
@@ -3210,6 +3339,11 @@ class Operations:
         self,
         *,
         owner_id: str | None = None,
+        q: str | None = None,
+        content_type: str | None = None,
+        created_from: str | None = None,
+        created_to: str | None = None,
+        scan_status: str | None = None,
         limit: int | None = None,
         cursor: str | None = None,
         order: Literal["asc", "desc"] | None = None,
@@ -3218,11 +3352,12 @@ class Operations:
         """`GET /api/v1/files`: List files.
 
         Requires `files.upload` or `files.manage`. Your own files; with `files.manage`, every file of the tenant, and
-        `owner_id` narrows them to one uploader. Newest first unless `order=asc`.
+        `owner_id` narrows them to one uploader. Narrow further by name (`q`), media type, creation time and scan state.
+        Newest first unless `order=asc` (with `q`, best name matches first).
         """
         return cast(
             'Page_FileResponse',
-            self._call('get', '/api/v1/files', query={'owner_id': owner_id, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+            self._call('get', '/api/v1/files', query={'owner_id': owner_id, 'q': q, 'content_type': content_type, 'created_from': created_from, 'created_to': created_to, 'scan_status': scan_status, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
     def files_list_quarantined_files(
@@ -3413,6 +3548,25 @@ class Operations:
         return cast(
             'UploadResponse',
             self._call('post', '/api/v1/files/uploads', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
+    def files_update_file(
+        self,
+        id: str,
+        *,
+        body: UpdateFileRequest,
+        if_match: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> FileResponse:
+        """`PATCH /api/v1/files/{id}`: Rename a file.
+
+        Requires `files.upload` for your own files, `files.manage` for anyone's (the same access as deleting). Send the
+        `ETag` you read in `If-Match` to avoid overwriting a rename made meanwhile. Renaming to the current name changes
+        nothing. Emits `files.file_updated`.
+        """
+        return cast(
+            'FileResponse',
+            self._call('patch', '/api/v1/files/{id}', path_params={'id': id}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def graphql(
@@ -3924,7 +4078,9 @@ class Operations:
     ) -> ApprovalRequest:
         """`GET /api/v1/kernel/approvals/{id}`: Get an approval request.
 
-        Your own agent's request, or one you may decide.
+        Your own agent's request, or one you may decide. `details` (every field of the command) is shown to the
+        credential that asked (or its owner in a session) and to people who may decide it, reaching at least as far as
+        the agent; `null` for others.
         """
         return cast(
             'ApprovalRequest',
@@ -4195,7 +4351,8 @@ class Operations:
         one of the command's permissions). Newest first unless `order=asc`; paged with `limit` /
         `cursor`. The rows read per request are bounded: a page may hold fewer than `limit` items (even
         none) while `pagination.next_cursor` is set — keep following it until it is `null`. With
-        `count=true`, `total` is left out when the list is too long to count in one request.
+        `count=true`, `total` is left out when the list is too long to count in one request. Items leave
+        `details` out (`null`): read one request with `GET /approvals/{id}`.
         """
         return cast(
             'Page_ApprovalRequest',
@@ -5857,6 +6014,30 @@ class Operations:
             self._call('post', '/api/v1/notifications/messages', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
+    def notifications_send_notification_email(
+        self,
+        *,
+        body: NotificationEmailRequest,
+        idempotency_key: str | None = None,
+    ) -> NotificationOutcome | dict[str, Any]:
+        """`POST /api/v1/notifications/messages/email`: Send a notification by email with copies and attachments.
+
+        Requires `notifications.send`. Sends only the `email` channel of the kind, to one user or address, with
+        `cc`, `bcc` and attached files read with your rights. Every input problem is reported at once, including
+        files you cannot view and the `mail` module's limits (`AUTOXIDE_MAIL_MAX_*`). The subject and text are
+        built from the template when the request is accepted: later template changes do not change this email,
+        even when it is retried. Files are read again when sent, with your rights at that time: a file you can
+        no longer view, or one not yet cleared by the virus scan, fails the message. Copies go only with the
+        recipient's email: when it is skipped (preference off, no address), nobody gets it. `dedupe_key` is
+        unique within the kind, shared with `POST /messages`: the same kind and key used there or here returns the
+        earlier result and sends nothing new; the same key with another kind is a new notification. A kind that
+        needs the recipient's consent takes no `cc` or `bcc`. An AI agent's call waits for a person's approval (202, see `x-approval`).
+        """
+        return cast(
+            'NotificationOutcome | dict[str, Any]',
+            self._call('post', '/api/v1/notifications/messages/email', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
     def notifications_send_platform_notice(
         self,
         *,
@@ -6596,6 +6777,19 @@ class Operations:
             self._call('get', '/api/v1/privacy/breaches/{id}', path_params={'id': id}),
         )
 
+    def privacy_get_controller(
+        self,
+    ) -> ControllerResponse:
+        """`GET /api/v1/privacy/controller`: Get the legal-entity profile.
+
+        The organisation's own details that fill the controller line and the data protection contact of a new dossier
+        (`prefill: true`). Requires `privacy.dossiers.read` for the whole tenant.
+        """
+        return cast(
+            'ControllerResponse',
+            self._call('get', '/api/v1/privacy/controller'),
+        )
+
     def privacy_get_dossier(
         self,
         id: str,
@@ -6971,6 +7165,24 @@ class Operations:
             self._call('post', '/api/v1/privacy/dossiers/{id}/revisions', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
+    def privacy_set_controller(
+        self,
+        *,
+        body: ControllerRequest,
+        if_match: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> ControllerResponse:
+        """`PUT /api/v1/privacy/controller`: Set the legal-entity profile.
+
+        Creates the profile or replaces it as a whole; sending the stored values again changes nothing. Dossiers read it
+        only when they are started with `prefill: true`: a dossier already started or completed keeps the details it was
+        made with. Requires `privacy.dossiers.manage` for the whole tenant.
+        """
+        return cast(
+            'ControllerResponse',
+            self._call('put', '/api/v1/privacy/controller', headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
     def privacy_set_my_consent(
         self,
         purpose_id: str,
@@ -7079,6 +7291,9 @@ class Operations:
         idempotency_key: str | None = None,
     ) -> CreatedEndpointResponse:
         """`POST /api/v1/webhooks`: Create a webhook endpoint.
+
+        The plan may cap the endpoints a tenant keeps (limit `webhooks.endpoints`, paused and turned-off ones count):
+        past it the answer is `403 webhooks.endpoint_limit_exceeded`. Delete one to free a slot.
 
         Requires `webhooks.manage` with a recent sign-in (step-up), and for each subscribed event its `stream_permission`
         and, when its payload carries personal data, its `personal_permission` (`*`: all of them) — all at the endpoint's unit (`org_id`; the whole tenant for an

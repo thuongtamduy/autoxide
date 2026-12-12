@@ -123,6 +123,7 @@ impl From<SubmitRequest> for NewRequest {
     responses(
         (status = 201, description = "Received.", body = Data<RequestResponse>),
         (status = 401, description = "Not signed in.", body = Problem),
+        (status = 403, description = "The caller is a service account, which has no personal data of its own; code `privacy.not_a_person`.", body = Problem),
         (status = 404, description = "No purpose with this `purpose_id`; code `privacy.purpose_not_found`.", body = Problem),
         (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
     )

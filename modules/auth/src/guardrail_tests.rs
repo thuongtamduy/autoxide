@@ -451,3 +451,68 @@ async fn admin_khach_co_rao_uy_quyen_duoc_xuong_khach_con() {
     .await
     .unwrap();
 }
+
+/// Tool MCP của rào quyền: đặt, liệt kê, xem rào đang áp, gỡ — cùng service với REST.
+#[tokio::test]
+async fn tool_mcp_rao_quyen() {
+    use autoxide_testkit::tool;
+    TestDatabase::run(async |test| {
+        let services = crate::testing::services(test).await;
+        let mailer: Arc<dyn Mailer> = services.mails.clone();
+        let app = TestApp::builder(test)
+            .tenant("parent")
+            .tenant("child")
+            .provide::<dyn Mailer>(mailer)
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let parent = app.tenant("parent").await.unwrap();
+        let child = app.tenant("child").await.unwrap();
+        let control = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        control
+            .sql("UPDATE kernel_tenants SET parent_id = :up WHERE id = :down")
+            .bind("up", parent.id().as_uuid())
+            .bind("down", child.id().as_uuid())
+            .execute()
+            .await
+            .unwrap();
+        control.commit().await.unwrap();
+        let mid = admin_of(&services, &app, &parent, "parent").await;
+        let young = admin_of(&services, &app, &child, "child").await;
+        let boss = app.mcp(&mid).await.unwrap();
+        let kid = app.mcp(&young).await.unwrap();
+        let child_id = child.id().as_uuid();
+        let ok = |answer: autoxide_testkit::mcp::CallToolResult| {
+            assert_ne!(answer.is_error, Some(true), "{answer:?}");
+            answer.structured_content.unwrap()
+        };
+
+        let body = json!({"tenant_id": child_id, "max_permissions": ["auth.roles.read", "auth.users.read"]});
+        let set = ok(boss.call_tool(tool("auth.set_guardrail", body)).await.unwrap());
+        assert_eq!(set["data"]["max_permissions"], json!(["auth.roles.read", "auth.users.read"]), "{set}");
+        let (_, listed) = call(&app, "GET", "/guardrails", &mid, None).await;
+        assert_eq!(listed["data"][0]["tenant_id"], json!(child_id), "{listed}");
+        let applied = ok(kid.call_tool(tool("auth.applied_guardrails", json!({}))).await.unwrap());
+        assert_eq!(applied["data"]["max_permissions"], json!(["auth.roles.read", "auth.users.read"]), "{applied}");
+        // Rào có hiệu lực ngay: admin của khách con không còn sửa được role.
+        let role = json!({"name": "extra", "permissions": []});
+        let (status, refused) = call(&app, "POST", "/roles", &young, Some(role)).await;
+        assert_eq!((status, refused["reason"].as_str()), (StatusCode::FORBIDDEN, Some("outside_guardrail")));
+
+        // Rào của cha không cho khách con `auth.guardrails.manage`: tool đặt rào không hiện cho nó.
+        let own = json!({"tenant_id": child_id, "max_permissions": []});
+        let error = kid.call_tool(tool("auth.set_guardrail", own)).await.unwrap_err();
+        assert!(error.to_string().contains("Unknown tool"), "{error}");
+
+        let gone = json!({"tenant_id": child_id});
+        ok(boss.call_tool(tool("auth.remove_guardrail", gone)).await.unwrap());
+        let (_, listed) = call(&app, "GET", "/guardrails", &mid, None).await;
+        assert!(listed["data"].as_array().unwrap().is_empty(), "{listed}");
+        let role = json!({"name": "extra", "permissions": []});
+        let (status, _) = call(&app, "POST", "/roles", &young, Some(role)).await;
+        assert_eq!(status, StatusCode::CREATED);
+    })
+    .await
+    .unwrap();
+}

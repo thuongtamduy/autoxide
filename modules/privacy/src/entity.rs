@@ -204,3 +204,32 @@ pub(crate) struct Dossier {
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
+
+/// Hồ sơ pháp nhân của khách cho mục đích bảo vệ dữ liệu cá nhân: MỘT dòng cho mỗi khách (chỉ mục duy nhất theo
+/// `tenant_id`). Chỉ các trường Mẫu số 09 / 10 của Nghị định 356/2025/NĐ-CP đòi cho "bên kiểm soát"; chuỗi rỗng là chưa
+/// khai.
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "privacy_controller", scope = tenant)]
+pub(crate) struct Controller {
+    #[record(primary_key)]
+    pub id: Uuid,
+    pub tenant_id: TenantKey,
+    /// Tên tổ chức.
+    pub name: String,
+    /// Mã số doanh nghiệp / mã số thuế.
+    pub tax_code: String,
+    /// Địa chỉ trụ sở.
+    pub address: String,
+    /// Người đại diện theo pháp luật.
+    pub representative: String,
+    /// Chi tiết liên lạc của bên kiểm soát (điện thoại, email).
+    pub contact: String,
+    /// Bộ phận / nhân sự phụ trách bảo vệ dữ liệu cá nhân (tên, chức danh).
+    pub protection_unit: String,
+    /// Chi tiết liên lạc của bộ phận / nhân sự đó.
+    pub protection_contact: String,
+    pub updated_by: Option<Uuid>,
+    pub created_at: Timestamp,
+    /// Cũng là phiên bản của dòng (`ETag`).
+    pub updated_at: Timestamp,
+}

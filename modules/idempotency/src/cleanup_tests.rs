@@ -107,3 +107,9 @@ async fn job_don_hon_mot_lo_mac_dinh() {
     .await
     .unwrap();
 }
+
+/// Hạn lưu khai ở manifest và hạn ghi vào `expires_at` cùng suy từ một hằng.
+#[test]
+fn han_luu_khai_o_manifest_khop_han_ghi_vao_dong() {
+    assert_eq!(KEEP, Duration::from_hours(24 * i64::from(KEEP_DAYS)));
+}

@@ -95,6 +95,7 @@ impl UserService {
             locale: None,
             time_zone: None,
             realm: entity::realm_str(realm).to_owned(),
+            kind: entity::PERSON.to_owned(),
         };
         Ok(PreparedUser { row })
     }

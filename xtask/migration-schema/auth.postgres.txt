@@ -571,3 +571,26 @@
     UNIQUE index (auto) (id)
     UNIQUE index auth_totp_user_unique (tenant_id, user_id)
     FOREIGN KEY (user_id) REFERENCES auth_user(id) ON DELETE CASCADE
+
+## m0003_service_accounts
+~ table auth_user
+    column tenant_id uuid NOT NULL
+    column id uuid NOT NULL
+    column email character varying(254) NOT NULL
+    column name character varying(200) NOT NULL
+    column password_hash text NULL
+    column disabled_at timestamp with time zone NULL
+    column created_at timestamp with time zone NOT NULL
+    column updated_at timestamp with time zone NOT NULL
+    column email_verified_at timestamp with time zone NULL
+    column search_text character varying NOT NULL DEFAULT ''::character varying
+    column last_sign_in_at timestamp with time zone NULL
+    column locale character varying(35) NULL
+    column time_zone character varying(64) NULL
+    column realm character varying(16) NOT NULL DEFAULT 'staff'::character varying
+    column kind character varying(16) NOT NULL DEFAULT 'person'::character varying
+    UNIQUE index (auto) (id)
+    UNIQUE index auth_user_email_unique (tenant_id, realm, email)
+    index auth_user_kind_list_idx (tenant_id, kind, id)
+    index auth_user_search_text_text (search_text)
+    index auth_user_tenant_list_idx (tenant_id, id)

@@ -91,6 +91,33 @@ pub(crate) struct ScimCreatedAccount {
 #[derive(Debug, Serialize, Schema)]
 pub(crate) struct UserUpdated(pub Change<UserSnapshot>);
 
+/// A service account, as events tell it: it has no email or other personal data.
+#[derive(Debug, Clone, PartialEq, Serialize, Schema)]
+pub(crate) struct ServiceAccountSnapshot {
+    /// The display name.
+    pub name: String,
+    /// When the service account was disabled; `null` while it is enabled.
+    pub disabled_at: Option<Timestamp>,
+}
+
+/// Payload of `auth.service_account_created`: `after` is the new service account; the subject names it.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct ServiceAccountCreated {
+    /// The new service account.
+    pub after: ServiceAccountSnapshot,
+}
+
+/// Payload of `auth.service_account_updated`: the service account before and after.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct ServiceAccountUpdated(pub Change<ServiceAccountSnapshot>);
+
+/// Payload of `auth.service_account_deleted`: the service account as it was; the subject names it.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct ServiceAccountDeleted {
+    /// The deleted service account.
+    pub before: ServiceAccountSnapshot,
+}
+
 /// Payload of `auth.user_deleted` (a contract with every module): `before.id` is the deleted account.
 #[derive(Debug, Serialize, Schema)]
 pub(crate) struct UserDeleted {
@@ -152,7 +179,14 @@ pub(crate) struct SignedOut {
     pub after: Option<EndedSession>,
 }
 
-/// A session ended from the session list.
+/// Payload of `auth.session_expired`.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct SessionExpired {
+    /// The session that reached its lifetime.
+    pub after: EndedSession,
+}
+
+/// A session ended from the session list, or one that reached its lifetime.
 #[derive(Debug, Serialize, Schema)]
 pub(crate) struct EndedSession {
     /// The session's id.

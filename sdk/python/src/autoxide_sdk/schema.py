@@ -340,8 +340,8 @@ class ApiKeyResponse(TypedDict):
 
     id: str
 
-    #: Who uses the key: `human` (you), `agent` (an AI agent: risky commands wait for a person's
-    #: approval) or `service` (another program). The audit log records it as `actor_kind`.
+    #: Who uses the key: `human` (its owner, a person), `agent` (an AI agent: risky commands wait for a person's
+    #: approval) or `service` (a key of a service account). The audit log records it as `actor_kind`.
     kind: str
 
     #: Last time the key was used, to the minute; `null`: never used.
@@ -386,6 +386,25 @@ class AppliedGuardrailsResponse(TypedDict):
     max_permissions: NotRequired[list[str] | None]
 
 
+class ApprovalDetails(TypedDict):
+    """What the command would do, for the person who decides."""
+
+    #: `@path` when the summary had to cut the path, every query parameter, then every body field, complete (never
+    #: cut).
+    fields: list[ApprovalField]
+
+
+class ApprovalField(TypedDict):
+    """One field of the command."""
+
+    #: `@path`, a query parameter (`?force`), or a body field (`cc`).
+    name: str
+
+    #: The value as JSON (a text in quotes); invisible and direction-changing characters as `\uXXXX`. A secret reads
+    #: `"•••"`.
+    value: str
+
+
 class ApprovalRequest(TypedDict):
     """A command an AI agent asked to run, or a request a module raised (`kind`), waiting for a person."""
 
@@ -396,6 +415,8 @@ class ApprovalRequest(TypedDict):
     decided_at: NotRequired[str | None]
 
     decided_by: NotRequired[str | None]
+
+    details: NotRequired[ApprovalDetails | None]
 
     expires_at: str
 
@@ -482,7 +503,7 @@ class AuditEntryResponse(TypedDict):
     actor_api_key_id: NotRequired[str | None]
 
     #: Who made the change: `user` (a person, signed in or through an API key of kind `human`),
-    #: `agent` (an AI agent's API key), `service` (another program's API key), `support` (platform
+    #: `agent` (an AI agent's API key), `service` (a service account, through its API key), `support` (platform
     #: staff through a support grant), `system` (command line, background jobs) or `public`
     #: (someone not signed in, such as a visitor sending a form).
     actor_kind: str
@@ -1142,6 +1163,62 @@ class ConsentStateResponse(TypedDict):
     user_id: str
 
 
+class ControllerRequest(TypedDict):
+    """The tenant's legal-entity profile, as the personal data forms (Decree 356/2025/ND-CP, Forms 09 and 10) ask for the
+    controller. It replaces the whole profile: an omitted text means "not given".
+    """
+
+    #: Address of the head office, up to 500 characters.
+    address: NotRequired[str]
+
+    #: Contact details of the organisation (phone, email), up to 500 characters.
+    contact: NotRequired[str]
+
+    #: Name of the organisation, 1 to 200 characters.
+    name: str
+
+    #: Contact details of that unit or staff (phone, email), up to 500 characters.
+    protection_contact: NotRequired[str]
+
+    #: Unit or staff in charge of personal data protection (name, title), up to 500 characters.
+    protection_unit: NotRequired[str]
+
+    #: Legal representative, up to 200 characters.
+    representative: NotRequired[str]
+
+    #: Enterprise or tax code, up to 50 characters.
+    tax_code: NotRequired[str]
+
+
+class ControllerResponse(TypedDict):
+    """The tenant's legal-entity profile for personal data protection."""
+
+    address: str
+
+    contact: str
+
+    created_at: str
+
+    id: str
+
+    name: str
+
+    protection_contact: str
+
+    #: Unit or staff in charge of personal data protection.
+    protection_unit: str
+
+    representative: str
+
+    #: Enterprise or tax code; empty when not given.
+    tax_code: str
+
+    updated_at: str
+
+    #: Who made the last change.
+    updated_by: NotRequired[str | None]
+
+
 class CreateApiKeyRequestRecordsItem(TypedDict):
     """A record an API key is limited to."""
 
@@ -1172,8 +1249,9 @@ class CreateApiKeyRequest(TypedDict):
     #: lifetime: every key expires.
     expires_at: NotRequired[str | None]
 
-    #: Who will use the key: `human` (you, the default), `agent` (an AI agent: commands marked
-    #: for approval wait for a person to approve them) or `service` (another program).
+    #: Who will use the key: `human` (you or a program acting as you, the default) or `agent` (an AI agent: commands
+    #: marked for approval wait for a person to approve them). `service` is only for keys of service accounts
+    #: (`POST /api/v1/auth/service-accounts/{id}/api-keys`): sent here it gets 422 `auth.api_key_kind_reserved`.
     kind: NotRequired[str | None]
 
     #: What the key is for, 1 to 100 characters.
@@ -1268,6 +1346,52 @@ class CreateScimTokenRequest(TypedDict):
     name: str
 
 
+class CreateServiceAccountKeyRequest(TypedDict):
+    """An API key to create for a service account."""
+
+    #: IP addresses or ranges the key may be used from, at most 50. Omit for any address.
+    allowed_ips: NotRequired[list[str]]
+
+    #: YOUR current password (the person creating the key): a stolen access token alone must not create a key. Or
+    #: confirm with `totp_code`, a passkey (`passkey_ceremony_id` and `passkey_credential`) or a `reauth_token`
+    #: instead — exactly one of them.
+    current_password: NotRequired[str]
+
+    #: When the key stops working (RFC 3339, in the future, at most `AUTOXIDE_AUTH_API_KEY_MAX_DAYS` days ahead —
+    #: 365 by default). Omit for that longest lifetime: every key expires.
+    expires_at: NotRequired[str | None]
+
+    #: What the key is for, 1 to 100 characters.
+    name: str
+
+    #: Bind the key to an organization unit you work in: it then acts only on data of that unit and the units below
+    #: it. Omit for the whole tenant.
+    org_id: NotRequired[str | None]
+
+    #: One of your passkeys, instead of the password: see `POST /api/v1/auth/api-keys`.
+    passkey_ceremony_id: NotRequired[str | None]
+
+    #: The browser's `AuthenticationResponseJSON` for `passkey_ceremony_id`.
+    passkey_credential: NotRequired[dict[str, Any] | None]
+
+    #: Permissions the key may use: at least one, each held both by the service account (through its roles) and by
+    #: you. The key never has more than the service account has at the moment of the request.
+    permissions: list[str]
+
+    #: A confirmation token from `POST /api/v1/auth/me/reauth`, instead of the password.
+    reauth_token: NotRequired[str | None]
+
+    #: A code from your authenticator app, instead of the password.
+    totp_code: NotRequired[str | None]
+
+
+class CreateServiceAccountRequest(TypedDict):
+    """A service account to create."""
+
+    #: What the service account is for, 1 to 200 characters.
+    name: str
+
+
 class CreateShareLinkRequest(TypedDict):
     """A public share link to create."""
 
@@ -1343,8 +1467,8 @@ class CreatedApiKeyResponse(TypedDict):
 
     id: str
 
-    #: Who uses the key: `human` (you), `agent` (an AI agent: risky commands wait for a person's
-    #: approval) or `service` (another program). The audit log records it as `actor_kind`.
+    #: Who uses the key: `human` (its owner, a person), `agent` (an AI agent: risky commands wait for a person's
+    #: approval) or `service` (a key of a service account). The audit log records it as `actor_kind`.
     kind: str
 
     #: Last time the key was used, to the minute; `null`: never used.
@@ -1666,6 +1790,13 @@ class Data_ConsentStateResponse(TypedDict):
 
     #: A person's latest answer to a purpose, and whether it counts now.
     data: ConsentStateResponse
+
+
+class Data_ControllerResponse(TypedDict):
+    """Envelope of a single result."""
+
+    #: The tenant's legal-entity profile for personal data protection.
+    data: ControllerResponse
 
 
 class Data_CreatedApiKeyResponse(TypedDict):
@@ -2186,6 +2317,15 @@ class Data_SecretResponse(TypedDict):
     data: SecretResponse
 
 
+class Data_ServiceAccountResponse(TypedDict):
+    """Envelope of a single result."""
+
+    #: A service account: an identity that is not a person. It never signs in and has no password, email or other
+    #: personal data; it acts only through its API keys, with the roles it was given. Its id is a user id: give it roles
+    #: with `PUT /api/v1/auth/users/{id}/memberships`.
+    data: ServiceAccountResponse
+
+
 class Data_Share(TypedDict):
     """Envelope of a single result."""
 
@@ -2649,7 +2789,10 @@ class DossierField(TypedDict):
     #: Where `prefill: true` takes a first draft of it from: `purposes` (the tenant's declared purposes),
     #: `data_kinds` (kinds of personal data in the purposes' notices and the processors register), `sensitive_data`,
     #: `recipients` (the processors register), `processors_abroad`, `destination_countries` (processors outside
-    #: Vietnam), `retention` (the retention periods of every module); `null`: written by hand.
+    #: Vietnam), `retention` (the retention periods of every module), `controller_and_recipients` and
+    #: `controller_and_processors_abroad` (the tenant's own line from its legal-entity profile, then `recipients` or
+    #: `processors_abroad`), `protection_contacts` (the data protection unit or staff of that profile); `null`:
+    #: written by hand.
     prefill: NotRequired[str | None]
 
     #: `true`: the dossier cannot be completed (`final`) without it.
@@ -3005,6 +3148,10 @@ class FileResponse(TypedDict):
 
     #: Size in bytes.
     size: int
+
+    #: When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the
+    #: file is this version.
+    updated_at: str
 
 
 class FindView(TypedDict):
@@ -3666,8 +3813,8 @@ class ManagedApiKeyResponse(TypedDict):
 
     id: str
 
-    #: Who uses the key: `human` (you), `agent` (an AI agent: risky commands wait for a person's
-    #: approval) or `service` (another program). The audit log records it as `actor_kind`.
+    #: Who uses the key: `human` (its owner, a person), `agent` (an AI agent: risky commands wait for a person's
+    #: approval) or `service` (a key of a service account). The audit log records it as `actor_kind`.
     kind: str
 
     #: Last time the key was used, to the minute; `null`: never used.
@@ -4531,6 +4678,38 @@ class NotificationDeviceTokenRequest(TypedDict):
 NotificationDigest: TypeAlias = 'Literal["off", "hourly", "daily"]'
 
 
+class NotificationEmailRequest(TypedDict):
+    """A notification sent only by email, with copies and attachments."""
+
+    #: Ids of files (module `files`) to attach; you must be able to view each of them.
+    attachments: NotRequired[list[str]]
+
+    #: Blind copy recipients (email addresses). Never shown to other recipients, nor in any response or log; only an
+    #: AI agent's approval request shows them, to the people who may decide it.
+    bcc: NotRequired[list[str]]
+
+    #: Copy recipients (email addresses), shown to every recipient.
+    cc: NotRequired[list[str]]
+
+    #: Required, unique within the kind: sending the same kind again with the same key sends nothing new.
+    dedupe_key: str
+
+    #: Key of a declared kind that has the `email` channel (`GET /kinds`).
+    kind: str
+
+    #: Page opened from the notification: an http(s) URL or a path.
+    link: NotRequired[str | None]
+
+    #: `en` or `vi`; default the language of the user, else English.
+    locale: NotRequired[str | None]
+
+    #: Values for the `{name}` places of the text (display text only).
+    params: NotRequired[dict[str, Any]]
+
+    #: Exactly one of `user_id` or `email`.
+    recipient: NotificationRecipient
+
+
 class NotificationInboxItem(TypedDict):
     """A notification in your in-app inbox."""
 
@@ -4587,6 +4766,10 @@ class NotificationKindInfo(TypedDict):
     #: Channels this kind may go to.
     channels: list[NotificationChannel]
 
+    #: Key of the `privacy` purpose the recipient must consent to; absent when no consent is needed. Without a
+    #: consent that counts at sending time, every channel is skipped with `no_consent`.
+    consent_purpose: NotRequired[str | None]
+
     #: `<module>.<name>`, e.g. `orders.order_shipped`.
     key: str
 
@@ -4621,9 +4804,16 @@ class NotificationMessage(TypedDict):
     #: Email or phone number; `null` for push and in-app, and after the retention time.
     address: NotRequired[str | None]
 
+    #: Ids of the files attached to an email sent with `POST /messages/email`.
+    attachments: list[str]
+
     attempts: int
 
     category: str
+
+    #: Copy recipients of an email sent with `POST /messages/email`; emptied after the retention time. Blind copies
+    #: are never shown.
+    cc: list[str]
 
     channel: str
 
@@ -4664,7 +4854,7 @@ class NotificationMessage(TypedDict):
 class NotificationOutcome(TypedDict):
     """What `notify` did."""
 
-    #: Messages queued for delivery (or already queued with the same `dedupe_key`).
+    #: Messages queued for delivery (or already queued with the same kind and `dedupe_key`).
     message_ids: list[str]
 
     #: Channels not used.
@@ -4751,7 +4941,8 @@ class NotificationRecipient(TypedDict):
 class NotificationRequest(TypedDict):
     """A notification to send."""
 
-    #: Required: sending again with the same key sends nothing new.
+    #: Required, unique within the kind: sending the same kind again with the same key sends nothing new; the same
+    #: key with another kind is a new notification.
     dedupe_key: str
 
     #: Key of a declared kind (`GET /kinds`).
@@ -4770,7 +4961,7 @@ class NotificationRequest(TypedDict):
 
 
 # Why a channel was not used.
-NotificationSkipReason: TypeAlias = 'Literal["preference_off", "no_address", "channel_disabled", "throttled"]'
+NotificationSkipReason: TypeAlias = 'Literal["preference_off", "no_address", "channel_disabled", "throttled", "no_consent"]'
 
 
 class NotificationSkipped(TypedDict):
@@ -5455,6 +5646,10 @@ Page_ScimGroupSummaryResponse: TypeAlias = 'Page[ScimGroupSummaryResponse]'
 
 # One page of a list.
 Page_ScimTokenResponse: TypeAlias = 'Page[ScimTokenResponse]'
+
+
+# One page of a list.
+Page_ServiceAccountResponse: TypeAlias = 'Page[ServiceAccountResponse]'
 
 
 # One page of a list.
@@ -6897,6 +7092,25 @@ class SecretResponse(TypedDict):
     secret: str
 
 
+class ServiceAccountResponse(TypedDict):
+    """A service account: an identity that is not a person. It never signs in and has no password, email or other
+    personal data; it acts only through its API keys, with the roles it was given. Its id is a user id: give it roles
+    with `PUT /api/v1/auth/users/{id}/memberships`.
+    """
+
+    created_at: str
+
+    #: When it was disabled; `null` while it is active. Disabling revoked all its API keys.
+    disabled_at: NotRequired[str | None]
+
+    id: str
+
+    #: What the service account is for.
+    name: str
+
+    updated_at: str
+
+
 class SessionResponse(TypedDict):
     """A signed-in session: one device or client that stays signed in by refreshing its
     tokens.
@@ -7811,7 +8025,8 @@ class TokenResponse(TypedDict):
     #: token works once: always keep only the newest one. Store it securely.
     refresh_token: str
 
-    #: When `refresh_token` expires; after that, sign in again.
+    #: When `refresh_token` expires; after that, sign in again. Never after the session's absolute lifetime
+    #: (`AUTOXIDE_AUTH_SESSION_MAX_DAYS`), however often it is refreshed.
     refresh_token_expires_at: str
 
     #: The session these tokens belong to. It stays the same across refreshes; keep it
@@ -7991,6 +8206,15 @@ class UpdateEndpointRequest(TypedDict):
     url: NotRequired[str | None]
 
 
+class UpdateFileRequest(TypedDict):
+    """Changes to a file."""
+
+    #: New file name, 1 to 255 characters, without `/`, `\\`, control or invisible formatting characters (the same
+    #: rule as at upload; surrounding spaces are removed). It becomes the name in `Content-Disposition` when the
+    #: file is downloaded. The content and its type do not change.
+    name: str
+
+
 class UpdateGroupRequest(TypedDict):
     """Changes to a unit group; omitted fields stay as they are."""
 
@@ -8046,6 +8270,17 @@ class UpdateRequestBody(TypedDict):
 
     #: A processor or third party must act too: the longer legal deadline applies.
     third_parties: NotRequired[bool | None]
+
+
+class UpdateServiceAccountRequest(TypedDict):
+    """Changes to a service account. Omitted fields stay as they are."""
+
+    #: `true` disables the service account and revokes all its API keys at once; `false` enables it (its old keys do
+    #: not come back: create new ones).
+    disabled: NotRequired[bool | None]
+
+    #: New name, 1 to 200 characters.
+    name: NotRequired[str | None]
 
 
 class UpdateUnitRequest(TypedDict):
@@ -8205,6 +8440,10 @@ class UserResponse(TypedDict):
     has_password: bool
 
     id: str
+
+    #: `person`, or `service` for a service account: no password, email or sign-in; manage it at
+    #: `/api/v1/auth/service-accounts/{id}`.
+    kind: str
 
     #: When the user last started a session (sign-in, password change); `null` if not since
     #: this field exists.

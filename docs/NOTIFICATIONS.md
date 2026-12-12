@@ -5,8 +5,9 @@ and an in-app inbox. Modules declare kinds; people choose which they get; platfo
 every tenant. Per-endpoint contract (paths under `/api/v1/notifications`, permissions, templates, branding): OpenAPI;
 MCP tools: [`guides/mcp.md`](guides/mcp.md).
 
-**No advertising**: no marketing category, consent ledger or unsubscribe link. A module of yours that advertises needs
-its own consent records and must follow the law on advertising messages (in Vietnam, Decree 91/2020/ND-CP).
+**No advertising**: no marketing category, advertising label or unsubscribe link. A kind can require consent to a
+`privacy` purpose ([Kinds that need consent](#kinds-that-need-consent)), but a module of yours that advertises must
+still follow the law on advertising messages (in Vietnam, Decree 91/2020/ND-CP).
 
 ## Kinds and categories
 
@@ -16,7 +17,18 @@ A **kind** (`notifications.platform_notice`, or in your module `notes.note_share
   something the person did: on unless turned off);
 - **channels** it may use: `email`, `sms`, `web_push`, `in_app`, `mobile_push`;
 - **default texts**: title, body, short text (SMS, push) in English with `{name}` places; Vietnamese in the declaring
-  module's `locales/vi.json`.
+  module's `locales/vi.json`;
+- optionally a **consent purpose** (`consent_purpose` in `GET /kinds`): see below.
+
+### Kinds that need consent
+
+A transactional kind declared with `.requires_consent("marketing.email")` reaches only users whose consent to that
+purpose of the [`privacy` module](PRIVACY.md) counts (`Consents::has_consent`: given, not withdrawn, purpose on, notice
+not replaced). It is checked when the notification is recorded **and again right before each message is sent** (or
+summarized in a digest), so a consent withdrawn while a message waits stops it. Otherwise every channel is skipped with
+`no_consent` (not an error). Also `no_consent`, the safe default: a raw email address or phone number as recipient (no
+account to hold a consent), a purpose the tenant has not declared, and a server without the `privacy` module. Security
+kinds cannot require consent; plain transactional kinds never ask.
 
 ## How a notification is sent
 
@@ -26,7 +38,7 @@ A **kind** (`notifications.platform_notice`, or in your module `notes.note_share
 2. Channels = the kind's, minus those the person turned off (security ignores preferences), minus those without an
    address (account email, phone, push subscriptions), minus those with no provider on the server. Each recipient gets
    at most `AUTOXIDE_NOTIFICATIONS_PER_RECIPIENT_PER_HOUR` (20) transactional notifications per hour.
-3. One message per channel goes to the send log with a delivery job, in one transaction. The same `dedupe_key` returns
+3. One message per channel goes to the send log with a delivery job, in one transaction. The same kind and `dedupe_key` returns
    the same messages and sends nothing new: retry safely.
 4. The job re-reads the message, renders it (tenant template, else translation, else English) and hands it to the
    provider. Temporary errors retry with backoff, up to 10 runs; permanent errors (and a temporary one on the last run)
@@ -34,7 +46,7 @@ A **kind** (`notifications.platform_notice`, or in your module `notes.note_share
 5. [Quiet hours and digest](#quiet-hours-and-email-digest) may hold a transactional message; security never.
 
 Skipped channels appear in the result (`skipped`) and the send log with a reason: `preference_off`, `no_address`,
-`channel_disabled`, `throttled`.
+`channel_disabled`, `throttled`, `no_consent`.
 
 ## Channels and providers
 
@@ -100,9 +112,14 @@ Sent on events of the official modules, in the event's tenant only; an event del
 | `auth.support_access_requested` | `notifications.support_access_requested` | every admin of the tenant (once per request) | in-app, email |
 | `privacy.request_deadline` | `notifications.privacy_request_due_soon` / `_overdue` | every admin of the tenant | in-app, email |
 | `privacy.breach_deadline` | `notifications.privacy_breach_due_soon` / `_overdue` | every admin of the tenant | in-app, email |
+| `webhooks.endpoint_paused` | `notifications.webhook_paused` | every admin of the tenant (once per endpoint per UTC day) | in-app, email |
+| `files.file_infected` | `notifications.file_infected` | every admin of the tenant (once per UTC hour) | in-app, email |
+| `mail.address_suppressed` | `notifications.mail_suppressed` | every admin of the tenant (once per UTC hour; not for a manual suppression) | in-app, email |
 
-- All but `job_finished` are `security`: never turned off, limited per hour or held, so a legal deadline or access
-  request is not missed. The password mail carries no token or password.
+- All but `job_finished`, `webhook_paused` and `mail_suppressed` are `security`: never turned off, limited per hour or
+  held, so a legal deadline, access request or malware is not missed.
+- Incident notices carry ids and reason codes only (the webhook's `scheme://host`, the scanner's threat name), never an
+  email address, file name or content. Repeats in the same window are folded into the first notice, which says so. The password mail carries no token or password.
 - "Every admin" = active users holding the `admin` role; a person holding only the `privacy.*` or
   `auth.support_access.approve` permissions without being admin does not get them.
 - These kinds, `notifications.digest` and `notifications.platform_security_notice` are server-only: `POST /messages`

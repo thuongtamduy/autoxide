@@ -18,10 +18,14 @@ mod service;
 mod settings;
 mod tools;
 mod tools_groups;
+mod tools_settings;
+mod tools_types;
 mod unit_resource;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_mcp;
 
 use std::sync::Arc;
 
@@ -54,7 +58,7 @@ impl Module for OrganizationsModule {
             .group(NavGroup::new("organization", "Organization", "sitemap", 90))
             .item(
                 NavItem::new("organization.tree", "organization", "Organization tree", 10)
-                    .permissions(&[crate::permissions::UNITS_READ]),
+                    .permissions(&[crate::permissions::UNITS_READ.permission()]),
             );
         Manifest::new(
             "organizations",

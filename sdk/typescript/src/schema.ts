@@ -237,8 +237,8 @@ export type ApiKeyResponse = {
   expires_at?: string | null;
   id: string;
   /**
-   * Who uses the key: `human` (you), `agent` (an AI agent: risky commands wait for a person's
-   * approval) or `service` (another program). The audit log records it as `actor_kind`.
+   * Who uses the key: `human` (its owner, a person), `agent` (an AI agent: risky commands wait for a person's
+   * approval) or `service` (a key of a service account). The audit log records it as `actor_kind`.
    */
   kind: string;
   /** Last time the key was used, to the minute; `null`: never used. */
@@ -288,12 +288,33 @@ export type AppliedGuardrailsResponse = {
   max_permissions?: string[] | null;
 };
 
+/** What the command would do, for the person who decides. */
+export type ApprovalDetails = {
+  /**
+   * `@path` when the summary had to cut the path, every query parameter, then every body field, complete (never
+   * cut).
+   */
+  fields: ApprovalField[];
+};
+
+/** One field of the command. */
+export type ApprovalField = {
+  /** `@path`, a query parameter (`?force`), or a body field (`cc`). */
+  name: string;
+  /**
+   * The value as JSON (a text in quotes); invisible and direction-changing characters as `\uXXXX`. A secret reads
+   * `"•••"`.
+   */
+  value: string;
+};
+
 /** A command an AI agent asked to run, or a request a module raised (`kind`), waiting for a person. */
 export type ApprovalRequest = {
   api_key_id?: string | null;
   created_at: string;
   decided_at?: string | null;
   decided_by?: string | null;
+  details?: ApprovalDetails | null;
   expires_at: string;
   id: string;
   /** What a module asks approval for, e.g. `auth.role_activation`; `null`: a command an AI agent asked to run. */
@@ -362,7 +383,7 @@ export type AuditEntryResponse = {
   actor_api_key_id?: string | null;
   /**
    * Who made the change: `user` (a person, signed in or through an API key of kind `human`),
-   * `agent` (an AI agent's API key), `service` (another program's API key), `support` (platform
+   * `agent` (an AI agent's API key), `service` (a service account, through its API key), `support` (platform
    * staff through a support grant), `system` (command line, background jobs) or `public`
    * (someone not signed in, such as a visitor sending a form).
    */
@@ -902,6 +923,45 @@ export type ConsentStateResponse = {
   user_id: string;
 };
 
+/**
+ * The tenant's legal-entity profile, as the personal data forms (Decree 356/2025/ND-CP, Forms 09 and 10) ask for the
+ * controller. It replaces the whole profile: an omitted text means "not given".
+ */
+export type ControllerRequest = {
+  /** Address of the head office, up to 500 characters. */
+  address?: string;
+  /** Contact details of the organisation (phone, email), up to 500 characters. */
+  contact?: string;
+  /** Name of the organisation, 1 to 200 characters. */
+  name: string;
+  /** Contact details of that unit or staff (phone, email), up to 500 characters. */
+  protection_contact?: string;
+  /** Unit or staff in charge of personal data protection (name, title), up to 500 characters. */
+  protection_unit?: string;
+  /** Legal representative, up to 200 characters. */
+  representative?: string;
+  /** Enterprise or tax code, up to 50 characters. */
+  tax_code?: string;
+};
+
+/** The tenant's legal-entity profile for personal data protection. */
+export type ControllerResponse = {
+  address: string;
+  contact: string;
+  created_at: string;
+  id: string;
+  name: string;
+  protection_contact: string;
+  /** Unit or staff in charge of personal data protection. */
+  protection_unit: string;
+  representative: string;
+  /** Enterprise or tax code; empty when not given. */
+  tax_code: string;
+  updated_at: string;
+  /** Who made the last change. */
+  updated_by?: string | null;
+};
+
 /** A key to create. */
 export type CreateApiKeyRequest = {
   /**
@@ -922,8 +982,9 @@ export type CreateApiKeyRequest = {
    */
   expires_at?: string | null;
   /**
-   * Who will use the key: `human` (you, the default), `agent` (an AI agent: commands marked
-   * for approval wait for a person to approve them) or `service` (another program).
+   * Who will use the key: `human` (you or a program acting as you, the default) or `agent` (an AI agent: commands
+   * marked for approval wait for a person to approve them). `service` is only for keys of service accounts
+   * (`POST /api/v1/auth/service-accounts/{id}/api-keys`): sent here it gets 422 `auth.api_key_kind_reserved`.
    */
   kind?: string | null;
   /** What the key is for, 1 to 100 characters. */
@@ -1024,6 +1085,49 @@ export type CreateScimGroupMappingRequest = {
 /** A new SCIM token. */
 export type CreateScimTokenRequest = {
   /** 1–100 characters, e.g. the identity provider it is for. */
+  name: string;
+};
+
+/** An API key to create for a service account. */
+export type CreateServiceAccountKeyRequest = {
+  /** IP addresses or ranges the key may be used from, at most 50. Omit for any address. */
+  allowed_ips?: string[];
+  /**
+   * YOUR current password (the person creating the key): a stolen access token alone must not create a key. Or
+   * confirm with `totp_code`, a passkey (`passkey_ceremony_id` and `passkey_credential`) or a `reauth_token`
+   * instead — exactly one of them.
+   */
+  current_password?: string;
+  /**
+   * When the key stops working (RFC 3339, in the future, at most `AUTOXIDE_AUTH_API_KEY_MAX_DAYS` days ahead —
+   * 365 by default). Omit for that longest lifetime: every key expires.
+   */
+  expires_at?: string | null;
+  /** What the key is for, 1 to 100 characters. */
+  name: string;
+  /**
+   * Bind the key to an organization unit you work in: it then acts only on data of that unit and the units below
+   * it. Omit for the whole tenant.
+   */
+  org_id?: string | null;
+  /** One of your passkeys, instead of the password: see `POST /api/v1/auth/api-keys`. */
+  passkey_ceremony_id?: string | null;
+  /** The browser's `AuthenticationResponseJSON` for `passkey_ceremony_id`. */
+  passkey_credential?: Record<string, unknown> | null;
+  /**
+   * Permissions the key may use: at least one, each held both by the service account (through its roles) and by
+   * you. The key never has more than the service account has at the moment of the request.
+   */
+  permissions: string[];
+  /** A confirmation token from `POST /api/v1/auth/me/reauth`, instead of the password. */
+  reauth_token?: string | null;
+  /** A code from your authenticator app, instead of the password. */
+  totp_code?: string | null;
+};
+
+/** A service account to create. */
+export type CreateServiceAccountRequest = {
+  /** What the service account is for, 1 to 200 characters. */
   name: string;
 };
 
@@ -1293,8 +1397,8 @@ export type Data_ApiKeyResponse = {
     expires_at?: string | null;
     id: string;
     /**
-     * Who uses the key: `human` (you), `agent` (an AI agent: risky commands wait for a person's
-     * approval) or `service` (another program). The audit log records it as `actor_kind`.
+     * Who uses the key: `human` (its owner, a person), `agent` (an AI agent: risky commands wait for a person's
+     * approval) or `service` (a key of a service account). The audit log records it as `actor_kind`.
      */
     kind: string;
     /** Last time the key was used, to the minute; `null`: never used. */
@@ -1356,6 +1460,7 @@ export type Data_ApprovalRequest = {
     created_at: string;
     decided_at?: string | null;
     decided_by?: string | null;
+    details?: ApprovalDetails | null;
     expires_at: string;
     id: string;
     /** What a module asks approval for, e.g. `auth.role_activation`; `null`: a command an AI agent asked to run. */
@@ -1404,7 +1509,7 @@ export type Data_AuditEntryResponse = {
     actor_api_key_id?: string | null;
     /**
      * Who made the change: `user` (a person, signed in or through an API key of kind `human`),
-     * `agent` (an AI agent's API key), `service` (another program's API key), `support` (platform
+     * `agent` (an AI agent's API key), `service` (a service account, through its API key), `support` (platform
      * staff through a support grant), `system` (command line, background jobs) or `public`
      * (someone not signed in, such as a visitor sending a form).
      */
@@ -1623,6 +1728,27 @@ export type Data_ConsentStateResponse = {
     reconsent_required: boolean;
     updated_at: string;
     user_id: string;
+  };
+};
+
+/** Envelope of a single result. */
+export type Data_ControllerResponse = {
+  /** The tenant's legal-entity profile for personal data protection. */
+  data: {
+    address: string;
+    contact: string;
+    created_at: string;
+    id: string;
+    name: string;
+    protection_contact: string;
+    /** Unit or staff in charge of personal data protection. */
+    protection_unit: string;
+    representative: string;
+    /** Enterprise or tax code; empty when not given. */
+    tax_code: string;
+    updated_at: string;
+    /** Who made the last change. */
+    updated_by?: string | null;
   };
 };
 
@@ -2003,6 +2129,11 @@ export type Data_FileResponse = {
     sha256: string;
     /** Size in bytes. */
     size: number;
+    /**
+     * When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the
+     * file is this version.
+     */
+    updated_at: string;
   };
 };
 
@@ -2557,8 +2688,15 @@ export type Data_NotificationMessage = {
   data: {
     /** Email or phone number; `null` for push and in-app, and after the retention time. */
     address?: string | null;
+    /** Ids of the files attached to an email sent with `POST /messages/email`. */
+    attachments: string[];
     attempts: number;
     category: string;
+    /**
+     * Copy recipients of an email sent with `POST /messages/email`; emptied after the retention time. Blind copies
+     * are never shown.
+     */
+    cc: string[];
     channel: string;
     created_at: string;
     dedupe_key: string;
@@ -2589,7 +2727,7 @@ export type Data_NotificationMessage = {
 export type Data_NotificationOutcome = {
   /** What `notify` did. */
   data: {
-    /** Messages queued for delivery (or already queued with the same `dedupe_key`). */
+    /** Messages queued for delivery (or already queued with the same kind and `dedupe_key`). */
     message_ids: string[];
     /** Channels not used. */
     skipped: NotificationSkipped[];
@@ -3134,6 +3272,24 @@ export type Data_SecretResponse = {
 };
 
 /** Envelope of a single result. */
+export type Data_ServiceAccountResponse = {
+  /**
+   * A service account: an identity that is not a person. It never signs in and has no password, email or other
+   * personal data; it acts only through its API keys, with the roles it was given. Its id is a user id: give it roles
+   * with `PUT /api/v1/auth/users/{id}/memberships`.
+   */
+  data: {
+    created_at: string;
+    /** When it was disabled; `null` while it is active. Disabling revoked all its API keys. */
+    disabled_at?: string | null;
+    id: string;
+    /** What the service account is for. */
+    name: string;
+    updated_at: string;
+  };
+};
+
+/** Envelope of a single result. */
 export type Data_Share = {
   /** A share of a record. */
   data: {
@@ -3623,7 +3779,10 @@ export type Data_TokenResponse = {
      * token works once: always keep only the newest one. Store it securely.
      */
     refresh_token: string;
-    /** When `refresh_token` expires; after that, sign in again. */
+    /**
+     * When `refresh_token` expires; after that, sign in again. Never after the session's absolute lifetime
+     * (`AUTOXIDE_AUTH_SESSION_MAX_DAYS`), however often it is refreshed.
+     */
     refresh_token_expires_at: string;
     /**
      * The session these tokens belong to. It stays the same across refreshes; keep it
@@ -3779,6 +3938,11 @@ export type Data_UserResponse = {
      */
     has_password: boolean;
     id: string;
+    /**
+     * `person`, or `service` for a service account: no password, email or sign-in; manage it at
+     * `/api/v1/auth/service-accounts/{id}`.
+     */
+    kind: string;
     /**
      * When the user last started a session (sign-in, password change); `null` if not since
      * this field exists.
@@ -4137,7 +4301,10 @@ export type DossierField = {
    * Where `prefill: true` takes a first draft of it from: `purposes` (the tenant's declared purposes),
    * `data_kinds` (kinds of personal data in the purposes' notices and the processors register), `sensitive_data`,
    * `recipients` (the processors register), `processors_abroad`, `destination_countries` (processors outside
-   * Vietnam), `retention` (the retention periods of every module); `null`: written by hand.
+   * Vietnam), `retention` (the retention periods of every module), `controller_and_recipients` and
+   * `controller_and_processors_abroad` (the tenant's own line from its legal-entity profile, then `recipients` or
+   * `processors_abroad`), `protection_contacts` (the data protection unit or staff of that profile); `null`:
+   * written by hand.
    */
   prefill?: string | null;
   /** `true`: the dossier cannot be completed (`final`) without it. */
@@ -4423,6 +4590,11 @@ export type FileResponse = {
   sha256: string;
   /** Size in bytes. */
   size: number;
+  /**
+   * When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the
+   * file is this version.
+   */
+  updated_at: string;
 };
 
 /** Records found, by type. */
@@ -5621,6 +5793,31 @@ export type NotificationDeviceTokenRequest = {
 /** How often your transactional emails are bundled into one summary email. */
 export type NotificationDigest = "off" | "hourly" | "daily";
 
+/** A notification sent only by email, with copies and attachments. */
+export type NotificationEmailRequest = {
+  /** Ids of files (module `files`) to attach; you must be able to view each of them. */
+  attachments?: string[];
+  /**
+   * Blind copy recipients (email addresses). Never shown to other recipients, nor in any response or log; only an
+   * AI agent's approval request shows them, to the people who may decide it.
+   */
+  bcc?: string[];
+  /** Copy recipients (email addresses), shown to every recipient. */
+  cc?: string[];
+  /** Required, unique within the kind: sending the same kind again with the same key sends nothing new. */
+  dedupe_key: string;
+  /** Key of a declared kind that has the `email` channel (`GET /kinds`). */
+  kind: string;
+  /** Page opened from the notification: an http(s) URL or a path. */
+  link?: string | null;
+  /** `en` or `vi`; default the language of the user, else English. */
+  locale?: string | null;
+  /** Values for the `{name}` places of the text (display text only). */
+  params?: Record<string, unknown>;
+  /** Exactly one of `user_id` or `email`. */
+  recipient: NotificationRecipient;
+};
+
 /** A notification in your in-app inbox. */
 export type NotificationInboxItem = {
   body: string;
@@ -5663,6 +5860,11 @@ export type NotificationKindInfo = {
   category: NotificationCategory;
   /** Channels this kind may go to. */
   channels: NotificationChannel[];
+  /**
+   * Key of the `privacy` purpose the recipient must consent to; absent when no consent is needed. Without a
+   * consent that counts at sending time, every channel is skipped with `no_consent`.
+   */
+  consent_purpose?: string | null;
   /** `<module>.<name>`, e.g. `orders.order_shipped`. */
   key: string;
   /** `true` for security notifications: they cannot be turned off. */
@@ -5688,8 +5890,15 @@ export type NotificationKindSchema = {
 export type NotificationMessage = {
   /** Email or phone number; `null` for push and in-app, and after the retention time. */
   address?: string | null;
+  /** Ids of the files attached to an email sent with `POST /messages/email`. */
+  attachments: string[];
   attempts: number;
   category: string;
+  /**
+   * Copy recipients of an email sent with `POST /messages/email`; emptied after the retention time. Blind copies
+   * are never shown.
+   */
+  cc: string[];
   channel: string;
   created_at: string;
   dedupe_key: string;
@@ -5717,7 +5926,7 @@ export type NotificationMessage = {
 
 /** What `notify` did. */
 export type NotificationOutcome = {
-  /** Messages queued for delivery (or already queued with the same `dedupe_key`). */
+  /** Messages queued for delivery (or already queued with the same kind and `dedupe_key`). */
   message_ids: string[];
   /** Channels not used. */
   skipped: NotificationSkipped[];
@@ -5782,7 +5991,10 @@ export type NotificationRecipient = {
 
 /** A notification to send. */
 export type NotificationRequest = {
-  /** Required: sending again with the same key sends nothing new. */
+  /**
+   * Required, unique within the kind: sending the same kind again with the same key sends nothing new; the same
+   * key with another kind is a new notification.
+   */
   dedupe_key: string;
   /** Key of a declared kind (`GET /kinds`). */
   kind: string;
@@ -5796,7 +6008,7 @@ export type NotificationRequest = {
 };
 
 /** Why a channel was not used. */
-export type NotificationSkipReason = "preference_off" | "no_address" | "channel_disabled" | "throttled";
+export type NotificationSkipReason = "preference_off" | "no_address" | "channel_disabled" | "throttled" | "no_consent";
 
 /** A channel that was not used, and why. */
 export type NotificationSkipped = {
@@ -6220,8 +6432,8 @@ export type Page_ApiKeyResponse = {
     expires_at?: string | null;
     id: string;
     /**
-     * Who uses the key: `human` (you), `agent` (an AI agent: risky commands wait for a person's
-     * approval) or `service` (another program). The audit log records it as `actor_kind`.
+     * Who uses the key: `human` (its owner, a person), `agent` (an AI agent: risky commands wait for a person's
+     * approval) or `service` (a key of a service account). The audit log records it as `actor_kind`.
      */
     kind: string;
     /** Last time the key was used, to the minute; `null`: never used. */
@@ -6270,6 +6482,7 @@ export type Page_ApprovalRequest = {
     created_at: string;
     decided_at?: string | null;
     decided_by?: string | null;
+    details?: ApprovalDetails | null;
     expires_at: string;
     id: string;
     /** What a module asks approval for, e.g. `auth.role_activation`; `null`: a command an AI agent asked to run. */
@@ -6323,7 +6536,7 @@ export type Page_AuditEntryResponse = {
     actor_api_key_id?: string | null;
     /**
      * Who made the change: `user` (a person, signed in or through an API key of kind `human`),
-     * `agent` (an AI agent's API key), `service` (another program's API key), `support` (platform
+     * `agent` (an AI agent's API key), `service` (a service account, through its API key), `support` (platform
      * staff through a support grant), `system` (command line, background jobs) or `public`
      * (someone not signed in, such as a visitor sending a form).
      */
@@ -6763,6 +6976,11 @@ export type Page_FileResponse = {
     sha256: string;
     /** Size in bytes. */
     size: number;
+    /**
+     * When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the
+     * file is this version.
+     */
+    updated_at: string;
   }[];
   pagination: Pagination;
 };
@@ -7317,6 +7535,11 @@ export type Page_NotificationKindInfo = {
     category: NotificationCategory;
     /** Channels this kind may go to. */
     channels: NotificationChannel[];
+    /**
+     * Key of the `privacy` purpose the recipient must consent to; absent when no consent is needed. Without a
+     * consent that counts at sending time, every channel is skipped with `no_consent`.
+     */
+    consent_purpose?: string | null;
     /** `<module>.<name>`, e.g. `orders.order_shipped`. */
     key: string;
     /** `true` for security notifications: they cannot be turned off. */
@@ -7342,8 +7565,15 @@ export type Page_NotificationMessage = {
   data: {
     /** Email or phone number; `null` for push and in-app, and after the retention time. */
     address?: string | null;
+    /** Ids of the files attached to an email sent with `POST /messages/email`. */
+    attachments: string[];
     attempts: number;
     category: string;
+    /**
+     * Copy recipients of an email sent with `POST /messages/email`; emptied after the retention time. Blind copies
+     * are never shown.
+     */
+    cc: string[];
     channel: string;
     created_at: string;
     dedupe_key: string;
@@ -7839,6 +8069,21 @@ export type Page_ScimTokenResponse = {
 };
 
 /** One page of a list. */
+export type Page_ServiceAccountResponse = {
+  /** The items of this page, in the requested order. */
+  data: {
+    created_at: string;
+    /** When it was disabled; `null` while it is active. Disabling revoked all its API keys. */
+    disabled_at?: string | null;
+    id: string;
+    /** What the service account is for. */
+    name: string;
+    updated_at: string;
+  }[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
 export type Page_SessionResponse = {
   /** The items of this page, in the requested order. */
   data: {
@@ -8314,6 +8559,11 @@ export type Page_UserResponse = {
      */
     has_password: boolean;
     id: string;
+    /**
+     * `person`, or `service` for a service account: no password, email or sign-in; manage it at
+     * `/api/v1/auth/service-accounts/{id}`.
+     */
+    kind: string;
     /**
      * When the user last started a session (sign-in, password change); `null` if not since
      * this field exists.
@@ -9490,6 +9740,21 @@ export type SecretResponse = {
 };
 
 /**
+ * A service account: an identity that is not a person. It never signs in and has no password, email or other
+ * personal data; it acts only through its API keys, with the roles it was given. Its id is a user id: give it roles
+ * with `PUT /api/v1/auth/users/{id}/memberships`.
+ */
+export type ServiceAccountResponse = {
+  created_at: string;
+  /** When it was disabled; `null` while it is active. Disabling revoked all its API keys. */
+  disabled_at?: string | null;
+  id: string;
+  /** What the service account is for. */
+  name: string;
+  updated_at: string;
+};
+
+/**
  * A signed-in session: one device or client that stays signed in by refreshing its
  * tokens.
  */
@@ -10278,7 +10543,10 @@ export type TokenResponse = {
    * token works once: always keep only the newest one. Store it securely.
    */
   refresh_token: string;
-  /** When `refresh_token` expires; after that, sign in again. */
+  /**
+   * When `refresh_token` expires; after that, sign in again. Never after the session's absolute lifetime
+   * (`AUTOXIDE_AUTH_SESSION_MAX_DAYS`), however often it is refreshed.
+   */
   refresh_token_expires_at: string;
   /**
    * The session these tokens belong to. It stays the same across refreshes; keep it
@@ -10416,6 +10684,16 @@ export type UpdateEndpointRequest = {
   url?: string | null;
 };
 
+/** Changes to a file. */
+export type UpdateFileRequest = {
+  /**
+   * New file name, 1 to 255 characters, without `/`, `\\`, control or invisible formatting characters (the same
+   * rule as at upload; surrounding spaces are removed). It becomes the name in `Content-Disposition` when the
+   * file is downloaded. The content and its type do not change.
+   */
+  name: string;
+};
+
 /** Changes to a unit group; omitted fields stay as they are. */
 export type UpdateGroupRequest = {
   /** New description, up to 1000 characters; an empty string removes it. */
@@ -10462,6 +10740,17 @@ export type UpdateRequestBody = {
   responded?: boolean | null;
   /** A processor or third party must act too: the longer legal deadline applies. */
   third_parties?: boolean | null;
+};
+
+/** Changes to a service account. Omitted fields stay as they are. */
+export type UpdateServiceAccountRequest = {
+  /**
+   * `true` disables the service account and revokes all its API keys at once; `false` enables it (its old keys do
+   * not come back: create new ones).
+   */
+  disabled?: boolean | null;
+  /** New name, 1 to 200 characters. */
+  name?: string | null;
 };
 
 /** Changes to a unit; omitted fields stay as they are. */
@@ -10608,6 +10897,11 @@ export type UserResponse = {
    */
   has_password: boolean;
   id: string;
+  /**
+   * `person`, or `service` for a service account: no password, email or sign-in; manage it at
+   * `/api/v1/auth/service-accounts/{id}`.
+   */
+  kind: string;
   /**
    * When the user last started a session (sign-in, password change); `null` if not since
    * this field exists.
@@ -11322,6 +11616,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -12228,6 +12523,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -12451,6 +12747,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -12497,6 +12794,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -12545,6 +12843,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -12829,6 +13128,115 @@ export interface paths {
       };
     };
   };
+  "/api/v1/auth/service-accounts": {
+    /** List the service accounts. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      responses: {
+        200: Page_ServiceAccountResponse;
+        401: Problem;
+        403: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Create a service account. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
+      requestBody: CreateServiceAccountRequest;
+      responses: {
+        201: Data_ServiceAccountResponse;
+        202: Record<string, unknown>;
+        401: Problem;
+        403: Problem;
+        409: Problem;
+        422: Problem;
+        429: Problem;
+        503: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/auth/service-accounts/{id}": {
+    /** Get a service account. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      responses: {
+        200: Data_ServiceAccountResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Rename, disable or enable a service account. */
+    patch: {
+      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      requestBody: UpdateServiceAccountRequest;
+      responses: {
+        200: Data_ServiceAccountResponse;
+        202: Record<string, unknown>;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        412: Problem;
+        422: Problem;
+        429: Problem;
+        503: Problem;
+        default: Problem;
+      };
+    };
+    /** Delete a service account with its API keys and roles. */
+    delete: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      responses: {
+        202: Record<string, unknown>;
+        204: void;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        422: Problem;
+        429: Problem;
+        503: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/auth/service-accounts/{id}/api-keys": {
+    /** List the API keys of a service account. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      responses: {
+        200: Page_ApiKeyResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Create an API key for a service account. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
+      requestBody: CreateServiceAccountKeyRequest;
+      responses: {
+        201: Data_CreatedApiKeyResponse;
+        400: Problem;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
   "/api/v1/auth/support-access": {
     /** List platform staff access to this tenant's data. */
     get: {
@@ -13079,6 +13487,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -13111,6 +13520,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -13126,6 +13536,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -13175,6 +13586,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -13205,6 +13617,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -13222,6 +13635,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -13324,7 +13738,7 @@ export interface paths {
   "/api/v1/files": {
     /** List files. */
     get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { owner_id?: string; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      parameters: { header: { "Accept-Language"?: string }; query: { owner_id?: string; q?: string; content_type?: string; created_from?: string; created_to?: string; scan_status?: string; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
       responses: {
         200: Page_FileResponse;
         401: Problem;
@@ -13391,6 +13805,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -13499,6 +13914,21 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Rename a file. */
+    patch: {
+      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      requestBody: UpdateFileRequest;
+      responses: {
+        200: Data_FileResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        412: Problem;
+        422: Problem;
         429: Problem;
         default: Problem;
       };
@@ -13839,6 +14269,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -14317,6 +14748,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -14410,6 +14842,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -14853,6 +15286,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -15026,6 +15460,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -15043,6 +15478,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -15444,6 +15880,24 @@ export interface paths {
       };
     };
   };
+  "/api/v1/notifications/messages/email": {
+    /** Send a notification by email with copies and attachments. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
+      requestBody: NotificationEmailRequest;
+      responses: {
+        200: Data_NotificationOutcome;
+        202: Record<string, unknown>;
+        401: Problem;
+        403: Problem;
+        409: Problem;
+        422: Problem;
+        429: Problem;
+        503: Problem;
+        default: Problem;
+      };
+    };
+  };
   "/api/v1/notifications/messages/{id}": {
     /** Get one message of the send log. */
     get: {
@@ -15718,6 +16172,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -15764,6 +16219,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -15836,6 +16292,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -15973,6 +16430,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -16069,6 +16527,34 @@ export interface paths {
       };
     };
   };
+  "/api/v1/privacy/controller": {
+    /** Get the legal-entity profile. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; };
+      responses: {
+        200: Data_ControllerResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Set the legal-entity profile. */
+    put: {
+      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; };
+      requestBody: ControllerRequest;
+      responses: {
+        200: Data_ControllerResponse;
+        401: Problem;
+        403: Problem;
+        412: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
   "/api/v1/privacy/dossiers": {
     /** List the dossiers, every version. */
     get: {
@@ -16134,6 +16620,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -16466,6 +16953,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
         503: Problem;
         default: Problem;

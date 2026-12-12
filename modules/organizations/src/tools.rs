@@ -7,13 +7,13 @@ use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::mcp::{PageInput, Tool};
-use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageRequest};
+use autoxide_kernel::pagination::Page;
 use autoxide_kernel::tenancy::TenantContext;
 use serde::Deserialize;
 use uuid::Uuid;
 
-use crate::http::{CreateUnitRequest, UnitResponse, unit_settings_page};
-use crate::permissions::{SETTINGS_WRITE, UNITS_MANAGE, UNITS_READ, UNITS_WRITE};
+use crate::http::{CreateUnitRequest, UnitResponse};
+use crate::permissions::{UNITS_MANAGE, UNITS_READ, UNITS_WRITE};
 use crate::service::{OrgService, UnitChanges, UnitFilter};
 
 /// Which units to list.
@@ -82,82 +82,10 @@ pub(crate) struct UnitStatusInput {
     reason: Option<String>,
 }
 
-/// A setting to change at a unit.
-#[derive(Debug, Deserialize, Validate, Schema)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct SetSettingInput {
-    /// Id of the unit.
-    id: Uuid,
-    /// Key of the setting, e.g. `organizations.timezone` (see `get_settings`).
-    key: String,
-    /// The new value; omit or `null` to clear it so the unit inherits again.
-    value: Option<serde_json::Value>,
-}
-
-/// A unit and a page of its settings.
-#[derive(Debug, Deserialize, Validate, Schema)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct SettingsInput {
-    /// Id of the unit.
-    id: Uuid,
-    /// Maximum number of items to return, 1 to 200. Defaults to 50.
-    limit: Option<u32>,
-    /// The `next_cursor` of the previous page.
-    cursor: Option<String>,
-    /// `asc` (key order, the default) or `desc`.
-    order: Option<String>,
-    /// `true` to also get `pagination.total` (the number of matching items) on the first page.
-    count: Option<bool>,
-}
-
 pub(crate) fn all(service: &Arc<OrgService>) -> Vec<Tool> {
-    let (settings, set_setting) = (service.clone(), service.clone());
     let mut tools = units(service);
-    tools.push(
-        Tool::new(
-            "get_settings",
-            "Get the settings in force at an organization unit (time zone, currency, language…) and \
-             where each value comes from: the unit, a unit above, or the default. By key; follow \
-             `pagination.next_cursor`.",
-            move |tenant: TenantContext, principal: Principal, input: SettingsInput| {
-                let service = settings.clone();
-                async move {
-                    // Cùng kiểu tham số trang và cùng hàm với REST `GET /units/{id}/settings`.
-                    let page = PageRequest::try_from(
-                        NaturalOrderPageQuery::new(
-                            input.limit.map(|limit| limit.to_string()),
-                            input.cursor,
-                            input.order,
-                        )
-                        .with_count(input.count.unwrap_or(false)),
-                    )?;
-                    let found: Page<crate::http::UnitSettingResponse> =
-                        unit_settings_page(&service, &tenant, &principal, input.id, &page).await?;
-                    Ok::<_, Error>(found)
-                }
-            },
-        )
-        .requires(UNITS_READ)
-        .read_only(),
-    );
-    tools.push(
-        Tool::new(
-            "set_setting",
-            "Set a setting of an organization unit (units below follow unless they set their own), or \
-             clear it with `value` null so the unit inherits again.",
-            move |tenant: TenantContext, principal: Principal, input: SetSettingInput| {
-                let service = set_setting.clone();
-                async move {
-                    let value = input.value.filter(|value| !value.is_null());
-                    let found =
-                        service.set_setting(&tenant, &principal, input.id, &input.key, value).await?;
-                    Ok::<_, Error>(crate::http::UnitSettingResponse::from(found))
-                }
-            },
-        )
-        .idempotent()
-        .requires(SETTINGS_WRITE),
-    );
+    tools.extend(crate::tools_types::all(service));
+    tools.extend(crate::tools_settings::all(service));
     tools.extend(crate::tools_groups::all(service));
     tools
 }

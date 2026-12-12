@@ -176,9 +176,9 @@ of one unit carries `org_id`; permissions reach it with a scope: `own`, `unit`, 
 - **Column**: `org_id` with an index `(tenant_id, org_id, id)`; existing rows: `UPDATE … SET org_id = tenant_id`.
 - **Permission**: scoped — only a scoped permission can be given for less than the whole tenant. Declare it as
   `ScopedPermission::new("shop.read", "…")` (listed with `.permission()`): it has no `require`, so "holds it
-  somewhere" does not compile; a handler may refuse early with `principal.may_attempt(&SHOP_WRITE)?`. The older form
-  `Permission::new("notes.read", "…").scoped()` (still used by `notes`) compiles with `require`; either way the
-  service checks the record's unit (rule `scoped-check`).
+  somewhere" does not compile; a handler may refuse early with `principal.may_attempt(&SHOP_WRITE)?`, and the
+  service checks the record's unit (rule `scoped-check`, which also refuses a unit-level permission typed
+  `Permission`).
 - **List**: `principal.scope(&NOTES_READ, Note::ORG_ID, Some(Note::OWNER_ID))?` as a filter (`None` when there is no
   owner column; `own` then means `unit`).
 - **One record**: `principal.require_at(read, &NOTES_READ, OrgTarget::owned(org, owner))` (or `unowned(org)`); answer
@@ -187,8 +187,9 @@ of one unit carries `org_id`; permissions reach it with a scope: `own`, `unit`, 
   refuses a unit that is pending, suspended or archived (`org_frozen`). Before the transaction (an upload) use
   `require_write_at_unlocked(&tenant.db().read(), …)`, never `require_at`. Jobs and event handlers call
   `OrgTree::ensure_writable(&transaction, tenant.id(), org)`.
-- **Create**: the caller names `org_id`, or `principal.default_unit(&NOTES_WRITE)?` picks their only unit (422
-  `org_required` when they have several).
+- **Create**: the caller names `org_id`, or `principal.default_unit(&tenant.db().read_latest(), &NOTES_WRITE).await?`
+  picks their only unit (422 `org_required` when they have several; for a unit-bound API key only the part of each
+  grant inside the key's unit counts, 403 `org_out_of_scope` when none does).
 - **Inherited settings** (time zone, currency, policy): `Manifest::org_settings` with
   `OrgSetting::new("shop.return_days", "…").with_default("30").with_schema(…).checked(check)`; the `organizations`
   module stores them; read with `OrgDirectory::setting(tenant, unit, key)`. Do not copy them into your tables.
@@ -252,7 +253,8 @@ and registered with `context.routes(…)`. A module declares only the tail; it i
 - **Who may call** is part of `#[endpoint]`: `permission = "notes.read"` (or a list), `signed_in` or `public`.
   The handler checks first, before reading input: `principal.require(&NOTES_READ)?`. A public endpoint where
   signed-in callers see more takes `Option<Principal>`. `approval = "agent"` makes an AI agent's call wait for a
-  person.
+  person, who sees every field of the command ([`guides/mcp.md`](guides/mcp.md#commands-that-wait-for-a-person)):
+  mark a secret request field `#[schema(write_only)]` (or `format = Password`) so it is masked.
 - **Docs**: a `///` summary, the permission, and a `description` for every response naming its error `code`s —
   English, for callers.
 - **Input**: JSON bodies with `ValidJson<T>`. A field the service checks is checked only there; the service collects

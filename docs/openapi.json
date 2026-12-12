@@ -762,7 +762,7 @@
             "type": "string"
           },
           "kind": {
-            "description": "Who uses the key: `human` (you), `agent` (an AI agent: risky commands wait for a person's\napproval) or `service` (another program). The audit log records it as `actor_kind`.",
+            "description": "Who uses the key: `human` (its owner, a person), `agent` (an AI agent: risky commands wait for a person's\napproval) or `service` (a key of a service account). The audit log records it as `actor_kind`.",
             "example": "agent",
             "type": "string",
             "x-autoxide-untrusted": true
@@ -866,6 +866,44 @@
         ],
         "type": "object"
       },
+      "ApprovalDetails": {
+        "description": "What the command would do, for the person who decides.",
+        "properties": {
+          "fields": {
+            "description": "`@path` when the summary had to cut the path, every query parameter, then every body field, complete (never\ncut).",
+            "items": {
+              "$ref": "#/components/schemas/ApprovalField"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "fields"
+        ],
+        "type": "object"
+      },
+      "ApprovalField": {
+        "description": "One field of the command.",
+        "properties": {
+          "name": {
+            "description": "`@path`, a query parameter (`?force`), or a body field (`cc`).",
+            "example": "bcc",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "value": {
+            "description": "The value as JSON (a text in quotes); invisible and direction-changing characters as `\\uXXXX`. A secret reads\n`\"•••\"`.",
+            "example": "[\"audit@example.com\"]",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "name",
+          "value"
+        ],
+        "type": "object"
+      },
       "ApprovalRequest": {
         "description": "A command an AI agent asked to run, or a request a module raised (`kind`), waiting for a person.",
         "properties": {
@@ -892,6 +930,17 @@
             "type": [
               "string",
               "null"
+            ]
+          },
+          "details": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ApprovalDetails",
+                "description": "What an AI agent's command would do: every query parameter and body field, read from exactly the bytes it\nmust send again, secrets masked, never cut. Only in a single request (`GET /approvals/{id}`, MCP `get_approval`,\nthe `202` and the decision's answer), and only to the credential that asked (or its owner in a session) and to\npeople who may decide it, reaching as far as the agent; lists leave it out. `null` otherwise, for a module's\nrequest, or once cleared (30 days after the request expired, or when the account that asked was deleted)."
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "expires_at": {
@@ -1094,7 +1143,7 @@
             ]
           },
           "actor_kind": {
-            "description": "Who made the change: `user` (a person, signed in or through an API key of kind `human`),\n`agent` (an AI agent's API key), `service` (another program's API key), `support` (platform\nstaff through a support grant), `system` (command line, background jobs) or `public`\n(someone not signed in, such as a visitor sending a form).",
+            "description": "Who made the change: `user` (a person, signed in or through an API key of kind `human`),\n`agent` (an AI agent's API key), `service` (a service account, through its API key), `support` (platform\nstaff through a support grant), `system` (command line, background jobs) or `public`\n(someone not signed in, such as a visitor sending a form).",
             "example": "user",
             "type": "string",
             "x-autoxide-untrusted": true
@@ -2485,6 +2534,121 @@
         ],
         "type": "object"
       },
+      "ControllerRequest": {
+        "additionalProperties": false,
+        "description": "The tenant's legal-entity profile, as the personal data forms (Decree 356/2025/ND-CP, Forms 09 and 10) ask for the\ncontroller. It replaces the whole profile: an omitted text means \"not given\".",
+        "properties": {
+          "address": {
+            "description": "Address of the head office, up to 500 characters.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "contact": {
+            "description": "Contact details of the organisation (phone, email), up to 500 characters.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "name": {
+            "description": "Name of the organisation, 1 to 200 characters.",
+            "example": "Example Trading Co., Ltd.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "protection_contact": {
+            "description": "Contact details of that unit or staff (phone, email), up to 500 characters.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "protection_unit": {
+            "description": "Unit or staff in charge of personal data protection (name, title), up to 500 characters.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "representative": {
+            "description": "Legal representative, up to 200 characters.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "tax_code": {
+            "description": "Enterprise or tax code, up to 50 characters.",
+            "example": "0101234567",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "ControllerResponse": {
+        "description": "The tenant's legal-entity profile for personal data protection.",
+        "properties": {
+          "address": {
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "contact": {
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "protection_contact": {
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "protection_unit": {
+            "description": "Unit or staff in charge of personal data protection.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "representative": {
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "tax_code": {
+            "description": "Enterprise or tax code; empty when not given.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "updated_by": {
+            "description": "Who made the last change.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "tax_code",
+          "address",
+          "representative",
+          "contact",
+          "protection_unit",
+          "protection_contact",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
       "CreateApiKeyRequest": {
         "additionalProperties": false,
         "description": "A key to create.",
@@ -2514,7 +2678,7 @@
             ]
           },
           "kind": {
-            "description": "Who will use the key: `human` (you, the default), `agent` (an AI agent: commands marked\nfor approval wait for a person to approve them) or `service` (another program).",
+            "description": "Who will use the key: `human` (you or a program acting as you, the default) or `agent` (an AI agent: commands\nmarked for approval wait for a person to approve them). `service` is only for keys of service accounts\n(`POST /api/v1/auth/service-accounts/{id}/api-keys`): sent here it gets 422 `auth.api_key_kind_reserved`.",
             "example": "agent",
             "type": [
               "string",
@@ -2741,6 +2905,114 @@
         ],
         "type": "object"
       },
+      "CreateServiceAccountKeyRequest": {
+        "additionalProperties": false,
+        "description": "An API key to create for a service account.",
+        "properties": {
+          "allowed_ips": {
+            "description": "IP addresses or ranges the key may be used from, at most 50. Omit for any address.",
+            "example": [
+              "203.0.113.0/24"
+            ],
+            "items": {
+              "type": "string",
+              "x-autoxide-untrusted": true
+            },
+            "type": "array"
+          },
+          "current_password": {
+            "description": "YOUR current password (the person creating the key): a stolen access token alone must not create a key. Or\nconfirm with `totp_code`, a passkey (`passkey_ceremony_id` and `passkey_credential`) or a `reauth_token`\ninstead — exactly one of them.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "expires_at": {
+            "description": "When the key stops working (RFC 3339, in the future, at most `AUTOXIDE_AUTH_API_KEY_MAX_DAYS` days ahead —\n365 by default). Omit for that longest lifetime: every key expires.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "What the key is for, 1 to 100 characters.",
+            "example": "billing sync, production",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "org_id": {
+            "description": "Bind the key to an organization unit you work in: it then acts only on data of that unit and the units below\nit. Omit for the whole tenant.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "passkey_ceremony_id": {
+            "description": "One of your passkeys, instead of the password: see `POST /api/v1/auth/api-keys`.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "passkey_credential": {
+            "description": "The browser's `AuthenticationResponseJSON` for `passkey_ceremony_id`.",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "permissions": {
+            "description": "Permissions the key may use: at least one, each held both by the service account (through its roles) and by\nyou. The key never has more than the service account has at the moment of the request.",
+            "example": [
+              "notes.read"
+            ],
+            "items": {
+              "type": "string",
+              "x-autoxide-untrusted": true
+            },
+            "type": "array"
+          },
+          "reauth_token": {
+            "description": "A confirmation token from `POST /api/v1/auth/me/reauth`, instead of the password.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "totp_code": {
+            "description": "A code from your authenticator app, instead of the password.",
+            "example": "123456",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "name",
+          "permissions"
+        ],
+        "type": "object"
+      },
+      "CreateServiceAccountRequest": {
+        "additionalProperties": false,
+        "description": "A service account to create.",
+        "properties": {
+          "name": {
+            "description": "What the service account is for, 1 to 200 characters.",
+            "example": "billing sync",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
       "CreateShareLinkRequest": {
         "additionalProperties": false,
         "description": "A public share link to create.",
@@ -2853,6 +3125,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           }
         },
@@ -3451,7 +3724,7 @@
                 "type": "string"
               },
               "kind": {
-                "description": "Who uses the key: `human` (you), `agent` (an AI agent: risky commands wait for a person's\napproval) or `service` (another program). The audit log records it as `actor_kind`.",
+                "description": "Who uses the key: `human` (its owner, a person), `agent` (an AI agent: risky commands wait for a person's\napproval) or `service` (a key of a service account). The audit log records it as `actor_kind`.",
                 "example": "agent",
                 "type": "string",
                 "x-autoxide-untrusted": true
@@ -3599,6 +3872,17 @@
                 "type": [
                   "string",
                   "null"
+                ]
+              },
+              "details": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ApprovalDetails",
+                    "description": "What an AI agent's command would do: every query parameter and body field, read from exactly the bytes it\nmust send again, secrets masked, never cut. Only in a single request (`GET /approvals/{id}`, MCP `get_approval`,\nthe `202` and the decision's answer), and only to the credential that asked (or its owner in a session) and to\npeople who may decide it, reaching as far as the agent; lists leave it out. `null` otherwise, for a module's\nrequest, or once cleared (30 days after the request expired, or when the account that asked was deleted)."
+                  },
+                  {
+                    "type": "null"
+                  }
                 ]
               },
               "expires_at": {
@@ -3752,7 +4036,7 @@
                 ]
               },
               "actor_kind": {
-                "description": "Who made the change: `user` (a person, signed in or through an API key of kind `human`),\n`agent` (an AI agent's API key), `service` (another program's API key), `support` (platform\nstaff through a support grant), `system` (command line, background jobs) or `public`\n(someone not signed in, such as a visitor sending a form).",
+                "description": "Who made the change: `user` (a person, signed in or through an API key of kind `human`),\n`agent` (an AI agent's API key), `service` (a service account, through its API key), `support` (platform\nstaff through a support grant), `system` (command line, background jobs) or `public`\n(someone not signed in, such as a visitor sending a form).",
                 "example": "user",
                 "type": "string",
                 "x-autoxide-untrusted": true
@@ -4322,6 +4606,83 @@
               "reconsent_required",
               "notice_version",
               "channel",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "Data_ControllerResponse": {
+        "description": "Envelope of a single result.",
+        "properties": {
+          "data": {
+            "description": "The tenant's legal-entity profile for personal data protection.",
+            "properties": {
+              "address": {
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "contact": {
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "name": {
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "protection_contact": {
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "protection_unit": {
+                "description": "Unit or staff in charge of personal data protection.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "representative": {
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "tax_code": {
+                "description": "Enterprise or tax code; empty when not given.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "updated_by": {
+                "description": "Who made the last change.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "tax_code",
+              "address",
+              "representative",
+              "contact",
+              "protection_unit",
+              "protection_contact",
+              "created_at",
               "updated_at"
             ],
             "type": "object"
@@ -5367,6 +5728,11 @@
                 "format": "int64",
                 "minimum": 0,
                 "type": "integer"
+              },
+              "updated_at": {
+                "description": "When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the\nfile is this version.",
+                "format": "date-time",
+                "type": "string"
               }
             },
             "required": [
@@ -5377,7 +5743,8 @@
               "sha256",
               "owner_id",
               "scan_status",
-              "created_at"
+              "created_at",
+              "updated_at"
             ],
             "type": "object"
           }
@@ -7000,6 +7367,14 @@
                 ],
                 "x-autoxide-untrusted": true
               },
+              "attachments": {
+                "description": "Ids of the files attached to an email sent with `POST /messages/email`.",
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "type": "array"
+              },
               "attempts": {
                 "format": "int32",
                 "type": "integer"
@@ -7007,6 +7382,14 @@
               "category": {
                 "type": "string",
                 "x-autoxide-untrusted": true
+              },
+              "cc": {
+                "description": "Copy recipients of an email sent with `POST /messages/email`; emptied after the retention time. Blind copies\nare never shown.",
+                "items": {
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "type": "array"
               },
               "channel": {
                 "type": "string",
@@ -7097,7 +7480,9 @@
               "skip_reason",
               "attempts",
               "dedupe_key",
-              "created_at"
+              "created_at",
+              "cc",
+              "attachments"
             ],
             "type": "object"
           }
@@ -7114,7 +7499,7 @@
             "description": "What `notify` did.",
             "properties": {
               "message_ids": {
-                "description": "Messages queued for delivery (or already queued with the same `dedupe_key`).",
+                "description": "Messages queued for delivery (or already queued with the same kind and `dedupe_key`).",
                 "items": {
                   "format": "uuid",
                   "type": "string"
@@ -8721,6 +9106,53 @@
         ],
         "type": "object"
       },
+      "Data_ServiceAccountResponse": {
+        "description": "Envelope of a single result.",
+        "properties": {
+          "data": {
+            "description": "A service account: an identity that is not a person. It never signs in and has no password, email or other\npersonal data; it acts only through its API keys, with the roles it was given. Its id is a user id: give it roles\nwith `PUT /api/v1/auth/users/{id}/memberships`.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "disabled_at": {
+                "description": "When it was disabled; `null` while it is active. Disabling revoked all its API keys.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "name": {
+                "description": "What the service account is for.",
+                "example": "billing sync",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
       "Data_Share": {
         "description": "Envelope of a single result.",
         "properties": {
@@ -10107,7 +10539,7 @@
                 "x-autoxide-untrusted": true
               },
               "refresh_token_expires_at": {
-                "description": "When `refresh_token` expires; after that, sign in again.",
+                "description": "When `refresh_token` expires; after that, sign in again. Never after the session's absolute lifetime\n(`AUTOXIDE_AUTH_SESSION_MAX_DAYS`), however often it is refreshed.",
                 "format": "date-time",
                 "type": "string"
               },
@@ -10523,6 +10955,12 @@
                 "format": "uuid",
                 "type": "string"
               },
+              "kind": {
+                "description": "`person`, or `service` for a service account: no password, email or sign-in; manage it at\n`/api/v1/auth/service-accounts/{id}`.",
+                "example": "person",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
               "last_sign_in_at": {
                 "description": "When the user last started a session (sign-in, password change); `null` if not since\nthis field exists.",
                 "format": "date-time",
@@ -10560,6 +10998,7 @@
               "id",
               "email",
               "name",
+              "kind",
               "has_password",
               "mfa_enabled",
               "created_at",
@@ -11547,7 +11986,7 @@
             "type": "boolean"
           },
           "prefill": {
-            "description": "Where `prefill: true` takes a first draft of it from: `purposes` (the tenant's declared purposes),\n`data_kinds` (kinds of personal data in the purposes' notices and the processors register), `sensitive_data`,\n`recipients` (the processors register), `processors_abroad`, `destination_countries` (processors outside\nVietnam), `retention` (the retention periods of every module); `null`: written by hand.",
+            "description": "Where `prefill: true` takes a first draft of it from: `purposes` (the tenant's declared purposes),\n`data_kinds` (kinds of personal data in the purposes' notices and the processors register), `sensitive_data`,\n`recipients` (the processors register), `processors_abroad`, `destination_countries` (processors outside\nVietnam), `retention` (the retention periods of every module), `controller_and_recipients` and\n`controller_and_processors_abroad` (the tenant's own line from its legal-entity profile, then `recipients` or\n`processors_abroad`), `protection_contacts` (the data protection unit or staff of that profile); `null`:\nwritten by hand.",
             "type": [
               "string",
               "null"
@@ -12316,6 +12755,11 @@
             "format": "int64",
             "minimum": 0,
             "type": "integer"
+          },
+          "updated_at": {
+            "description": "When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the\nfile is this version.",
+            "format": "date-time",
+            "type": "string"
           }
         },
         "required": [
@@ -12326,7 +12770,8 @@
           "sha256",
           "owner_id",
           "scan_status",
-          "created_at"
+          "created_at",
+          "updated_at"
         ],
         "type": "object"
       },
@@ -15733,6 +16178,78 @@
         ],
         "type": "string"
       },
+      "NotificationEmailRequest": {
+        "additionalProperties": false,
+        "description": "A notification sent only by email, with copies and attachments.",
+        "properties": {
+          "attachments": {
+            "description": "Ids of files (module `files`) to attach; you must be able to view each of them.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "bcc": {
+            "description": "Blind copy recipients (email addresses). Never shown to other recipients, nor in any response or log; only an\nAI agent's approval request shows them, to the people who may decide it.",
+            "items": {
+              "type": "string",
+              "x-autoxide-untrusted": true
+            },
+            "type": "array"
+          },
+          "cc": {
+            "description": "Copy recipients (email addresses), shown to every recipient.",
+            "items": {
+              "type": "string",
+              "x-autoxide-untrusted": true
+            },
+            "type": "array"
+          },
+          "dedupe_key": {
+            "description": "Required, unique within the kind: sending the same kind again with the same key sends nothing new.",
+            "example": "invoice-123",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "kind": {
+            "description": "Key of a declared kind that has the `email` channel (`GET /kinds`).",
+            "example": "shop.invoice_issued",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "link": {
+            "description": "Page opened from the notification: an http(s) URL or a path.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "locale": {
+            "description": "`en` or `vi`; default the language of the user, else English.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "params": {
+            "description": "Values for the `{name}` places of the text (display text only).",
+            "type": "object"
+          },
+          "recipient": {
+            "$ref": "#/components/schemas/NotificationRecipient",
+            "description": "Exactly one of `user_id` or `email`."
+          }
+        },
+        "required": [
+          "kind",
+          "recipient",
+          "dedupe_key"
+        ],
+        "type": "object"
+      },
       "NotificationInboxItem": {
         "description": "A notification in your in-app inbox.",
         "properties": {
@@ -15851,6 +16368,14 @@
             },
             "type": "array"
           },
+          "consent_purpose": {
+            "description": "Key of the `privacy` purpose the recipient must consent to; absent when no consent is needed. Without a\nconsent that counts at sending time, every channel is skipped with `no_consent`.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
           "key": {
             "description": "`<module>.<name>`, e.g. `orders.order_shipped`.",
             "type": "string",
@@ -15929,6 +16454,14 @@
             ],
             "x-autoxide-untrusted": true
           },
+          "attachments": {
+            "description": "Ids of the files attached to an email sent with `POST /messages/email`.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
           "attempts": {
             "format": "int32",
             "type": "integer"
@@ -15936,6 +16469,14 @@
           "category": {
             "type": "string",
             "x-autoxide-untrusted": true
+          },
+          "cc": {
+            "description": "Copy recipients of an email sent with `POST /messages/email`; emptied after the retention time. Blind copies\nare never shown.",
+            "items": {
+              "type": "string",
+              "x-autoxide-untrusted": true
+            },
+            "type": "array"
           },
           "channel": {
             "type": "string",
@@ -16026,7 +16567,9 @@
           "skip_reason",
           "attempts",
           "dedupe_key",
-          "created_at"
+          "created_at",
+          "cc",
+          "attachments"
         ],
         "type": "object"
       },
@@ -16034,7 +16577,7 @@
         "description": "What `notify` did.",
         "properties": {
           "message_ids": {
-            "description": "Messages queued for delivery (or already queued with the same `dedupe_key`).",
+            "description": "Messages queued for delivery (or already queued with the same kind and `dedupe_key`).",
             "items": {
               "format": "uuid",
               "type": "string"
@@ -16244,7 +16787,7 @@
         "description": "A notification to send.",
         "properties": {
           "dedupe_key": {
-            "description": "Required: sending again with the same key sends nothing new.",
+            "description": "Required, unique within the kind: sending the same kind again with the same key sends nothing new; the same\nkey with another kind is a new notification.",
             "example": "order-123-shipped",
             "type": "string",
             "x-autoxide-untrusted": true
@@ -16292,7 +16835,8 @@
           "preference_off",
           "no_address",
           "channel_disabled",
-          "throttled"
+          "throttled",
+          "no_consent"
         ],
         "type": "string"
       },
@@ -17581,7 +18125,7 @@
                   "type": "string"
                 },
                 "kind": {
-                  "description": "Who uses the key: `human` (you), `agent` (an AI agent: risky commands wait for a person's\napproval) or `service` (another program). The audit log records it as `actor_kind`.",
+                  "description": "Who uses the key: `human` (its owner, a person), `agent` (an AI agent: risky commands wait for a person's\napproval) or `service` (a key of a service account). The audit log records it as `actor_kind`.",
                   "example": "agent",
                   "type": "string",
                   "x-autoxide-untrusted": true
@@ -17698,6 +18242,17 @@
                   "type": [
                     "string",
                     "null"
+                  ]
+                },
+                "details": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ApprovalDetails",
+                      "description": "What an AI agent's command would do: every query parameter and body field, read from exactly the bytes it\nmust send again, secrets masked, never cut. Only in a single request (`GET /approvals/{id}`, MCP `get_approval`,\nthe `202` and the decision's answer), and only to the credential that asked (or its owner in a session) and to\npeople who may decide it, reaching as far as the agent; lists leave it out. `null` otherwise, for a module's\nrequest, or once cleared (30 days after the request expired, or when the account that asked was deleted)."
+                    },
+                    {
+                      "type": "null"
+                    }
                   ]
                 },
                 "expires_at": {
@@ -17879,7 +18434,7 @@
                   ]
                 },
                 "actor_kind": {
-                  "description": "Who made the change: `user` (a person, signed in or through an API key of kind `human`),\n`agent` (an AI agent's API key), `service` (another program's API key), `support` (platform\nstaff through a support grant), `system` (command line, background jobs) or `public`\n(someone not signed in, such as a visitor sending a form).",
+                  "description": "Who made the change: `user` (a person, signed in or through an API key of kind `human`),\n`agent` (an AI agent's API key), `service` (a service account, through its API key), `support` (platform\nstaff through a support grant), `system` (command line, background jobs) or `public`\n(someone not signed in, such as a visitor sending a form).",
                   "example": "user",
                   "type": "string",
                   "x-autoxide-untrusted": true
@@ -19230,6 +19785,11 @@
                   "format": "int64",
                   "minimum": 0,
                   "type": "integer"
+                },
+                "updated_at": {
+                  "description": "When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the\nfile is this version.",
+                  "format": "date-time",
+                  "type": "string"
                 }
               },
               "required": [
@@ -19240,7 +19800,8 @@
                 "sha256",
                 "owner_id",
                 "scan_status",
-                "created_at"
+                "created_at",
+                "updated_at"
               ],
               "type": "object"
             },
@@ -21074,6 +21635,14 @@
                   },
                   "type": "array"
                 },
+                "consent_purpose": {
+                  "description": "Key of the `privacy` purpose the recipient must consent to; absent when no consent is needed. Without a\nconsent that counts at sending time, every channel is skipped with `no_consent`.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                },
                 "key": {
                   "description": "`<module>.<name>`, e.g. `orders.order_shipped`.",
                   "type": "string",
@@ -21161,6 +21730,14 @@
                   ],
                   "x-autoxide-untrusted": true
                 },
+                "attachments": {
+                  "description": "Ids of the files attached to an email sent with `POST /messages/email`.",
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
                 "attempts": {
                   "format": "int32",
                   "type": "integer"
@@ -21168,6 +21745,14 @@
                 "category": {
                   "type": "string",
                   "x-autoxide-untrusted": true
+                },
+                "cc": {
+                  "description": "Copy recipients of an email sent with `POST /messages/email`; emptied after the retention time. Blind copies\nare never shown.",
+                  "items": {
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "type": "array"
                 },
                 "channel": {
                   "type": "string",
@@ -21258,7 +21843,9 @@
                 "skip_reason",
                 "attempts",
                 "dedupe_key",
-                "created_at"
+                "created_at",
+                "cc",
+                "attachments"
               ],
               "type": "object"
             },
@@ -22748,6 +23335,61 @@
         ],
         "type": "object"
       },
+      "Page_ServiceAccountResponse": {
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "description": "A service account: an identity that is not a person. It never signs in and has no password, email or other\npersonal data; it acts only through its API keys, with the roles it was given. Its id is a user id: give it roles\nwith `PUT /api/v1/auth/users/{id}/memberships`.",
+              "properties": {
+                "created_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "disabled_at": {
+                  "description": "When it was disabled; `null` while it is active. Disabling revoked all its API keys.",
+                  "format": "date-time",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "id": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "name": {
+                  "description": "What the service account is for.",
+                  "example": "billing sync",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "updated_at": {
+                  "format": "date-time",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "created_at",
+                "updated_at"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
       "Page_SessionResponse": {
         "description": "One page of a list.",
         "properties": {
@@ -24152,6 +24794,12 @@
                   "format": "uuid",
                   "type": "string"
                 },
+                "kind": {
+                  "description": "`person`, or `service` for a service account: no password, email or sign-in; manage it at\n`/api/v1/auth/service-accounts/{id}`.",
+                  "example": "person",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
                 "last_sign_in_at": {
                   "description": "When the user last started a session (sign-in, password change); `null` if not since\nthis field exists.",
                   "format": "date-time",
@@ -24189,6 +24837,7 @@
                 "id",
                 "email",
                 "name",
+                "kind",
                 "has_password",
                 "mfa_enabled",
                 "created_at",
@@ -25695,6 +26344,7 @@
           "password": {
             "description": "15 to 128 characters, not a common or breached password.",
             "type": "string",
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "realm": {
@@ -27352,6 +28002,44 @@
         ],
         "type": "object"
       },
+      "ServiceAccountResponse": {
+        "description": "A service account: an identity that is not a person. It never signs in and has no password, email or other\npersonal data; it acts only through its API keys, with the roles it was given. Its id is a user id: give it roles\nwith `PUT /api/v1/auth/users/{id}/memberships`.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "disabled_at": {
+            "description": "When it was disabled; `null` while it is active. Disabling revoked all its API keys.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "description": "What the service account is for.",
+            "example": "billing sync",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
       "SessionResponse": {
         "description": "A signed-in session: one device or client that stays signed in by refreshing its\ntokens.",
         "properties": {
@@ -27418,6 +28106,7 @@
           "password": {
             "description": "15 to 128 characters, not a common or breached password.",
             "type": "string",
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           }
         },
@@ -29395,7 +30084,7 @@
             "x-autoxide-untrusted": true
           },
           "refresh_token_expires_at": {
-            "description": "When `refresh_token` expires; after that, sign in again.",
+            "description": "When `refresh_token` expires; after that, sign in again. Never after the session's absolute lifetime\n(`AUTOXIDE_AUTH_SESSION_MAX_DAYS`), however often it is refreshed.",
             "format": "date-time",
             "type": "string"
           },
@@ -29841,6 +30530,22 @@
         },
         "type": "object"
       },
+      "UpdateFileRequest": {
+        "additionalProperties": false,
+        "description": "Changes to a file.",
+        "properties": {
+          "name": {
+            "description": "New file name, 1 to 255 characters, without `/`, `\\\\`, control or invisible formatting characters (the same\nrule as at upload; surrounding spaces are removed). It becomes the name in `Content-Disposition` when the\nfile is downloaded. The content and its type do not change.",
+            "example": "report-final.pdf",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
       "UpdateGroupRequest": {
         "additionalProperties": false,
         "description": "Changes to a unit group; omitted fields stay as they are.",
@@ -29961,6 +30666,28 @@
               "boolean",
               "null"
             ]
+          }
+        },
+        "type": "object"
+      },
+      "UpdateServiceAccountRequest": {
+        "additionalProperties": false,
+        "description": "Changes to a service account. Omitted fields stay as they are.",
+        "properties": {
+          "disabled": {
+            "description": "`true` disables the service account and revokes all its API keys at once; `false` enables it (its old keys do\nnot come back: create new ones).",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "New name, 1 to 200 characters.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
           }
         },
         "type": "object"
@@ -30307,6 +31034,12 @@
             "format": "uuid",
             "type": "string"
           },
+          "kind": {
+            "description": "`person`, or `service` for a service account: no password, email or sign-in; manage it at\n`/api/v1/auth/service-accounts/{id}`.",
+            "example": "person",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
           "last_sign_in_at": {
             "description": "When the user last started a session (sign-in, password change); `null` if not since\nthis field exists.",
             "format": "date-time",
@@ -30344,6 +31077,7 @@
           "id",
           "email",
           "name",
+          "kind",
           "has_password",
           "mfa_enabled",
           "created_at",
@@ -30856,7 +31590,7 @@
     }
   },
   "info": {
-    "description": "REST API of Autoxide.\n\n## Conventions\n\nEvery endpoint follows the same rules, so learning one endpoint teaches all of them.\n\n- **Success**: a single result is `{\"data\": …}`; a list is `{\"data\": […], \"pagination\": {\"limit\", \"next_cursor\"}}`. Creating a record answers `201` with a `Location` header pointing to it.\n- **Errors**: always RFC 9457 Problem Details (`application/problem+json`). Branch on the stable `code` field, never on `detail`. Validation problems list every invalid field of the request in `errors`, all at once, once the body is valid JSON of the right shape; a field of the wrong type or format (a malformed UUID, text where a number belongs) is reported alone, as the one entry of `errors` of an `invalid_body` (`422`) answer, before value rules are checked.\n- **Lists**: accept `limit` (1–200, default 50), `order` (`desc` or `asc`, by creation time) and `cursor`. Some lists also take `sort` to order by another field, and their own filters. To get the next page, pass `pagination.next_cursor` as `cursor` with the same `order`, `sort` and filters; `null` means last page. A cursor remembers the `order` (and `sort`) it was issued for: sending it with another `order` answers `422` (`validation_failed`, `errors[].code` `order_mismatch` on `cursor`) instead of skipping rows.\n- **Authentication**: endpoints that need it list the `bearer` security scheme (an access token from sign-in) and, when a machine may call them, the `apiKey` scheme (an API key, `axk1_…`). Both are sent as `Authorization: Bearer <token or key>`. A `401` response carries `WWW-Authenticate: Bearer`; its `code` says whether the token is missing, invalid or expired. Public endpoints list an empty requirement next to `bearer`: they work without a token, and a sent token must still be valid.\n- **Retries**: send `Idempotency-Key: <a random UUID>` with `POST`, `PUT`, `PATCH` and `DELETE` — a signed-in `POST` without it is refused with `400` (code `idempotency_key_required`). Use a new key for each new request. Repeating the same request with the same key within 24 hours returns the first result (marked `Idempotent-Replayed: true`) instead of doing it twice; a different request with a used key gets `422`, and a repeat while the first is still running gets `409`. A `4xx` answer is kept and replayed like a success for the same 24 hours: after fixing the cause, send the request again with a NEW key. Server errors (`5xx`), `429` and `408` are not kept, and neither is a command an AI agent sent that waits for a person to approve it: resend it with the same key.\n- **Concurrent edits**: reading a single record returns its version in `ETag`. Send it back in `If-Match` when changing the record: if someone changed it in between, the answer is `412` (code `precondition_failed`) instead of silently overwriting their change. Without `If-Match` the change is made anyway, except on endpoints that say `If-Match` is required: those answer `428` (code `precondition_required`). `If-Match` takes a list of `ETag`s; a compressed answer's `ETag` names its encoding (`\"…-gzip\"`) and means the same version.\n- **Caching**: send the `ETag` you have in `If-None-Match` when reading again; if nothing changed the answer is `304 Not Modified` with no body.\n- **Deprecation**: an endpoint being retired is marked `deprecated` here and answers with `Deprecation` (RFC 9745), `Sunset` (RFC 8594, the removal date) and `Link: <…>; rel=\"successor-version\"` headers. Move to the successor before the sunset date.\n- **Language**: send `Accept-Language` (e.g. `vi`) to get the `detail` of errors in that language; English (`en`) by default and for unsupported languages. Responses carry `Content-Language`. Codes never change with the language.\n- **Rate limits**: requests are limited per client address, per API key and per tenant. When limits are on, responses carry `RateLimit-Policy` and `RateLimit` (draft-ietf-httpapi-ratelimit-headers-12): how many requests are left now (`a`) and when the quota is back (`w` seconds), so a client can slow down before it is refused. Too many requests are answered with `429` (code `rate_limited` or `tenant_rate_limited`) and a `Retry-After` header giving the seconds to wait.\n- **Which tenant**: on a server with many tenants, a request is served for the tenant of its credential (the token or API key); without one, for the tenant named in the header `Autoxide-Tenant: <slug or id>`, else for the tenant whose verified domain is in `Host` (behind a trusted proxy, `X-Forwarded-Host` or `Forwarded`). A tenant endpoint that cannot tell answers `400` with code `tenant_required` (for example a domain not bound to any tenant); a header naming no tenant answers `404` with code `tenant_not_found`; a header or domain of another tenant than the credential's answers `403` with code `tenant_mismatch`. A server with one tenant ignores both.\n- **Tenant state**: any endpoint of a tenant may answer `403` with code `tenant_suspended` (the tenant is suspended: nothing works, reads included), `403` with code `tenant_read_only` (the tenant can only read for now: `GET` works, as do sign-in, exports and links from mails; other changes are refused; MCP tools that are not read-only too) or `503` with code `tenant_maintenance` and a `Retry-After` header.\n- **Webhooks**: events sent to your webhook endpoints are described under `webhooks`: a signed `POST` (Standard Webhooks) that you acknowledge with any `2xx`.\n- **Request id**: every response carries `x-request-id`. Send your own to correlate calls; quote it when reporting a problem.\n- **IDs** are UUIDv7 strings; **timestamps** are UTC in RFC 3339; **money** is an integer amount in the smallest currency unit plus a currency code.",
+    "description": "REST API of Autoxide.\n\n## Conventions\n\nEvery endpoint follows the same rules, so learning one endpoint teaches all of them.\n\n- **Success**: a single result is `{\"data\": …}`; a list is `{\"data\": […], \"pagination\": {\"limit\", \"next_cursor\"}}`. Creating a record answers `201` with a `Location` header pointing to it.\n- **Errors**: always RFC 9457 Problem Details (`application/problem+json`). Branch on the stable `code` field, never on `detail`. Problems with the request's input list every wrong field in `errors`, all at once, in two rounds: first the body's shape (`422 invalid_body`: each missing field, field of the wrong type or format such as a malformed UUID, and the unknown fields of each object, `code` `required` or `invalid`; at most 50 entries, then one `more_errors` entry), then, once the shape is right, the values (`422 validation_failed`).\n- **Lists**: accept `limit` (1–200, default 50), `order` (`desc` or `asc`, by creation time) and `cursor`. Some lists also take `sort` to order by another field, and their own filters. To get the next page, pass `pagination.next_cursor` as `cursor` with the same `order`, `sort` and filters; `null` means last page. A cursor remembers the `order` (and `sort`) it was issued for: sending it with another `order` answers `422` (`validation_failed`, `errors[].code` `order_mismatch` on `cursor`) instead of skipping rows.\n- **Authentication**: endpoints that need it list the `bearer` security scheme (an access token from sign-in) and, when a machine may call them, the `apiKey` scheme (an API key, `axk1_…`). Both are sent as `Authorization: Bearer <token or key>`. A `401` response carries `WWW-Authenticate: Bearer`; its `code` says whether the token is missing, invalid or expired. Public endpoints list an empty requirement next to `bearer`: they work without a token, and a sent token must still be valid.\n- **Retries**: send `Idempotency-Key: <a random UUID>` with `POST`, `PUT`, `PATCH` and `DELETE` — a signed-in `POST` without it is refused with `400` (code `idempotency_key_required`). Use a new key for each new request. Repeating the same request with the same key within 24 hours returns the first result (marked `Idempotent-Replayed: true`) instead of doing it twice; a different request with a used key gets `422`, and a repeat while the first is still running gets `409`. A `4xx` answer is kept and replayed like a success for the same 24 hours: after fixing the cause, send the request again with a NEW key. Server errors (`5xx`), `429` and `408` are not kept, and neither is a command an AI agent sent that waits for a person to approve it: resend it with the same key.\n- **Concurrent edits**: reading a single record returns its version in `ETag`. Send it back in `If-Match` when changing the record: if someone changed it in between, the answer is `412` (code `precondition_failed`) instead of silently overwriting their change. Without `If-Match` the change is made anyway, except on endpoints that say `If-Match` is required: those answer `428` (code `precondition_required`). `If-Match` takes a list of `ETag`s; a compressed answer's `ETag` names its encoding (`\"…-gzip\"`) and means the same version.\n- **Caching**: send the `ETag` you have in `If-None-Match` when reading again; if nothing changed the answer is `304 Not Modified` with no body.\n- **Deprecation**: an endpoint being retired is marked `deprecated` here and answers with `Deprecation` (RFC 9745), `Sunset` (RFC 8594, the removal date) and `Link: <…>; rel=\"successor-version\"` headers. Move to the successor before the sunset date.\n- **Language**: send `Accept-Language` (e.g. `vi`) to get the `detail` of errors in that language; English (`en`) by default and for unsupported languages. Responses carry `Content-Language`. Codes never change with the language.\n- **Rate limits**: requests are limited per client address, per API key and per tenant. When limits are on, responses carry `RateLimit-Policy` and `RateLimit` (draft-ietf-httpapi-ratelimit-headers-12): how many requests are left now (`a`) and when the quota is back (`w` seconds), so a client can slow down before it is refused. Too many requests are answered with `429` (code `rate_limited` or `tenant_rate_limited`) and a `Retry-After` header giving the seconds to wait.\n- **Which tenant**: on a server with many tenants, a request is served for the tenant of its credential (the token or API key); without one, for the tenant named in the header `Autoxide-Tenant: <slug or id>`, else for the tenant whose verified domain is in `Host` (behind a trusted proxy, `X-Forwarded-Host` or `Forwarded`). A tenant endpoint that cannot tell answers `400` with code `tenant_required` (for example a domain not bound to any tenant); a header naming no tenant answers `404` with code `tenant_not_found`; a header or domain of another tenant than the credential's answers `403` with code `tenant_mismatch`. A server with one tenant ignores both.\n- **Tenant state**: any endpoint of a tenant may answer `403` with code `tenant_suspended` (the tenant is suspended: nothing works, reads included), `403` with code `tenant_read_only` (the tenant can only read for now: `GET` works, as do sign-in, exports and links from mails; other changes are refused; MCP tools that are not read-only too) or `503` with code `tenant_maintenance` and a `Retry-After` header.\n- **Webhooks**: events sent to your webhook endpoints are described under `webhooks`: a signed `POST` (Standard Webhooks) that you acknowledge with any `2xx`.\n- **Request id**: every response carries `x-request-id`. Send your own to correlate calls; quote it when reporting a problem.\n- **IDs** are UUIDv7 strings; **timestamps** are UTC in RFC 3339; **money** is an integer amount in the smallest currency unit plus a currency code.",
     "license": {
       "identifier": "MIT OR Apache-2.0",
       "name": "MIT OR Apache-2.0"
@@ -31886,7 +32620,7 @@
             }
           },
           {
-            "description": "Only changes made by these kinds of actor, comma-separated: `user` (a person), `agent`,\n`service`, `support`, `app`, `scim`, `system` or `public` (see `actor_kind`).",
+            "description": "Only changes made by these kinds of actor, comma-separated: `user` (a person), `agent`,\n`service` (a service account), `support`, `app`, `scim`, `system` or `public` (see `actor_kind`).",
             "example": "agent,service",
             "in": "query",
             "name": "actor_kind",
@@ -32214,7 +32948,7 @@
             }
           },
           {
-            "description": "Only changes made by these kinds of actor, comma-separated: `user` (a person), `agent`,\n`service`, `support`, `app`, `scim`, `system` or `public` (see `actor_kind`).",
+            "description": "Only changes made by these kinds of actor, comma-separated: `user` (a person), `agent`,\n`service` (a service account), `support`, `app`, `scim`, `system` or `public` (see `actor_kind`).",
             "example": "agent,service",
             "in": "query",
             "name": "actor_kind",
@@ -33106,7 +33840,7 @@
                 }
               }
             },
-            "description": "A value is invalid, e.g. a permission you do not have (`not_granted`), a wrong `totp_code`, or both a password and a second factor; see `errors`."
+            "description": "A value is invalid, e.g. a permission you do not have (`not_granted`), a wrong `totp_code`, or both a password and a second factor (code `validation_failed`); or `kind` is `service`, which is only for service accounts (code `auth.api_key_kind_reserved`); see `errors`."
           },
           "429": {
             "content": {
@@ -33598,7 +34332,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -34835,7 +35569,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "204": {
             "description": "The guardrail was removed."
@@ -34879,6 +35613,16 @@
               }
             },
             "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -34983,7 +35727,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -35265,7 +36009,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -39079,7 +39823,7 @@
                 }
               }
             },
-            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes. Code `auth.session_expired`: this session reached its absolute lifetime `AUTOXIDE_AUTH_SESSION_MAX_DAYS` and was ended; sign in again."
           },
           "403": {
             "content": {
@@ -41671,7 +42415,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "204": {
             "description": "Removed."
@@ -41715,6 +42459,16 @@
               }
             },
             "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -42632,7 +43386,7 @@
                 }
               }
             },
-            "description": "The refresh token is unknown, expired or revoked (code `auth.invalid_refresh_token`), or was already used (code `auth.refresh_token_reused`); sign in again with `POST /api/v1/auth/login`."
+            "description": "The refresh token is unknown, expired or revoked (code `auth.invalid_refresh_token`), was already used (code `auth.refresh_token_reused`), or the session reached its absolute lifetime `AUTOXIDE_AUTH_SESSION_MAX_DAYS` (code `auth.session_expired`); sign in again with `POST /api/v1/auth/login`."
           },
           "403": {
             "content": {
@@ -43338,7 +44092,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "204": {
             "description": "The role was deleted."
@@ -43382,6 +44136,16 @@
               }
             },
             "description": "The role is the built-in `admin`; code `auth.role_builtin`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -43605,7 +44369,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -43645,7 +44409,7 @@
                 }
               }
             },
-            "description": "Another role has this name (`auth.role_name_taken`), or the role is the built-in `admin` (`auth.role_builtin`)."
+            "description": "Another role has this name (`auth.role_name_taken`), the role is the built-in `admin` (`auth.role_builtin`), or `requires_mfa` would turn on while a service account holds the role (`auth.role_held_by_service_account`)."
           },
           "412": {
             "content": {
@@ -43752,7 +44516,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "204": {
             "description": "Removed (or there was none)."
@@ -43796,6 +44560,16 @@
               }
             },
             "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -43991,7 +44765,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -44273,7 +45047,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -44410,7 +45184,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "204": {
             "description": "The rule was removed."
@@ -44454,6 +45228,16 @@
               }
             },
             "description": "Removing it would leave the tenant without an active administrator; code `auth.last_admin`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -44699,7 +45483,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -46720,6 +47504,1018 @@
         "x-public": true
       }
     },
+    "/api/v1/auth/service-accounts": {
+      "get": {
+        "description": "Requires `auth.service_accounts.read`. Newest first unless `order=asc`. Service accounts are not in\n`GET /api/v1/auth/users`.",
+        "operationId": "auth_list_service_accounts",
+        "parameters": [
+          {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "example": 50,
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page. Treat the value as opaque.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "default": "desc",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.",
+            "example": true,
+            "in": "query",
+            "name": "count",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_ServiceAccountResponse"
+                }
+              }
+            },
+            "description": "One page of service accounts."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `auth.service_accounts.read`; code `permission_denied`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A paging parameter is invalid; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "List the service accounts.",
+        "tags": [
+          "auth"
+        ],
+        "x-permissions": [
+          "auth.service_accounts.read"
+        ]
+      },
+      "post": {
+        "description": "Requires `auth.service_accounts.manage`. It starts with no role: give it roles with\n`PUT /api/v1/auth/users/{id}/memberships` (never `admin` or a role that requires two-step sign-in), then create an\nAPI key with `POST /api/v1/auth/service-accounts/{id}/api-keys`. At most 50 per tenant.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
+        "operationId": "auth_create_service_account",
+        "parameters": [
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateServiceAccountRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_ServiceAccountResponse"
+                }
+              }
+            },
+            "description": "The service account was created.",
+            "headers": {
+              "Location": {
+                "description": "Where the new record is, e.g. `/api/v1/auth/users/<id>`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `auth.service_accounts.manage`; code `permission_denied`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The tenant already has 50 service accounts; code `auth.service_account_limit`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`name` is not 1 to 200 characters; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The approval request of this command is changing (`kernel.approval_busy`): send the same request again."
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Create a service account.",
+        "tags": [
+          "auth"
+        ],
+        "x-approval": "agent",
+        "x-permissions": [
+          "auth.service_accounts.manage"
+        ]
+      }
+    },
+    "/api/v1/auth/service-accounts/{id}": {
+      "delete": {
+        "description": "Requires `auth.service_accounts.manage`, and every permission the service account has. Its keys stop working at\nonce; records it made stay, and modules that keep data about users delete theirs shortly after. This cannot be\nundone; to only stop it, disable it with `PATCH /api/v1/auth/service-accounts/{id}`.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
+        "operationId": "auth_delete_service_account",
+        "parameters": [
+          {
+            "description": "Id of the service account.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+          },
+          "204": {
+            "description": "The service account was deleted."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `auth.service_accounts.manage` (code `permission_denied`), or the service account has permissions you lack (code `auth.target_has_more_permissions`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No service account has this id; code `auth.service_account_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The approval request of this command is changing (`kernel.approval_busy`): send the same request again."
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Delete a service account with its API keys and roles.",
+        "tags": [
+          "auth"
+        ],
+        "x-approval": "agent",
+        "x-permissions": [
+          "auth.service_accounts.manage"
+        ]
+      },
+      "get": {
+        "description": "Requires `auth.service_accounts.read`. Its roles: `GET /api/v1/auth/users/{id}/memberships`.",
+        "operationId": "auth_get_service_account",
+        "parameters": [
+          {
+            "description": "Id of the service account.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_ServiceAccountResponse"
+                }
+              }
+            },
+            "description": "The service account.",
+            "headers": {
+              "ETag": {
+                "description": "Version of the record: send it back in `If-Match` when changing it.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `auth.service_accounts.read`; code `permission_denied`."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No service account has this id; code `auth.service_account_not_found`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Get a service account.",
+        "tags": [
+          "auth"
+        ],
+        "x-permissions": [
+          "auth.service_accounts.read"
+        ]
+      },
+      "patch": {
+        "description": "Requires `auth.service_accounts.manage`, and every permission the service account has. Disabling revokes all its\nAPI keys at once (they stop working at the next request); enabling it again does not bring them back.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
+        "operationId": "auth_update_service_account",
+        "parameters": [
+          {
+            "description": "Id of the service account.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `ETag` you read. When given, the change is made only if nobody changed the record since; otherwise `412`.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateServiceAccountRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_ServiceAccountResponse"
+                }
+              }
+            },
+            "description": "The service account after the change.",
+            "headers": {
+              "ETag": {
+                "description": "Version of the record: send it back in `If-Match` when changing it.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `auth.service_accounts.manage` (code `permission_denied`), or the service account has permissions you lack (code `auth.target_has_more_permissions`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No service account has this id; code `auth.service_account_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
+          },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`If-Match` does not match: the record changed since you read it. Get it again and retry; code `precondition_failed`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A value is invalid; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The approval request of this command is changing (`kernel.approval_busy`): send the same request again."
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Rename, disable or enable a service account.",
+        "tags": [
+          "auth"
+        ],
+        "x-approval": "agent",
+        "x-permissions": [
+          "auth.service_accounts.manage"
+        ]
+      }
+    },
+    "/api/v1/auth/service-accounts/{id}/api-keys": {
+      "get": {
+        "description": "Requires `auth.service_accounts.read`. Newest first unless `order=asc`; secrets are never listed. Revoke one with\n`DELETE /api/v1/auth/all-api-keys/{id}`.",
+        "operationId": "auth_list_service_account_api_keys",
+        "parameters": [
+          {
+            "description": "Id of the service account.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "example": 50,
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page. Treat the value as opaque.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "default": "desc",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.",
+            "example": true,
+            "in": "query",
+            "name": "count",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_ApiKeyResponse"
+                }
+              }
+            },
+            "description": "One page of its keys."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `auth.service_accounts.read`; code `permission_denied`."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No service account has this id; code `auth.service_account_not_found`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A paging parameter is invalid; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "List the API keys of a service account.",
+        "tags": [
+          "auth"
+        ],
+        "x-permissions": [
+          "auth.service_accounts.read"
+        ]
+      },
+      "post": {
+        "description": "Requires `auth.service_accounts.manage`, a signed-in session (an API key cannot create keys) that confirmed it is\nyou recently (step-up, `POST /api/v1/auth/me/reauth`), and every permission the service account has. Confirm with\nYOUR password or second factor, as for your own keys. The key acts as the service account (`actor_kind` `service`\nin the audit log), limited to the permissions listed, each held by both of you. The response carries the key\nitself, shown only once.",
+        "operationId": "auth_create_service_account_api_key",
+        "parameters": [
+          {
+            "description": "Id of the service account.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateServiceAccountKeyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_CreatedApiKeyResponse"
+                }
+              }
+            },
+            "description": "The key was created; `key` holds the secret.",
+            "headers": {
+              "Location": {
+                "description": "Where the new record is, e.g. `/api/v1/auth/users/<id>`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Your current password is wrong; code `auth.wrong_password`."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in (see `GET /api/v1/auth/me` for the codes), the session ended meanwhile (code `auth.session_ended`), the passkey is not one of yours (code `auth.passkey_sign_in_failed`), or the sign-in is not recent enough: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `auth.service_accounts.manage` (code `permission_denied`), the service account has permissions you lack (code `auth.target_has_more_permissions`), it is disabled (code `auth.user_disabled`), the request used an API key (code `auth.api_key_cannot_create_keys`), or the plan does not include `auth.api_keys` (code `feature_not_enabled`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No service account has this id; code `auth.service_account_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The service account has too many keys; code `auth.api_key_limit`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A value is invalid, e.g. a permission the service account or you do not have (`not_granted`); see `errors`."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too many wrong passwords (code `auth.login_throttled`) or codes (code `auth.mfa_locked`). Wait the number of seconds in the `Retry-After` header.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create an API key for a service account.",
+        "tags": [
+          "auth"
+        ],
+        "x-permissions": [
+          "auth.service_accounts.manage"
+        ]
+      }
+    },
     "/api/v1/auth/support-access": {
       "get": {
         "description": "Requires `auth.support_access.read`. Every grant, newest first unless `order=asc` (paged with\n`limit` / `cursor`), with when it was first used and whether it was revoked. Changes made under\na grant are in the audit log with `access.kind = support`.",
@@ -47337,7 +49133,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -48220,7 +50016,7 @@
     },
     "/api/v1/auth/users": {
       "get": {
-        "description": "Requires `auth.users.read`. Newest first unless `order=asc`. Add `search` to find\nusers by words of their email or name (full-text, best matches first), `status` to keep active or disabled\nones, `include=roles` to get each user's roles in the same answer.",
+        "description": "Requires `auth.users.read`. Newest first unless `order=asc`. Add `search` to find\nusers by words of their email or name (full-text, best matches first), `status` to keep active or disabled\nones, `include=roles` to get each user's roles in the same answer. Service accounts are not listed here: see\n`GET /api/v1/auth/service-accounts`.",
         "operationId": "auth_list_users",
         "parameters": [
           {
@@ -48555,7 +50351,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "204": {
             "description": "The account was deleted."
@@ -48598,7 +50394,17 @@
                 }
               }
             },
-            "description": "This is the last active administrator; code `auth.last_admin`."
+            "description": "This is the last active administrator (code `auth.last_admin`), or a service account: delete it with `DELETE /api/v1/auth/service-accounts/{id}` (code `auth.not_a_person`)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -48852,7 +50658,7 @@
                 }
               }
             },
-            "description": "No active user would keep the `admin` role; code `auth.last_admin`."
+            "description": "No active user would keep the `admin` role (code `auth.last_admin`), or it is a service account: change it with `PATCH /api/v1/auth/service-accounts/{id}` (code `auth.not_a_person`)."
           },
           "412": {
             "content": {
@@ -49057,7 +50863,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "204": {
             "description": "Removed (or it was not marked)."
@@ -49101,6 +50907,16 @@
               }
             },
             "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -49182,7 +50998,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "204": {
             "description": "Marked (or it already was)."
@@ -49226,6 +51042,16 @@
               }
             },
             "description": "The account does not hold the built-in `admin` role at the root unit; code `auth.emergency_needs_admin`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -49476,7 +51302,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -49613,7 +51439,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "204": {
             "description": "Two-step sign-in is off for this user (also when it was not on)."
@@ -49657,6 +51483,16 @@
               }
             },
             "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -49743,7 +51579,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "204": {
             "description": "Every passkey of the user is removed."
@@ -49787,6 +51623,16 @@
               }
             },
             "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -50030,7 +51876,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "204": {
             "description": "Removed."
@@ -50074,6 +51920,16 @@
               }
             },
             "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -50170,7 +52026,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "204": {
             "description": "The password was set; the user can sign in with it."
@@ -50213,7 +52069,7 @@
                 }
               }
             },
-            "description": "The account already has a password; code `auth.password_already_set`. Its owner changes it with `POST /api/v1/auth/me/password` or resets it with `POST /api/v1/auth/password-reset`."
+            "description": "The account already has a password (code `auth.password_already_set`; its owner changes it with `POST /api/v1/auth/me/password` or resets it with `POST /api/v1/auth/password-reset`), or it is a service account, which never has one (code `auth.not_a_person`)."
           },
           "422": {
             "content": {
@@ -50477,7 +52333,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -50839,7 +52695,7 @@
     },
     "/api/v1/files": {
       "get": {
-        "description": "Requires `files.upload` or `files.manage`. Your own files; with `files.manage`, every file of the tenant, and\n`owner_id` narrows them to one uploader. Newest first unless `order=asc`.",
+        "description": "Requires `files.upload` or `files.manage`. Your own files; with `files.manage`, every file of the tenant, and\n`owner_id` narrows them to one uploader. Narrow further by name (`q`), media type, creation time and scan state.\nNewest first unless `order=asc` (with `q`, best name matches first).",
         "operationId": "files_list_files",
         "parameters": [
           {
@@ -50849,6 +52705,56 @@
             "required": false,
             "schema": {
               "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Search words: only files whose name has every word as the start of one of its words, ignoring case and\naccents (`bao cao` finds `Báo cáo 2026.pdf`). Best matches first (the words as whole words in the order\ntyped, then as word starts in that order, then in any order), then by `order` within each group.",
+            "example": "bao cao",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only files of this media type: a full type (`application/pdf`) or a prefix ending in `/` or `/*`\n(`image/` for every image).",
+            "example": "image/",
+            "in": "query",
+            "name": "content_type",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only files created at or after this time (RFC 3339).",
+            "in": "query",
+            "name": "created_from",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only files created at or before this time (RFC 3339).",
+            "in": "query",
+            "name": "created_to",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only files with this virus scan state: `unscanned`, `pending_scan`, `clean`, `infected` or `scan_failed`.",
+            "example": "clean",
+            "in": "query",
+            "name": "scan_status",
+            "required": false,
+            "schema": {
               "type": "string"
             }
           },
@@ -51408,7 +53314,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "204": {
             "description": "Deleted for good."
@@ -51452,6 +53358,16 @@
               }
             },
             "description": "The file is quarantined (a virus was found) and only `files.manage` can delete it; code `files.quarantined`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -52396,7 +54312,15 @@
                 }
               }
             },
-            "description": "The file."
+            "description": "The file.",
+            "headers": {
+              "ETag": {
+                "description": "Version of the record: send it back in `If-Match` when renaming it.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -52444,6 +54368,161 @@
           }
         ],
         "summary": "Get the details of a file.",
+        "tags": [
+          "files"
+        ],
+        "x-permissions": [
+          "files.upload",
+          "files.manage"
+        ]
+      },
+      "patch": {
+        "description": "Requires `files.upload` for your own files, `files.manage` for anyone's (the same access as deleting). Send the\n`ETag` you read in `If-Match` to avoid overwriting a rename made meanwhile. Renaming to the current name changes\nnothing. Emits `files.file_updated`.",
+        "operationId": "files_update_file",
+        "parameters": [
+          {
+            "description": "Id of the file.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `ETag` you read. When given, the rename is made only if nobody changed the file since; otherwise `412`.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateFileRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_FileResponse"
+                }
+              }
+            },
+            "description": "The file after the change.",
+            "headers": {
+              "ETag": {
+                "description": "Version of the record: send it back in `If-Match` when changing it.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `files.upload`; code `permission_denied`."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No file with this id that you may see; code `files.file_not_found`."
+          },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`If-Match` does not match: the file changed since you read it. Get it again and retry; code `precondition_failed`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The name is invalid; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Rename a file.",
         "tags": [
           "files"
         ],
@@ -53778,7 +55857,7 @@
     },
     "/api/v1/kernel/approvals": {
       "get": {
-        "description": "Any signed-in user: the requests of your own agents, and those you may decide (a person holding\none of the command's permissions). Newest first unless `order=asc`; paged with `limit` /\n`cursor`. The rows read per request are bounded: a page may hold fewer than `limit` items (even\nnone) while `pagination.next_cursor` is set — keep following it until it is `null`. With\n`count=true`, `total` is left out when the list is too long to count in one request.",
+        "description": "Any signed-in user: the requests of your own agents, and those you may decide (a person holding\none of the command's permissions). Newest first unless `order=asc`; paged with `limit` /\n`cursor`. The rows read per request are bounded: a page may hold fewer than `limit` items (even\nnone) while `pagination.next_cursor` is set — keep following it until it is `null`. With\n`count=true`, `total` is left out when the list is too long to count in one request. Items leave\n`details` out (`null`): read one request with `GET /approvals/{id}`.",
         "operationId": "kernel_list_approvals",
         "parameters": [
           {
@@ -53904,7 +55983,7 @@
     },
     "/api/v1/kernel/approvals/{id}": {
       "get": {
-        "description": "Your own agent's request, or one you may decide.",
+        "description": "Your own agent's request, or one you may decide. `details` (every field of the command) is shown to the\ncredential that asked (or its owner in a session) and to people who may decide it, reaching at least as far as\nthe agent; `null` for others.",
         "operationId": "kernel_get_approval",
         "parameters": [
           {
@@ -55026,7 +57105,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "204": {
             "description": "The domain is removed."
@@ -55070,6 +57149,16 @@
               }
             },
             "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -58784,7 +60873,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "204": {
             "description": "The plan is deleted."
@@ -58828,6 +60917,16 @@
               }
             },
             "description": "Tenants are on the plan; code `plan_in_use`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -59455,7 +61554,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -59833,7 +61932,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "204": {
             "description": "Deleted."
@@ -59877,6 +61976,16 @@
               }
             },
             "description": "The sandbox is still being set up (`tenant_erase_provisioning`; the setup stops, delete again in a moment), it is being moved, split or merged (`tenant_erase_moving`, `tenant_moving`), or another deletion of it is running (`tenant_not_suspended`)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -60207,7 +62316,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "204": {
             "description": "The setting is unset (or never was)."
@@ -60737,7 +62846,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -62185,7 +64294,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -63088,7 +65197,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -63326,7 +65435,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "204": {
             "description": "The tenant has no plan assigned."
@@ -63370,6 +65479,16 @@
               }
             },
             "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -64136,7 +66255,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "204": {
             "description": "The setting is unset (or never was)."
@@ -64918,7 +67037,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "204": {
             "description": "Deleted."
@@ -64962,6 +67081,16 @@
               }
             },
             "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -65149,7 +67278,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -65190,6 +67319,16 @@
               }
             },
             "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -68389,6 +70528,143 @@
         ]
       }
     },
+    "/api/v1/notifications/messages/email": {
+      "post": {
+        "description": "Requires `notifications.send`. Sends only the `email` channel of the kind, to one user or address, with\n`cc`, `bcc` and attached files read with your rights. Every input problem is reported at once, including\nfiles you cannot view and the `mail` module's limits (`AUTOXIDE_MAIL_MAX_*`). The subject and text are\nbuilt from the template when the request is accepted: later template changes do not change this email,\neven when it is retried. Files are read again when sent, with your rights at that time: a file you can\nno longer view, or one not yet cleared by the virus scan, fails the message. Copies go only with the\nrecipient's email: when it is skipped (preference off, no address), nobody gets it. `dedupe_key` is\nunique within the kind, shared with `POST /messages`: the same kind and key used there or here returns the\nearlier result and sends nothing new; the same key with another kind is a new notification. A kind that\nneeds the recipient's consent takes no `cc` or `bcc`. An AI agent's call waits for a person's approval (202, see `x-approval`).",
+        "operationId": "notifications_send_notification_email",
+        "parameters": [
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationEmailRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_NotificationOutcome"
+                }
+              }
+            },
+            "description": "What was queued and what was skipped."
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing `notifications.send`; code `permission_denied`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values, every problem at once in `errors`: an unknown kind, one without `email` or sent by the server itself (`kind`), a recipient other than one `user_id` / `email` or an unknown user (`recipient…`), `dedupe_key`, `link`, `params`, a malformed address (`cc[i]`, `bcc[i]`), copies for a kind that needs the recipient's consent (`cc`, `bcc`, code `consent_required`), a file that does not exist or you may not view (`attachments[i]`, code `not_found`), too many recipients or files, or files too large together (`too_many`, `too_large`)."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Attachments given but the `files` module is not running; code `notifications.attachments_unavailable`."
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Send a notification by email with copies and attachments.",
+        "tags": [
+          "notifications"
+        ],
+        "x-approval": "agent",
+        "x-permissions": [
+          "notifications.send"
+        ]
+      }
+    },
     "/api/v1/notifications/messages/{id}": {
       "get": {
         "description": "Requires `notifications.messages.read`.",
@@ -68824,7 +71100,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "204": {
             "description": "Removed."
@@ -69508,7 +71784,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "204": {
             "description": "No longer in use."
@@ -70431,7 +72707,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "204": {
             "description": "Deleted."
@@ -70475,6 +72751,16 @@
               }
             },
             "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -71107,7 +73393,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "204": {
             "description": "The unit is not in the group (any more)."
@@ -71151,6 +73437,16 @@
               }
             },
             "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -71604,7 +73900,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "204": {
             "description": "Deleted."
@@ -71648,6 +73944,16 @@
               }
             },
             "description": "Units still use this type, so it stays (`organizations.unit_type_in_use`), or it is the type of the root (`organizations.unit_type_reserved`)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -72880,7 +75186,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -72921,6 +75227,16 @@
               }
             },
             "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -73840,6 +76156,231 @@
         ]
       }
     },
+    "/api/v1/privacy/controller": {
+      "get": {
+        "description": "The organisation's own details that fill the controller line and the data protection contact of a new dossier\n(`prefill: true`). Requires `privacy.dossiers.read` for the whole tenant.",
+        "operationId": "privacy_get_controller",
+        "parameters": [
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_ControllerResponse"
+                }
+              }
+            },
+            "description": "The profile.",
+            "headers": {
+              "ETag": {
+                "description": "Version of the record: send it back in `If-Match` when changing it.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `privacy.dossiers.read` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The profile was never set; code `privacy.controller_not_set`. Set it with `PUT /api/v1/privacy/controller`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Get the legal-entity profile.",
+        "tags": [
+          "privacy"
+        ],
+        "x-permissions": [
+          "privacy.dossiers.read"
+        ]
+      },
+      "put": {
+        "description": "Creates the profile or replaces it as a whole; sending the stored values again changes nothing. Dossiers read it\nonly when they are started with `prefill: true`: a dossier already started or completed keeps the details it was\nmade with. Requires `privacy.dossiers.manage` for the whole tenant.",
+        "operationId": "privacy_set_controller",
+        "parameters": [
+          {
+            "description": "The `ETag` you read. When given, the change is made only if nobody changed the profile since; otherwise `412`.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ControllerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_ControllerResponse"
+                }
+              }
+            },
+            "description": "The profile after the change.",
+            "headers": {
+              "ETag": {
+                "description": "Version of the record: send it back in `If-Match` when changing it.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `privacy.dossiers.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+          },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`If-Match` does not match: the profile changed (or was first set) since you read it; code `precondition_failed`. The body's `current` is the profile as it is now and `ETag` its version: merge your change and retry with it."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A value is invalid; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Set the legal-entity profile.",
+        "tags": [
+          "privacy"
+        ],
+        "x-permissions": [
+          "privacy.dossiers.manage"
+        ]
+      }
+    },
     "/api/v1/privacy/dossiers": {
       "get": {
         "description": "Requires `privacy.dossiers.read` for the whole tenant. Newest first unless `order=asc`. A completed version gets\n`superseded_by` once a newer version of the same dossier is completed.",
@@ -74159,7 +76700,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "204": {
             "description": "Discarded."
@@ -74203,6 +76744,16 @@
               }
             },
             "description": "Not a draft; code `privacy.dossier_not_draft`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -74617,7 +77168,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -74898,7 +77449,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -75319,7 +77870,7 @@
                 }
               }
             },
-            "description": "The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "The caller is a service account, which has no personal data of its own; code `privacy.not_a_person`. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -75576,7 +78127,7 @@
                 }
               }
             },
-            "description": "The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "The caller is a service account, which has no personal data of its own; code `privacy.not_a_person`. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -77032,7 +79583,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -77179,7 +79730,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -77220,6 +79771,16 @@
               }
             },
             "description": "Not an `access` or `provide` request (`privacy.request_kind_mismatch`), or closed (`privacy.request_closed`)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -78086,7 +80647,7 @@
         ]
       },
       "post": {
-        "description": "Requires `webhooks.manage` with a recent sign-in (step-up), and for each subscribed event its `stream_permission`\nand, when its payload carries personal data, its `personal_permission` (`*`: all of them) — all at the endpoint's unit (`org_id`; the whole tenant for an\nendpoint of the whole tenant). An endpoint of one unit receives only events of that unit and the units below it,\nand only while you can still see them: if you lose the permissions, your account or the credential you used, the\nserver turns it off (`paused_reason`, event `webhooks.endpoint_paused`). From now on, every event it subscribes to is sent to\n`url` as a signed `POST` (Standard Webhooks headers `webhook-id`,\n`webhook-timestamp`, `webhook-signature`); answer with any 2xx within 10 seconds\n(`AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS`).\nOther answers are retried with growing delays for about two hours. The response\ncarries the signing secret, shown only once.",
+        "description": "The plan may cap the endpoints a tenant keeps (limit `webhooks.endpoints`, paused and turned-off ones count):\npast it the answer is `403 webhooks.endpoint_limit_exceeded`. Delete one to free a slot.\n\nRequires `webhooks.manage` with a recent sign-in (step-up), and for each subscribed event its `stream_permission`\nand, when its payload carries personal data, its `personal_permission` (`*`: all of them) — all at the endpoint's unit (`org_id`; the whole tenant for an\nendpoint of the whole tenant). An endpoint of one unit receives only events of that unit and the units below it,\nand only while you can still see them: if you lose the permissions, your account or the credential you used, the\nserver turns it off (`paused_reason`, event `webhooks.endpoint_paused`). From now on, every event it subscribes to is sent to\n`url` as a signed `POST` (Standard Webhooks headers `webhook-id`,\n`webhook-timestamp`, `webhook-signature`); answer with any 2xx within 10 seconds\n(`AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS`).\nOther answers are retried with growing delays for about two hours. The response\ncarries the signing secret, shown only once.",
         "operationId": "webhooks_create_webhook_endpoint",
         "parameters": [
           {
@@ -78162,7 +80723,7 @@
                 }
               }
             },
-            "description": "Missing permission `webhooks.manage`, or the `stream_permission` or `personal_permission` of a subscribed event (see `GET /api/v1/kernel/modules`), code `permission_denied`; or held only at other units than `org_id`, code `org_out_of_scope`; or a unit's endpoint asked by someone who entered from another tenant, code `webhooks.owner_outside_tenant`."
+            "description": "Missing permission `webhooks.manage`, or the `stream_permission` or `personal_permission` of a subscribed event (see `GET /api/v1/kernel/modules`), code `permission_denied`; or held only at other units than `org_id`, code `org_out_of_scope`; or a unit's endpoint asked by someone who entered from another tenant, code `webhooks.owner_outside_tenant`; or the tenant's plan already allows no more endpoints (limit `webhooks.endpoints`; paused and turned-off ones count), code `webhooks.endpoint_limit_exceeded` with `used` and `max`."
           },
           "422": {
             "content": {
@@ -78172,7 +80733,7 @@
                 }
               }
             },
-            "description": "A value is invalid — e.g. the address is not `https://`, an event name is unknown, or `org_id` is missing while you manage webhooks in several units; `errors` lists every problem."
+            "description": "A value is invalid — e.g. the address is not `https://`, an event name is unknown (`errors` lists every problem); or `org_id` is missing while you manage webhooks in several units (`org_required`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"

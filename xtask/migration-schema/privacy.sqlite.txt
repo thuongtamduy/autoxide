@@ -215,3 +215,20 @@
     index privacy_dossier_list_idx (tenant_id, id)
     index privacy_dossier_series_idx (tenant_id, series_id, id)
     index privacy_dossier_status_idx (tenant_id, status, id)
+
+## m0004_controller
++ table privacy_controller
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column name varchar(200) NOT NULL
+    column tax_code varchar(50) NOT NULL
+    column address varchar(500) NOT NULL
+    column representative varchar(200) NOT NULL
+    column contact varchar(500) NOT NULL
+    column protection_unit varchar(500) NOT NULL
+    column protection_contact varchar(500) NOT NULL
+    column updated_by uuid_text NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column updated_at timestamp_with_timezone_text NOT NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index privacy_controller_tenant_unique (tenant_id)

@@ -73,8 +73,12 @@ impl Migration for AddTenantLease {
     }
 }
 
-/// One waiting approval request per command and credential: two parallel requests for the same command (an agent
-/// retrying) record one request, not two. Only rows of an agent's command (`kind IS NULL`) that still wait.
+/// What an agent's command asks (`details`, shown to the people who decide; cleared after the retention period, see
+/// `ops::approvals`), and one waiting approval request per command and credential: two parallel requests for the
+/// same command (an agent retrying) record one request, not two. Only rows of an agent's command (`kind IS NULL`) that still wait. Two
+/// indexes, one for a command sent with a credential (API key, OAuth grant) and one for a command sent without:
+/// both databases treat two NULLs as different in a unique index, so one index over `api_key_id` would let two
+/// parallel credential-less requests both wait.
 pub(crate) struct ApprovalPendingUnique;
 
 impl Migration for ApprovalPendingUnique {
@@ -86,23 +90,45 @@ impl Migration for ApprovalPendingUnique {
         // Bản đã phát hành tạo yêu cầu mới mỗi lần gửi lại và để dòng quá hạn ở `pending`: dọn trước, không thì
         // chỉ mục duy nhất hỏng khi nâng cấp.
         plan.data(ExpireDuplicatePending);
+        plan.alter_table(
+            Alter::table("kernel_approval_requests").add_column(schema::text_null("details")),
+        );
+        // Job dọn của khách tìm `details` đã quá hạn lưu: chỉ mục từng phần, chỉ dòng còn `details`.
+        plan.create_index(
+            Index::new("kernel_approval_requests_details_idx")
+                .on("kernel_approval_requests", ["tenant_id", "expires_at"])
+                .filter("\"details\" IS NOT NULL"),
+        );
+        // `NULLS NOT DISTINCT` chỉ Postgres có (SQLite không): tách hai chỉ mục từng phần, mỗi bên một nhánh của
+        // `api_key_id`, để không cột nào trong chỉ mục mang NULL.
         plan.create_index(
             Index::unique("kernel_approval_requests_pending_command_idx")
                 .on(
                     "kernel_approval_requests",
                     ["tenant_id", "requested_by", "api_key_id", "body_hash"],
                 )
-                .filter("\"status\" = 'pending' AND \"kind\" IS NULL"),
+                .filter(
+                    "\"status\" = 'pending' AND \"kind\" IS NULL AND \"api_key_id\" IS NOT NULL",
+                ),
+        );
+        plan.create_index(
+            Index::unique("kernel_approval_requests_pending_keyless_idx")
+                .on("kernel_approval_requests", ["tenant_id", "requested_by", "body_hash"])
+                .filter("\"status\" = 'pending' AND \"kind\" IS NULL AND \"api_key_id\" IS NULL"),
         );
     }
 
     fn down(&self, plan: &mut Plan) {
+        plan.drop_index("kernel_approval_requests_pending_keyless_idx", "kernel_approval_requests");
         plan.drop_index("kernel_approval_requests_pending_command_idx", "kernel_approval_requests");
+        plan.drop_index("kernel_approval_requests_details_idx", "kernel_approval_requests");
+        plan.alter_table(Alter::table("kernel_approval_requests").drop_column("details"));
     }
 }
 
 /// Before the unique index: marks `expired` the waiting commands that ran out of time, then, of the waiting copies of
-/// one command (same tenant, person, credential, hash), all but the newest (UUIDv7: the largest id).
+/// one command (same tenant, person, credential or both without one, hash), all but the newest (UUIDv7: the largest
+/// id).
 struct ExpireDuplicatePending;
 
 #[async_trait::async_trait]
@@ -122,7 +148,8 @@ impl DataStep for ExpireDuplicatePending {
                WHERE newer.status = 'pending' AND newer.kind IS NULL \
                  AND newer.tenant_id = kernel_approval_requests.tenant_id \
                  AND newer.requested_by = kernel_approval_requests.requested_by \
-                 AND newer.api_key_id = kernel_approval_requests.api_key_id \
+                 AND (newer.api_key_id = kernel_approval_requests.api_key_id \
+                      OR (newer.api_key_id IS NULL AND kernel_approval_requests.api_key_id IS NULL)) \
                  AND newer.body_hash = kernel_approval_requests.body_hash \
                  AND newer.id > kernel_approval_requests.id)",
         )
@@ -179,7 +206,7 @@ mod tests {
 
     fn insert(
         id: u128,
-        key: u128,
+        key: Option<u128>,
         hash: &str,
         expires_in_hours: i64,
     ) -> sea_orm::sea_query::InsertStatement {
@@ -205,7 +232,7 @@ mod tests {
                 Uuid::from_u128(id).into(),
                 Uuid::from_u128(0xA).into(),
                 Uuid::from_u128(0xB).into(),
-                Uuid::from_u128(key).into(),
+                key.map(Uuid::from_u128).into(),
                 "DELETE /x".into(),
                 hash.into(),
                 "[]".into(),
@@ -236,10 +263,12 @@ mod tests {
             let write = database.write();
             let backend = write.get_database_backend();
             for statement in [
-                insert(1, 10, "h", 1),    // cũ, trùng với dòng 2
-                insert(2, 10, "h", 1),    // mới nhất: giữ
-                insert(3, 10, "old", -1), // quá hạn nhưng còn `pending`
-                insert(4, 11, "h", 1),    // credential khác: giữ
+                insert(1, Some(10), "h", 1),    // cũ, trùng với dòng 2
+                insert(2, Some(10), "h", 1),    // mới nhất: giữ
+                insert(3, Some(10), "old", -1), // quá hạn nhưng còn `pending`
+                insert(4, Some(11), "h", 1),    // credential khác: giữ
+                insert(6, None, "h", 1),        // không credential, cũ: trùng với dòng 7
+                insert(7, None, "h", 1),        // không credential, mới nhất: giữ
             ] {
                 write.execute_raw(backend.build(&statement)).await.unwrap();
             }
@@ -262,12 +291,18 @@ mod tests {
                     expect(1, "expired"),
                     expect(2, "pending"),
                     expect(3, "expired"),
-                    expect(4, "pending")
+                    expect(4, "pending"),
+                    expect(6, "expired"),
+                    expect(7, "pending"),
                 ]
             );
-            // Chỉ mục có hiệu lực: thêm bản trùng của dòng đang chờ bị từ chối.
-            let again = write.execute_raw(backend.build(&insert(5, 10, "h", 1))).await;
+            // Chỉ mục có hiệu lực: thêm bản trùng của dòng đang chờ bị từ chối, có hay không có credential.
+            let again = write.execute_raw(backend.build(&insert(5, Some(10), "h", 1))).await;
             assert!(again.is_err());
+            let keyless = write.execute_raw(backend.build(&insert(8, None, "h", 1))).await;
+            assert!(keyless.is_err(), "hai dòng chờ không credential của cùng lệnh");
+            // Lệnh khác (hash khác) không credential vẫn ghi được.
+            write.execute_raw(backend.build(&insert(9, None, "other", 1))).await.unwrap();
         })
         .await
         .unwrap();

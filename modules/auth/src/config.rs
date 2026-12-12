@@ -36,10 +36,25 @@ pub(crate) const ACCESS_TOKEN_SECONDS: Setting = Setting::new(
 pub(crate) const REFRESH_TOKEN_DAYS: Setting = Setting::new(
     "AUTOXIDE_AUTH_REFRESH_TOKEN_DAYS",
     "How long a refresh token stays valid, in days (1 to 365). Each refresh issues a new one \
-     with a fresh lifetime; a session left unused this long must sign in again. A tenant may \
-     shorten it for itself with the setting `auth.session_days` at its root unit.",
+     with a fresh lifetime, never past AUTOXIDE_AUTH_SESSION_MAX_DAYS; a session left unused \
+     this long must sign in again. A tenant may shorten it for itself with the setting \
+     `auth.session_days` at its root unit.",
 )
 .stable()
+.with_default("30");
+
+/// Mặc định của `AUTOXIDE_AUTH_SESSION_MAX_DAYS`, cũng là hạn của `SessionService` khi chưa gọi `with_session_max`.
+pub(crate) const SESSION_MAX_DAYS_DEFAULT: i64 = 30;
+
+// Mặc định 30 ngày: NIST SP 800-63B-4 §2.1.3 (AAL1) đòi một hạn xác thực lại tổng thể và khuyên không quá 30 ngày.
+// Chưa `.stable()`: danh sách biến ổn định nằm ở `docs/COMPATIBILITY.md` (quyết định đã ghi), thêm vào đó khi chốt.
+pub(crate) const SESSION_MAX_DAYS: Setting = Setting::new(
+    "AUTOXIDE_AUTH_SESSION_MAX_DAYS",
+    "Longest a sign-in session lasts, in days (1 to 365), counted from the sign-in that started \
+     it, however often it is refreshed. After that the person signs in again. 30 follows NIST SP \
+     800-63B-4 at AAL1; use 1 for AAL2 (24 hours). A tenant may shorten it for itself with the \
+     setting `auth.session_max_days` at its root unit.",
+)
 .with_default("30");
 
 pub(crate) const LOGIN_MAX_FAILURES: Setting = Setting::new(
@@ -289,6 +304,8 @@ pub(crate) struct AuthConfig {
     pub token_secret_previous: Vec<Vec<u8>>,
     pub access_token_ttl: Duration,
     pub refresh_token_ttl: Duration,
+    /// Hạn tuyệt đối của phiên, tính từ lần đăng nhập mở phiên (refresh không kéo dài).
+    pub session_max: Duration,
     /// Số lần đăng nhập sai cho phép trong `login_lock`.
     pub login_max_failures: u32,
     /// Thời gian nhớ lần sai, và thời gian khoá đăng nhập sau quá nhiều lần sai.
@@ -392,6 +409,7 @@ impl AuthConfig {
         let access =
             reader.get_with(&ACCESS_TOKEN_SECONDS, |raw| parse_in_range(raw, 60u64, 86_400));
         let refresh = reader.get_with(&REFRESH_TOKEN_DAYS, |raw| parse_in_range(raw, 1u64, 365));
+        let session_max = reader.get_with(&SESSION_MAX_DAYS, |raw| parse_in_range(raw, 1u64, 365));
         let max_failures =
             reader.get_with(&LOGIN_MAX_FAILURES, |raw| parse_in_range(raw, 1u32, 100));
         let lock = reader.get_with(&LOGIN_LOCK_MINUTES, |raw| parse_in_range(raw, 1u64, 1440));
@@ -483,6 +501,7 @@ impl AuthConfig {
             token_secret_previous: token_secret_previous?.unwrap_or_default(),
             access_token_ttl: Duration::from_secs(access?),
             refresh_token_ttl: Duration::from_secs(refresh? * 24 * 60 * 60),
+            session_max: Duration::from_secs(session_max? * 24 * 60 * 60),
             login_max_failures: max_failures?,
             login_lock: Duration::from_secs(lock? * 60),
             self_registration: self_registration?,
@@ -587,6 +606,12 @@ mod tests {
         assert_eq!(config.token_secret, None);
         assert_eq!(config.access_token_ttl, Duration::from_secs(15 * 60));
         assert_eq!(config.refresh_token_ttl, Duration::from_secs(30 * 24 * 60 * 60));
+        // Khớp mặc định của `SessionService` khi chưa gọi `with_session_max`.
+        let days = SESSION_MAX_DAYS_DEFAULT;
+        assert_eq!(config.session_max, Duration::from_secs(days.unsigned_abs() * 24 * 60 * 60));
+        assert_eq!(days, 30);
+        assert!(read(&[("AUTOXIDE_AUTH_SESSION_MAX_DAYS", "0")]).is_err());
+        assert!(read(&[("AUTOXIDE_AUTH_SESSION_MAX_DAYS", "366")]).is_err());
         assert_eq!(config.login_max_failures, 5);
         assert_eq!(config.login_lock, Duration::from_secs(15 * 60));
         assert!(!config.self_registration);

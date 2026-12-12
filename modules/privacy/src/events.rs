@@ -8,7 +8,7 @@ use autoxide_kernel::time::Timestamp;
 use serde::Serialize;
 use uuid::Uuid;
 
-use crate::entity::{Breach, Dossier, Purpose, Request};
+use crate::entity::{Breach, Controller, Dossier, Purpose, Request};
 
 /// What a purpose looked like.
 #[derive(Debug, Clone, Serialize, Schema)]
@@ -154,6 +154,25 @@ impl From<&Dossier> for DossierSnapshot {
     }
 }
 
+/// What the legal-entity profile looked like (without its text: only the organisation's name).
+#[derive(Debug, Clone, Serialize, Schema)]
+pub(crate) struct ControllerSnapshot {
+    pub id: Uuid,
+    /// The organisation's name as in the profile.
+    pub name: String,
+    pub updated_at: Timestamp,
+}
+
+impl From<&Controller> for ControllerSnapshot {
+    fn from(controller: &Controller) -> Self {
+        ControllerSnapshot {
+            id: controller.id,
+            name: controller.name.clone(),
+            updated_at: controller.updated_at,
+        }
+    }
+}
+
 /// A deadline is near or passed.
 #[derive(Debug, Clone, Serialize, Schema)]
 pub(crate) struct Deadline {
@@ -191,6 +210,7 @@ event!(BreachDeadline, Deadline, "privacy.breach_deadline");
 event!(DossierCreated, Change<DossierSnapshot>, "privacy.dossier_created");
 event!(DossierUpdated, Change<DossierSnapshot>, "privacy.dossier_updated");
 event!(DossierDeleted, Change<DossierSnapshot>, "privacy.dossier_deleted");
+event!(ControllerUpdated, Change<ControllerSnapshot>, "privacy.controller_updated");
 
 pub(crate) fn all() -> Vec<EventInfo> {
     vec![
@@ -238,6 +258,11 @@ pub(crate) fn all() -> Vec<EventInfo> {
         )
         .about_tenant(),
         EventInfo::of::<DossierDeleted>("A dossier draft was discarded.").about_tenant(),
+        EventInfo::of::<ControllerUpdated>(
+            "The tenant's legal-entity profile for personal data protection was set or changed. Dossiers already \
+             completed keep the copy they were made with.",
+        )
+        .about_tenant(),
     ]
 }
 
@@ -255,4 +280,8 @@ pub(crate) fn breach_subject(id: Uuid) -> Option<String> {
 
 pub(crate) fn dossier_subject(id: Uuid) -> Option<String> {
     Some(format!("privacy.dossier:{id}"))
+}
+
+pub(crate) fn controller_subject(id: Uuid) -> Option<String> {
+    Some(format!("privacy.controller:{id}"))
 }

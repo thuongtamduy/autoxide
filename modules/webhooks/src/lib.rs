@@ -9,6 +9,9 @@ pub mod api;
 mod cleanup;
 mod config;
 mod delivery;
+mod endpoint_limit;
+#[cfg(test)]
+mod endpoint_limit_tests;
 mod entity;
 mod events;
 mod headers;
@@ -79,6 +82,7 @@ impl Module for WebhooksModule {
             RecordInfo::of::<entity::AttemptRow>(),
             RecordInfo::of::<entity::SlotRow>(),
         ])
+        .limits([endpoint_limit::ENDPOINTS_LIMIT])
         .tenant_settings([health::PAUSE_AFTER])
         .permissions(permissions::all())
         .events(events::all())
@@ -94,7 +98,7 @@ impl Module for WebhooksModule {
         .navigation(
             Navigation::default().group(NavGroup::new("settings", "Settings", "gear", 110)).item(
                 NavItem::new("settings.webhooks", "settings", "Webhooks", 50)
-                    .permissions(&[crate::permissions::WEBHOOKS_MANAGE])
+                    .permissions(&[crate::permissions::WEBHOOKS_MANAGE.permission()])
                     .mobile(MobilePlacement::Hidden, 50),
             ),
         )
@@ -134,8 +138,13 @@ impl Module for WebhooksModule {
                 config.allow_http,
                 config.allow_private_networks,
             )
-            .with_translations(context.translations().clone()),
+            .with_translations(context.translations().clone())
+            .with_entitlements(context.kernel()?),
         );
+        context.usage_counter(
+            &endpoint_limit::ENDPOINTS_LIMIT,
+            Arc::new(endpoint_limit::EndpointCounter),
+        )?;
         let sender = Arc::new(Sender {
             secrets: secrets.as_ref().clone(),
             client: Sender::client(config.timeout, config.allow_private_networks)?,

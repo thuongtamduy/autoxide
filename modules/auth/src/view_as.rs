@@ -266,6 +266,10 @@ impl ViewAsService {
         if !user.is_active() {
             return Err(crate::user::user_not_found(target));
         }
+        // Tài khoản dịch vụ không có phiên, giao diện hay dữ liệu cá nhân để xem: xem quyền của nó ở role và key của nó.
+        if user.service_account {
+            return Err(crate::user::not_a_person(target));
+        }
         Ok(user)
     }
 

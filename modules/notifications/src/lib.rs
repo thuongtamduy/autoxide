@@ -13,6 +13,7 @@
 pub mod api;
 mod branding;
 mod config;
+mod consent;
 mod cross_tenant;
 mod custom;
 mod delivery;
@@ -25,9 +26,12 @@ mod http_me;
 mod http_schedule;
 mod http_templates;
 mod inbox;
+mod incidents;
 mod kernel_events;
 mod layout;
 mod listeners;
+mod mail_extras;
+mod manual_email;
 mod me;
 mod messages;
 mod migration;
@@ -124,6 +128,9 @@ impl Module for NotificationsModule {
             registry::PRIVACY_BREACH_DUE_SOON,
             registry::PRIVACY_BREACH_OVERDUE,
             registry::SUPPORT_ACCESS_REQUESTED,
+            registry::WEBHOOK_PAUSED,
+            registry::FILE_INFECTED,
+            registry::MAIL_SUPPRESSED,
         ] {
             kinds.declare(kind)?;
         }
@@ -154,6 +161,9 @@ impl Module for NotificationsModule {
             mobile_push: context
                 .require::<dyn autoxide_kernel::unstable::push::MobilePushSender>()
                 .ok(),
+            files: context.require::<dyn autoxide_files::api::Files>().ok(),
+            mail_check: context.require::<dyn autoxide_mail::api::MailCheck>().ok(),
+            consents: context.later::<dyn autoxide_privacy::api::Consents>(),
             templates: context
                 .require::<autoxide_kernel::unstable::template::TemplateEngine>()
                 .map(|engine| (*engine).clone())
@@ -225,6 +235,15 @@ impl Module for NotificationsModule {
                 context.subscribe(Subscription::new(
                     name,
                     Arc::new(listeners::PrivacyDeadlineListener(service.clone())),
+                ))?;
+            }
+        }
+        // Sự cố webhook / file / mail: báo mọi quản trị viên của khách (`crate::incidents`).
+        for name in incidents::ALL {
+            if context.events().contains(name) {
+                context.subscribe(Subscription::new(
+                    name,
+                    Arc::new(incidents::IncidentListener(service.clone())),
                 ))?;
             }
         }

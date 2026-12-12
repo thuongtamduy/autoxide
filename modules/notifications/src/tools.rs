@@ -19,6 +19,8 @@ use crate::http_me::{DeviceTokenResponse, KindResponse, kind_page};
 use crate::http_templates::{
     DraftRequest, DraftResponse, PreviewResponse, SchemaResponse, describe_schema, parse_source,
 };
+use crate::mail_extras::MailExtrasRequest;
+use crate::manual_email::EmailRequest;
 use crate::messages::MessageFilter;
 use crate::permissions::{MESSAGES_READ, SEND, TEMPLATES_MANAGE, TEMPLATES_READ};
 use crate::service::NotificationsService;
@@ -46,7 +48,38 @@ pub(crate) struct SendInput {
     link: Option<String>,
     /// `en` or `vi`.
     locale: Option<String>,
-    /// Required: retrying with the same key sends nothing new.
+    /// Required, unique within the kind: retrying with the same kind and key sends nothing new.
+    dedupe_key: String,
+}
+
+/// A notification sent by email only, with copies and attachments (flat fields: give `user_id` or `email`).
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SendEmailInput {
+    /// Key of a declared kind that has the `email` channel (see `list_kinds`).
+    kind: String,
+    /// A user of the tenant.
+    user_id: Option<Uuid>,
+    /// An email address.
+    email: Option<String>,
+    /// Copy recipients (email addresses), shown to every recipient.
+    #[serde(default)]
+    cc: Vec<String>,
+    /// Blind copy recipients (email addresses), never shown to anyone.
+    #[serde(default)]
+    bcc: Vec<String>,
+    /// Ids of files (module `files`) to attach; you must be able to view each of them.
+    #[serde(default)]
+    attachments: Vec<Uuid>,
+    /// Values for the `{name}` places of the text.
+    #[serde(default)]
+    #[schema(value_type = Object)]
+    params: Value,
+    /// Page opened from the notification.
+    link: Option<String>,
+    /// `en` or `vi`.
+    locale: Option<String>,
+    /// Required, unique within the kind: retrying with the same kind and key sends nothing new.
     dedupe_key: String,
 }
 
@@ -146,7 +179,7 @@ pub(crate) struct DraftInput {
 pub(crate) fn all(service: &Arc<NotificationsService>) -> Vec<Tool> {
     let (kinds, send, messages) = (service.clone(), service.clone(), service.clone());
     let (schema, preview, draft) = (service.clone(), service.clone(), service.clone());
-    let (devices, retry) = (service.clone(), service.clone());
+    let (devices, retry, email) = (service.clone(), service.clone(), service.clone());
     let mut tools = vec![
         Tool::new(
             "list_my_devices",
@@ -241,7 +274,7 @@ pub(crate) fn all(service: &Arc<NotificationsService>) -> Vec<Tool> {
         Tool::new(
             "send_notification",
             "Send a notification of a declared kind to one recipient (user, email, phone or every \
-             admin). Always pass a `dedupe_key`: retrying with it sends nothing new.",
+             admin). Always pass a `dedupe_key`: retrying with it (same kind) sends nothing new.",
             move |tenant: TenantContext, principal: Principal, input: SendInput| {
                 let service = send.clone();
                 async move {
@@ -268,6 +301,41 @@ pub(crate) fn all(service: &Arc<NotificationsService>) -> Vec<Tool> {
         )
         .open_world()
         .requires(SEND),
+        Tool::new(
+            "send_notification_email",
+            "Send a notification of a declared kind by email only, to one user or address, with `cc`, \
+             `bcc` and attached files (ids of the `files` module that you can view). Always pass a \
+             `dedupe_key` (unique within the kind). A kind that needs the recipient's consent takes no `cc` or `bcc` \
+             (error `consent_required` on those fields). An AI agent is refused here: ask for a person's approval with \
+             `POST /api/v1/notifications/messages/email`.",
+            move |tenant: TenantContext, principal: Principal, input: SendEmailInput| {
+                let service = email.clone();
+                async move {
+                    let request = EmailRequest {
+                        kind: input.kind,
+                        recipient: RecipientRequest {
+                            user_id: input.user_id,
+                            email: input.email,
+                            ..RecipientRequest::default()
+                        },
+                        extras: MailExtrasRequest {
+                            cc: input.cc,
+                            bcc: input.bcc,
+                            attachments: input.attachments,
+                        },
+                        params: input.params,
+                        link: input.link,
+                        locale: input.locale,
+                        dedupe_key: input.dedupe_key,
+                    };
+                    service.send_email_manual(&tenant, &principal, request).await
+                }
+            },
+        )
+        .open_world()
+        .requires(SEND)
+        // Như endpoint REST: email (có thể kèm file) đi ra địa chỉ ngoài hệ thống.
+        .requires_approval_for_agent(),
         Tool::new(
             "list_messages",
             "List the send log of notifications (one row per channel), newest first, with status and \

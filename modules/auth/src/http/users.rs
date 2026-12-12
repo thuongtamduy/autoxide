@@ -44,6 +44,7 @@ pub(super) fn routes() -> Routes<Arc<HttpState>> {
 #[serde(deny_unknown_fields)]
 pub(crate) struct SetPasswordRequest {
     /// 15 to 128 characters, not a common or breached password.
+    #[schema(write_only)]
     password: String,
 }
 
@@ -58,6 +59,10 @@ pub(crate) struct UserResponse {
     /// Display name.
     #[schema(example = "Ada Lovelace")]
     name: String,
+    /// `person`, or `service` for a service account: no password, email or sign-in; manage it at
+    /// `/api/v1/auth/service-accounts/{id}`.
+    #[schema(example = "person")]
+    kind: String,
     /// When the account was disabled; `null` while it is active. A disabled account
     /// cannot sign in or use its tokens.
     disabled_at: Option<Timestamp>,
@@ -102,6 +107,7 @@ impl UserResponse {
             id: user.id,
             email,
             name: user.name,
+            kind: if user.service_account { "service" } else { "person" }.to_owned(),
             disabled_at: user.disabled_at,
             email_verified_at: user.email_verified_at,
             has_password: facts.has_password,
@@ -199,6 +205,7 @@ pub(crate) struct CreateUserRequest {
     name: String,
     /// 15 to 128 characters, not a common or breached password. When omitted, the account cannot sign in with a password
     /// until one is set.
+    #[schema(write_only)]
     password: Option<String>,
 }
 
@@ -213,6 +220,7 @@ pub(crate) struct RegisterRequest {
     #[schema(example = "Ada Lovelace")]
     name: String,
     /// 15 to 128 characters, not a common or breached password.
+    #[schema(write_only)]
     password: String,
     /// `staff` (default; needs self-registration on the server) or `end_user`: an end-user
     /// account of this tenant, without any permission (open unless the tenant turns off
@@ -294,7 +302,8 @@ impl From<UserStatusFilter> for UserStatus {
 ///
 /// Requires `auth.users.read`. Newest first unless `order=asc`. Add `search` to find
 /// users by words of their email or name (full-text, best matches first), `status` to keep active or disabled
-/// ones, `include=roles` to get each user's roles in the same answer.
+/// ones, `include=roles` to get each user's roles in the same answer. Service accounts are not listed here: see
+/// `GET /api/v1/auth/service-accounts`.
 #[endpoint(
     get,
     path = "/users",
@@ -416,7 +425,7 @@ async fn get_user(
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `auth.users.manage` (code `permission_denied`), or the user has permissions you lack (code `auth.target_has_more_permissions`).", body = Problem),
         (status = 404, description = "No user has this id; code `auth.user_not_found`.", body = Problem),
-        (status = 409, description = "No active user would keep the `admin` role; code `auth.last_admin`.", body = Problem),
+        (status = 409, description = "No active user would keep the `admin` role (code `auth.last_admin`), or it is a service account: change it with `PATCH /api/v1/auth/service-accounts/{id}` (code `auth.not_a_person`).", body = Problem),
         (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
         (status = 412, description = "`If-Match` does not match: the record changed since you read it. Get it again and retry; code `precondition_failed`.", body = Problem),
     )
@@ -430,6 +439,7 @@ async fn update_user(
     ValidJson(input): ValidJson<UpdateUserRequest>,
 ) -> Result<Masked<Tagged<UserResponse>>, Error> {
     principal.require(&USERS_MANAGE)?;
+    state.users.require_person(&tenant, id).await?;
     state.roles.require_covers(&tenant, &principal, id).await?;
     state.users.require_fresh_to_enable(&tenant, &principal, id, input.disabled).await?;
     let changes = UserChanges { name: input.name, disabled: input.disabled, ..Default::default() };
@@ -464,7 +474,7 @@ async fn update_user(
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `auth.users.manage` (code `permission_denied`), or the user has permissions you lack (code `auth.target_has_more_permissions`).", body = Problem),
         (status = 404, description = "No user has this id; code `auth.user_not_found`.", body = Problem),
-        (status = 409, description = "This is the last active administrator; code `auth.last_admin`.", body = Problem),
+        (status = 409, description = "This is the last active administrator (code `auth.last_admin`), or a service account: delete it with `DELETE /api/v1/auth/service-accounts/{id}` (code `auth.not_a_person`).", body = Problem),
     )
 )]
 async fn delete_user(
@@ -474,6 +484,7 @@ async fn delete_user(
     Path(id): Path<Uuid>,
 ) -> Result<NoContent, Error> {
     principal.require(&USERS_MANAGE)?;
+    state.users.require_person(&tenant, id).await?;
     state.roles.require_covers(&tenant, &principal, id).await?;
     state.users.delete(&tenant, Actor::from(&principal), id).await?;
     Ok(NoContent)
@@ -599,7 +610,7 @@ async fn registration_open(
         (status = 401, description = "Not signed in (see `GET /api/v1/auth/me` for the codes), or the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry.", body = Problem),
         (status = 403, description = "Missing permission `auth.users.manage` (code `permission_denied`), or the user has permissions you lack (code `auth.target_has_more_permissions`).", body = Problem),
         (status = 404, description = "No user has this id; code `auth.user_not_found`.", body = Problem),
-        (status = 409, description = "The account already has a password; code `auth.password_already_set`. Its owner changes it with `POST /api/v1/auth/me/password` or resets it with `POST /api/v1/auth/password-reset`.", body = Problem),
+        (status = 409, description = "The account already has a password (code `auth.password_already_set`; its owner changes it with `POST /api/v1/auth/me/password` or resets it with `POST /api/v1/auth/password-reset`), or it is a service account, which never has one (code `auth.not_a_person`).", body = Problem),
         (status = 422, description = "The password breaks the rules: it must be 15 to 128 characters (more when the tenant raises `auth.password_min_length`) and not on the list of common or breached passwords (field code `common_password`); see `errors`.", body = Problem),
     )
 )]
@@ -611,6 +622,7 @@ async fn set_user_password(
     ValidJson(input): ValidJson<SetPasswordRequest>,
 ) -> Result<NoContent, Error> {
     principal.require(&USERS_MANAGE)?;
+    state.users.require_person(&tenant, id).await?;
     // Đặt mật khẩu đầu cho tài khoản người khác là mở cho mình một cửa vào tài khoản đó (có thể là quản trị viên chỉ
     // đăng nhập bằng OIDC / SCIM): phiên vừa xác nhận lại (step-up), như trao quyền.
     principal.require_fresh(&USERS_MANAGE)?;

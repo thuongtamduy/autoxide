@@ -165,8 +165,11 @@ impl Principal {
     /// like [`require`](Self::require). An action of an automation rule is refused (403
     /// `step_up_not_automatable`): the rule was checked against the permissions its tools declare when it was
     /// saved, not against this check inside the service, so it must not become a way around it.
-    pub fn require_fresh(&self, permission: &Permission) -> Result<(), Error> {
-        self.require_fresh_named(permission.name())
+    pub fn require_fresh<P: AsRef<Permission> + ?Sized>(
+        &self,
+        permission: &P,
+    ) -> Result<(), Error> {
+        self.require_fresh_named(permission.as_ref().name())
     }
 
     /// `Ok` unless the tenant marked the permission `name` as sensitive and the authentication is not recent (or

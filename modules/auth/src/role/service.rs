@@ -32,6 +32,7 @@ mod members;
 pub(crate) use members::MembershipWrite;
 mod principal;
 mod scim_grants;
+mod service_accounts;
 pub(crate) use admins::*;
 pub(crate) use counts::*;
 pub(crate) use grants::*;
@@ -286,6 +287,10 @@ impl RoleService {
             && permissions.denies.is_empty();
         if current.all_permissions && !only_mfa {
             return Err(builtin_role());
+        }
+        // Siết sang đòi MFA khi tài khoản dịch vụ đang giữ role: nó không bao giờ có MFA, nên mất quyền mà không ai biết.
+        if requires_mfa && !current.requires_mfa {
+            service_accounts::refuse_mfa_role_of_service_accounts(&transaction, id).await?;
         }
         // Nới yêu cầu MFA của role (kể cả role `admin`) là mở quyền cho người giữ role chưa bật MFA: người sửa phải
         // trao được role đó. Siết thì không cần.

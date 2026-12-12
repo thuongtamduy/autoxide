@@ -1,0 +1,162 @@
+//! The personal data in approval requests: the `details` of an agent's command may name people (recipients, copies…).
+//! They are kept [`DETAILS_RETENTION_DAYS`] days after the request expired (the tenant's cleanup job, queued with its
+//! first request, clears them each day), cleared at once when the account of the person who asked is deleted, and
+//! included in that person's data export (they wrote the command).
+//
+// Vì sao chỉ xoá `details` (không xoá cả dòng): dòng còn lại (lệnh, ai xin, ai duyệt, lúc nào) không mang dữ liệu cá
+// nhân ngoài ID và là dấu vết bảo mật của việc duyệt; người nhận / bcc… chỉ nằm trong `details`.
+//
+// Vì sao job theo khách tự hoãn (như dọn lượt nhập) thay vì lịch quét mọi khách: không cần lý do xuyên khách, khách
+// chưa từng có agent xin duyệt không có job nào, và job không bao giờ "xong" nên yêu cầu tạo đúng lúc job kết thúc không
+// bị bỏ sót.
+
+use super::*;
+use crate::event::{Delivered, EventHandler};
+use crate::job::{EnqueueOptions, Job, JobContext, JobHandler, JobQueue};
+use crate::privacy::{DataCategory, Keep, PersonalData, RetentionPolicy};
+
+/// The tenant's cleanup job of old details.
+pub(crate) const CLEAN_APPROVALS: &str = "kernel.clean_approvals";
+
+/// Days the details of a request are kept after it expired.
+pub(crate) const DETAILS_RETENTION_DAYS: u32 = 30;
+
+/// Rows cleared per pass, and passes per run (what is left waits for the next day).
+const BATCH: u64 = 500;
+const PASSES: usize = 20;
+
+/// How long the job waits between two cleanups.
+const EVERY: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
+
+/// Payload of `kernel.clean_approvals` (nothing: the job works on its tenant).
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct CleanTenantApprovals {}
+
+impl Job for CleanTenantApprovals {
+    const KIND: &'static str = CLEAN_APPROVALS;
+}
+
+/// Queues the tenant's cleanup (after an agent's request was recorded), unless it is already waiting.
+pub(super) async fn queue_cleanup(tenant: &TenantContext) -> Result<(), Error> {
+    let options = EnqueueOptions::default()
+        .run_at(now() + crate::time::Duration::from_std(EVERY))
+        .unique_while_pending(CLEAN_APPROVALS);
+    let write = tenant.database().write();
+    JobQueue::new(crate::builtin::NAME)
+        .enqueue(&crate::db::Raw::of(write), tenant, &CleanTenantApprovals::default(), options)
+        .await?;
+    Ok(())
+}
+
+/// The retention entry of the details.
+pub(crate) fn retention_policy() -> RetentionPolicy {
+    RetentionPolicy::new(
+        "kernel.approval_details",
+        "What a command an AI agent asked to run contains (its query and body fields, secrets masked: recipients, \
+         copies, ids…), shown to the people who decide. Cleared 30 days after the request expired, and at once when \
+         the account of the person who asked is deleted.",
+        DataCategory::Basic,
+        Keep::Days(DETAILS_RETENTION_DAYS),
+    )
+}
+
+/// The cleanup job: clears the tenant's details of requests that expired more than [`DETAILS_RETENTION_DAYS`] days
+/// ago, then puts itself off for a day.
+pub(crate) struct CleanApprovals;
+
+#[async_trait::async_trait]
+impl JobHandler for CleanApprovals {
+    async fn run(&self, job: &JobContext) -> Result<(), Error> {
+        let tenant = job
+            .tenant
+            .as_ref()
+            .ok_or_else(|| Error::internal("an approval cleanup without a tenant"))?;
+        let before = now() - SignedDuration::from_hours(24 * i64::from(DETAILS_RETENTION_DAYS));
+        let mut cleared = 0;
+        for _ in 0..PASSES {
+            let old = SqlQuery::select()
+                .column(Alias::new("id"))
+                .from(Alias::new(TABLE))
+                .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
+                .and_where(Expr::col(Alias::new("details")).is_not_null())
+                .and_where(Expr::col(Alias::new("expires_at")).lt(before))
+                .limit(BATCH)
+                .to_owned();
+            let update = SqlQuery::update()
+                .table(Alias::new(TABLE))
+                .value(Alias::new("details"), Option::<String>::None)
+                .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
+                .and_where(Expr::col(Alias::new("id")).in_subquery(old))
+                .to_owned();
+            let done = tenant.database().write().execute(&update).await?.rows_affected();
+            cleared += done;
+            if done < BATCH {
+                break;
+            }
+        }
+        if cleared > 0 {
+            tracing::info!(tenant_id = %tenant.id(), cleared, "details of old approval requests cleared");
+        }
+        // Không bao giờ xong: hoãn tới ngày mai (không tính lượt thử, không vào dead-letter).
+        Err(crate::job::defer::Deferred::by(EVERY).into())
+    }
+}
+
+/// The kernel's part for one user, `inner` (the interface flags) with the approval requests that person's agents
+/// raised: exported under `approval_requests`; on account deletion their details are cleared and their agents'
+/// waiting commands expire (on redelivery there is nothing left to change).
+pub(crate) struct WithApprovals<T>(pub(crate) Arc<T>);
+
+#[async_trait::async_trait]
+impl<T: EventHandler + 'static> EventHandler for WithApprovals<T> {
+    async fn handle(&self, event: &Delivered) -> Result<(), Error> {
+        self.0.handle(event).await?;
+        let Some(user_id) = crate::privacy::deleted_user(event) else { return Ok(()) };
+        let update = SqlQuery::update()
+            .table(Alias::new(TABLE))
+            .value(Alias::new("details"), Option::<String>::None)
+            .and_where(Expr::col(Alias::new("tenant_id")).eq(event.tenant.id().as_uuid()))
+            .and_where(Expr::col(Alias::new("requested_by")).eq(user_id))
+            .and_where(Expr::col(Alias::new("details")).is_not_null())
+            .to_owned();
+        let cleared = event.tenant.database().write().execute(&update).await?.rows_affected();
+        // Lệnh agent của người đó còn chờ: không còn ai đứng sau, và người duyệt không còn thấy nội dung — hết hạn luôn.
+        let expire = SqlQuery::update()
+            .table(Alias::new(TABLE))
+            .value(Alias::new("status"), "expired")
+            .and_where(Expr::col(Alias::new("tenant_id")).eq(event.tenant.id().as_uuid()))
+            .and_where(Expr::col(Alias::new("requested_by")).eq(user_id))
+            .and_where(Expr::col(Alias::new("status")).eq("pending"))
+            .and_where(Expr::col(Alias::new("kind")).is_null())
+            .to_owned();
+        let expired = event.tenant.database().write().execute(&expire).await?.rows_affected();
+        tracing::info!(user_id = %user_id, cleared, expired, "approval requests of a deleted user cleared");
+        Ok(())
+    }
+}
+
+#[async_trait::async_trait]
+impl<T: PersonalData + 'static> PersonalData for WithApprovals<T> {
+    async fn export(
+        &self,
+        tenant: &TenantContext,
+        user_id: Uuid,
+    ) -> Result<serde_json::Value, Error> {
+        let mut part = self.0.export(tenant, user_id).await?;
+        let select = SqlQuery::select()
+            .columns(DETAILED)
+            .from(Alias::new(TABLE))
+            .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
+            .and_where(Expr::col(Alias::new("requested_by")).eq(user_id))
+            .order_by(Alias::new("id"), Order::Asc)
+            .to_owned();
+        let rows = tenant.database().read().query_all(&select).await?;
+        let requests = rows.iter().map(view).collect::<Result<Vec<_>, _>>()?;
+        let requests = serde_json::to_value(requests).map_err(Error::internal)?;
+        let serde_json::Value::Object(object) = &mut part else {
+            return Err(Error::internal("the kernel's personal data part is not a JSON object"));
+        };
+        object.insert("approval_requests".to_owned(), requests);
+        Ok(part)
+    }
+}

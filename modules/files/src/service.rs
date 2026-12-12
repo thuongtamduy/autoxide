@@ -26,6 +26,7 @@ use autoxide_kernel::event::{Actor, Change, Delivered, EventHandler, Outbox};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::privacy::{PersonalData, deleted_user};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::search::word_key;
 use autoxide_kernel::unstable::storage::{Storage, TenantStorage};
 use serde_json::json;
 use uuid::Uuid;
@@ -33,6 +34,7 @@ use uuid::Uuid;
 use crate::config::{Limits, normalize_type};
 use crate::entity::FileRow;
 use crate::events;
+use crate::filter::{FileFilter, NAME_SEARCH};
 use crate::permissions::{FILES_MANAGE, FILES_UPLOAD};
 
 /// Độ dài tối đa của tên file, theo ký tự.
@@ -120,12 +122,13 @@ impl FileService {
     }
 
     /// Một trang file, mới tải trước (mặc định): của người gọi; với `files.manage`: của mọi người trong khách, thu
-    /// hẹp được về một người bằng `owner_id`. Không có `files.manage` mà đòi `owner_id` của người khác thì 403.
+    /// hẹp được về một người bằng `filter.owner_id`, và theo tên, loại, ngày tạo, trạng thái quét (`filter.rs`).
+    /// Không có `files.manage` mà đòi `owner_id` của người khác thì 403. Có `q` thì tầng khớp tên tốt nhất trước.
     pub(crate) async fn list(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
-        owner_id: Option<Uuid>,
+        filter: &FileFilter,
         page: &PageRequest,
     ) -> Result<Page<FileRecord>, Error> {
         let manager = principal.has(&FILES_MANAGE);
@@ -135,7 +138,7 @@ impl FileService {
         // `None` = mọi người trong khách (chỉ người quản lý); còn lại lọc theo một chủ. Xem rộng hơn file của mình thì
         // `require` (không phải `has`): khách đánh dấu `files.manage` là nhạy cảm thì phiên cũ bị hỏi xác nhận lại, kể cả
         // khi người gọi qua cổng REST nhờ `files.upload`.
-        let owner = match owner_id {
+        let owner = match filter.owner_id {
             Some(owner) if owner != principal.user_id() => {
                 principal.require(&FILES_MANAGE)?;
                 Some(owner)
@@ -147,12 +150,60 @@ impl FileService {
             }
             None => Some(principal.user_id()),
         };
+        let checked = filter.check()?;
         let read = tenant.db().read();
-        let find = read.find::<FileRow>();
-        match owner {
-            Some(owner) => find.filter(FileRow::OWNER_ID.eq(owner)).page(FileRow::ID, page).await,
-            None => find.page(FileRow::ID, page).await,
+        let mut find = read.find::<FileRow>();
+        if let Some(owner) = owner {
+            find = find.filter(FileRow::OWNER_ID.eq(owner));
         }
+        NAME_SEARCH.page(checked.apply(find), checked.q(), page).await
+    }
+
+    /// Đổi tên file `id` (làm sạch như lúc tải lên). `expected`: `updated_at` người gọi đã đọc (`If-Match`); lệch thì
+    /// 412. Cùng tên thì không đổi gì (không event). Ai xem được file (`visible`) thì đổi tên được.
+    pub(crate) async fn rename(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        id: Uuid,
+        name: &str,
+        expected: Option<Timestamp>,
+    ) -> Result<FileRecord, Error> {
+        let name = check_name(name)?;
+        let actor = Actor::from(principal);
+        let transaction = tenant.db().begin_write().await?;
+        // Khoá dòng: hai lần đổi tên không `If-Match` chạy đồng thời xếp hàng, nên `before` của event luôn là tên thật
+        // trước lần đổi đó (Postgres read committed không tự bảo đảm).
+        let before =
+            transaction.find::<FileRow>().filter(FileRow::ID.eq(id)).for_update().one().await?;
+        let before = visible(principal, before, id)?;
+        // 412 kèm bản hiện tại (đã khoá, nên đúng là bản vừa đọc) để client tự gộp.
+        let stale = |current: &FileRecord| {
+            autoxide_kernel::version::changed_with(
+                &crate::http::FileResponse::from(current.clone()),
+                current.updated_at,
+            )
+        };
+        if expected.is_some_and(|version| version != before.updated_at) {
+            return Err(stale(&before));
+        }
+        if before.name == name {
+            return Ok(before);
+        }
+        let update = transaction
+            .update::<FileRow>()
+            .set(FileRow::NAME, name.clone())
+            .set(FileRow::SEARCH_TEXT, word_key(&name))
+            .set(FileRow::UPDATED_AT, now())
+            .filter(FileRow::ID.eq(id))
+            .filter(FileRow::UPDATED_AT.eq(before.updated_at));
+        let after = update.returning().await?.into_iter().next();
+        let after = after.ok_or_else(|| stale(&before))?;
+        let event = events::FileUpdated(Change::updated(details(&before), details(&after)));
+        self.outbox.record(&transaction, tenant, actor, events::file_subject(id), &event).await?;
+        transaction.commit().await?;
+        tracing::info!(file_id = %id, "file renamed");
+        Ok(after)
     }
 
     /// Đưa file `id` vào thùng rác: không còn tải xuống hay liệt kê được, khôi phục được tới khi xoá vĩnh viễn.
@@ -349,11 +400,17 @@ pub(crate) fn visible(
     if !principal.has(&FILES_UPLOAD) && !principal.has(&FILES_MANAGE) {
         principal.require(&FILES_UPLOAD)?;
     }
-    file.filter(|file| {
-        principal.has(&FILES_MANAGE)
-            || (file.owner_id == principal.user_id() && principal.has(&FILES_UPLOAD))
-    })
-    .ok_or_else(|| file_not_found(id))
+    let file = file.ok_or_else(|| file_not_found(id))?;
+    if file.owner_id == principal.user_id() && principal.has(&FILES_UPLOAD) {
+        return Ok(file);
+    }
+    if principal.has(&FILES_MANAGE) {
+        // File của người khác: `require` (không phải `has`) — khách đánh dấu `files.manage` là nhạy cảm thì phiên cũ bị
+        // hỏi xác nhận lại, kể cả khi người gọi qua cổng nhờ `files.upload`.
+        principal.require(&FILES_MANAGE)?;
+        return Ok(file);
+    }
+    Err(file_not_found(id))
 }
 
 /// Tên file: bỏ khoảng trắng hai đầu; 1 tới 255 ký tự; không có `/`, `\`, ký tự điều khiển

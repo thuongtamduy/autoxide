@@ -81,7 +81,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="idempotency_key_reused"></a>`idempotency_key_reused` | [422](#status-422) | This `Idempotency-Key` was already used for a different request. Use a new key for each distinct request. |
 | <a id="idempotency_key_used_streamed"></a>`idempotency_key_used_streamed` | [409](#status-409) | This `Idempotency-Key` was already used for a request whose body was too large to compare, so its stored response is not replayed. Check whether the earlier request took effect, or send it again with a new key. |
 | <a id="idempotency_result_not_kept"></a>`idempotency_result_not_kept` | [409](#status-409) | The first request with this `Idempotency-Key` succeeded, but its response held a secret that the server does not keep. Do not repeat it: look the result up instead (for example list your API keys), or use a new key to do it again. |
-| <a id="idempotency_result_too_large"></a>`idempotency_result_too_large` | [409](#status-409) | The first request with this `Idempotency-Key` succeeded, but its response was too large to keep. Do not repeat it: look the result up instead, or use a new key to do it again. |
+| <a id="idempotency_result_too_large"></a>`idempotency_result_too_large` | [409](#status-409) | The first request with this `Idempotency-Key` was already handled (it may have succeeded or failed), but its response was too large to keep. Do not repeat it: look the result up instead, or use a new key to send it again. |
 | <a id="idempotency_result_unknown"></a>`idempotency_result_unknown` | [409](#status-409) | The first request with this `Idempotency-Key` did not finish in time (or its result could not be saved), so the server cannot tell whether it took effect. Look the result up before repeating it, then use a new key. |
 | <a id="import_cancelled"></a>`import_cancelled` | [409](#status-409) | Import `{id}` was cancelled while its file was uploading; nothing will be imported. |
 | <a id="import_importer_not_found"></a>`import_importer_not_found` | [404](#status-404) | No installed module offers importer `{key}`; list them with `GET /api/v1/kernel/imports/importers`. |
@@ -292,6 +292,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="auth.api_key_cannot_approve_keys"></a>`auth.api_key_cannot_approve_keys` | [403](#status-403) | An API key cannot approve API keys. Sign in to approve keys. |
 | <a id="auth.api_key_cannot_create_keys"></a>`auth.api_key_cannot_create_keys` | [403](#status-403) | An API key cannot create API keys: a leaked key must not be able to make more. Sign in with a password to create keys. |
 | <a id="auth.api_key_expired"></a>`auth.api_key_expired` | [401](#status-401) | This API key has expired. Create a new one. |
+| <a id="auth.api_key_kind_reserved"></a>`auth.api_key_kind_reserved` | [422](#status-422) | The key kind `service` is only for keys of service accounts. Use `human` or `agent` for your own key, or create a service account (POST /api/v1/auth/service-accounts) and give it a key. |
 | <a id="auth.api_key_limit"></a>`auth.api_key_limit` | [409](#status-409) | You already have {limit} API keys. Revoke keys you no longer use first. |
 | <a id="auth.api_key_not_found"></a>`auth.api_key_not_found` | [404](#status-404) | You have no API key with id `{id}`. |
 | <a id="auth.api_key_not_pending"></a>`auth.api_key_not_pending` | [409](#status-409) | The API key `{id}` does not wait for approval: it already works. |
@@ -337,6 +338,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="auth.mfa_setup_not_started"></a>`auth.mfa_setup_not_started` | [409](#status-409) | There is no two-step sign-in setup to confirm. Start the setup again. |
 | <a id="auth.missing_token"></a>`auth.missing_token` | [401](#status-401) | You need to sign in. |
 | <a id="auth.no_pending_email_change"></a>`auth.no_pending_email_change` | [404](#status-404) | There is no email change waiting to be confirmed. |
+| <a id="auth.not_a_person"></a>`auth.not_a_person` | [409](#status-409) | User `{id}` is a service account, not a person: it has no password or email and never signs in. Manage it with /api/v1/auth/service-accounts/{id}. |
 | <a id="auth.oauth_client_invalid"></a>`auth.oauth_client_invalid` | [400](#status-400) | The client is not valid: {detail} |
 | <a id="auth.oauth_disabled"></a>`auth.oauth_disabled` | [404](#status-404) | OAuth sign-in for MCP clients is off on this server: set AUTOXIDE_HTTP_PUBLIC_URL and AUTOXIDE_AUTH_OAUTH_CONSENT_URL, or connect with an API key. |
 | <a id="auth.oauth_grant_not_found"></a>`auth.oauth_grant_not_found` | [404](#status-404) | There is no client approval with id `{id}`. |
@@ -376,6 +378,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="auth.role_activation_rule_not_found"></a>`auth.role_activation_rule_not_found` | [404](#status-404) | Role `{role_id}` has no activation rule. |
 | <a id="auth.role_beyond_you"></a>`auth.role_beyond_you` | [403](#status-403) | Role `{role_id}` at unit `{org_id}` has permissions that you do not have (for a SCIM token: that the person who created the token does not have now), or has them more widely; you cannot give it or take it away this way. Ask someone who holds every permission of that role at that unit. |
 | <a id="auth.role_builtin"></a>`auth.role_builtin` | [409](#status-409) | The built-in `admin` role cannot be changed or deleted. Create another role instead. |
+| <a id="auth.role_held_by_service_account"></a>`auth.role_held_by_service_account` | [409](#status-409) | A service account holds role `{role_id}`, and service accounts never have two-step sign-in: requiring it would silently take the role away from them. Remove the role from those service accounts first, or make another role for people. |
 | <a id="auth.role_name_taken"></a>`auth.role_name_taken` | [409](#status-409) | A role named `{name}` already exists. Choose another name. |
 | <a id="auth.role_not_eligible"></a>`auth.role_not_eligible` | [403](#status-403) | You are not eligible for this role in this unit; an administrator makes you eligible with `PUT /api/v1/auth/users/{id}/memberships` (`eligible_role_ids`). |
 | <a id="auth.role_not_found"></a>`auth.role_not_found` | [404](#status-404) | Role `{id}` does not exist. |
@@ -387,7 +390,12 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="auth.scim_member_not_found"></a>`auth.scim_member_not_found` | [404](#status-404) | User `{user_id}` is not a member of SCIM group `{group_id}`. |
 | <a id="auth.scim_token_limit"></a>`auth.scim_token_limit` | [409](#status-409) | This tenant already has {limit} SCIM tokens. Revoke one you no longer use first. |
 | <a id="auth.scim_token_not_found"></a>`auth.scim_token_not_found` | [404](#status-404) | There is no SCIM token with id `{id}`. |
+| <a id="auth.service_account_key_conditions"></a>`auth.service_account_key_conditions` | [403](#status-403) | Some of your memberships only apply from some IP ranges or at some hours, so you cannot give a service account a key that works everywhere at any time. Ask someone without such limits. |
+| <a id="auth.service_account_limit"></a>`auth.service_account_limit` | [409](#status-409) | This tenant already has {limit} service accounts. Delete ones you no longer use first. |
+| <a id="auth.service_account_not_found"></a>`auth.service_account_not_found` | [404](#status-404) | There is no service account `{id}`. |
+| <a id="auth.service_account_role_not_allowed"></a>`auth.service_account_role_not_allowed` | [422](#status-422) | A service account cannot hold a role with every permission (`admin`) or a role that requires two-step sign-in. Give it a role with only the permissions its job needs. |
 | <a id="auth.session_ended"></a>`auth.session_ended` | [401](#status-401) | This session has been signed out (signed out, revoked, or the password was changed). Sign in again. |
+| <a id="auth.session_expired"></a>`auth.session_expired` | [401](#status-401) | This session has reached its maximum lifetime. Sign in again to continue. |
 | <a id="auth.session_not_found"></a>`auth.session_not_found` | [404](#status-404) | You have no active session `{id}`. |
 | <a id="auth.session_required"></a>`auth.session_required` | [403](#status-403) | This action needs you to be signed in with your password; an API key cannot do it. |
 | <a id="auth.support_access_disabled"></a>`auth.support_access_disabled` | [403](#status-403) | This tenant turned support access off; only a request of a competent authority can be granted. |
@@ -469,13 +477,13 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | Code | HTTP | Message |
 | --- | --- | --- |
 | <a id="notes.note_not_found"></a>`notes.note_not_found` | [404](#status-404) | You have no note `{id}`. |
-| <a id="notes.org_required"></a>`notes.org_required` | [422](#status-422) | You work in several organization units: give `org_id` for the note. |
 | <a id="notes.title_taken"></a>`notes.title_taken` | [409](#status-409) | You already have a note titled `{title}`. Choose another title. |
 
 ## Module `notifications`
 
 | Code | HTTP | Message |
 | --- | --- | --- |
+| <a id="notifications.attachments_unavailable"></a>`notifications.attachments_unavailable` | [503](#status-503) | Attachments need the `files` module, which is not running on this server. |
 | <a id="notifications.device_token_not_found"></a>`notifications.device_token_not_found` | [404](#status-404) | There is no such device of yours. |
 | <a id="notifications.inbox_not_found"></a>`notifications.inbox_not_found` | [404](#status-404) | There is no such notification in your inbox. |
 | <a id="notifications.kind_unknown"></a>`notifications.kind_unknown` | [422](#status-422) | There is no notification kind `{kind}`; see `GET /api/v1/notifications/kinds`. |
@@ -523,6 +531,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="privacy.breach_not_found"></a>`privacy.breach_not_found` | [404](#status-404) | There is no breach record `{id}`. |
 | <a id="privacy.breach_notification_overdue"></a>`privacy.breach_notification_overdue` | [409](#status-409) | The subjects of breach `{id}` were due to be notified already; record that notification first. |
 | <a id="privacy.breach_notification_pending"></a>`privacy.breach_notification_pending` | [409](#status-409) | Breach `{id}` cannot be closed before the authority (and the subjects, when required) are notified. |
+| <a id="privacy.controller_not_set"></a>`privacy.controller_not_set` | [404](#status-404) | The tenant has not set its legal-entity profile yet (`PUT /privacy/controller`). |
 | <a id="privacy.dossier_already_submitted"></a>`privacy.dossier_already_submitted` | [409](#status-409) | The filing of dossier `{id}` is already recorded; it cannot be overwritten. |
 | <a id="privacy.dossier_draft_exists"></a>`privacy.dossier_draft_exists` | [409](#status-409) | Dossier `{id}` already has a draft (`{draft}`); edit or complete that one. |
 | <a id="privacy.dossier_not_draft"></a>`privacy.dossier_not_draft` | [409](#status-409) | Dossier `{id}` is completed and cannot change; start a new version (`POST /privacy/dossiers/{id}/revisions`). |
@@ -530,6 +539,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="privacy.dossier_not_final"></a>`privacy.dossier_not_final` | [409](#status-409) | Dossier `{id}` is a draft; complete it (`POST /privacy/dossiers/{id}/finalize`) before recording that it was filed. |
 | <a id="privacy.dossier_not_found"></a>`privacy.dossier_not_found` | [404](#status-404) | There is no dossier `{id}`. |
 | <a id="privacy.dossier_superseded"></a>`privacy.dossier_superseded` | [409](#status-409) | Dossier version `{id}` was replaced by a newer version; work on the latest one. |
+| <a id="privacy.not_a_person"></a>`privacy.not_a_person` | [403](#status-403) | A service account has no personal data of its own, so it cannot make a data request or give consent for itself. Staff record a person's request or consent with the staff endpoints instead. |
 | <a id="privacy.notice_of_other_controller"></a>`privacy.notice_of_other_controller` | [409](#status-409) | The notice of `{key}` was published by another tenant that was merged into this one. Publish your own notice version before asking for consent. |
 | <a id="privacy.notice_outdated"></a>`privacy.notice_outdated` | [409](#status-409) | The notice of `{key}` is now version {version}. Show it to the person and send that version. |
 | <a id="privacy.notice_required"></a>`privacy.notice_required` | [409](#status-409) | The key of `{key}` changed after its notice was published. Publish a new notice version before asking for consent. |
@@ -550,6 +560,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="webhooks.delivery_in_progress"></a>`webhooks.delivery_in_progress` | [409](#status-409) | Delivery `{id}` is still being sent or retried; wait until it succeeds or fails. |
 | <a id="webhooks.delivery_not_found"></a>`webhooks.delivery_not_found` | [404](#status-404) | No webhook delivery `{id}`. |
 | <a id="webhooks.endpoint_disabled"></a>`webhooks.endpoint_disabled` | [409](#status-409) | Webhook `{id}` is turned off; turn it on (`PATCH` with `disabled: false`) first. |
+| <a id="webhooks.endpoint_limit_exceeded"></a>`webhooks.endpoint_limit_exceeded` | [403](#status-403) | The tenant already keeps {max} webhook endpoints, the most its plan allows. Delete one (paused and turned-off endpoints count too) or move to a bigger plan. |
 | <a id="webhooks.endpoint_not_found"></a>`webhooks.endpoint_not_found` | [404](#status-404) | There is no webhook `{id}`. |
 | <a id="webhooks.event_not_found"></a>`webhooks.event_not_found` | [404](#status-404) | No event is named `{name}`; see `GET /api/v1/webhooks/events`. |
 | <a id="webhooks.owner_outside_tenant"></a>`webhooks.owner_outside_tenant` | [403](#status-403) | A unit's webhook answers to one person of this tenant, and you entered from another tenant. Ask a person of this tenant who manages webhooks in that unit to create or change it, or use a tenant-wide webhook. |

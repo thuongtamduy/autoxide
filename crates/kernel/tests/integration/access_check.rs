@@ -14,7 +14,7 @@ use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::collections::BTreeSet;
 
 use autoxide_kernel::access::Decision;
-use autoxide_kernel::access::{Grant, OrgTarget, Permission, Principal, Scope};
+use autoxide_kernel::access::{Grant, OrgTarget, Permission, Principal, Scope, ScopedPermission};
 use autoxide_kernel::database::Database;
 use autoxide_kernel::db::{Queries as _, Record, TenantKey};
 use autoxide_kernel::tenancy::TenantContext;
@@ -26,8 +26,8 @@ use autoxide_testkit::{TestApp, TestDatabase};
 use uuid::Uuid;
 
 const MAX_DEPTH: u8 = 8;
-const READ: Permission = Permission::new("demo.read", "Read records.").scoped();
-const OTHER: Permission = Permission::new("demo.other", "Something else.").scoped();
+const READ: Permission = ScopedPermission::new("demo.read", "Read records.").permission();
+const OTHER: Permission = ScopedPermission::new("demo.other", "Something else.").permission();
 const SEEDS: [u64; 3] = [7, 2026, 0x5eed];
 const ORGS: usize = 10;
 const USERS: usize = 3;

@@ -1,9 +1,7 @@
 {
   "field:must be 1 to {title_max_length} characters, not only spaces": "phải dài 1 đến {title_max_length} ký tự, không chỉ có khoảng trắng",
   "field:must be at most {body_max_length} characters long": "phải dài tối đa {body_max_length} ký tự",
-  "field:you work in several organization units: choose the unit of the note": "bạn làm ở nhiều nút tổ chức: hãy chọn nút của ghi chú",
   "notes.note_not_found": "Bạn không có ghi chú `{id}`.",
-  "notes.org_required": "Bạn làm ở nhiều nút: hãy chọn `org_id` cho ghi chú.",
   "notes.title_taken": "Bạn đã có một ghi chú tên `{title}`. Hãy chọn tên khác.",
   "text:A note in the trash was deleted for good.": "Một ghi chú trong thùng rác bị xoá vĩnh viễn.",
   "text:A note was created.": "Một ghi chú được tạo.",

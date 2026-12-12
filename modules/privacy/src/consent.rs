@@ -373,6 +373,7 @@ impl PrivacyService {
         principal: &Principal,
         input: ConsentInput,
     ) -> Result<CurrentConsent, Error> {
+        crate::requests::require_person(principal)?;
         let mut problems = Vec::new();
         one_of(&mut problems, "channel", &input.channel, &SELF_CHANNELS);
         if input.evidence.is_some() {

@@ -576,3 +576,61 @@ async fn nguoi_nhanh_khac_khong_lam_can_luot_gui_thu() {
     .await
     .unwrap();
 }
+
+/// Không nêu nút khi quản lý webhook ở nhiều nút: 422 `org_required` (trường `org_id`) như mọi module
+/// (`Principal::default_unit`); nêu một nút trong phạm vi thì tạo được ở đó.
+#[tokio::test]
+async fn nhieu_nut_khong_neu_org_id_thi_org_required() {
+    TestDatabase::run(async |test| {
+        let (setup, tree, directory) = tree_setup(test).await;
+        let service = &setup.service;
+        let both = Principal::with_grants(
+            Uuid::from_u128(0x60),
+            [tree.a, tree.b].map(|org| (MANAGE.to_owned(), Grant::new(org, Scope::Unit))),
+        );
+        directory.set(&both);
+        let error =
+            service.create(&setup.tenant, &both, new(None, &[DEMO_EVENT])).await.unwrap_err();
+        assert_eq!(error.code(), "org_required");
+        assert_eq!(error.kind().status(), 422);
+        assert_eq!(error.fields()[0].field, "org_id");
+        let created = service
+            .create(&setup.tenant, &both, new(Some(tree.b), &[DEMO_EVENT]))
+            .await
+            .unwrap()
+            .endpoint;
+        assert_eq!(created.org_id, Some(tree.b.as_uuid()));
+    })
+    .await
+    .unwrap();
+}
+
+/// API key rào ở nút A, chủ key quản lý webhook toàn khách: không nêu `org_id` thì endpoint thuộc A (endpoint nhánh,
+/// không phải của cả khách); nút B ngoài rào; A bị khoá thì `org_frozen`.
+#[tokio::test]
+async fn key_rao_mot_nhanh_tao_endpoint_o_nut_rao() {
+    TestDatabase::run(async |test| {
+        let (setup, tree, directory) = tree_setup(test).await;
+        let service = &setup.service;
+        let key = staff(0x70, tree.root, Scope::Tenant, &[MANAGE, "demo.read"])
+            .via_api_key(Uuid::from_u128(0x71))
+            .with_fence(tree.a);
+        directory.set(&key);
+        let created =
+            service.create(&setup.tenant, &key, new(None, &[DEMO_EVENT])).await.unwrap().endpoint;
+        assert_eq!(created.org_id, Some(tree.a.as_uuid()));
+        let error = service
+            .create(&setup.tenant, &key, new(Some(tree.b), &[DEMO_EVENT]))
+            .await
+            .unwrap_err();
+        assert_eq!(error.code(), "org_out_of_scope");
+        let write = setup.tenant.db().begin_write().await.unwrap();
+        OrgTree::set_writable(&write, DEFAULT_TENANT, tree.a, false).await.unwrap();
+        write.commit().await.unwrap();
+        let error =
+            service.create(&setup.tenant, &key, new(None, &[DEMO_EVENT])).await.unwrap_err();
+        assert_eq!(error.code(), "org_frozen");
+    })
+    .await
+    .unwrap();
+}

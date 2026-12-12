@@ -159,6 +159,8 @@ impl RoleService {
                 "every entry must be the id of an existing role",
             )]));
         }
+        let named: Vec<_> = role_ids.iter().map(|role| ("role_ids".to_owned(), *role)).collect();
+        super::service_accounts::require_service_roles(&transaction, user_id, &named).await?;
         // Đường không nêu nút: role ở nút gốc. Membership ở nút khác giữ nguyên.
         let root = root_of(tenant.id()).as_uuid();
         if let Some(authority) = authority {
@@ -500,6 +502,9 @@ impl RoleService {
             let eligible = &eligible_of[index];
             problems.extend(eligible_problems(&transaction, &field, roles, eligible).await?);
         }
+        let problems =
+            super::service_accounts::with_service_roles(&transaction, user_id, &wanted, problems)
+                .await?;
         if let Err(error) = refuse_grants(problems) {
             transaction.rollback().await?;
             return Err(error);

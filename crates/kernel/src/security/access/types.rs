@@ -108,13 +108,6 @@ impl OrgTarget {
     pub const fn unowned(org: OrgId) -> Self {
         OrgTarget { org, owner: None, has_owner: false }
     }
-
-    /// The older form, kept while modules move to [`owned`](Self::owned) / [`unowned`](Self::unowned): `Some`
-    /// is [`owned`](Self::owned); `None` is [`unowned`](Self::unowned) — which wrongly lets depth `own` reach a
-    /// record of an owned kind whose owner is empty.
-    pub const fn new(org: OrgId, owner: Option<Uuid>) -> Self {
-        OrgTarget { org, owner, has_owner: owner.is_some() }
-    }
 }
 
 // Loại tài khoản: nhân sự (`staff`) có permission; người dùng cuối (`end_user`) là tài
@@ -141,7 +134,8 @@ pub enum ActorKind {
     Human,
     /// An AI agent, through an API key of kind `agent`.
     Agent,
-    /// Another program, through an API key of kind `service`.
+    /// A service account of the `auth` module: a non-human identity (no sign-in, password, email or personal data) that
+    /// holds roles and acts only through its own API keys, which are of kind `service`.
     Service,
     /// The program itself (jobs, CLI).
     System,
@@ -345,8 +339,8 @@ impl From<ScopedPermission> for Permission {
     }
 }
 
-// Hàm kiểm theo nút (`require_at`, `scope`…) nhận cả hai kiểu qua `AsRef<Permission>`: module đang dùng
-// `Permission::new(..).scoped()` vẫn biên dịch trong lúc chuyển sang `ScopedPermission`.
+// Hàm kiểm theo nút (`require_at`, `scope`…) nhận cả hai kiểu qua `AsRef<Permission>`: permission không theo nút
+// (chỉ cấp ở độ sâu `tenant`) đi cùng đường với `ScopedPermission`.
 impl AsRef<Permission> for ScopedPermission {
     fn as_ref(&self) -> &Permission {
         &self.0
@@ -369,15 +363,9 @@ impl Permission {
         Permission { name, description, risk: default_risk(name), scoped: false }
     }
 
-    /// Permission that applies to data with `org_id`: a role can grant it with depth `own`, `unit`,
-    /// `subtree`. A permission that is not `scoped` is granted only at depth `tenant` and takes effect across
-    /// the whole tenant regardless of which node the membership is at.
-    pub const fn scoped(mut self) -> Self {
-        self.scoped = true;
-        self
-    }
-
-    /// Whether it is [`scoped`](Self::scoped).
+    /// Whether it was declared as a [`ScopedPermission`] (a role can grant it at depth `own`, `unit`, `subtree`). A
+    /// plain `Permission` is granted only at depth `tenant` and takes effect across the whole tenant regardless of
+    /// which unit the membership is at.
     pub const fn is_scoped(&self) -> bool {
         self.scoped
     }

@@ -118,7 +118,7 @@ pub(crate) struct NewEndpoint {
     pub url: String,
     pub description: String,
     pub events: Vec<String>,
-    /// Nút của endpoint; `None`: nút mặc định của người tạo ([`scope::default_org`]).
+    /// Nút của endpoint; `None`: nút mặc định của người tạo (`Principal::default_unit`).
     pub org_id: Option<Uuid>,
     /// Header tuỳ biến gửi kèm mỗi request (xem `headers`).
     pub headers: BTreeMap<String, String>,
@@ -150,6 +150,8 @@ pub(crate) struct WebhookService {
     allow_private_networks: bool,
     /// Bản dịch mô tả event; mặc định rỗng (tiếng Anh).
     translations: autoxide_kernel::i18n::Translations,
+    /// Hạn mức số endpoint theo gói (xem `endpoint_limit`); mặc định không giới hạn.
+    pub(crate) entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle,
 }
 
 impl WebhookService {
@@ -167,7 +169,17 @@ impl WebhookService {
             allow_http,
             allow_private_networks,
             translations: Default::default(),
+            entitlements: Default::default(),
         }
+    }
+
+    /// Gắn hạn mức theo gói (handle của kernel).
+    pub(crate) fn with_entitlements(
+        mut self,
+        entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle,
+    ) -> Self {
+        self.entitlements = entitlements;
+        self
     }
 
     /// Dịch mô tả event bằng `translations`.
@@ -201,7 +213,7 @@ impl WebhookService {
         principal: &Principal,
         input: NewEndpoint,
     ) -> Result<CreatedEndpoint, Error> {
-        principal.require(&WEBHOOKS_MANAGE)?;
+        principal.may_attempt(&WEBHOOKS_MANAGE)?;
         let checked = self.check(
             Some(&input.url),
             Some(&input.description),
@@ -212,7 +224,7 @@ impl WebhookService {
         let headers = checked.headers.unwrap_or_default();
         let org = match input.org_id {
             Some(org) => OrgId::from_uuid(org),
-            None => scope::default_org(tenant, principal)?,
+            None => principal.default_unit(&tenant.db().read_latest(), &WEBHOOKS_MANAGE).await?,
         };
         let org_id = (org != root_of(tenant.id())).then_some(org.as_uuid());
         let owner = Owner::of(tenant, org_id, principal)?;
@@ -223,39 +235,54 @@ impl WebhookService {
         let sealed = self.seal(tenant, id, &secret).await?;
         let sealed_headers =
             crate::headers::seal(&self.secrets.sealer().await?, tenant, id, &headers)?;
-        let transaction = tenant.db().begin_write().await?;
-        scope::authorize(&transaction, tenant, principal, org_id, &events, &self.catalog).await?;
-        let row = EndpointRow {
-            id,
-            tenant_id: TenantKey::new(tenant.id()),
-            url,
-            description: input.description.trim().to_owned(),
-            secret: sealed,
-            events: Value::from(events).to_string(),
-            disabled_at: None,
-            created_at: now,
-            updated_at: now,
-            org_id,
-            owner_id: owner.id,
-            owner_credential: owner.credential,
-            owner_limit: owner.limit,
-            paused_reason: None,
-            previous_secret: None,
-            previous_secret_expires_at: None,
-            failing_since: None,
-            header_names: crate::headers::names_json(&headers),
-            headers: sealed_headers,
-            failures: 0,
-            retry_after: None,
+        // Giữ chỗ trong hạn mức số endpoint TRƯỚC transaction ghi; ghi hỏng thì trả (xem `endpoint_limit`).
+        self.reserve_endpoint(tenant, id).await?;
+        let written = async {
+            let transaction = tenant.db().begin_write().await?;
+            scope::authorize(&transaction, tenant, principal, org_id, &events, &self.catalog)
+                .await?;
+            let row = EndpointRow {
+                id,
+                tenant_id: TenantKey::new(tenant.id()),
+                url,
+                description: input.description.trim().to_owned(),
+                secret: sealed,
+                events: Value::from(events).to_string(),
+                disabled_at: None,
+                created_at: now,
+                updated_at: now,
+                org_id,
+                owner_id: owner.id,
+                owner_credential: owner.credential,
+                owner_limit: owner.limit,
+                paused_reason: None,
+                previous_secret: None,
+                previous_secret_expires_at: None,
+                failing_since: None,
+                header_names: crate::headers::names_json(&headers),
+                headers: sealed_headers,
+                failures: 0,
+                retry_after: None,
+            };
+            transaction.insert(row.clone()).exec().await?;
+            let endpoint = Endpoint::from_row(row)?;
+            let event = events::EndpointCreated(Change::created(snapshot(&endpoint)));
+            let actor = Actor::from(principal);
+            self.outbox
+                .record(&transaction, tenant, actor, events::endpoint_subject(endpoint.id), &event)
+                .await?;
+            transaction.commit().await?;
+            Ok::<_, Error>(endpoint)
+        }
+        .await;
+        let endpoint = match written {
+            Ok(endpoint) => endpoint,
+            Err(error) => {
+                self.release_endpoint(tenant, id).await;
+                return Err(error);
+            }
         };
-        transaction.insert(row.clone()).exec().await?;
-        let endpoint = Endpoint::from_row(row)?;
-        let event = events::EndpointCreated(Change::created(snapshot(&endpoint)));
-        let actor = Actor::from(principal);
-        self.outbox
-            .record(&transaction, tenant, actor, events::endpoint_subject(endpoint.id), &event)
-            .await?;
-        transaction.commit().await?;
+        self.confirm_endpoint(tenant, id).await?;
         tracing::info!(endpoint_id = %endpoint.id, "webhook endpoint created");
         Ok(CreatedEndpoint { endpoint, secret })
     }
@@ -348,7 +375,7 @@ impl WebhookService {
         changes: EndpointChanges,
         expected: Option<Timestamp>,
     ) -> Result<Endpoint, Error> {
-        principal.require(&WEBHOOKS_MANAGE)?;
+        principal.may_attempt(&WEBHOOKS_MANAGE)?;
         let checked = self.check(
             changes.url.as_deref(),
             changes.description.as_deref(),
@@ -485,7 +512,7 @@ impl WebhookService {
         id: Uuid,
         keep_previous_hours: u32,
     ) -> Result<String, Error> {
-        principal.require(&WEBHOOKS_MANAGE)?;
+        principal.may_attempt(&WEBHOOKS_MANAGE)?;
         if keep_previous_hours > MAX_KEEP_PREVIOUS_HOURS {
             return Err(Error::validation(vec![
                 FieldError::new("keep_previous_hours", "range", "must be from 0 to {max} hours")
@@ -559,7 +586,7 @@ impl WebhookService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<(), Error> {
-        principal.require(&WEBHOOKS_MANAGE)?;
+        principal.may_attempt(&WEBHOOKS_MANAGE)?;
         let transaction = tenant.db().begin_write().await?;
         let row = transaction
             .find::<EndpointRow>()
@@ -589,6 +616,7 @@ impl WebhookService {
             )
             .await?;
         transaction.commit().await?;
+        self.release_endpoint(tenant, id).await;
         tracing::info!(endpoint_id = %id, "webhook endpoint deleted");
         Ok(())
     }
@@ -633,7 +661,9 @@ async fn visible<D: Executor>(
 ) -> Result<(), Error> {
     match principal.check(db, &WEBHOOKS_MANAGE, scope::target(tenant, org)).await? {
         Decision::Allow => Ok(()),
-        Decision::Missing => Err(principal.require(&WEBHOOKS_MANAGE).err().unwrap_or_else(hidden)),
+        Decision::Missing => {
+            Err(principal.may_attempt(&WEBHOOKS_MANAGE).err().unwrap_or_else(hidden))
+        }
         _ => Err(hidden()),
     }
 }

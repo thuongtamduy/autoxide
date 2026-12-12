@@ -246,6 +246,10 @@ impl KernelModule {
         jobs.extend(self.sandboxes.jobs());
         jobs.extend(self.plans.jobs());
         jobs.extend(self.imports.jobs());
+        jobs.push(crate::job::JobRegistration::new(
+            crate::ops::approvals::CLEAN_APPROVALS,
+            Arc::new(crate::ops::approvals::CleanApprovals),
+        ));
         (jobs, exports_at)
     }
 
@@ -258,9 +262,13 @@ impl KernelModule {
     }
 
     fn subscriptions(&self) -> Vec<crate::event::Subscription> {
-        // Tài khoản bị xoá: xoá cờ của người đó.
+        // Tài khoản bị xoá: xoá cờ của người đó, và nội dung lệnh agent của người đó đã xin duyệt (một bên nhận: lượt
+        // thử lại của event tính theo module).
         self.flags.get().map_or_else(Vec::new, |flags| {
-            vec![crate::event::Subscription::new(crate::privacy::USER_DELETED, flags)]
+            vec![crate::event::Subscription::new(
+                crate::privacy::USER_DELETED,
+                Arc::new(crate::ops::approvals::WithApprovals(flags)),
+            )]
         })
     }
 

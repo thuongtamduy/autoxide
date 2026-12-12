@@ -95,26 +95,47 @@ the previous version gets `superseded_by`, so the filed version stays as filed. 
 (`DELETE /dossiers/{id}`); a completed version never. An AI agent's call to complete, record the filing or discard
 waits for a person's approval (202), over REST and MCP alike. The law asks for an update every six
 months after a new purpose or a new party, and within 10 days after a reorganisation or a change of business lines
-(Decree 356/2025, Article 20).
+(Decree 356/2025, Article 20). Filing and updates go to the personal data protection authority of the Ministry of
+Public Security; since 15 November 2026 the processing assessment and every update go through the National Public
+Service Portal, in person or by post, and the authority answers within 11 working days (Decree 392/2026, Articles
+43–45; dossiers received earlier follow the old procedure, Article 49).
 
 `prefill: true` on creation drafts the items that have a `prefill` source: the declared purposes and their data kinds,
-the processors register (recipients, those outside Vietnam and their countries) and every module's retention
-period. Review them: the server does not know contracts, diagrams or measures. `GET /dossiers/{id}/export` lays a
+the processors register (recipients, those outside Vietnam and their countries), every module's retention period,
+and the controller line of `parties` and the `protection_contacts` from the legal-entity profile below. Review them:
+the server does not know contracts, diagrams or measures. `GET /dossiers/{id}/export` lays a
 version out item by item, with the required items still missing.
 
 Small enterprises and start-ups may skip the processing impact assessment until 1 January 2031, household businesses
 and micro enterprises always, unless they sell processing services, process sensitive data or the data of 100,000
-people or more (Law 91/2025, Article 38); the transfer assessment has no such exemption.
+people or more, counted cumulatively (Law 91/2025, Article 38; Decree 356/2025, Article 41); the transfer assessment
+has no such exemption.
+
+### Legal-entity profile
+
+The controller's own details that Forms 09 and 10 ask for (Decree 356/2025, Article 18 clause 3 point a and b, Article
+19 clause 3 point a and b) are kept once per tenant, in `GET` / `PUT /controller`: organisation `name` (the only
+required text), `tax_code` (enterprise or tax code), `address` of the head office, `representative`, `contact`, and
+the unit or staff in charge of personal data protection (`protection_unit`, `protection_contact`). `PUT` replaces the
+whole profile (an omitted text is cleared), sends `ETag` / takes `If-Match` (`412` carries the current profile), and
+sending the stored values again changes nothing. Reading needs `privacy.dossiers.read`, writing
+`privacy.dossiers.manage`, as for the dossiers it feeds. MCP: `get_controller_profile`, `set_controller_profile`; event
+`privacy.controller_updated`.
+
+A dossier started with `prefill: true` copies the profile into `parties` (first line, before the recipients or the
+parties abroad) and `protection_contacts`; nothing is copied while the profile is not set. The copy is the dossier's
+own text: editing the profile later changes no dossier, and a completed or filed version stays exactly as filed. A new
+version of a dossier copies the previous version, not the profile.
 
 ## Splitting and merging tenants
 
-- **Split**: every privacy record (dossiers included) stays with the source tenant; the new tenant is another
+- **Split**: every privacy record (dossiers included) stays with the source tenant; so does the legal-entity profile; the new tenant is another
   controller and declares its own purposes and asks for consent again.
 - **Merge**: purposes, notices, consent history, requests, breaches and dossiers move to the receiving tenant (open
   deadlines keep their reminders); current consents do not (consent to one controller is not consent to another). An imported
   purpose shows `inherited: true` and takes no new consent until the receiver publishes its own notice version. A
   `key` declared in both is reported by the merge plan: first turn the purpose off and change its key at the tenant
-  being merged (`PATCH /purposes/{id}`).
+  being merged (`PATCH /purposes/{id}`). The legal-entity profile does not move: the receiving tenant keeps its own.
 
 ## Reminders
 

@@ -41,6 +41,7 @@ pub(crate) mod share;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub(crate) mod step_up;
 mod types;
+mod unit;
 
 // Phần ngoài tập ổn định: trong kernel vẫn gọi `crate::access::…`; bên ngoài đi qua
 // `autoxide_kernel::unstable::access::…` (feature `unstable`). Tắt feature thì phần chỉ module dùng thành "không ai
@@ -540,24 +541,6 @@ impl Principal {
         oauth::challenge_scope(error, reason, permission.name)
     }
 
-    /// Default node for a new record when the creator does not choose one: the root node if they
-    /// have `permission` for the whole tenant (the fence node of an API key bound to a branch); the only node if all their grants are at one node; `None` when
-    /// they work at several nodes (they must choose) or do not have `permission`.
-    pub fn home_org<P: AsRef<Permission> + ?Sized>(
-        &self,
-        tenant: TenantId,
-        permission: &P,
-    ) -> Option<OrgId> {
-        let permission = permission.as_ref();
-        let grants = self.role_grants(permission);
-        let first = grants.first()?;
-        if grants.iter().any(|grant| grant.scope == Scope::Tenant) {
-            // API key rào ở một nút: gốc khách nằm ngoài rào (ghi ở đó bị từ chối), nút rào là chỗ duy nhất phủ cả nhánh.
-            return Some(self.fence().unwrap_or_else(|| root_of(tenant)));
-        }
-        grants.iter().all(|grant| grant.org == first.org).then_some(first.org)
-    }
-
     /// All grants by permission (name → grants); `None` when they have every permission at depth `tenant`.
     pub fn grant_map(&self) -> Option<&BTreeMap<String, Vec<Grant>>> {
         match &self.grants {
@@ -594,8 +577,9 @@ impl Principal {
         OrgTree::is_within(db, self.tenant, org, &subtrees).await
     }
 
-    /// The grants of `permission`; empty when there are none. A permission that is not `scoped` becomes a
-    /// `tenant` grant wherever it has a grant (effective across the whole tenant).
+    /// The grants of `permission`, for the kernel's own filters (modules use [`check`](Self::check),
+    /// [`scope`](Self::scope), [`default_unit`](Self::default_unit)); empty when there are none. A permission that is
+    /// not a `ScopedPermission` becomes a `tenant` grant wherever it has a grant (effective across the whole tenant).
     ///
     /// For an API key "for selected records only" ([`has_record_fence`](Self::has_record_fence)) a permission of a
     /// shareable kind has NO grant here: a module that filters by these grants itself reaches none of those records
@@ -603,7 +587,7 @@ impl Principal {
     /// shared with the key. The unit fence of an API key ([`fence`](Self::fence)) is NOT applied: a module filtering
     /// by these grants intersects with it itself. Prefer [`check`](Self::check), [`scope`](Self::scope) and their
     /// `*_on` forms, which apply both fences.
-    pub fn grants<P: AsRef<Permission> + ?Sized>(&self, permission: &P) -> Vec<Grant> {
+    pub(crate) fn grants<P: AsRef<Permission> + ?Sized>(&self, permission: &P) -> Vec<Grant> {
         let permission = permission.as_ref();
         // Key chỉ-bản-ghi-đã-chọn: module tự lọc theo grant không phải tự nhớ xét rào bản ghi — kernel đóng sẵn.
         if self.fenced_out(permission) {
@@ -724,52 +708,6 @@ impl Principal {
         }
         Err(self.refuse(permission))
     }
-}
-
-impl Principal {
-    /// The early check of a [`ScopedPermission`]: `Ok` if the caller holds it at some unit (and, for a sensitive
-    /// one, re-confirmed recently); otherwise the error [`require`](Self::require) gives. NOT enough to touch a
-    /// record: the service then checks the record's unit with [`require_at`](Self::require_at) /
-    /// [`require_write_at`](Self::require_write_at) or filters with [`scope`](Self::scope).
-    pub fn may_attempt(&self, permission: &ScopedPermission) -> Result<(), Error> {
-        self.require(permission.as_ref())
-    }
-
-    /// The unit of a new record when the creator does not name one: the tenant's root for a caller who holds
-    /// `permission` across the tenant (the fence unit of an API key bound to a branch); the only unit when every
-    /// grant is at one unit. Errors: `permission_denied` without a grant (also an API key for selected records
-    /// only, for a kind it shares), and 422 `org_required` (field `org_id`) when the caller works at several units
-    /// and must choose. The write still checks the unit with [`require_write_at`](Self::require_write_at).
-    pub fn default_unit<P: AsRef<Permission> + ?Sized>(
-        &self,
-        permission: &P,
-    ) -> Result<OrgId, Error> {
-        let permission = permission.as_ref();
-        if self.fenced_out(permission) {
-            return Err(self.refuse(permission));
-        }
-        self.home_org(self.tenant, permission).ok_or_else(|| {
-            if self.role_grants(permission).is_empty() {
-                self.refuse(permission)
-            } else {
-                org_required()
-            }
-        })
-    }
-}
-
-/// 422 `org_required`: the caller works at several units, so the request must name the unit (`org_id`).
-fn org_required() -> Error {
-    Error::new(
-        crate::error::ErrorKind::Validation,
-        "org_required",
-        "You work in several organization units: give `org_id` for the new record.",
-    )
-    .with_field(crate::error::FieldError::new(
-        "org_id",
-        "required",
-        "is required: you work in several organization units",
-    ))
 }
 
 /// Reason of `permission_denied`: a role of the caller bans the permission.
