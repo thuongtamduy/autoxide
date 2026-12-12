@@ -108,12 +108,8 @@ impl NotificationsService {
                 "unknown",
                 "is not a declared notification kind; see `GET /api/v1/notifications/kinds`",
             )),
-            Some(_) if crate::registry::is_automatic(&request.kind) => {
-                problems.push(FieldError::new(
-                    "kind",
-                    "automatic",
-                    "is sent by the server itself when the event happens; it cannot be sent by hand",
-                ));
+            Some(kind) if kind.is_server_only() => {
+                problems.push(crate::registry::server_only_field());
             }
             Some(kind) if !kind.channels.contains(&Channel::Email) => {
                 problems.push(FieldError::new("kind", "no_email", "has no `email` channel"));

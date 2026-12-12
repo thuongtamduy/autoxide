@@ -82,6 +82,8 @@ export AUTOXIDE_HTTP_ADDRESS="127.0.0.1:${PORT}"
 # Đo máy chủ, không đo bộ giới hạn request: tắt rate limiting (mặc định 600 request mỗi
 # phút mỗi địa chỉ — một máy tạo tải sẽ bị chặn ngay).
 export AUTOXIDE_HTTP_RATE_LIMIT_PER_MINUTE=0
+# 60 thông báo nền tảng tới cùng một admin: bỏ giới hạn 20 tin mỗi giờ cho một người nhận.
+export AUTOXIDE_NOTIFICATIONS_PER_RECIPIENT_PER_HOUR=10000
 # Cả giới hạn theo API key: không thì bài đo API key chỉ đo câu trả lời 429.
 export AUTOXIDE_HTTP_RATE_LIMIT_API_KEY_PER_MINUTE=0
 if [ -n "${LOADTEST_RATE_LIMIT_STORE:-}" ]; then
@@ -173,13 +175,19 @@ if [ -z "${LOADTEST_ONLY:-}" ] || [ "${LOADTEST_ONLY:-}" = queries ] || [ "${LOA
   # Dữ liệu cho các danh sách còn lại: 60 đơn vị tổ chức, 60 webhook, 60 thông báo trong hộp của admin.
   ROOT="$(curl -sf "$BASE/api/v1/organizations/units?limit=1" -H "$AUTH" | json '["data"][0]["id"]')"
   post /api/v1/organizations/unit-types '{"code":"store","name":"Store"}' >/dev/null
-  ME="$(curl -sf "$BASE/api/v1/auth/me" -H "$AUTH" | json '["data"]["id"]')"
   for i in $(seq 1 60); do
     post /api/v1/organizations/units "{\"parent_id\":\"$ROOT\",\"unit_type\":\"store\",\"name\":\"Store $i\"}" >/dev/null
     post /api/v1/webhooks "{\"url\":\"https://hooks.example.com/$i\",\"events\":[\"*\"]}" >/dev/null
-    post /api/v1/notifications/messages "{\"kind\":\"notifications.platform_notice\",\"recipient\":{\"user_id\":\"$ME\"},\"dedupe_key\":\"q$i\",\"params\":{\"title\":\"T $i\",\"body\":\"B $i\"}}" >/dev/null
+    # Thông báo của nền tảng (admin ở khách nền tảng): job gửi tới quản trị viên mọi khách, có cả admin này.
+    post /api/v1/notifications/platform-notices "{\"category\":\"transactional\",\"title\":\"T $i\",\"body\":\"B $i\"}" >/dev/null
   done
   sleep 3 # để worker giao thông báo vào hộp và ghi audit log
+  # Thông báo nền tảng qua hai lượt job (chia theo khách, rồi giao): đợi tới khi đủ 60 tin trong hộp (tối đa 60 giây).
+  for _ in $(seq 1 120); do
+    INBOX="$(curl -sf "$BASE/api/v1/notifications/me/inbox?limit=100" -H "$AUTH" | json '["data"].__len__()')"
+    [ "$INBOX" -ge 60 ] && break
+    sleep 0.5
+  done
   UNIT_BODY="{\"parent_id\":\"$ROOT\",\"unit_type\":\"store\",\"name\":\"Load\"}"
 fi
 

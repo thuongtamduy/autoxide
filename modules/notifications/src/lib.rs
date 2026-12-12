@@ -116,22 +116,7 @@ impl Module for NotificationsModule {
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
         let kinds = Arc::new(Kinds::default());
-        kinds.declare(registry::PLATFORM_NOTICE)?;
-        kinds.declare(registry::PLATFORM_SECURITY_NOTICE)?;
-        kinds.declare(registry::JOB_FINISHED)?;
-        kinds.declare(registry::EMERGENCY_SIGN_IN)?;
-        kinds.declare(registry::DIGEST)?;
-        for kind in [
-            registry::PASSWORD_CHANGED,
-            registry::PRIVACY_REQUEST_DUE_SOON,
-            registry::PRIVACY_REQUEST_OVERDUE,
-            registry::PRIVACY_BREACH_DUE_SOON,
-            registry::PRIVACY_BREACH_OVERDUE,
-            registry::SUPPORT_ACCESS_REQUESTED,
-            registry::WEBHOOK_PAUSED,
-            registry::FILE_INFECTED,
-            registry::MAIL_SUPPRESSED,
-        ] {
+        for kind in registry::BUILT_IN {
             kinds.declare(kind)?;
         }
         let throttle = Throttle::new(

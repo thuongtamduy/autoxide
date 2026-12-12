@@ -25845,13 +25845,18 @@
               "locked": {
                 "description": "`true` for security notifications: they cannot be turned off.",
                 "type": "boolean"
+              },
+              "server_only": {
+                "description": "`true` when only the server sends this kind (every security kind, and kinds whose text speaks for the\nsystem): `POST /messages`, `POST /messages/email` and the MCP send tools refuse it (422, `automatic`).",
+                "type": "boolean"
               }
             },
             "required": [
               "key",
               "category",
               "channels",
-              "locked"
+              "locked",
+              "server_only"
             ],
             "type": "object"
           },

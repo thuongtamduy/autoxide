@@ -54,6 +54,9 @@ pub(crate) struct KindResponse {
     channels: Vec<Channel>,
     /// `true` for security notifications: they cannot be turned off.
     locked: bool,
+    /// `true` when only the server sends this kind (every security kind, and kinds whose text speaks for the
+    /// system): `POST /messages`, `POST /messages/email` and the MCP send tools refuse it (422, `automatic`).
+    server_only: bool,
     /// Key of the `privacy` purpose the recipient must consent to; absent when no consent is needed. Without a
     /// consent that counts at sending time, every channel is skipped with `no_consent`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -66,6 +69,7 @@ pub(crate) fn describe_kind(kind: &NotificationKind) -> KindResponse {
         category: kind.category,
         channels: kind.channels.to_vec(),
         locked: kind.category == Category::Security,
+        server_only: kind.is_server_only(),
         consent_purpose: kind.consent.map(str::to_owned),
     }
 }

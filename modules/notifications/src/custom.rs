@@ -52,15 +52,17 @@ pub(crate) fn template_locked() -> Error {
     Error::new(
         ErrorKind::Validation,
         "notifications.template_locked",
-        "This message always uses its default text and cannot be replaced with a custom template: a security \
-         message carries a secret code or link.",
+        "This message always uses its default text and cannot be replaced with a custom template: it is a \
+         security message (it carries a secret code or link) or a notice written by the platform.",
     )
 }
 
 /// Loại tin khách không thay mẫu được: tin bảo mật (mã xác minh, cảnh báo đăng nhập — mẫu tự soạn đặt được
-/// `{{ code }}` / `{{ link }}` vào ảnh ngoài hay link tới máy chủ lạ, lộ mã khi thư được mở hay link được bấm).
+/// `{{ code }}` / `{{ link }}` vào ảnh ngoài hay link tới máy chủ lạ, lộ mã khi thư được mở hay link được bấm) và
+/// thông báo của nền tảng (nội dung do nhân sự nền tảng viết; khách sửa mẫu được thì đổi được lời nền tảng nói với
+/// quản trị viên của mình).
 pub(crate) fn locked(kind: &NotificationKind) -> bool {
-    kind.category == Category::Security
+    kind.category == Category::Security || kind.key() == crate::registry::PLATFORM_NOTICE.key()
 }
 
 pub(crate) fn test_send_unsupported() -> Error {
