@@ -1,0 +1,106 @@
+//! Hạn mức số endpoint webhook của một khách (`webhooks.endpoints`), theo gói của khách.
+//!
+//! Cơ chế giống hạn mức số nhân sự của `auth`: GIỮ chỗ trước (ngoài transaction ghi — SQLite chỉ có một
+//! writer), ghi endpoint, rồi XÁC NHẬN chỗ; ghi hỏng thì trả chỗ; xoá endpoint thì trả chỗ. Mọi endpoint đều tính,
+//! kể cả endpoint đang tắt hay tạm dừng (chúng vẫn nằm trong database và có thể bật lại). Việc giữ chỗ nguyên tử
+//! nằm ở sổ của kernel nên hai lần tạo đồng thời không vượt trần. Khách không có gói (hay không đặt mức cho khóa
+//! này) thì không bị giới hạn — đúng quy ước chung của `plans`.
+
+use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::error::Error;
+use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::entitlement::{Limit, UsageCounter};
+use uuid::Uuid;
+
+use crate::entity::EndpointRow;
+use crate::service::WebhookService;
+
+/// Hạn mức số endpoint của một khách: mọi endpoint ở mọi nút, đang nhận hay đang tắt.
+pub(crate) const ENDPOINTS_LIMIT: Limit = Limit::count(
+    "webhooks.endpoints",
+    "Webhook endpoints a tenant keeps at once, at every unit; paused and turned-off endpoints count.",
+);
+
+/// Mã giữ chỗ của endpoint `id`.
+fn reference(id: Uuid) -> String {
+    format!("webhooks.endpoint:{id}")
+}
+
+/// Hết chỗ → lỗi của module (`webhooks.endpoint_limit_exceeded`) thay cho `limit_exceeded` chung của kernel.
+fn endpoint_limit_exceeded(error: Error) -> Error {
+    if error.code() != "limit_exceeded" {
+        return error;
+    }
+    let param = |name: &str| {
+        error.params().find(|(key, _)| *key == name).map(|(_, value)| value.to_owned())
+    };
+    Error::forbidden(
+        "webhooks.endpoint_limit_exceeded",
+        "The tenant already keeps {max} webhook endpoints, the most its plan allows. Delete one (paused and \
+         turned-off endpoints count too) or move to a bigger plan.",
+    )
+    .with_param("limit", ENDPOINTS_LIMIT.key())
+    .with_param("used", param("used").unwrap_or_default())
+    .with_param("max", param("max").unwrap_or_default())
+}
+
+impl WebhookService {
+    /// Giữ chỗ cho endpoint sắp tạo `id`. Gọi TRƯỚC transaction ghi.
+    pub(crate) async fn reserve_endpoint(
+        &self,
+        tenant: &TenantContext,
+        id: Uuid,
+    ) -> Result<(), Error> {
+        self.entitlements
+            .reserve(tenant.id(), &ENDPOINTS_LIMIT, 1, &reference(id))
+            .await
+            .map_err(endpoint_limit_exceeded)
+    }
+
+    /// Endpoint `id` đã commit: chỗ giữ thành chỗ thật. Chỗ giữ hết hạn trong lúc ghi (hay bị job đối soát trả): giữ
+    /// lại rồi xác nhận; hết chỗ lúc đó thì endpoint vẫn có (đã ghi rồi), job đối soát đếm theo số endpoint thật.
+    pub(crate) async fn confirm_endpoint(
+        &self,
+        tenant: &TenantContext,
+        id: Uuid,
+    ) -> Result<(), Error> {
+        let reference = reference(id);
+        let confirmed = self.entitlements.confirm(tenant.id(), &ENDPOINTS_LIMIT, &reference).await;
+        match confirmed {
+            Err(error) if error.code() == "limit_hold_missing" => {
+                match self.entitlements.reserve(tenant.id(), &ENDPOINTS_LIMIT, 1, &reference).await
+                {
+                    Ok(()) => {
+                        self.entitlements.confirm(tenant.id(), &ENDPOINTS_LIMIT, &reference).await
+                    }
+                    Err(error) if error.code() == "limit_exceeded" => {
+                        tracing::warn!(endpoint_id = %id, "endpoint kept beyond the endpoints limit; reconciliation settles it");
+                        Ok(())
+                    }
+                    Err(error) => Err(error),
+                }
+            }
+            other => other,
+        }
+    }
+
+    /// Trả chỗ của endpoint `id` (ghi hỏng hay đã xoá). Endpoint đã commit xoá rồi: lỗi trả chỗ không làm hỏng lệnh,
+    /// job đối soát đếm lại theo số endpoint thật.
+    pub(crate) async fn release_endpoint(&self, tenant: &TenantContext, id: Uuid) {
+        if let Err(error) =
+            self.entitlements.release(tenant.id(), &ENDPOINTS_LIMIT, &reference(id)).await
+        {
+            tracing::warn!(endpoint_id = %id, %error, "endpoint slot not released; reconciliation settles it");
+        }
+    }
+}
+
+/// Bộ đếm thật cho job đối soát của `plans`: số endpoint của khách.
+pub(crate) struct EndpointCounter;
+
+#[autoxide_kernel::async_trait]
+impl UsageCounter for EndpointCounter {
+    async fn count(&self, tenant: &TenantContext) -> Result<i64, Error> {
+        Ok(tenant.db().read().find::<EndpointRow>().count().await?)
+    }
+}

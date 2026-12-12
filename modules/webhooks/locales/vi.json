@@ -37,6 +37,7 @@
   "webhooks.delivery_in_progress": "Lần gửi `{id}` vẫn đang gửi hay chờ thử lại; đợi tới khi nó thành công hay thất bại.",
   "webhooks.delivery_not_found": "Không có lần gửi webhook `{id}`.",
   "webhooks.endpoint_disabled": "Webhook `{id}` đang tắt; hãy bật nó trước (`PATCH` với `disabled: false`).",
+  "webhooks.endpoint_limit_exceeded": "Khách đã có {max} webhook, mức tối đa của gói. Hãy xoá bớt một webhook (webhook đang tắt hay tạm dừng cũng được tính) hoặc nâng gói.",
   "webhooks.endpoint_not_found": "Không có webhook `{id}`.",
   "webhooks.event_not_found": "Không có event tên `{name}`; xem `GET /api/v1/webhooks/events`.",
   "webhooks.owner_outside_tenant": "Webhook của một nút do một người của khách này chịu trách nhiệm, mà bạn vào từ khách khác. Hãy nhờ một người của khách này quản lý webhook ở nút đó tạo hay sửa nó, hoặc dùng webhook cho cả khách.",

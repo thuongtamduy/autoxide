@@ -22297,6 +22297,83 @@
     {
       "annotations": {
         "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": true,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Clear a setting of an organization unit so it inherits again; clearing a setting the unit does not set changes nothing.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A setting to clear at a unit.",
+        "properties": {
+          "id": {
+            "description": "Id of the unit.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "key": {
+            "description": "Key of the setting.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "key"
+        ],
+        "type": "object"
+      },
+      "name": "organizations.clear_setting",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The value of a setting at a unit.",
+            "properties": {
+              "inherited": {
+                "description": "`true` when the value comes from a unit above or the default, not from this unit.",
+                "type": "boolean"
+              },
+              "key": {
+                "description": "Key of the setting.",
+                "example": "organizations.timezone",
+                "type": "string"
+              },
+              "source_unit_id": {
+                "description": "The unit that set this value (this unit or one above it); `null`: the default.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "value": {
+                "description": "The value in force; `null` when nothing sets it and it has no default."
+              }
+            },
+            "required": [
+              "key",
+              "inherited"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "organizations.settings.write"
+      ],
+      "stability": "official",
+      "title": "Clear setting"
+    },
+    {
+      "annotations": {
+        "destructive": false,
         "idempotent": false,
         "open_world": false,
         "read_only": false,
@@ -22529,6 +22606,290 @@
     {
       "annotations": {
         "destructive": false,
+        "idempotent": false,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Create a unit type (a kind of organization unit such as `store`).",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A new unit type.",
+        "properties": {
+          "code": {
+            "description": "A lower-case letter, then up to 31 lower-case letters, digits or `_`. `tenant` is reserved.",
+            "example": "store",
+            "type": "string"
+          },
+          "description": {
+            "description": "Up to 1000 characters.",
+            "type": "string"
+          },
+          "name": {
+            "description": "1 to 100 characters.",
+            "example": "Store",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name"
+        ],
+        "type": "object"
+      },
+      "name": "organizations.create_unit_type",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "A kind of unit the tenant uses, e.g. `store` or `warehouse`.",
+            "properties": {
+              "code": {
+                "example": "store",
+                "type": "string"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "name": {
+                "example": "Store",
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "name",
+              "description",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "organizations.types.manage"
+      ],
+      "stability": "official",
+      "title": "Create unit type"
+    },
+    {
+      "annotations": {
+        "destructive": true,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": true,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Delete a unit group. The units stay; only the group and its member list go.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A group to act on.",
+        "properties": {
+          "id": {
+            "description": "Id of the group.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "organizations.delete_group",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The result of a tool that deletes a record: the id of the record deleted.",
+            "properties": {
+              "deleted": {
+                "description": "Id of the deleted record.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "deleted"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "organizations.groups.manage"
+      ],
+      "stability": "official",
+      "title": "Delete group"
+    },
+    {
+      "annotations": {
+        "destructive": true,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": true,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Delete a unit type that no unit uses (not the root's type).",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A unit type to delete.",
+        "properties": {
+          "code": {
+            "description": "Code of the unit type.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "name": "organizations.delete_unit_type",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "Result of deleting a unit type.",
+            "properties": {
+              "deleted": {
+                "description": "Code of the deleted unit type.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "deleted"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "organizations.types.manage"
+      ],
+      "stability": "official",
+      "title": "Delete unit type"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Get one unit group; `member_count` counts only units in your scope and `excluded_org_count` those outside it.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A group to act on.",
+        "properties": {
+          "id": {
+            "description": "Id of the group.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "organizations.get_group",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "A unit group: any units of the tenant gathered to filter and group reports (e.g. \"stores in\nthe north\"). A group grants no access.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "excluded_org_count": {
+                "description": "Units of the group outside your scope: only counted, never listed or named.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "member_count": {
+                "description": "Units of the group within your `organizations.units.read` scope; units outside it are not\ncounted.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "name": {
+                "example": "Stores in the north",
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "member_count",
+              "excluded_org_count",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "organizations.units.read"
+      ],
+      "stability": "official",
+      "title": "Get group"
+    },
+    {
+      "annotations": {
+        "destructive": false,
         "idempotent": true,
         "open_world": false,
         "read_only": true,
@@ -22543,7 +22904,7 @@
         "description": "A unit and a page of its settings.",
         "properties": {
           "count": {
-            "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
+            "description": "`true` to also get `pagination.total` on the first page.",
             "type": [
               "boolean",
               "null"
@@ -22802,6 +23163,282 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "List the settings organization units can set (key, description, default, JSON Schema of the value), by key; follow `pagination.next_cursor`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Paging of the settings catalog.",
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "The `next_cursor` of the previous page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`asc` (key order, the default) or `desc`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "organizations.list_available_settings",
+      "output_schema": {
+        "$defs": {
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          },
+          "SettingResponse": {
+            "description": "A setting that units can set and the units below them inherit.",
+            "properties": {
+              "default": {
+                "description": "The value when no unit sets it; `null`: none."
+              },
+              "description": {
+                "description": "What it is for and which values it takes.",
+                "type": "string"
+              },
+              "key": {
+                "description": "`<module>.<name>`, e.g. `organizations.timezone`.",
+                "example": "organizations.timezone",
+                "type": "string"
+              },
+              "schema": {
+                "description": "The shape of the value as a JSON Schema (`type`: `string`, `boolean`, `integer`, `number`,\n`array` or `object`, with `enum`, `pattern`, `items`… where they apply), for building the\nright input; `null` when the module does not say. The server checks every value anyway.",
+                "type": [
+                  "object",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "key",
+              "description"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/SettingResponse"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "List available settings"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "List the units of a group that are within your scope (units outside it are never listed); follow `pagination.next_cursor`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A group and a page of its members.",
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "The `next_cursor` of the previous page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Id of the group.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`desc` (newest first, the default) or `asc`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "organizations.list_group_members",
+      "output_schema": {
+        "$defs": {
+          "GroupMemberResponse": {
+            "description": "A unit in a group.",
+            "properties": {
+              "added_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "org_id": {
+                "description": "Id of the unit (see `GET /api/v1/organizations/units/{id}`).",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "org_id",
+              "added_at"
+            ],
+            "type": "object"
+          },
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/GroupMemberResponse"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "organizations.units.read"
+      ],
+      "stability": "official",
+      "title": "List group members"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "List the unit groups of the tenant (free sets of units such as \"stores in the north\", used to filter and group reports). `member_count` counts only units in your scope.",
       "input_schema": {
         "additionalProperties": false,
@@ -22956,6 +23593,340 @@
       ],
       "stability": "official",
       "title": "List groups"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "List the units above an organization unit in your scope, nearest first and ending with the root (`order` desc: from the root down); empty for the root. Follow `pagination.next_cursor`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A unit whose ancestors to list, with paging.",
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "The `next_cursor` of the previous page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Id of the unit.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`asc` (nearest first, the default) or `desc` (from the root down).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "organizations.list_unit_ancestors",
+      "output_schema": {
+        "$defs": {
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          },
+          "UnitResponse": {
+            "description": "A unit of the organization tree of the tenant (head office, region, store, warehouse…).",
+            "properties": {
+              "code": {
+                "description": "Internal code, unique in the tenant when set.",
+                "example": "HCM-001",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "id": {
+                "description": "Id of the unit. The root unit has the id of the tenant.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "name": {
+                "example": "Store District 1",
+                "type": "string"
+              },
+              "parent_id": {
+                "description": "The unit above; `null` only for the root.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "$ref": "#/$defs/UnitStatusValue"
+              },
+              "status_reason": {
+                "description": "Why the status was last changed, when given.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "unit_type": {
+                "description": "Code of the unit type (see `GET /api/v1/organizations/unit-types`); `tenant` for the root.",
+                "example": "store",
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "unit_type",
+              "name",
+              "status",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          },
+          "UnitStatusValue": {
+            "description": "Status of a unit. Only an `active` unit whose units above are all `active` can be written to.",
+            "enum": [
+              "pending",
+              "active",
+              "suspended",
+              "archived"
+            ],
+            "type": "string"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/UnitResponse"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "organizations.units.read"
+      ],
+      "stability": "official",
+      "title": "List unit ancestors"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "List the unit types of the tenant (store, warehouse, region…), by code; follow `pagination.next_cursor`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Paging of the unit types.",
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "The `next_cursor` of the previous page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`asc` (by code, the default) or `desc`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "organizations.list_unit_types",
+      "output_schema": {
+        "$defs": {
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          },
+          "UnitTypeResponse": {
+            "description": "A kind of unit the tenant uses, e.g. `store` or `warehouse`.",
+            "properties": {
+              "code": {
+                "example": "store",
+                "type": "string"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "name": {
+                "example": "Store",
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "name",
+              "description",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/UnitTypeResponse"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "organizations.units.read"
+      ],
+      "stability": "official",
+      "title": "List unit types"
     },
     {
       "annotations": {
@@ -23363,7 +24334,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Set a setting of an organization unit (units below follow unless they set their own), or clear it with `value` null so the unit inherits again.",
+      "description": "Set a setting of an organization unit (units below follow unless they set their own).",
       "input_schema": {
         "additionalProperties": false,
         "description": "A setting to change at a unit.",
@@ -23374,16 +24345,17 @@
             "type": "string"
           },
           "key": {
-            "description": "Key of the setting, e.g. `organizations.timezone` (see `get_settings`).",
+            "description": "Key of the setting, e.g. `organizations.timezone` (see `list_available_settings`).",
             "type": "string"
           },
           "value": {
-            "description": "The new value; omit or `null` to clear it so the unit inherits again."
+            "description": "The new value, checked by the setting. To clear it use `clear_setting`."
           }
         },
         "required": [
           "id",
-          "key"
+          "key",
+          "value"
         ],
         "type": "object"
       },
@@ -23431,6 +24403,110 @@
       ],
       "stability": "official",
       "title": "Set setting"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Rename a unit group or change its description.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Changes to a unit group; omitted fields stay as they are.",
+        "properties": {
+          "description": {
+            "description": "New description, up to 1000 characters; an empty string removes it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Id of the group.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "description": "New name, 1 to 200 characters.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "organizations.update_group",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "A unit group: any units of the tenant gathered to filter and group reports (e.g. \"stores in\nthe north\"). A group grants no access.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "excluded_org_count": {
+                "description": "Units of the group outside your scope: only counted, never listed or named.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "member_count": {
+                "description": "Units of the group within your `organizations.units.read` scope; units outside it are not\ncounted.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "name": {
+                "example": "Stores in the north",
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "member_count",
+              "excluded_org_count",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "organizations.groups.manage"
+      ],
+      "stability": "official",
+      "title": "Update group"
     },
     {
       "annotations": {
@@ -23568,6 +24644,93 @@
       ],
       "stability": "official",
       "title": "Update unit"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Rename a unit type or change its description.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Changes to a unit type; omitted fields stay as they are.",
+        "properties": {
+          "code": {
+            "description": "Code of the unit type.",
+            "type": "string"
+          },
+          "description": {
+            "description": "New description, up to 1000 characters.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "New name, 1 to 100 characters.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "name": "organizations.update_unit_type",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "A kind of unit the tenant uses, e.g. `store` or `warehouse`.",
+            "properties": {
+              "code": {
+                "example": "store",
+                "type": "string"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "name": {
+                "example": "Store",
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "name",
+              "description",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "organizations.types.manage"
+      ],
+      "stability": "official",
+      "title": "Update unit type"
     },
     {
       "annotations": {
