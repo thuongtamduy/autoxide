@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>REST API reference - Autoxide documentation v0.0.3</title>
+        <title>REST API reference - Autoxide documentation v0.0.4</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-6f3c0609.js";
+            window.path_to_searchindex_js = "../searchindex-de9d6fa1.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-3c5f93d5.js"></script>
+        <script src="../toc-ec7d97f8.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.3</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.4</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -178,7 +178,7 @@
                 <div id="mdbook-content" class="content">
                     <main>
                         <h1 id="rest-api-reference"><a class="header" href="#rest-api-reference">REST API reference</a></h1>
-<p>Generated from <code>docs/openapi.json</code> (OpenAPI 3.2.0, version 0.0.3). The full machine-readable contract is served at <code>/api/v1/openapi.json</code>.</p>
+<p>Generated from <code>docs/openapi.json</code> (OpenAPI 3.2.0, version 0.0.4). The full machine-readable contract is served at <code>/api/v1/openapi.json</code>.</p>
 <h2 id="address"><a class="header" href="#address">address</a></h2>
 <ul>
 <li><strong><code>GET /api/v1/address/provinces</code></strong>: List the provinces.</li>
@@ -326,6 +326,13 @@
 <li><strong><code>GET /api/v1/auth/scim/v2/Users/{id}</code></strong>: Get a SCIM User.</li>
 <li><strong><code>PATCH /api/v1/auth/scim/v2/Users/{id}</code></strong>: Change a SCIM User with PATCH operations.</li>
 <li><strong><code>PUT /api/v1/auth/scim/v2/Users/{id}</code></strong>: Replace a SCIM User.</li>
+<li><strong><code>GET /api/v1/auth/service-accounts</code></strong>: List the service accounts.</li>
+<li><strong><code>POST /api/v1/auth/service-accounts</code></strong>: Create a service account.</li>
+<li><strong><code>DELETE /api/v1/auth/service-accounts/{id}</code></strong>: Delete a service account with its API keys and roles.</li>
+<li><strong><code>GET /api/v1/auth/service-accounts/{id}</code></strong>: Get a service account.</li>
+<li><strong><code>PATCH /api/v1/auth/service-accounts/{id}</code></strong>: Rename, disable or enable a service account.</li>
+<li><strong><code>GET /api/v1/auth/service-accounts/{id}/api-keys</code></strong>: List the API keys of a service account.</li>
+<li><strong><code>POST /api/v1/auth/service-accounts/{id}/api-keys</code></strong>: Create an API key for a service account.</li>
 <li><strong><code>GET /api/v1/auth/support-access</code></strong>: List platform staff access to this tenant’s data.</li>
 <li><strong><code>GET /api/v1/auth/support-access/mode</code></strong>: Show how platform staff may enter this tenant’s data.</li>
 <li><strong><code>PUT /api/v1/auth/support-access/mode</code></strong>: Choose how platform staff may enter this tenant’s data.</li>
@@ -375,6 +382,7 @@
 <li><strong><code>PUT /api/v1/files/uploads/{id}/parts/{number}</code></strong>: Send one part of an upload to this server.</li>
 <li><strong><code>DELETE /api/v1/files/{id}</code></strong>: Move a file to the trash.</li>
 <li><strong><code>GET /api/v1/files/{id}</code></strong>: Get the details of a file.</li>
+<li><strong><code>PATCH /api/v1/files/{id}</code></strong>: Rename a file.</li>
 <li><strong><code>GET /api/v1/files/{id}/content</code></strong>: Download the content of a file.</li>
 <li><strong><code>GET /api/v1/files/{id}/download</code></strong>: Download a file through a download address.</li>
 <li><strong><code>GET /api/v1/files/{id}/download-url</code></strong>: Get an address to download a file from without signing in.</li>
@@ -539,6 +547,7 @@
 <li><strong><code>DELETE /api/v1/notifications/me/push-subscriptions/{id}</code></strong>: Stop push notifications to a browser.</li>
 <li><strong><code>GET /api/v1/notifications/messages</code></strong>: List the send log.</li>
 <li><strong><code>POST /api/v1/notifications/messages</code></strong>: Send a notification.</li>
+<li><strong><code>POST /api/v1/notifications/messages/email</code></strong>: Send a notification by email with copies and attachments.</li>
 <li><strong><code>GET /api/v1/notifications/messages/{id}</code></strong>: Get one message of the send log.</li>
 <li><strong><code>POST /api/v1/notifications/messages/{id}/retry</code></strong>: Send a failed message again.</li>
 <li><strong><code>POST /api/v1/notifications/platform-notices</code></strong>: Send a notice to the admins of every tenant.</li>
@@ -571,7 +580,7 @@
 <li><strong><code>GET /api/v1/organizations/units</code></strong>: List the organization units in your scope.</li>
 <li><strong><code>POST /api/v1/organizations/units</code></strong>: Create an organization unit.</li>
 <li><strong><code>GET /api/v1/organizations/units/{id}</code></strong>: Get an organization unit.</li>
-<li><strong><code>PATCH /api/v1/organizations/units/{id}</code></strong>: Rename an organization unit or change its code.</li>
+<li><strong><code>PATCH /api/v1/organizations/units/{id}</code></strong>: Rename an organization unit, change its code or its unit type.</li>
 <li><strong><code>GET /api/v1/organizations/units/{id}/ancestors</code></strong>: List the units above an organization unit.</li>
 <li><strong><code>POST /api/v1/organizations/units/{id}/move</code></strong>: Move an organization unit, with everything below it, under another parent.</li>
 <li><strong><code>GET /api/v1/organizations/units/{id}/settings</code></strong>: Get the settings in force at an organization unit.</li>
@@ -586,6 +595,17 @@
 <li><strong><code>GET /api/v1/privacy/breaches/{id}</code></strong>: Get a personal data breach.</li>
 <li><strong><code>PATCH /api/v1/privacy/breaches/{id}</code></strong>: Update a breach record, or contain or close it.</li>
 <li><strong><code>POST /api/v1/privacy/breaches/{id}/notifications</code></strong>: Record that the authority or the subjects were notified of a breach.</li>
+<li><strong><code>GET /api/v1/privacy/controller</code></strong>: Get the legal-entity profile.</li>
+<li><strong><code>PUT /api/v1/privacy/controller</code></strong>: Set the legal-entity profile.</li>
+<li><strong><code>GET /api/v1/privacy/dossiers</code></strong>: List the dossiers, every version.</li>
+<li><strong><code>POST /api/v1/privacy/dossiers</code></strong>: Start a dossier: the processing register or an impact assessment.</li>
+<li><strong><code>DELETE /api/v1/privacy/dossiers/{id}</code></strong>: Discard a draft dossier.</li>
+<li><strong><code>GET /api/v1/privacy/dossiers/{id}</code></strong>: Get one dossier version.</li>
+<li><strong><code>PATCH /api/v1/privacy/dossiers/{id}</code></strong>: Edit a draft dossier.</li>
+<li><strong><code>GET /api/v1/privacy/dossiers/{id}/export</code></strong>: Export a dossier version for filing or archiving.</li>
+<li><strong><code>POST /api/v1/privacy/dossiers/{id}/finalize</code></strong>: Complete a draft dossier.</li>
+<li><strong><code>POST /api/v1/privacy/dossiers/{id}/revisions</code></strong>: Draft the next version of a completed dossier.</li>
+<li><strong><code>POST /api/v1/privacy/dossiers/{id}/submission</code></strong>: Record that a completed dossier was filed with the authority.</li>
 <li><strong><code>GET /api/v1/privacy/me/consents</code></strong>: List your answers to each purpose.</li>
 <li><strong><code>GET /api/v1/privacy/me/consents/history</code></strong>: List the history of your consents and withdrawals.</li>
 <li><strong><code>PUT /api/v1/privacy/me/consents/{purpose_id}</code></strong>: Give or withdraw your consent to a purpose.</li>

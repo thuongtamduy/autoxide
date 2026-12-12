@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Operating Autoxide - Autoxide documentation v0.0.3</title>
+        <title>Operating Autoxide - Autoxide documentation v0.0.4</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-6f3c0609.js";
+            window.path_to_searchindex_js = "../searchindex-de9d6fa1.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-3c5f93d5.js"></script>
+        <script src="../toc-ec7d97f8.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.3</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.4</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -179,7 +179,7 @@
                     <main>
                         <h1 id="operating-autoxide"><a class="header" href="#operating-autoxide">Operating Autoxide</a></h1>
 <p>Configuration and operations after <a href="DEPLOY.html">installing</a>. Incidents: <a href="RUNBOOK.html"><code>RUNBOOK.md</code></a>. Every setting, with
-its default: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.3/.env.example"><code>.env.example</code></a>; <code>autoxide config</code> shows the current values (secrets hidden) and every
+its default: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.4/.env.example"><code>.env.example</code></a>; <code>autoxide config</code> shows the current values (secrets hidden) and every
 problem at once; <code>autoxide doctor</code> checks the whole installation.</p>
 <ul>
 <li><a href="#settings-worth-knowing">Settings worth knowing</a></li>
@@ -197,7 +197,7 @@ problem at once; <code>autoxide doctor</code> checks the whole installation.</p>
 </ul>
 <h2 id="settings-worth-knowing"><a class="header" href="#settings-worth-knowing">Settings worth knowing</a></h2>
 <p>The stable settings (names, meaning and defaults covered by the <a href="COMPATIBILITY.html#configuration">compatibility policy</a>).
-Every other setting is advanced and may change in a minor release; all are in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.3/docs/config.json"><code>docs/config.json</code></a> with
+Every other setting is advanced and may change in a minor release; all are in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.4/docs/config.json"><code>docs/config.json</code></a> with
 their tier.</p>
 <div class="table-wrapper">
 <table>
@@ -317,7 +317,7 @@ GRANT TEMPORARY ON DATABASE autoxide TO autoxide;
 <p>Keep <code>DATABASE_URL</code> on the owner role. <code>permission denied for table …</code> on a read: a table made by another role; rerun
 the <code>GRANT SELECT ON ALL TABLES</code> line.</p>
 <h3 id="kubernetes"><a class="header" href="#kubernetes">Kubernetes</a></h3>
-<p><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.3/deploy/kubernetes/autoxide.yaml"><code>deploy/kubernetes/autoxide.yaml</code></a>: an upgrade <code>Job</code>, a two-pod <code>Deployment</code>, a
+<p><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.4/deploy/kubernetes/autoxide.yaml"><code>deploy/kubernetes/autoxide.yaml</code></a>: an upgrade <code>Job</code>, a two-pod <code>Deployment</code>, a
 <code>Service</code> and an HTTPS <code>Ingress</code>; commands to create the secret, apply and update are at its top.</p>
 <ul>
 <li>PostgreSQL outside the file; files on S3, mail on SMTP: pods keep nothing on disk.</li>
@@ -683,6 +683,7 @@ server):</p>
 <tr><td><code>auth.end_user_registration</code></td><td><code>false</code> closes end-user sign-up</td></tr>
 <tr><td><code>auth.password_min_length</code></td><td>15–128; only raises the minimum of 15</td></tr>
 <tr><td><code>auth.session_days</code></td><td>1–365; only shortens <code>AUTOXIDE_AUTH_REFRESH_TOKEN_DAYS</code></td></tr>
+<tr><td><code>auth.session_max_days</code></td><td>1–365; only shortens <code>AUTOXIDE_AUTH_SESSION_MAX_DAYS</code> (absolute session lifetime)</td></tr>
 <tr><td><code>auth.totp_issuer</code></td><td>Name in authenticator apps (no <code>:</code>), instead of <code>AUTOXIDE_AUTH_TOTP_ISSUER</code></td></tr>
 </tbody>
 </table>
@@ -770,9 +771,9 @@ block it in the proxy (Caddy: <code>respond /metrics 404</code>). <code>AUTOXIDE
 metrics and logs to the OTLP collector.</p>
 <p>Shipped files:</p>
 <ul>
-<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.3/deploy/prometheus/autoxide-alerts.yml"><code>deploy/prometheus/autoxide-alerts.yml</code></a>: alert rules, each with an <code>action</code>
+<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.4/deploy/prometheus/autoxide-alerts.yml"><code>deploy/prometheus/autoxide-alerts.yml</code></a>: alert rules, each with an <code>action</code>
 annotation; what to do: <a href="RUNBOOK.html#alerts">RUNBOOK.md</a>. Add to <code>rule_files</code>, route with Alertmanager.</li>
-<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.3/deploy/grafana/autoxide-dashboard.json"><code>deploy/grafana/autoxide-dashboard.json</code></a>: Grafana dashboard (Import).</li>
+<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.4/deploy/grafana/autoxide-dashboard.json"><code>deploy/grafana/autoxide-dashboard.json</code></a>: Grafana dashboard (Import).</li>
 </ul>
 <p>Besides <code>http_requests_total</code> and <code>http_request_duration_seconds</code>, worker processes update backlog gauges every
 <code>AUTOXIDE_METRICS_BACKLOG_SECONDS</code> (30), labelled <code>database</code> and <code>module</code> (past <code>AUTOXIDE_METRICS_MAX_DATABASE_LABELS</code>,

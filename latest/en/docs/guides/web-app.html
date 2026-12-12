@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Building a web app - Autoxide documentation v0.0.3</title>
+        <title>Building a web app - Autoxide documentation v0.0.4</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-6f3c0609.js";
+            window.path_to_searchindex_js = "../../searchindex-de9d6fa1.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-3c5f93d5.js"></script>
+        <script src="../../toc-ec7d97f8.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.3</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.4</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -183,13 +183,13 @@
 <ul>
 <li>The server must list your page’s origin in <code>AUTOXIDE_HTTP_CORS_ORIGINS</code> (comma-separated; <code>*</code> not for production), e.g. <code>AUTOXIDE_HTTP_CORS_ORIGINS=http://localhost:5173 ./autoxide demo</code>. Otherwise the browser says “blocked by CORS policy”. More: <a href="../GETTING-STARTED.html#calling-the-api-from-a-browser-cors">Getting started</a>.</li>
 <li>Credentials go in <code>Authorization</code>, never cookies: no <code>credentials: "include"</code>.</li>
-<li>Readable answer headers: <code>ETag</code>, <code>Location</code>, <code>Retry-After</code>, <code>X-Request-Id</code>, <code>Idempotent-Replayed</code>, <code>Content-Disposition</code>, <code>Content-Range</code>, <code>Accept-Ranges</code>, <code>Link</code>, <code>Deprecation</code>, <code>Sunset</code>, <code>Mcp-Session-Id</code>.</li>
+<li>Readable answer headers: <code>ETag</code>, <code>Location</code>, <code>Retry-After</code>, <code>X-Request-Id</code>, <code>Idempotent-Replayed</code>, <code>Content-Disposition</code>, <code>Content-Range</code>, <code>Accept-Ranges</code>, <code>RateLimit</code>, <code>RateLimit-Policy</code>, <code>Link</code>, <code>Deprecation</code>, <code>Sunset</code>, <code>Mcp-Session-Id</code>.</li>
 </ul>
 <h2 id="client"><a class="header" href="#client">Client</a></h2>
 <ul>
-<li>Copy <code>sdk/typescript/src</code> or install the package of your server’s release (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.3/sdk/typescript/README.md">SDK README</a>); paths, bodies and answers are typed from the OpenAPI contract.</li>
-<li><code>language</code> (<code>en</code> default, <code>vi</code>) sets <code>Accept-Language</code>, the language of <code>detail</code>. A <code>{"data": …}</code> answer yields <code>data</code>; a list keeps <code>data</code> + <code>pagination</code> (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.3/docs/openapi.json">conventions</a>).</li>
-<li>Endpoints by task: <code>/api/docs</code> (one tag per module) or <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.3/docs/openapi.json"><code>docs/openapi.json</code></a>.</li>
+<li>Copy <code>sdk/typescript/src</code> or install the package of your server’s release (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.4/sdk/typescript/README.md">SDK README</a>); paths, bodies and answers are typed from the OpenAPI contract.</li>
+<li><code>language</code> (<code>en</code> default, <code>vi</code>) sets <code>Accept-Language</code>, the language of <code>detail</code>. A <code>{"data": …}</code> answer yields <code>data</code>; a list keeps <code>data</code> + <code>pagination</code> (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.4/docs/openapi.json">conventions</a>).</li>
+<li>Endpoints by task: <code>/api/docs</code> (one tag per module) or <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.4/docs/openapi.json"><code>docs/openapi.json</code></a>.</li>
 </ul>
 <h2 id="tokens"><a class="header" href="#tokens">Tokens</a></h2>
 <p>Sign-in flow, codes, refresh-once rule: <a href="authentication.html#refresh-before-the-access-token-expires">authentication</a>. Web-specific rules:</p>
@@ -215,7 +215,7 @@
 <ul>
 <li>Change with the version read: <code>requestWithHeaders</code> gives the <code>ETag</code>, <code>ifMatch</code> sends it; <code>412</code> → read again, reapply (<a href="errors.html#changing-a-record-if-match-428-and-412">details</a>).</li>
 <li>Errors throw <code>AutoxideError</code> (<code>status</code>, <code>code</code>, <code>detail</code>, <code>errors</code>, <code>retryAfter</code>, <code>requestId</code>); what to do per code: <a href="errors.html#what-your-app-should-do">errors</a>.</li>
-<li>Writes: one <code>idempotencyKey</code> (<code>crypto.randomUUID()</code>) per user action, the same on every retry (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.3/docs/openapi.json">conventions</a>). Never retry a sign-in automatically.</li>
+<li>Writes: one <code>idempotencyKey</code> (<code>crypto.randomUUID()</code>) per user action, the same on every retry (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.4/docs/openapi.json">conventions</a>). Never retry a sign-in automatically.</li>
 </ul>
 <h2 id="files-and-live-updates"><a class="header" href="#files-and-live-updates">Files and live updates</a></h2>
 <ul>

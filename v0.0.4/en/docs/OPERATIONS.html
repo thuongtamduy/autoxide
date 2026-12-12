@@ -1,0 +1,860 @@
+<!DOCTYPE HTML>
+<html lang="en" class="light sidebar-visible" dir="ltr">
+    <head>
+        <!-- Book generated using mdBook -->
+        <meta charset="UTF-8">
+        <title>Operating Autoxide - Autoxide documentation v0.0.4</title>
+
+
+        <!-- Custom HTML head -->
+
+        <meta name="description" content="">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="theme-color" content="#ffffff">
+
+        <link rel="icon" href="../favicon-de23e50b.svg">
+        <link rel="shortcut icon" href="../favicon-8114d1fc.png">
+        <link rel="stylesheet" href="../css/variables-8adf115d.css">
+        <link rel="stylesheet" href="../css/general-e96d0476.css">
+        <link rel="stylesheet" href="../css/chrome-d279d366.css">
+        <link rel="stylesheet" href="../css/print-9e4910d8.css" media="print">
+
+        <!-- Fonts -->
+        <link rel="stylesheet" href="../fonts/fonts-9644e21d.css">
+
+        <!-- Highlight.js Stylesheets -->
+        <link rel="stylesheet" id="mdbook-highlight-css" href="../highlight-493f70e1.css">
+        <link rel="stylesheet" id="mdbook-tomorrow-night-css" href="../tomorrow-night-4c0ae647.css">
+        <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="../ayu-highlight-3fdfc3ac.css">
+
+        <!-- Custom theme stylesheets -->
+
+
+        <!-- Provide site root and default themes to javascript -->
+        <script>
+            const path_to_root = "../";
+            const default_light_theme = "light";
+            const default_dark_theme = "navy";
+            window.path_to_searchindex_js = "../searchindex-de9d6fa1.js";
+        </script>
+        <!-- Start loading toc.js asap -->
+        <script src="../toc-ec7d97f8.js"></script>
+    </head>
+    <body>
+    <div id="mdbook-help-container">
+        <div id="mdbook-help-popup">
+            <h2 class="mdbook-help-title">Keyboard shortcuts</h2>
+            <div>
+                <p>Press <kbd>←</kbd> or <kbd>→</kbd> to navigate between chapters</p>
+                <p>Press <kbd>S</kbd> or <kbd>/</kbd> to search in the book</p>
+                <p>Press <kbd>?</kbd> to show this help</p>
+                <p>Press <kbd>Esc</kbd> to hide this help</p>
+            </div>
+        </div>
+    </div>
+    <div id="mdbook-body-container">
+        <!-- Work around some values being stored in localStorage wrapped in quotes -->
+        <script>
+            try {
+                let theme = localStorage.getItem('mdbook-theme');
+                let sidebar = localStorage.getItem('mdbook-sidebar');
+
+                if (theme.startsWith('"') && theme.endsWith('"')) {
+                    localStorage.setItem('mdbook-theme', theme.slice(1, theme.length - 1));
+                }
+
+                if (sidebar.startsWith('"') && sidebar.endsWith('"')) {
+                    localStorage.setItem('mdbook-sidebar', sidebar.slice(1, sidebar.length - 1));
+                }
+            } catch (e) { }
+        </script>
+
+        <!-- Set the theme before any content is loaded, prevents flash -->
+        <script>
+            const default_theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? default_dark_theme : default_light_theme;
+            let theme;
+            try { theme = localStorage.getItem('mdbook-theme'); } catch(e) { }
+            if (theme === null || theme === undefined) { theme = default_theme; }
+            const html = document.documentElement;
+            html.classList.remove('light')
+            html.classList.add(theme);
+            html.classList.add("js");
+        </script>
+
+        <input type="checkbox" id="mdbook-sidebar-toggle-anchor" class="hidden">
+
+        <!-- Hide / unhide sidebar before it is displayed -->
+        <script>
+            let sidebar = null;
+            const sidebar_toggle = document.getElementById("mdbook-sidebar-toggle-anchor");
+            if (document.body.clientWidth >= 1080) {
+                try { sidebar = localStorage.getItem('mdbook-sidebar'); } catch(e) { }
+                sidebar = sidebar || 'visible';
+            } else {
+                sidebar = 'hidden';
+                sidebar_toggle.checked = false;
+            }
+            if (sidebar === 'visible') {
+                sidebar_toggle.checked = true;
+            } else {
+                html.classList.remove('sidebar-visible');
+            }
+        </script>
+
+        <nav id="mdbook-sidebar" class="sidebar" aria-label="Table of contents">
+            <!-- populated by js -->
+            <mdbook-sidebar-scrollbox class="sidebar-scrollbox"></mdbook-sidebar-scrollbox>
+            <noscript>
+                <iframe class="sidebar-iframe-outer" src="../toc.html"></iframe>
+            </noscript>
+            <div id="mdbook-sidebar-resize-handle" class="sidebar-resize-handle">
+                <div class="sidebar-resize-indicator"></div>
+            </div>
+        </nav>
+
+        <div id="mdbook-page-wrapper" class="page-wrapper">
+
+            <div class="page">
+                <div id="mdbook-menu-bar-hover-placeholder"></div>
+                <div id="mdbook-menu-bar" class="menu-bar sticky">
+                    <div class="left-buttons">
+                        <label id="mdbook-sidebar-toggle" class="icon-button" for="mdbook-sidebar-toggle-anchor" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M0 96C0 78.3 14.3 64 32 64H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32H32c-17.7 0-32-14.3-32-32s14.3-32 32-32H416c17.7 0 32 14.3 32 32z"/></svg></span>
+                        </label>
+                        <button id="mdbook-theme-toggle" class="icon-button" type="button" title="Change theme" aria-label="Change theme" aria-haspopup="true" aria-expanded="false" aria-controls="mdbook-theme-list">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M371.3 367.1c27.3-3.9 51.9-19.4 67.2-42.9L600.2 74.1c12.6-19.5 9.4-45.3-7.6-61.2S549.7-4.4 531.1 9.6L294.4 187.2c-24 18-38.2 46.1-38.4 76.1L371.3 367.1zm-19.6 25.4l-116-104.4C175.9 290.3 128 339.6 128 400c0 3.9 .2 7.8 .6 11.6c1.8 17.5-10.2 36.4-27.8 36.4H96c-17.7 0-32 14.3-32 32s14.3 32 32 32H240c61.9 0 112-50.1 112-112c0-2.5-.1-5-.2-7.5z"/></svg></span>
+                        </button>
+                        <ul id="mdbook-theme-list" class="theme-popup" aria-label="Themes" role="menu">
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-default_theme">Auto</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-light">Light</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-rust">Rust</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-coal">Coal</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-navy">Navy</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-ayu">Ayu</button></li>
+                        </ul>
+                        <button id="mdbook-search-toggle" class="icon-button" type="button" title="Search (`/`)" aria-label="Toggle Searchbar" aria-expanded="false" aria-keyshortcuts="/ s" aria-controls="mdbook-searchbar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M416 208c0 45.9-14.9 88.3-40 122.7L502.6 457.4c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376c-34.4 25.2-76.8 40-122.7 40C93.1 416 0 322.9 0 208S93.1 0 208 0S416 93.1 416 208zM208 352c79.5 0 144-64.5 144-144s-64.5-144-144-144S64 128.5 64 208s64.5 144 144 144z"/></svg></span>
+                        </button>
+                    </div>
+
+                    <h1 class="menu-title">Autoxide documentation v0.0.4</h1>
+
+                    <div class="right-buttons">
+                        <a href="../print.html" title="Print this book" aria-label="Print this book">
+                            <span class=fa-svg id="print-button"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M128 0C92.7 0 64 28.7 64 64v96h64V64H354.7L384 93.3V160h64V93.3c0-17-6.7-33.3-18.7-45.3L400 18.7C388 6.7 371.7 0 354.7 0H128zM384 352v32 64H128V384 368 352H384zm64 32h32c17.7 0 32-14.3 32-32V256c0-35.3-28.7-64-64-64H64c-35.3 0-64 28.7-64 64v96c0 17.7 14.3 32 32 32H64v64c0 35.3 28.7 64 64 64H384c35.3 0 64-28.7 64-64V384zm-16-88c-13.3 0-24-10.7-24-24s10.7-24 24-24s24 10.7 24 24s-10.7 24-24 24z"/></svg></span>
+                        </a>
+                        <a href="https://github.com/thuongtamduy/autoxide" title="Git repository" aria-label="Git repository">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 496 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M165.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6zm-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3zm44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9zM244.8 8C106.1 8 0 113.3 0 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C428.2 457.8 496 362.9 496 252 496 113.3 383.5 8 244.8 8zM97.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1zm-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7zm32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1zm-11.4-14.7c-1.6 1-1.6 3.6 0 5.9 1.6 2.3 4.3 3.3 5.6 2.3 1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2z"/></svg></span>
+                        </a>
+
+                    </div>
+                </div>
+
+                <div id="mdbook-search-wrapper" class="hidden">
+                    <form id="mdbook-searchbar-outer" class="searchbar-outer">
+                        <div class="search-wrapper">
+                            <input type="search" id="mdbook-searchbar" name="searchbar" placeholder="Search this book ..." aria-controls="mdbook-searchresults-outer" aria-describedby="searchresults-header">
+                            <div class="spinner-wrapper">
+                                <span class=fa-svg id="fa-spin"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M304 48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zm0 416c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM48 304c26.5 0 48-21.5 48-48s-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48zm464-48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM142.9 437c18.7-18.7 18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zm0-294.2c18.7-18.7 18.7-49.1 0-67.9S93.7 56.2 75 75s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zM369.1 437c18.7 18.7 49.1 18.7 67.9 0s18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9z"/></svg></span>
+                            </div>
+                        </div>
+                    </form>
+                    <div id="mdbook-searchresults-outer" class="searchresults-outer hidden">
+                        <div id="mdbook-searchresults-header" class="searchresults-header"></div>
+                        <ul id="mdbook-searchresults">
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- Apply ARIA attributes after the sidebar and the sidebar toggle button are added to the DOM -->
+                <script>
+                    document.getElementById('mdbook-sidebar-toggle').setAttribute('aria-expanded', sidebar === 'visible');
+                    document.getElementById('mdbook-sidebar').setAttribute('aria-hidden', sidebar !== 'visible');
+                    Array.from(document.querySelectorAll('#mdbook-sidebar a')).forEach(function(link) {
+                        link.setAttribute('tabIndex', sidebar === 'visible' ? 0 : -1);
+                    });
+                </script>
+
+                <div id="mdbook-content" class="content">
+                    <main>
+                        <h1 id="operating-autoxide"><a class="header" href="#operating-autoxide">Operating Autoxide</a></h1>
+<p>Configuration and operations after <a href="DEPLOY.html">installing</a>. Incidents: <a href="RUNBOOK.html"><code>RUNBOOK.md</code></a>. Every setting, with
+its default: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.4/.env.example"><code>.env.example</code></a>; <code>autoxide config</code> shows the current values (secrets hidden) and every
+problem at once; <code>autoxide doctor</code> checks the whole installation.</p>
+<ul>
+<li><a href="#settings-worth-knowing">Settings worth knowing</a></li>
+<li><a href="#secrets-and-key-rotation">Secrets and key rotation</a></li>
+<li><a href="#reverse-proxy-and-client-addresses">Reverse proxy and client addresses</a> · <a href="#a-cdn-in-front-of-autoxide">CDN</a></li>
+<li><a href="#running-several-servers">Running several servers</a> · <a href="#kubernetes">Kubernetes</a> ·
+<a href="#updating-without-dropping-requests">Updating without dropping requests</a></li>
+<li><a href="#upgrading-and-rolling-back">Upgrading and rolling back</a></li>
+<li><a href="#backups-and-recovery">Backups and recovery</a> · <a href="#recovery-objectives-rpo-and-rto">RPO and RTO</a></li>
+<li><a href="#files">Files</a>: <a href="#uploads-straight-to-s3">S3 uploads</a>, <a href="#virus-scanning-of-uploads">virus scanning</a></li>
+<li><a href="#tenants">Tenants</a>: <a href="#settings-and-state-of-each-tenant">settings</a>, <a href="#custom-domains-of-tenants">domains</a>,
+<a href="#accounts-of-a-tenant">accounts</a>, <a href="#moving-a-tenant-to-another-database">moving</a>,
+<a href="#splitting-a-branch-into-its-own-tenant-and-merging-tenants">splitting and merging</a></li>
+<li><a href="#monitoring">Monitoring</a></li>
+</ul>
+<h2 id="settings-worth-knowing"><a class="header" href="#settings-worth-knowing">Settings worth knowing</a></h2>
+<p>The stable settings (names, meaning and defaults covered by the <a href="COMPATIBILITY.html#configuration">compatibility policy</a>).
+Every other setting is advanced and may change in a minor release; all are in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.4/docs/config.json"><code>docs/config.json</code></a> with
+their tier.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Setting</th><th>What for</th></tr>
+</thead>
+<tbody>
+<tr><td><code>DATABASE_URL</code></td><td><code>sqlite://data/autoxide.sqlite</code> (default) or <code>postgres://user:password@host:5432/db</code></td></tr>
+<tr><td><code>AUTOXIDE_MODULES</code></td><td><code>official</code> (default), <code>core</code>, <code>all</code>, names to add, <code>-name</code> to leave out; experimental modules must be named (<a href="MODULES.html">MODULES.md</a>)</td></tr>
+<tr><td><code>AUTOXIDE_AUTH_TOKEN_SECRET</code>, <code>AUTOXIDE_SECRET_KEY</code> (+ <code>…_PREVIOUS</code>)</td><td><a href="DEPLOY.html#secrets">Secrets</a>; <a href="#secrets-and-key-rotation">rotation</a></td></tr>
+<tr><td><code>AUTOXIDE_HTTP_PUBLIC_URL</code></td><td>Address the internet reaches the API at; needed for links in mail</td></tr>
+<tr><td><code>AUTOXIDE_HTTP_TRUSTED_PROXY_COUNT</code>, <code>AUTOXIDE_HTTP_TRUSTED_PROXIES</code></td><td><a href="#reverse-proxy-and-client-addresses">Client addresses</a></td></tr>
+<tr><td><code>AUTOXIDE_HTTP_CORS_ORIGINS</code></td><td>Other origins allowed to call the API (tenants’ verified domains need not be listed: <a href="#custom-domains-of-tenants">domains</a>)</td></tr>
+<tr><td><code>AUTOXIDE_MAIL_SMTP_URL</code>, <code>AUTOXIDE_MAIL_FROM</code></td><td>Send mail (<a href="guides/mail.html">guides/mail.md</a>: bounces, suppression)</td></tr>
+<tr><td><code>AUTOXIDE_FILES_S3_BUCKET</code> and <code>AWS_…</code></td><td>Files in S3 or compatible (<a href="#uploads-straight-to-s3">uploads</a>)</td></tr>
+<tr><td><code>AUTOXIDE_AUTH_PASSWORD_RESET_URL</code>, <code>AUTOXIDE_AUTH_EMAIL_VERIFICATION_URL</code></td><td>Mail links to your own pages</td></tr>
+<tr><td><code>AUTOXIDE_AUTH_PASSKEY_RP_ID</code>, <code>AUTOXIDE_AUTH_PASSKEY_ORIGINS</code></td><td>Passkey sign-in for your domain</td></tr>
+<tr><td><code>AUTOXIDE_PROCESS_ROLE</code></td><td><code>api</code> / <code>worker</code>: API and background work in separate processes</td></tr>
+<tr><td><code>AUTOXIDE_HTTP_METRICS</code></td><td>Prometheus <code>/metrics</code> (<a href="#monitoring">monitoring</a>)</td></tr>
+<tr><td><code>OTEL_EXPORTER_OTLP_ENDPOINT</code></td><td>Traces to an OpenTelemetry collector (OTLP/HTTP, <code>http://</code> only: run it next to the server)</td></tr>
+</tbody>
+</table>
+</div>
+<h2 id="secrets-and-key-rotation"><a class="header" href="#secrets-and-key-rotation">Secrets and key rotation</a></h2>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Key</th><th>Routine rotation</th><th>Leaked</th></tr>
+</thead>
+<tbody>
+<tr><td><code>AUTOXIDE_AUTH_TOKEN_SECRET</code></td><td>New value in it, old in <code>AUTOXIDE_AUTH_TOKEN_SECRET_PREVIOUS</code> (comma-separated), restart every server; remove the old after <code>AUTOXIDE_AUTH_ACCESS_TOKEN_SECONDS</code> (15 min)</td><td><a href="RUNBOOK.html#a-key-leaked">RUNBOOK</a></td></tr>
+<tr><td><code>AUTOXIDE_SECRET_KEY</code></td><td>New value in it, old in <code>AUTOXIDE_SECRET_KEY_PREVIOUS</code>, restart, <code>autoxide secrets reseal</code>, <code>autoxide keys rotate-kek</code> (if a key store is used), back up the key store, remove the old</td><td><a href="RUNBOOK.html#a-key-leaked">RUNBOOK</a></td></tr>
+</tbody>
+</table>
+</div>
+<p>Setting <code>AUTOXIDE_SECRET_KEY</code> for the first time on a server that ran without it: set it on every server and restart
+(the key kept in the database still opens what it encrypted, and verifies tokens and webhook URLs made with it), then
+run <code>autoxide secrets reseal</code> (each module’s <code>reseal_secrets</code> task) and <code>autoxide keys rotate-kek</code> (wraps keys again).
+They then remove the generated key from the database, or name the tables and files that still need it and keep it. Restart every server
+afterwards; backups made before still hold the old key, and provider webhook URLs made with it stop working: copy them
+again into each provider’s page (<code>GET /api/v1/kernel/connections/webhooks</code>). After that, without <code>AUTOXIDE_SECRET_KEY</code> every use
+of the root key fails (<code>kernel.secret_key_required</code>, <code>autoxide doctor</code> reports it) instead of generating a key that
+opens nothing. Without <code>AUTOXIDE_SECRET_KEY</code>
+(development only), or while the generated key is still in the database, a database backup alone opens the stored
+secrets and the IP hashes; <code>autoxide doctor</code> warns.</p>
+<h3 id="keys-for-encrypted-data-and-the-audit-log"><a class="header" href="#keys-for-encrypted-data-and-the-audit-log">Keys for encrypted data and the audit log</a></h3>
+<ul>
+<li><strong>Audit chain.</strong> Each tenant’s audit log is an HMAC chain keyed per tenant (table <code>kernel_data_keys</code>, wrapped with
+the installation key from <code>AUTOXIDE_SECRET_KEY</code>). Edits, deletions and insertions show in <code>autoxide doctor</code>
+(<code>audit.chain</code>). Nothing to configure. It does not catch an older chain head restored with later entries deleted:
+for that, add checkpoints.</li>
+<li><strong>Checkpoints.</strong> <code>AUTOXIDE_AUDIT_ANCHOR_DIR</code> = a directory database writers cannot rewrite (another machine, a
+write-once mount). Every 15 minutes each tenant with new entries gets a checkpoint signed with its Ed25519 key, one
+file each, never overwritten. <code>doctor</code> compares with the newest and reports entries without a checkpoint after
+45 minutes; <code>autoxide task audit.verify_anchors</code> compares with all. A connector module can replace the directory.</li>
+<li><strong>Tenant keys</strong> (field encryption of sensitive personal data, rolled out per module): <code>AUTOXIDE_KEY_STORE</code> = an
+absolute path outside the database and its backups (<code>0700</code>, files <code>0600</code>), shared by every server. The database
+keeps only a check value.</li>
+</ul>
+<pre><code class="language-sh">autoxide keys init     # creates missing tenant keys; never replaces one. Run again after creating tenants
+autoxide keys status   # per tenant: ready / missing / destroyed
+</code></pre>
+<ul>
+<li>A key the database knows but the store lacks is an error (<code>db.tenant_key_missing</code>); a new key is never made in its
+place.</li>
+<li>Back up the key store apart from the database (other place, other credentials). A restore needs a key store backup
+<strong>as new as or newer than</strong> the database backup, and the <code>AUTOXIDE_SECRET_KEY</code> that wrapped it. Keep key store
+backups no longer than deleted tenants’ data must be kept: erasing a tenant destroys its key.</li>
+<li>Losing the key store (or its <code>AUTOXIDE_SECRET_KEY</code>) loses the data under those keys. Losing the audit key loses the
+ability to verify the log, not the entries.</li>
+</ul>
+<h2 id="reverse-proxy-and-client-addresses"><a class="header" href="#reverse-proxy-and-client-addresses">Reverse proxy and client addresses</a></h2>
+<p>Basic setup: <a href="DEPLOY.html#4-put-it-on-the-internet">DEPLOY.md A.4</a>.</p>
+<ul>
+<li><strong>Compression.</strong> Autoxide compresses JSON and text (gzip or brotli). If the proxy or CDN does too,
+<code>AUTOXIDE_HTTP_COMPRESSION=false</code>.</li>
+<li><strong>Several proxies.</strong> Each proxy appends the address that connected to it to <code>X-Forwarded-For</code>; earlier entries can
+be forged. <code>AUTOXIDE_HTTP_TRUSTED_PROXY_COUNT</code> = number of your proxies a request passes (default <code>1</code>). Example:
+browser → CDN → website server (e.g. Next.js, must forward <code>X-Forwarded-For</code>) → Caddy → Autoxide gives
+<code>browser, CDN, website-server</code> and a count of <code>3</code>. None of the counted proxies may be reachable directly.</li>
+<li><strong>Proxies reachable from the internet</strong> (or several paths): set <code>AUTOXIDE_HTTP_TRUSTED_PROXIES=10.0.0.0/8, 198.51.100.0/24</code> instead of a count. The header is read only from those addresses; the last address not in the list
+is the client. Keep the CDN’s published ranges current.</li>
+<li><strong>Drop the client’s forwarding headers.</strong> From a trusted proxy, <code>Forwarded: host=…</code> wins over <code>X-Forwarded-Host</code> to
+choose the tenant. The outermost proxy must drop <code>Forwarded</code> and overwrite <code>X-Forwarded-For</code> / <code>X-Forwarded-Host</code>
+(Caddy: <code>header_up -Forwarded</code> in <code>reverse_proxy</code>).</li>
+</ul>
+<h3 id="a-cdn-in-front-of-autoxide"><a class="header" href="#a-cdn-in-front-of-autoxide">A CDN in front of Autoxide</a></h3>
+<p>Public reads (<code>/api/v1/address/…</code> and module routes using the kernel’s public cache) answer <code>Cache-Control: public, max-age=0, s-maxage=60, stale-while-revalidate=300</code>, an <code>ETag</code> and <code>Vary: Accept-Language, Accept-Encoding, Origin, autoxide-tenant</code>. <code>AUTOXIDE_HTTP_PUBLIC_CACHE_SECONDS</code> sets <code>s-maxage</code> (default <code>60</code>, <code>0</code> = always revalidate). A request
+with <code>Authorization</code> or a cookie gets <code>private</code> / <code>no-store</code>; writes are never cached. Set the CDN to:</p>
+<ul>
+<li>respect origin cache headers (Cloudflare: “Use cache-control header if present”; CloudFront: minimum TTL <code>0</code>);</li>
+<li>never cache a request with <code>Authorization</code> (check no rule overrides <code>private</code>);</li>
+<li>include the host in the cache key; forward <code>Accept-Language</code>, <code>Origin</code> and <code>autoxide-tenant</code>.</li>
+</ul>
+<h2 id="running-several-servers"><a class="header" href="#running-several-servers">Running several servers</a></h2>
+<p>PostgreSQL only (SQLite allows one process). Servers share only the database and S3; each job runs once. Same
+<code>AUTOXIDE_AUTH_TOKEN_SECRET</code> and <code>AUTOXIDE_SECRET_KEY</code> everywhere. Scale separately with <code>AUTOXIDE_PROCESS_ROLE=api</code> and
+at least one <code>worker</code>. Capacity and what is tested: <a href="CAPACITY.html"><code>CAPACITY.md</code></a>.</p>
+<p>Rate limits count per process: N servers give a client N times its limit. <code>AUTOXIDE_HTTP_RATE_LIMIT_STORE=database</code>
+shares the per-API-key limit (lots of a quarter of <code>AUTOXIDE_HTTP_RATE_LIMIT_API_KEY_BURST</code>, so at most one lot per
+server over the limit per minute). The per-address limit stays per process.</p>
+<h3 id="reads-through-a-read-only-role"><a class="header" href="#reads-through-a-read-only-role">Reads through a read-only role</a></h3>
+<p><code>DATABASE_READ_URL</code> (PostgreSQL) sends reads to a replica or the primary. Read connections are already
+<code>default_transaction_read_only</code>; to make the database itself refuse writes, connect them as a role that cannot write
+(run on the primary as the database owner; a streaming replica copies it):</p>
+<pre><code class="language-sql">CREATE ROLE autoxide_read WITH LOGIN PASSWORD 'choose-another-long-password';
+ALTER ROLE autoxide_read SET default_transaction_read_only = on;
+GRANT CONNECT ON DATABASE autoxide TO autoxide_read;
+GRANT USAGE ON SCHEMA public TO autoxide_read;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO autoxide_read;
+-- Tables that later migrations create (they run as `autoxide`):
+ALTER DEFAULT PRIVILEGES FOR ROLE autoxide IN SCHEMA public GRANT SELECT ON TABLES TO autoxide_read;
+-- No temporary tables either: every role gets TEMPORARY through PUBLIC by default.
+REVOKE TEMPORARY ON DATABASE autoxide FROM PUBLIC;
+GRANT TEMPORARY ON DATABASE autoxide TO autoxide;
+</code></pre>
+<p>Keep <code>DATABASE_URL</code> on the owner role. <code>permission denied for table …</code> on a read: a table made by another role; rerun
+the <code>GRANT SELECT ON ALL TABLES</code> line.</p>
+<h3 id="kubernetes"><a class="header" href="#kubernetes">Kubernetes</a></h3>
+<p><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.4/deploy/kubernetes/autoxide.yaml"><code>deploy/kubernetes/autoxide.yaml</code></a>: an upgrade <code>Job</code>, a two-pod <code>Deployment</code>, a
+<code>Service</code> and an HTTPS <code>Ingress</code>; commands to create the secret, apply and update are at its top.</p>
+<ul>
+<li>PostgreSQL outside the file; files on S3, mail on SMTP: pods keep nothing on disk.</li>
+<li>Secrets in a Kubernetes <code>Secret</code> (<code>kubectl create secret</code>), never in the file.</li>
+<li>The <code>Job</code> runs <code>autoxide upgrade --backup recent --backup-max-age-hours 30</code>: it relies on scheduled backups and
+refuses without a good one from the last 30 hours. Pods refuse to start while a migration is pending, so old pods
+serve until the <code>Job</code> ends.</li>
+<li>Probes, a 15-second drain and <code>terminationGracePeriodSeconds: 60</code> give rolling updates without dropped requests.</li>
+<li><code>AUTOXIDE_HTTP_RATE_LIMIT_STORE=database</code>; <code>AUTOXIDE_HTTP_CLIENT_IP_HEADER</code> with one trusted proxy (the ingress).</li>
+<li>Pods run as <code>10001</code> without extra privileges.</li>
+<li>Separate workers: copy the <code>Deployment</code> with <code>AUTOXIDE_PROCESS_ROLE=worker</code> (no <code>Service</code>), set <code>api</code> on the first.</li>
+</ul>
+<h3 id="updating-without-dropping-requests"><a class="header" href="#updating-without-dropping-requests">Updating without dropping requests</a></h3>
+<p>On <code>SIGTERM</code>:</p>
+<ol>
+<li><strong>Drain</strong> <code>AUTOXIDE_HTTP_DRAIN_SECONDS</code> (default <code>0</code>): requests still served, <code>/health/ready</code> answers <code>503</code>
+<code>shutting_down</code>, <code>/health/live</code> stays <code>200</code>.</li>
+<li><strong>Stop</strong>: no new connections; requests get <code>AUTOXIDE_HTTP_SHUTDOWN_SECONDS</code> (default <code>30</code>) to finish. Jobs get the
+same deadline (at least 5 s after requests); still-running jobs are stopped and made due again within 5 s.</li>
+</ol>
+<p>Behind a load balancer:</p>
+<ul>
+<li>Readiness check on <code>/health/ready</code>, liveness on <code>/health/live</code>.</li>
+<li>Drain longer than the balancer needs to drop a server (interval × failures: 5 s × 2 → <code>15</code>).</li>
+<li>Grace before kill ≥ drain + shutdown + 10 s (Compose <code>stop_grace_period</code>, Kubernetes
+<code>terminationGracePeriodSeconds</code>, systemd <code>TimeoutStopSec</code>): <code>55s</code> for 15 + 30. <code>compose.yml</code> sets <code>45s</code> (no drain).</li>
+<li>Start new servers, wait for <code>200</code> on <code>/health/ready</code>, then stop the old ones.</li>
+</ul>
+<p>One server without a balancer: keep drain <code>0</code>.</p>
+<h2 id="upgrading-and-rolling-back"><a class="header" href="#upgrading-and-rolling-back">Upgrading and rolling back</a></h2>
+<h3 id="upgrading-with-one-command"><a class="header" href="#upgrading-with-one-command">Upgrading with one command</a></h3>
+<p><code>autoxide upgrade</code>, run with the new release’s binary before its servers start:</p>
+<ol>
+<li><strong>Checks</strong> the installed release (from applied migrations): refuses one older than it supports, or a database of a
+newer release (<code>kernel.database_newer</code>); lists manual steps of releases in between — do each, rerun with
+<code>--confirm &lt;id&gt;</code>.</li>
+<li><strong>Backs up</strong> (like <code>autoxide backup --all</code>) the main database and every tenant database with pending migrations,
+with files, into <code>--backup-dir</code> (default <code>backups/upgrade-&lt;from&gt;-to-&lt;to&gt;-&lt;time&gt;</code>; in a container, a volume). Backup
+fails → nothing migrated. It refuses an unreadable or empty tenant database (wrong address, unmounted volume) and a
+turned-off module that still holds data.
+<ul>
+<li><code>--no-backup</code>: only with another way back (point-in-time recovery, volume snapshot).</li>
+<li><code>--backup recent</code>: no new backup; requires a good scheduled backup newer than <code>--backup-max-age-hours</code> (24) with
+its files still in storage; listed as <code>recent_backups</code>, kept 30 days regardless of <code>AUTOXIDE_BACKUP_KEEP</code>.
+Scheduled backups hold no uploads unless <code>AUTOXIDE_BACKUP_INCLUDE_FILES=true</code>: keep your own copy of the storage.</li>
+<li><code>--leave-out-unowned</code>: back up without tables no module of this build owns.</li>
+</ul>
+</li>
+<li><strong>Migrates</strong> the main database, then tenant databases, <code>--parallel</code> at a time (1–16, default 2; 1 on SQLite). A
+failing tenant database does not stop the others. Recorded as a migration run of kind <code>upgrade</code>
+(<code>GET /api/v1/kernel/placements/migrations</code>).</li>
+<li><strong>Runs <code>doctor</code></strong> and prints a report with the way back.</li>
+</ol>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Option / output</th><th>Meaning</th></tr>
+</thead>
+<tbody>
+<tr><td><code>--dry-run</code></td><td>Prints the plan, only reads; current servers keep serving</td></tr>
+<tr><td><code>--json</code> <code>outcome</code></td><td><code>up_to_date</code>, <code>planned</code>, <code>done</code>, <code>partial</code>, <code>failed</code>, <code>refused</code>; also <code>from</code>, <code>to</code>, <code>backup</code>, <code>recent_backups</code>, <code>parallel</code>, <code>databases</code> (<code>pending</code>, <code>applied</code>, <code>error</code>), <code>doctor_failed</code>, <code>rollback</code>, <code>earlier_backup</code></td></tr>
+<tr><td>exit 0 / 1 / 2 / 3</td><td>done or nothing to do / refused or main database failed / invalid configuration / main done, some tenant databases failed</td></tr>
+</tbody>
+</table>
+</div>
+<p>Rerunning continues where it stopped (new backup only of databases still behind). What to do per outcome:
+<a href="RUNBOOK.html#an-upgrade-failed-or-went-wrong">RUNBOOK</a>.</p>
+<h3 id="two-versions-at-once"><a class="header" href="#two-versions-at-once">Two versions at once</a></h3>
+<p>During a rolling update old and new servers share the database, so schema changes go <strong>expand</strong> (add nullable or
+defaulted columns and new tables; write both shapes) then, in a later release, <strong>contract</strong> (drop the old shape).
+Run <code>autoxide migrate up --all</code> (main, then every tenant database) before starting new servers, then replace old ones
+as in <a href="#updating-without-dropping-requests">Updating without dropping requests</a>.</p>
+<h3 id="migration-locks"><a class="header" href="#migration-locks">Migration locks</a></h3>
+<p>One process migrates at a time, with two locks: main database (<code>migrate up</code>, <code>AUTOXIDE_MIGRATE_ON_START</code>) and tenant
+databases (<code>migrate up --all</code> takes it after the main one; background runs and tenant moves take only it).</p>
+<ul>
+<li>PostgreSQL: advisory locks on their own connection. A proxy or failover that cuts it drops the lock; the run stops
+before the next tenant database (rerun). Use PgBouncer in session mode, or connect directly.</li>
+<li>SQLite: files <code>.migrate-lock</code>, <code>.placements-lock</code> next to the database; in-memory SQLite has none.</li>
+<li><code>migrate up --all</code> holds the main lock while it waits (up to 15 min) for the tenant lock; servers with start-up work
+wait too.</li>
+</ul>
+<h3 id="rolling-back-to-an-earlier-release"><a class="header" href="#rolling-back-to-an-earlier-release">Rolling back to an earlier release</a></h3>
+<p><code>autoxide rollback --to X.Y.Z</code>, with the binary of the release you leave (only it can revert its migrations):</p>
+<ol>
+<li><code>--dry-run</code>: per database, migrations to revert, tables / columns dropped with row counts, rows deleted. SQLite works
+on a copy next to the database (needs that much free space); PostgreSQL runs the reverts in a rolled-back
+transaction holding locks up to <code>--lock-timeout-seconds</code> (2) — run at low load.</li>
+<li>Stop every server and worker; back up if data would be dropped.</li>
+<li><code>--yes</code> (plus <code>--accept-data-loss</code> when data is dropped). Tenant databases first, main last; a failure leaves main
+unchanged — fix and rerun.</li>
+<li>Start the servers of <code>X.Y.Z</code>.</li>
+</ol>
+<p>Migrations of modules your own binary adds are left alone (<code>--revert-untracked</code> reverts them). A contract migration
+refuses; the changelog lists them in the upgrade notes, and the way back is the pre-upgrade backup. Before rolling back
+past the release that added <code>kernel_event_deliveries</code>, let <code>events_pending</code> reach 0 (per-module retries are lost).</p>
+<h3 id="knowing-a-new-release-is-out"><a class="header" href="#knowing-a-new-release-is-out">Knowing a new release is out</a></h3>
+<p><code>autoxide doctor</code> reports <code>update</code> (a warning) after one HTTPS request to the project’s GitHub <code>/releases/latest</code> (3 s
+max, no redirect, <code>User-Agent: autoxide</code>, nothing about your installation sent). <code>serve</code> never checks.
+<code>AUTOXIDE_UPDATE_CHECK=false</code> turns it off.</p>
+<h2 id="backups-and-recovery"><a class="header" href="#backups-and-recovery">Backups and recovery</a></h2>
+<p><code>autoxide backup &lt;dir&gt;</code>: a consistent snapshot of the database (as a SQLite file) and of every stored file, taken while
+the server runs. Restore with <code>autoxide restore &lt;dir&gt;</code> into an empty database. PostgreSQL and SQLite restore into each
+other.</p>
+<ul>
+<li><strong>Several tenants.</strong> The backup holds the main database and the shared file storage. <code>--all</code> adds every placement
+with its own storage under <code>placements/&lt;name&gt;/</code>; <code>backup.json</code> of the main database is written last, so a failed
+placement means an incomplete directory (delete, rerun). To bring a placement back: restore main first if lost,
+create an empty database at the placement’s address, stop the service, then <code>autoxide restore &lt;dir&gt; --placement &lt;name&gt;</code> (same name and id; its tenants get 503 meanwhile). No command restores one tenant into a live database:
+<a href="RUNBOOK.html#restoring-one-tenant-from-a-backup">RUNBOOK</a>.</li>
+<li><strong>Refusals.</strong> <code>restore</code> checks the whole backup first (release, modules, files), so a refusal leaves the target
+empty. A stop half-way (disk full) leaves part: drop and recreate the database, rerun. Do not add files to the
+directory (even <code>.DS_Store</code> under <code>files/</code> makes it refuse).</li>
+<li><strong>Versions.</strong> A backup keeps its source schema: back up before upgrading; the same or a newer release restores it,
+an older one refuses. A backup without a migration list in <code>backup.json</code> needs a build with every module the source
+had.</li>
+<li><strong>Modules.</strong> A turned-off module that still has data stops the backup (it names the setting). Tables no module owns
+stop it too: install their module, drop them, or <code>--leave-out-unowned</code> (listed under <code>left_out</code>). Tenant settings of
+a removed module stay: <code>autoxide tenant settings prune --dry-run</code>, then without <code>--dry-run</code>.</li>
+<li>Keep <code>AUTOXIDE_SECRET_KEY</code> apart from the backups; without it the encrypted secrets inside cannot be read.</li>
+</ul>
+<h3 id="scheduled-backups"><a class="header" href="#scheduled-backups">Scheduled backups</a></h3>
+<p>Every process running background work backs up each database it handles every <code>AUTOXIDE_BACKUP_INTERVAL_HOURS</code> (24;
+<code>0</code> = off) into the <code>files</code> storage under <code>kernel/backups/&lt;database&gt;/&lt;id&gt;/</code>, keeping the newest <code>AUTOXIDE_BACKUP_KEEP</code>
+good ones (7). Each is <code>backup.json</code>, <code>database.sqlite</code> and, with <code>AUTOXIDE_BACKUP_INCLUDE_FILES=true</code>, <code>files/</code>.</p>
+<ul>
+<li>They share storage with the uploads: copy the bucket or directory elsewhere (bucket replication, nightly <code>rclone sync</code>).</li>
+<li>Runs are recorded in <code>kernel_backups</code> (status, size, error, <code>left_out</code>). Unowned tables are left out with a warning
+instead of failing. <code>doctor</code> warns when no good backup is newer than two intervals. Metrics:
+<code>backup_last_success_timestamp_seconds</code>, <code>backup_runs_total</code>, <code>backup_duration_seconds</code>, <code>backup_size_bytes</code>,
+<code>backup_left_out_tables</code>.</li>
+<li>Backups hold personal data; data erased on request stays in older backups until rotated out
+(<code>AUTOXIDE_BACKUP_KEEP</code> × interval): say so in your privacy notice. Keep the storage private and in the country the
+data must stay in. Records with legal retention belong in module tables, not rotated backups.</li>
+<li>A SQLite backup grows the <code>-wal</code> file until it ends: plan disk space.</li>
+</ul>
+<h3 id="restoring-step-by-step"><a class="header" href="#restoring-step-by-step">Restoring, step by step</a></h3>
+<p>CI practises this (<code>dien_tap_backup_restore_roi_khoi_dong</code>); practise it yourself too.</p>
+<ol>
+<li><strong>Get the directory.</strong> Scheduled: copy <code>kernel/backups/&lt;database&gt;/&lt;id&gt;/</code> out (S3: <code>aws s3 cp --recursive s3://&lt;bucket&gt;/kernel/backups/main/&lt;id&gt;/ ./restore/</code>), choosing the newest <code>succeeded</code> row of <code>kernel_backups</code>. Manual:
+the directory as is. Only backups you made.</li>
+<li><strong>Empty target</strong>: a new database (<code>createdb</code>, or a SQLite path that does not exist), empty file storage, the same
+<code>AUTOXIDE_SECRET_KEY</code> as at backup time.</li>
+<li><strong>Stop the servers</strong> on the target; <code>autoxide restore &lt;dir&gt;</code> with the target’s <code>DATABASE_URL</code> and storage settings.
+It migrates, copies every table and file, and refuses a database that already has Autoxide tables.</li>
+<li><strong>Check</strong>: <code>autoxide migrate up --all</code> (multi-tenant), <code>autoxide doctor</code>, <code>autoxide serve</code>; <code>/health/ready</code> is <code>200</code>
+and an administrator can sign in.</li>
+<li><strong>Placements</strong>: <code>autoxide restore --placement &lt;name&gt; &lt;dir&gt;</code> as above.</li>
+</ol>
+<h3 id="encrypted-off-site-backups"><a class="header" href="#encrypted-off-site-backups">Encrypted off-site backups</a></h3>
+<p>Encrypt before a backup leaves the machine, e.g. with <a href="https://age-encryption.org">age</a> (private key kept offline):</p>
+<pre><code class="language-bash">age-keygen -o backup-key.txt            # once; keep backup-key.txt offline, apart from the backups
+age-keygen -y backup-key.txt            # prints the public key, age1…
+autoxide backup "backups/$(date +%F)"
+tar -C backups -c "$(date +%F)" | age -r age1… &gt; "autoxide-$(date +%F).tar.age"
+# restore: decrypt, then "Restoring, step by step"
+age -d -i backup-key.txt autoxide-2026-11-21.tar.age | tar -x -C restore/
+</code></pre>
+<h3 id="point-in-time-recovery-on-postgresql"><a class="header" href="#point-in-time-recovery-on-postgresql">Point-in-time recovery on PostgreSQL</a></h3>
+<p>Standard PostgreSQL WAL archiving; Autoxide needs nothing special. Covers the database only: turn on bucket versioning
+for files. Each placement needs its own setup.</p>
+<ul>
+<li>
+<p><strong>Managed</strong> (RDS, Cloud SQL, Azure…): turn on automated backups with point-in-time recovery and storage encryption;
+restore to a new database, point <code>DATABASE_URL</code> at it.</p>
+</li>
+<li>
+<p><strong>Own server</strong>: <a href="https://pgbackrest.org">pgBackRest</a>, base backups and WAL in a bucket, encrypted client-side (check
+the guide of your version):</p>
+<pre><code class="language-ini"># /etc/pgbackrest/pgbackrest.conf
+[global]
+repo1-type=s3
+repo1-s3-bucket=&lt;bucket&gt;
+repo1-s3-endpoint=s3.&lt;region&gt;.amazonaws.com
+repo1-s3-region=&lt;region&gt;
+repo1-path=/pgbackrest
+repo1-cipher-type=aes-256-cbc
+repo1-cipher-pass=&lt;openssl rand -base64 48&gt;
+repo1-retention-full=2
+
+[autoxide]
+pg1-path=/var/lib/postgresql/16/main
+</code></pre>
+<pre><code class="language-ini"># postgresql.conf
+wal_level = replica
+archive_mode = on
+archive_command = 'pgbackrest --stanza=autoxide archive-push %p'
+</code></pre>
+<p>S3 keys in <code>PGBACKREST_REPO1_S3_KEY</code> / <code>PGBACKREST_REPO1_S3_KEY_SECRET</code>. As <code>postgres</code>:</p>
+<pre><code class="language-bash">pgbackrest --stanza=autoxide stanza-create
+pgbackrest --stanza=autoxide check
+pgbackrest --stanza=autoxide --type=full backup   # weekly, from cron
+pgbackrest --stanza=autoxide --type=diff backup   # daily, from cron
+# point in time: stop Autoxide and PostgreSQL, then
+pgbackrest --stanza=autoxide --delta --type=time --target-action=promote \
+  "--target=2026-11-21 09:59:00+00" restore
+</code></pre>
+<p>Start PostgreSQL, <code>autoxide doctor</code>, start the servers.</p>
+</li>
+</ul>
+<h3 id="recovery-objectives-rpo-and-rto"><a class="header" href="#recovery-objectives-rpo-and-rto">Recovery objectives (RPO and RTO)</a></h3>
+<p>RPO: data you can lose. RTO: time until the service answers again. Measure RTO by practising a restore.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Setup</th><th>Failure</th><th>RPO</th><th>RTO</th><th>Better with</th></tr>
+</thead>
+<tbody>
+<tr><td>B / C: SQLite, scheduled backups</td><td>disk or machine</td><td>up to the backup interval (24 h) + files since the last copy</td><td>new machine + restore: minutes for a few GB</td><td>interval <code>1</code>, encrypted off-machine copies</td></tr>
+<tr><td>A: PostgreSQL, scheduled backups only</td><td>database volume</td><td>up to the interval</td><td>as above</td><td>point-in-time recovery</td></tr>
+<tr><td>PostgreSQL with point-in-time recovery</td><td>bad bulk change, database server</td><td>seconds to minutes (<code>archive_timeout</code>)</td><td>base backup + WAL replay: minutes to an hour</td><td>a standby</td></tr>
+<tr><td>Several servers, PostgreSQL standby</td><td>one app server</td><td>none</td><td>balancer health check: seconds</td><td>—</td></tr>
+<tr><td></td><td>primary database</td><td>none (synchronous) or seconds</td><td>your failover (often 1–2 min); servers reconnect</td><td>—</td></tr>
+<tr><td>Tenants on their own placement</td><td>its database or storage</td><td>its backups / PITR</td><td><code>restore --placement</code>; only its tenants wait</td><td>per-placement PITR</td></tr>
+<tr><td>Files on S3</td><td>deleted or overwritten files</td><td>none with versioning</td><td>restore versions</td><td>versioning + cross-region replication</td></tr>
+</tbody>
+</table>
+</div>
+<ul>
+<li>The RPO assumes scheduled backups are copied off their storage.</li>
+<li>Count fetching <code>AUTOXIDE_SECRET_KEY</code> in the RTO.</li>
+<li>Jobs and events waiting at backup time run after restore; outside effects after the backup (mail, partner payments)
+are not undone: check provider dashboards.</li>
+<li>CI drills on SQLite and PostgreSQL: full restore then sign-in (<code>dien_tap_backup_restore_roi_khoi_dong</code>),
+<code>backup --all</code> + <code>restore --placement</code> (<code>multi_backup_all_roi_restore_placement</code>), a tenant with its own database and
+storage both lost (<code>dien_tap_khoi_phuc_khach_co_database_va_kho_file_rieng</code>).</li>
+</ul>
+<h2 id="files"><a class="header" href="#files">Files</a></h2>
+<h3 id="uploads-straight-to-s3"><a class="header" href="#uploads-straight-to-s3">Uploads straight to S3</a></h3>
+<p>With files on S3 (or R2), clients <code>PUT</code> bytes straight to the bucket (<code>POST /api/v1/files/uploads</code>,
+<a href="guides/files.html">guides/files.md</a>): one signed <code>PUT</code> up to <code>AUTOXIDE_FILES_UPLOAD_PART_BYTES</code>, multipart above.
+Browsers need bucket CORS, e.g. on S3:</p>
+<pre><code class="language-json">[{"AllowedOrigins": ["https://admin.example.com"], "AllowedMethods": ["PUT"],
+  "AllowedHeaders": ["content-type", "x-amz-checksum-sha256"], "MaxAgeSeconds": 3600}]
+</code></pre>
+<ul>
+<li>The server reads every completed upload back (size, SHA-256, real type); multipart files are checked in the
+background.</li>
+<li>An hourly job removes abandoned uploads; also add a bucket lifecycle rule aborting incomplete multipart uploads
+after a day.</li>
+<li>On disk, the same addresses point at the server (<code>PUT /api/v1/files/uploads/{id}/parts/{n}?token=…</code>); each part must
+arrive within <code>AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS</code>. Set <code>AUTOXIDE_HTTP_PUBLIC_URL</code> so addresses are absolute.</li>
+</ul>
+<h3 id="virus-scanning-of-uploads"><a class="header" href="#virus-scanning-of-uploads">Virus scanning of uploads</a></h3>
+<p><code>AUTOXIDE_FILES_SCAN_CLAMD_ADDRESS=host:port</code> of a <a href="https://www.clamav.net/">ClamAV</a> daemon (<code>TCPSocket</code> on) scans every
+new file in the background before it can be downloaded (e.g. <code>docker run -d -p 127.0.0.1:3310:3310 clamav/clamav:stable</code>).</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th><code>scan_status</code></th><th>Download</th></tr>
+</thead>
+<tbody>
+<tr><td><code>pending_scan</code></td><td><code>409 files.scan_pending</code></td></tr>
+<tr><td><code>clean</code></td><td>allowed</td></tr>
+<tr><td><code>infected</code></td><td><code>409 files.infected</code>; quarantined, event <code>files.file_infected</code>, listed at <code>GET /api/v1/files/quarantine</code>; only <code>files.manage</code> deletes it (owner gets <code>409 files.quarantined</code>)</td></tr>
+<tr><td><code>scan_failed</code></td><td><code>409 files.scan_failed</code>, after 10 retries (timeout <code>AUTOXIDE_FILES_SCAN_TIMEOUT_SECONDS</code>, 300)</td></tr>
+<tr><td><code>unscanned</code></td><td>allowed (scanning off, or uploaded before it was on)</td></tr>
+</tbody>
+</table>
+</div>
+<p><code>POST /api/v1/files/{id}/scan</code> (<code>files.manage</code>) scans again. Set clamd’s <code>StreamMaxLength</code> ≥ <code>AUTOXIDE_FILES_MAX_BYTES</code>
+(larger files fail at once; clamd caps at 4 GB, and the file must reach it within the timeout). <code>doctor</code> checks clamd.</p>
+<h2 id="tenants"><a class="header" href="#tenants">Tenants</a></h2>
+<p>With <code>AUTOXIDE_TENANCY_MODE=multi</code>. Platform staff entering a tenant’s data, delegation between tenants:
+<a href="ACCESS.html#3-platform-staff-entering-a-tenants-data">ACCESS.md</a>. Plans and limits: <a href="guides/plans.html">guides/plans.md</a>.</p>
+<h3 id="settings-and-state-of-each-tenant"><a class="header" href="#settings-and-state-of-each-tenant">Settings and state of each tenant</a></h3>
+<p>Tenant settings replace server settings for one tenant:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Tenant setting</th><th>Replaces</th></tr>
+</thead>
+<tbody>
+<tr><td><code>kernel.public_url</code></td><td><code>AUTOXIDE_HTTP_PUBLIC_URL</code> in mail links</td></tr>
+<tr><td><code>mail.connection.smtp.url</code>, <code>mail.connection.smtp.from</code></td><td><code>AUTOXIDE_MAIL_SMTP_URL</code>, <code>AUTOXIDE_MAIL_FROM</code></td></tr>
+<tr><td><code>auth.passkey_rp_id</code></td><td><code>AUTOXIDE_AUTH_PASSKEY_RP_ID</code>; only a verified domain of the tenant, checked at every use (lost domain → server value, passkeys on it stop working)</td></tr>
+<tr><td><code>&lt;module&gt;.link.&lt;page&gt;</code> (group <code>link</code>)</td><td><code>AUTOXIDE_…_URL</code> page addresses: <code>auth.link.password_reset</code>, <code>auth.link.email_verification</code>, <code>auth.link.invitation</code>, <code>auth.link.login</code>, <code>auth.link.email_change_report</code></td></tr>
+</tbody>
+</table>
+</div>
+<ul>
+<li><code>GET /api/v1/kernel/settings</code> (<code>?group=connection</code> for partner connections, <code>?group=link</code> for links) lists them;
+<code>PUT …/settings/{name}</code> <code>{"value": "…"}</code> and <code>DELETE</code> with <code>kernel.settings.manage</code>. Platform staff:
+<code>/api/v1/kernel/tenants/{id}/settings</code> (<code>kernel.tenants.read</code> / <code>kernel.tenants.manage</code>). Secret values are stored
+encrypted, never shown. Other servers pick up changes within <code>AUTOXIDE_TENANCY_CACHE_SECONDS</code> (10).</li>
+<li><strong>Mail links.</strong> <code>kernel.public_url</code> replaces scheme and host of every server page address; a link setting gives a
+whole address (e.g. <code>https://shop.example/reset-password?token={token}</code>) and wins. Hosts allowed: multi-tenant —
+<code>https://</code>, default port, a domain the tenant has <strong>verified now</strong> or the platform host, else <code>422</code>
+(<code>kernel.public_url_not_allowed</code>, <code>kernel.link_host_not_allowed</code>): verify the domain first. Single tenant — the
+platform host or <code>kernel.public_url</code>’s; <code>https://</code> except <code>localhost</code> / <code>127.0.0.1</code>. Every placeholder of the
+description is required, none in the host (<code>kernel.link_placeholder_missing</code>, <code>kernel.link_template_invalid</code>). Hosts
+are rechecked at each send; a lost domain falls back to the server address with a log warning. Stored values that no
+longer qualify show <code>problem: kernel.public_url_unverified</code> / <code>kernel.link_unverified</code>.</li>
+<li><strong>Suspended</strong>: <code>autoxide tenant suspend|resume &lt;tenant&gt;</code> or <code>PATCH /api/v1/kernel/tenants/{id}</code> <code>{"status": "suspended"}</code> — every request <code>403 tenant_suspended</code>, no new certificates.</li>
+<li><strong>Read-only</strong>: <code>autoxide tenant read-only|writable &lt;tenant&gt;</code> or <code>{"read_only": true}</code> — reads, sign-in, password
+reset, data export and mail links work; other changes and non-read-only MCP tools get <code>403 tenant_read_only</code>.</li>
+<li>Both keep jobs, events and retention deletions running. The platform tenant can be neither.</li>
+<li><code>GET /api/v1/kernel/tenants</code> filters: <code>status</code>, <code>read_only</code>, <code>placement_kind</code>, <code>schema_state</code>, <code>near_limit</code> (≥ 80% of a
+plan limit), <code>subscription_status</code>; <code>expand=placement,subscription,usage</code>.</li>
+</ul>
+<h3 id="custom-domains-of-tenants"><a class="header" href="#custom-domains-of-tenants">Custom domains of tenants</a></h3>
+<p>A request to a tenant’s verified domain reaches it without the <code>Autoxide-Tenant</code> header.</p>
+<ol>
+<li><code>POST /api/v1/kernel/domains</code> <code>{"domain": "shop.example"}</code> (<code>kernel.domains.manage</code>) → <code>pending</code> with a TXT <code>record</code>
+<code>_autoxide-challenge.shop.example</code> = <code>autoxide-verify=…</code>.</li>
+<li>Create the TXT record; point the domain at the server (<code>A</code> / <code>AAAA</code>, or <code>CNAME</code>).</li>
+<li><code>POST /api/v1/kernel/domains/{id}/verify</code> → <code>verified</code>, or <code>pending</code> with <code>check_error</code>. Pending domains are checked
+every 10 minutes and become <code>failed</code> after 7 days.</li>
+<li>Keep the TXT record: rechecked daily, 3 misses in a row → <code>failed</code> (event <code>kernel.domain_failed</code>); <code>failed_checks</code>
+counts misses; DNS that does not answer is not a miss.</li>
+</ol>
+<ul>
+<li>
+<p>Refused: the platform host, IP addresses, <code>localhost</code>. One tenant per domain; another may claim it once removed or
+failed. <code>DELETE /api/v1/kernel/domains/{id}</code> removes one.</p>
+</li>
+<li>
+<p><code>PATCH /api/v1/kernel/domains/{id}</code> <code>{"org_id": …}</code> attaches it to a unit of the tenant’s tree (<code>null</code> detaches; only
+<code>null</code> without an organizations module). Event <code>kernel.domain_updated</code>; a removed domain answers
+<code>409 tenant_domain_revoked</code>.</p>
+</li>
+<li>
+<p><strong>CORS.</strong> <code>https://&lt;domain&gt;</code> (exact origin) may call the API from a browser without <code>AUTOXIDE_HTTP_CORS_ORIGINS</code>, for
+its own tenant only: a token, header or <code>Host</code> of another tenant gets <code>403 tenant_origin_mismatch</code>. Defence in depth
+inside browsers, not a boundary. Origins in <code>AUTOXIDE_HTTP_CORS_ORIGINS</code> may call for any tenant (a shared platform
+sign-in form on a tenant domain needs its origin listed).</p>
+</li>
+<li>
+<p><strong>TLS on demand</strong> with Caddy, asking <code>GET /api/v1/kernel/domains/allowed?domain=…</code> (<code>200</code> only for a verified domain of
+an active tenant):</p>
+<pre><code class="language-text">{
+    on_demand_tls {
+        ask http://127.0.0.1:8080/api/v1/kernel/domains/allowed
+    }
+}
+
+api.example.com {
+    reverse_proxy 127.0.0.1:8080
+}
+
+https:// {
+    tls {
+        on_demand
+    }
+    reverse_proxy 127.0.0.1:8080
+}
+</code></pre>
+<p>A proxy in front that rewrites <code>Host</code> must send the domain in <code>X-Forwarded-Host</code> (or <code>Forwarded: host=…</code>) and be in
+<code>AUTOXIDE_HTTP_TRUSTED_PROXIES</code>. Changes reach every server within <code>AUTOXIDE_TENANCY_CACHE_SECONDS</code>.</p>
+</li>
+</ul>
+<h3 id="accounts-of-a-tenant"><a class="header" href="#accounts-of-a-tenant">Accounts of a tenant</a></h3>
+<p>Staff and end users: <a href="guides/authentication.html#staff-and-end-users">guides/authentication.md</a>. Sign-in policy per tenant
+(organization settings at the root unit, <code>PUT /api/v1/organizations/units/{id}/settings/{key}</code>; only stricter than the
+server):</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Setting</th><th>Effect</th></tr>
+</thead>
+<tbody>
+<tr><td><code>auth.staff_registration</code></td><td><code>true</code> / <code>false</code>: self sign-up of staff. Unset: <code>AUTOXIDE_AUTH_SELF_REGISTRATION</code></td></tr>
+<tr><td><code>auth.end_user_registration</code></td><td><code>false</code> closes end-user sign-up</td></tr>
+<tr><td><code>auth.password_min_length</code></td><td>15–128; only raises the minimum of 15</td></tr>
+<tr><td><code>auth.session_days</code></td><td>1–365; only shortens <code>AUTOXIDE_AUTH_REFRESH_TOKEN_DAYS</code></td></tr>
+<tr><td><code>auth.session_max_days</code></td><td>1–365; only shortens <code>AUTOXIDE_AUTH_SESSION_MAX_DAYS</code> (absolute session lifetime)</td></tr>
+<tr><td><code>auth.totp_issuer</code></td><td>Name in authenticator apps (no <code>:</code>), instead of <code>AUTOXIDE_AUTH_TOTP_ISSUER</code></td></tr>
+</tbody>
+</table>
+</div>
+<ul>
+<li><strong>Passwords</strong> (NIST SP 800-63B-4): 15–128 characters, not on the built-in list of ~56,000 common or breached
+passwords (offline, case-insensitive); <code>422</code> field code <code>common_password</code>. No composition rules, no expiry; applies
+when a password is set, including <code>AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD</code> (a bad one stops <code>serve</code>).</li>
+<li><strong>Invitations</strong>: <code>POST /api/v1/auth/invitations</code> (<code>auth.invitations.manage</code>; only roles whose permissions you hold) or
+<code>autoxide user invite --email … --role editor</code>. Link to <code>AUTOXIDE_AUTH_INVITATION_URL</code> (<code>{token}</code>), valid
+<code>AUTOXIDE_AUTH_INVITATION_DAYS</code> (7).</li>
+<li><strong>Sign-in link</strong>: <code>AUTOXIDE_AUTH_LOGIN_LINK=true</code> and <code>AUTOXIDE_AUTH_LOGIN_LINK_URL</code>.</li>
+<li><strong>OIDC</strong> (Google, Microsoft, GitHub, any OpenID Connect): <code>AUTOXIDE_AUTH_OIDC=true</code>, then per tenant
+(<a href="guides/oidc.html">guides/oidc.md</a>). Keep <code>AUTOXIDE_AUTH_OIDC_ALLOW_PRIVATE_NETWORKS=false</code> in production; allow
+outbound 443.</li>
+<li>Links and invitations need SMTP and a running worker. Tree depth: <code>AUTOXIDE_ORGANIZATIONS_MAX_DEPTH</code> (8).</li>
+</ul>
+<h3 id="moving-a-tenant-to-another-database"><a class="header" href="#moving-a-tenant-to-another-database">Moving a tenant to another database</a></h3>
+<p>Each tenant lives on a <em>placement</em>: <code>main</code> (<code>DATABASE_URL</code>) or a database added with <code>autoxide placement add</code>. The
+platform tenant always stays on <code>main</code>.</p>
+<pre><code class="language-bash">printf '%s' 'postgres://autoxide:&lt;password&gt;@db2.example.com:5432/acme' \
+  | autoxide placement add acme-db --kind dedicated --url -
+autoxide migrate up --all
+autoxide tenant move acme --to acme-db --dry-run     # rows per table, files, blockers
+autoxide tenant move acme --to acme-db               # in a maintenance window
+</code></pre>
+<ul>
+<li>Placements can also be migrated from the API: <code>POST /api/v1/kernel/placements/migrations</code> (<code>{"dry_run": true}</code> to
+preview; follow <code>GET …/migrations/{id}</code>).</li>
+<li>During the move the tenant answers <code>503 tenant_maintenance</code> with <code>Retry-After</code>; others are unaffected. The command
+waits for every server to see it (<code>AUTOXIDE_TENANCY_CACHE_SECONDS</code>), for requests
+(<code>AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS</code>) and running jobs / events to end, copies every row (queued jobs and events
+included) in one transaction, compares counts, switches, deletes the old copy. SQLite and PostgreSQL mix either way.</li>
+<li>Files (<code>tenants/&lt;id&gt;/</code>) stay when storage is shared; with a placement’s own storage they are copied first and deleted
+from the old at the end.</li>
+<li><code>--keep-source</code> keeps the old copy (jobs and events removed); delete it later with <code>autoxide tenant purge-copy acme --placement main</code>.</li>
+<li>API: <code>POST /api/v1/kernel/tenants/{id}/move</code> <code>{"to": "acme-db"}</code> is a dry run; <code>"dry_run": false</code> starts a job
+(<code>kernel.tenants.move</code>; follow the <code>Location</code>; MCP <code>kernel.move_tenant</code>). Jobs run about four minutes at most: move
+large tenants with the command.</li>
+<li><strong>Stopped half-way</strong>: nothing is lost. Rerun the same command (resumes), or before the switch <code>autoxide tenant move acme --abort</code>. <code>GET /api/v1/kernel/tenants/{id}/moves/{move_id}</code> shows <code>state</code> and <code>error</code>.</li>
+</ul>
+<p><strong>A placement’s own file storage</strong> (set while it has no tenants; stored encrypted, keys never shown):</p>
+<pre><code class="language-bash">printf '%s' "$SECRET_ACCESS_KEY" | autoxide placement storage acme-db \
+  --s3-bucket acme-files --s3-region eu-west-1 \
+  --s3-endpoint https://&lt;account&gt;.r2.cloudflarestorage.com \
+  --s3-access-key-id "$ACCESS_KEY_ID" --s3-secret-access-key -
+autoxide placement storage acme-db --dir /var/lib/autoxide/files-acme   # or a directory
+</code></pre>
+<p>The bucket must exist. Changing it later is refused unless <code>--force</code> (same files, e.g. a new key); <code>--clear</code> sends new
+uploads back to shared storage. Every server must run the <code>files</code> module.</p>
+<h3 id="splitting-a-branch-into-its-own-tenant-and-merging-tenants"><a class="header" href="#splitting-a-branch-into-its-own-tenant-and-merging-tenants">Splitting a branch into its own tenant, and merging tenants</a></h3>
+<p>Platform staff split a unit’s branch into a new tenant on another database, or merge a tenant into another under a
+unit. Ids are kept, so split then merge restores the original.</p>
+<pre><code class="language-bash">autoxide tenant split acme --org &lt;north&gt; --slug acme-north --name "Acme North" \
+  --placement acme-north-db --reason "Contract 2026-11: the region becomes its own company" --dry-run
+autoxide tenant merge acme-north --into acme --under-org &lt;unit&gt; --reason "…" --dry-run
+</code></pre>
+<ul>
+<li><strong>Dry run</strong> lists rows per table (move, copy, stay, must run first), blockers and <strong>conflicts</strong> (rows pointing across
+the boundary, unique values the receiver already has). Fix, then run without <code>--dry-run</code>.</li>
+<li>Source and target must be different databases (move a tenant first if needed).</li>
+<li>Tenants answer <code>503 tenant_maintenance</code>; queued events and due jobs drain first
+(<code>AUTOXIDE_RELOCATION_DRAIN_SECONDS</code>, 300; those of turned-off modules are marked failed). Rows copy in one
+transaction; the branch root becomes the new tenant (same id); the switch carries attached domains; a merged tenant
+becomes <code>merged</code>. Files are copied; moved audit entries are rewritten into the target chain.</li>
+<li>What moves is declared per module (<code>Manifest::relocation</code>): unit-less personal data stays on split, moves on merge;
+staff with a role in the branch are copied; sessions, subscriptions and counters stay.</li>
+<li><code>--reason</code> is required (a transfer between controllers may need a legal basis); kept in the run and the audit log.</li>
+<li>Resume: <code>autoxide tenant split --resume &lt;id&gt;</code> (or <code>merge</code>); <code>autoxide tenant relocation-status &lt;id&gt;</code>.</li>
+<li>API: <code>POST /api/v1/kernel/relocations</code> (<code>kernel.tenants.relocate</code>; dry run unless <code>"dry_run": false</code>; follow
+<code>GET …/relocations/{id}</code>). A tenant’s administrators ask with <code>POST /api/v1/kernel/tenant/relocation-requests</code>
+(<code>kernel.relocations.request</code>); staff run it with <code>"request_id"</code>.</li>
+</ul>
+<p><strong>Rows attached to a unit outside the tree</strong> (written by older versions) answer 403 / 404 when opened. List and fix:</p>
+<pre><code class="language-sh">autoxide tenant stray-units acme
+autoxide tenant stray-units acme --attach-to &lt;unit-id&gt; --table notes_note
+</code></pre>
+<p>Tables where the unit grants access (memberships, API key fences, invitations, delegations) are not listed: fix them
+through their module’s API, as for units that mean more than a label. The target unit must be open to changes and the
+tenant active or suspended. One transaction per table; a unique-key clash names the table to fix by hand.</p>
+<h2 id="monitoring"><a class="header" href="#monitoring">Monitoring</a></h2>
+<p><code>AUTOXIDE_HTTP_METRICS=true</code> with <code>AUTOXIDE_HTTP_METRICS_ADDRESS</code> (<code>127.0.0.1:9090</code> on a machine, <code>0.0.0.0:9090</code> in a
+container, published to Prometheus only): <code>/metrics</code> has no authentication. Without an address it is on the API port —
+block it in the proxy (Caddy: <code>respond /metrics 404</code>). <code>AUTOXIDE_OTEL_METRICS=true</code> / <code>AUTOXIDE_OTEL_LOGS=true</code> also send
+metrics and logs to the OTLP collector.</p>
+<p>Shipped files:</p>
+<ul>
+<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.4/deploy/prometheus/autoxide-alerts.yml"><code>deploy/prometheus/autoxide-alerts.yml</code></a>: alert rules, each with an <code>action</code>
+annotation; what to do: <a href="RUNBOOK.html#alerts">RUNBOOK.md</a>. Add to <code>rule_files</code>, route with Alertmanager.</li>
+<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.4/deploy/grafana/autoxide-dashboard.json"><code>deploy/grafana/autoxide-dashboard.json</code></a>: Grafana dashboard (Import).</li>
+</ul>
+<p>Besides <code>http_requests_total</code> and <code>http_request_duration_seconds</code>, worker processes update backlog gauges every
+<code>AUTOXIDE_METRICS_BACKLOG_SECONDS</code> (30), labelled <code>database</code> and <code>module</code> (past <code>AUTOXIDE_METRICS_MAX_DATABASE_LABELS</code>,
+50, summed as <code>other</code>). With several workers, take the maximum across instances, not the sum.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Gauge</th><th>Meaning</th></tr>
+</thead>
+<tbody>
+<tr><td><code>jobs_pending</code></td><td>Jobs not done, scheduled included</td></tr>
+<tr><td><code>jobs_oldest_pending_seconds</code></td><td>Wait of the oldest due job</td></tr>
+<tr><td><code>jobs_dead</code></td><td>Dead-letter queue (<code>autoxide jobs failed</code>)</td></tr>
+<tr><td><code>events_pending</code>, <code>events_oldest_pending_seconds</code>, <code>events_dead</code></td><td>Same for events, per subscribing module</td></tr>
+<tr><td><code>database_connections{pool,state}</code>, <code>database_connections_max{pool}</code></td><td><code>read</code> / <code>write</code> pools, <code>in_use</code> / <code>idle</code></td></tr>
+</tbody>
+</table>
+</div>
+<p><strong>One tenant.</strong> Metrics have no tenant label. Logs and spans carry <code>tenant_id</code> (JSON logs: <code>span.tenant_id</code>; spans
+<code>job</code>, <code>event_delivery</code>, <code>mcp_tool</code>; OTLP attribute <code>tenant_id</code>): <code>jq 'select(.span.tenant_id == "&lt;id&gt;")'</code>.
+<code>GET /api/v1/kernel/ops/backlog</code> (<code>kernel.ops.read</code>) counts waiting work per database and module.</p>
+<p><strong>Traces</strong> follow OpenTelemetry semantic conventions: requests <code>&lt;METHOD&gt; &lt;route&gt;</code>, jobs and events <code>process &lt;kind&gt;</code>
+(<code>messaging.*</code>), outgoing calls are client spans (<code>server.address</code>, never the URL). Outgoing calls carry
+<code>traceparent</code> (random ids only); jobs and events keep the <code>traceparent</code> of the request that queued them, so they join
+its trace. Resource: <code>service.name</code>, <code>service.version</code>.</p>
+
+                    </main>
+
+                    <nav class="nav-wrapper" aria-label="Page navigation">
+                        <!-- Mobile navigation buttons -->
+                            <a rel="prev" href="../docs/NOTIFICATIONS.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                            </a>
+
+                            <a rel="next prefetch" href="../docs/PRIVACY.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                            </a>
+
+                        <div style="clear: both"></div>
+                    </nav>
+                </div>
+            </div>
+
+            <nav class="nav-wide-wrapper" aria-label="Page navigation">
+                    <a rel="prev" href="../docs/NOTIFICATIONS.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                    </a>
+
+                    <a rel="next prefetch" href="../docs/PRIVACY.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                    </a>
+            </nav>
+
+        </div>
+
+        <template id=fa-eye><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M288 32c-80.8 0-145.5 36.8-192.6 80.6C48.6 156 17.3 208 2.5 243.7c-3.3 7.9-3.3 16.7 0 24.6C17.3 304 48.6 356 95.4 399.4C142.5 443.2 207.2 480 288 480s145.5-36.8 192.6-80.6c46.8-43.5 78.1-95.4 93-131.1c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C433.5 68.8 368.8 32 288 32zM432 256c0 79.5-64.5 144-144 144s-144-64.5-144-144s64.5-144 144-144s144 64.5 144 144zM288 192c0 35.3-28.7 64-64 64c-11.5 0-22.3-3-31.6-8.4c-.2 2.8-.4 5.5-.4 8.4c0 53 43 96 96 96s96-43 96-96s-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6z"/></svg></span></template>
+        <template id=fa-eye-slash><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M38.8 5.1C28.4-3.1 13.3-1.2 5.1 9.2S-1.2 34.7 9.2 42.9l592 464c10.4 8.2 25.5 6.3 33.7-4.1s6.3-25.5-4.1-33.7L525.6 386.7c39.6-40.6 66.4-86.1 79.9-118.4c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C465.5 68.8 400.8 32 320 32c-68.2 0-125 26.3-169.3 60.8L38.8 5.1zM223.1 149.5C248.6 126.2 282.7 112 320 112c79.5 0 144 64.5 144 144c0 24.9-6.3 48.3-17.4 68.7L408 294.5c5.2-11.8 8-24.8 8-38.5c0-53-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6c0 10.2-2.4 19.8-6.6 28.3l-90.3-70.8zm223.1 298L373 389.9c-16.4 6.5-34.3 10.1-53 10.1c-79.5 0-144-64.5-144-144c0-6.9 .5-13.6 1.4-20.2L83.1 161.5C60.3 191.2 44 220.8 34.5 243.7c-3.3 7.9-3.3 16.7 0 24.6c14.9 35.7 46.2 87.7 93 131.1C174.5 443.2 239.2 480 320 480c47.8 0 89.9-12.9 126.2-32.5z"/></svg></span></template>
+        <template id=fa-copy><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M502.6 70.63l-61.25-61.25C435.4 3.371 427.2 0 418.7 0H255.1c-35.35 0-64 28.66-64 64l.0195 256C192 355.4 220.7 384 256 384h192c35.2 0 64-28.8 64-64V93.25C512 84.77 508.6 76.63 502.6 70.63zM464 320c0 8.836-7.164 16-16 16H255.1c-8.838 0-16-7.164-16-16L239.1 64.13c0-8.836 7.164-16 16-16h128L384 96c0 17.67 14.33 32 32 32h47.1V320zM272 448c0 8.836-7.164 16-16 16H63.1c-8.838 0-16-7.164-16-16L47.98 192.1c0-8.836 7.164-16 16-16H160V128H63.99c-35.35 0-64 28.65-64 64l.0098 256C.002 483.3 28.66 512 64 512h192c35.2 0 64-28.8 64-64v-32h-47.1L272 448z"/></svg></span></template>
+        <template id=fa-play><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M73 39c-14.8-9.1-33.4-9.4-48.5-.9S0 62.6 0 80V432c0 17.4 9.4 33.4 24.5 41.9s33.7 8.1 48.5-.9L361 297c14.3-8.7 23-24.2 23-41s-8.7-32.2-23-41L73 39z"/></svg></span></template>
+        <template id=fa-clock-rotate-left><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M75 75L41 41C25.9 25.9 0 36.6 0 57.9V168c0 13.3 10.7 24 24 24H134.1c21.4 0 32.1-25.9 17-41l-30.8-30.8C155 85.5 203 64 256 64c106 0 192 86 192 192s-86 192-192 192c-40.8 0-78.6-12.7-109.7-34.4c-14.5-10.1-34.4-6.6-44.6 7.9s-6.6 34.4 7.9 44.6C151.2 495 201.7 512 256 512c141.4 0 256-114.6 256-256S397.4 0 256 0C185.3 0 121.3 28.7 75 75zm181 53c-13.3 0-24 10.7-24 24V256c0 6.4 2.5 12.5 7 17l72 72c9.4 9.4 24.6 9.4 33.9 0s9.4-24.6 0-33.9l-65-65V152c0-13.3-10.7-24-24-24z"/></svg></span></template>
+
+
+
+        <script>
+            window.playground_copyable = true;
+        </script>
+
+
+        <script src="../elasticlunr-ef4e11c1.min.js"></script>
+        <script src="../mark-09e88c2c.min.js"></script>
+        <script src="../searcher-09f2665d.js"></script>
+
+        <script src="../clipboard-1626706a.min.js"></script>
+        <script src="../highlight-abc7f01d.js"></script>
+        <script src="../book-609e4cb8.js"></script>
+
+        <!-- Custom JS scripts -->
+        <script src="../version-switcher-aa4af6ac.js"></script>
+
+
+
+    </div>
+    </body>
+</html>

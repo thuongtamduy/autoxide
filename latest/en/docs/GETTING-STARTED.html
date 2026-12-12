@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Getting started - Autoxide documentation v0.0.3</title>
+        <title>Getting started - Autoxide documentation v0.0.4</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-6f3c0609.js";
+            window.path_to_searchindex_js = "../searchindex-de9d6fa1.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-3c5f93d5.js"></script>
+        <script src="../toc-ec7d97f8.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.3</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.4</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -230,13 +230,27 @@ curl -sS "$API/api/v1/auth/roles" -H "Authorization: Bearer $TOKEN"
 </code></pre>
 <p>Give the role to a user with <code>PUT /api/v1/auth/users/{id}/roles</code>. Every endpoint, its fields and its permission are
 in <code>/api/docs</code>; task guides are in <a href="guides/README.html"><code>guides/</code></a>.</p>
+<h3 id="your-first-organization-tree"><a class="header" href="#your-first-organization-tree">Your first organization tree</a></h3>
+<p>Every tenant starts with one unit type, <code>tenant</code>, and one root unit of that type (named <code>Default</code>); both appear on the
+first request that touches the organization tree. Create your own types first (permission
+<code>organizations.types.manage</code>; the admin account has it), then units under the root (<code>organizations.units.write</code>):</p>
+<pre><code class="language-bash">H="Authorization: Bearer $TOKEN"
+ROOT=$(curl -sS "$API/api/v1/organizations/units?type=tenant" -H "$H" | jq -r '.data[0].id')
+
+curl -sS $API/api/v1/organizations/unit-types -H "$H" -H "Idempotency-Key: $(uuidgen)" \
+  --json '{"code": "region", "name": "Region"}'
+
+curl -sS $API/api/v1/organizations/units -H "$H" -H "Idempotency-Key: $(uuidgen)" \
+  --json "{\"parent_id\": \"$ROOT\", \"unit_type\": \"region\", \"name\": \"North\"}"
+</code></pre>
+<p>A unit whose <code>unit_type</code> does not exist answers <code>organizations.unit_type_not_found</code>: create the type first.</p>
 <h3 id="calling-the-api-from-a-browser-cors"><a class="header" href="#calling-the-api-from-a-browser-cors">Calling the API from a browser (CORS)</a></h3>
 <p>List the web app’s origins (exact scheme, host and port) in <code>AUTOXIDE_HTTP_CORS_ORIGINS</code>, comma-separated; <code>*</code> only
 for trying things out:</p>
 <pre><code class="language-bash">AUTOXIDE_HTTP_CORS_ORIGINS=http://localhost:5173,http://localhost:3000 ./autoxide demo
 </code></pre>
-<p>The browser may send <code>Authorization</code>, <code>Content-Type</code>, <code>Accept-Language</code>, <code>If-Match</code>, <code>If-None-Match</code>,
-<code>Idempotency-Key</code>, <code>Autoxide-Tenant</code> and <code>X-Request-Id</code> with <code>GET</code>, <code>POST</code>, <code>PUT</code>, <code>PATCH</code>, <code>DELETE</code>. Readable answer
+<p>The browser may send <code>Authorization</code>, <code>Accept</code>, <code>Content-Type</code>, <code>Accept-Language</code>, <code>If-Match</code>, <code>If-None-Match</code>,
+<code>If-Range</code>, <code>Range</code>, <code>Idempotency-Key</code>, <code>Autoxide-Tenant</code>, <code>X-Request-Id</code> and <code>Last-Event-ID</code> with <code>GET</code>, <code>POST</code>, <code>PUT</code>, <code>PATCH</code>, <code>DELETE</code>. Readable answer
 headers, tokens without cookies and a whole client: <a href="guides/web-app.html">Building a web app</a>.</p>
 <h2 id="2-the-quickstart-a-real-single-server-install"><a class="header" href="#2-the-quickstart-a-real-single-server-install">2. The quickstart (a real single-server install)</a></h2>
 <p>Docker Compose, a data volume, your own secrets: <a href="../README.html#quickstart">README Quickstart</a>. PostgreSQL, several
@@ -259,7 +273,7 @@ PostgreSQL, port 8080), or on your own machine:</p>
 <pre><code class="language-bash">cargo xtask doctor      # read-only: the tools you need, one install command each
 ./gate.sh --quick       # what "done" means before a commit
 </code></pre>
-<p>Rules: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.3/AGENTS.md"><code>AGENTS.md</code></a> and <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.3/.github/CONTRIBUTING.md"><code>CONTRIBUTING.md</code></a>.</p>
+<p>Rules: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.4/AGENTS.md"><code>AGENTS.md</code></a> and <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.4/.github/CONTRIBUTING.md"><code>CONTRIBUTING.md</code></a>.</p>
 
                     </main>
 

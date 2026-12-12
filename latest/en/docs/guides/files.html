@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Uploading files - Autoxide documentation v0.0.3</title>
+        <title>Uploading files - Autoxide documentation v0.0.4</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-6f3c0609.js";
+            window.path_to_searchindex_js = "../../searchindex-de9d6fa1.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-3c5f93d5.js"></script>
+        <script src="../../toc-ec7d97f8.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.3</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.4</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -266,6 +266,27 @@
 <pre><code class="language-bash">curl -sS "$API$DOWNLOAD"
 # expect: 200
 </code></pre>
+<h2 id="list-filter-and-rename"><a class="header" href="#list-filter-and-rename">List, filter and rename</a></h2>
+<p><code>GET /api/v1/files</code> lists your files (with <code>files.manage</code>, everyone’s in the tenant), newest first, paged by cursor. Every filter given must match:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Parameter</th><th>Matches</th></tr>
+</thead>
+<tbody>
+<tr><td><code>owner_id</code></td><td>Files of one uploader (another user’s id needs <code>files.manage</code>)</td></tr>
+<tr><td><code>q</code></td><td>Name search: every word typed is the start of a word of the name, ignoring case and accents (<code>bao cao</code> finds <code>Báo cáo 2026.pdf</code>). Best matches first, then by <code>order</code></td></tr>
+<tr><td><code>content_type</code></td><td>A full type (<code>application/pdf</code>) or a prefix ending in <code>/</code> or <code>/*</code> (<code>image/</code>)</td></tr>
+<tr><td><code>created_from</code>, <code>created_to</code></td><td>Created at or after / at or before an RFC 3339 time</td></tr>
+<tr><td><code>scan_status</code></td><td><code>unscanned</code>, <code>pending_scan</code>, <code>clean</code>, <code>infected</code> or <code>scan_failed</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>An invalid value is <code>422</code> naming every bad parameter. The MCP tool <code>files.list_files</code> takes the same arguments.</p>
+<pre><code class="language-bash">curl -sS "$API/api/v1/files?q=report&amp;content_type=image/&amp;created_from=2026-12-01T00:00:00Z&amp;limit=20" \
+  -H "Authorization: Bearer $TOKEN"
+</code></pre>
+<p><code>PATCH /api/v1/files/{id}</code> renames a file (<code>{"name": "report-final.pdf"}</code>); the content and its type never change. The name is cleaned like at upload (surrounding spaces removed, 1 to 255 characters, no <code>/</code>, <code>\</code>, control or invisible characters, else <code>422</code>) and becomes the name in <code>Content-Disposition</code> on download. Access is the same as for deleting: your own files with <code>files.upload</code>, anyone’s with <code>files.manage</code>; a file you may not see is <code>404</code>. <code>GET /api/v1/files/{id}</code> returns an <code>ETag</code>; send it back in <code>If-Match</code> and a rename made meanwhile by someone else answers <code>412 precondition_failed</code> instead of being overwritten. Every rename emits <code>files.file_updated</code> (<code>before</code> and <code>after</code> details). The MCP tool is <code>files.rename_file</code>.</p>
 <h2 id="public-share-links"><a class="header" href="#public-share-links">Public share links</a></h2>
 <p>Needs <code>files.share</code> and access to the file. <code>expires_at</code> is required (at most <code>AUTOXIDE_FILES_SHARE_LINK_MAX_DAYS</code> away); <code>max_downloads</code> optional (then each request counts as a whole download and <code>Range</code> is ignored).</p>
 <pre><code class="language-bash">curl -sS "$API/api/v1/files/$FILE/share-links" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
@@ -297,7 +318,7 @@
 </table>
 </div>
 <h2 id="mcp"><a class="header" href="#mcp">MCP</a></h2>
-<p>Tools <code>files.start_upload</code>, <code>files.list_upload_parts</code>, <code>files.complete_upload</code>, <code>files.get_upload</code>, <code>files.cancel_upload</code>, <code>files.get_download_url</code>, share-link and variant tools mirror REST with the same permissions. Bytes never travel through MCP: the agent <code>PUT</code>s them to <code>target</code> itself.</p>
+<p>Tools <code>files.rename_file</code>, <code>files.start_upload</code>, <code>files.list_upload_parts</code>, <code>files.complete_upload</code>, <code>files.get_upload</code>, <code>files.cancel_upload</code>, <code>files.get_download_url</code>, share-link and variant tools mirror REST with the same permissions. Bytes never travel through MCP: the agent <code>PUT</code>s them to <code>target</code> itself.</p>
 <h2 id="bucket-setup-s3-r2"><a class="header" href="#bucket-setup-s3-r2">Bucket setup (S3, R2)</a></h2>
 <ul>
 <li><strong>CORS</strong> for browsers: allow <code>PUT</code> from your origin with headers <code>content-type</code> and <code>x-amz-checksum-sha256</code> — <a href="../OPERATIONS.html#uploads-straight-to-s3">uploads straight to S3</a>.</li>
@@ -342,7 +363,7 @@ const done = await api.post("/api/v1/files/uploads/{id}/complete", { path: { id:
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                             </a>
 
-                            <a rel="next prefetch" href="../../docs/guides/mail.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                            <a rel="next prefetch" href="../../docs/guides/graphql.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                             </a>
 
@@ -356,7 +377,7 @@ const done = await api.post("/api/v1/files/uploads/{id}/complete", { path: { id:
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                     </a>
 
-                    <a rel="next prefetch" href="../../docs/guides/mail.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                    <a rel="next prefetch" href="../../docs/guides/graphql.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                     </a>
             </nav>

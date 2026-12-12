@@ -1,0 +1,709 @@
+<!DOCTYPE HTML>
+<html lang="en" class="light sidebar-visible" dir="ltr">
+    <head>
+        <!-- Book generated using mdBook -->
+        <meta charset="UTF-8">
+        <title>Compatibility policy - Autoxide documentation v0.0.4</title>
+
+
+        <!-- Custom HTML head -->
+
+        <meta name="description" content="">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="theme-color" content="#ffffff">
+
+        <link rel="icon" href="../favicon-de23e50b.svg">
+        <link rel="shortcut icon" href="../favicon-8114d1fc.png">
+        <link rel="stylesheet" href="../css/variables-8adf115d.css">
+        <link rel="stylesheet" href="../css/general-e96d0476.css">
+        <link rel="stylesheet" href="../css/chrome-d279d366.css">
+        <link rel="stylesheet" href="../css/print-9e4910d8.css" media="print">
+
+        <!-- Fonts -->
+        <link rel="stylesheet" href="../fonts/fonts-9644e21d.css">
+
+        <!-- Highlight.js Stylesheets -->
+        <link rel="stylesheet" id="mdbook-highlight-css" href="../highlight-493f70e1.css">
+        <link rel="stylesheet" id="mdbook-tomorrow-night-css" href="../tomorrow-night-4c0ae647.css">
+        <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="../ayu-highlight-3fdfc3ac.css">
+
+        <!-- Custom theme stylesheets -->
+
+
+        <!-- Provide site root and default themes to javascript -->
+        <script>
+            const path_to_root = "../";
+            const default_light_theme = "light";
+            const default_dark_theme = "navy";
+            window.path_to_searchindex_js = "../searchindex-de9d6fa1.js";
+        </script>
+        <!-- Start loading toc.js asap -->
+        <script src="../toc-ec7d97f8.js"></script>
+    </head>
+    <body>
+    <div id="mdbook-help-container">
+        <div id="mdbook-help-popup">
+            <h2 class="mdbook-help-title">Keyboard shortcuts</h2>
+            <div>
+                <p>Press <kbd>←</kbd> or <kbd>→</kbd> to navigate between chapters</p>
+                <p>Press <kbd>S</kbd> or <kbd>/</kbd> to search in the book</p>
+                <p>Press <kbd>?</kbd> to show this help</p>
+                <p>Press <kbd>Esc</kbd> to hide this help</p>
+            </div>
+        </div>
+    </div>
+    <div id="mdbook-body-container">
+        <!-- Work around some values being stored in localStorage wrapped in quotes -->
+        <script>
+            try {
+                let theme = localStorage.getItem('mdbook-theme');
+                let sidebar = localStorage.getItem('mdbook-sidebar');
+
+                if (theme.startsWith('"') && theme.endsWith('"')) {
+                    localStorage.setItem('mdbook-theme', theme.slice(1, theme.length - 1));
+                }
+
+                if (sidebar.startsWith('"') && sidebar.endsWith('"')) {
+                    localStorage.setItem('mdbook-sidebar', sidebar.slice(1, sidebar.length - 1));
+                }
+            } catch (e) { }
+        </script>
+
+        <!-- Set the theme before any content is loaded, prevents flash -->
+        <script>
+            const default_theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? default_dark_theme : default_light_theme;
+            let theme;
+            try { theme = localStorage.getItem('mdbook-theme'); } catch(e) { }
+            if (theme === null || theme === undefined) { theme = default_theme; }
+            const html = document.documentElement;
+            html.classList.remove('light')
+            html.classList.add(theme);
+            html.classList.add("js");
+        </script>
+
+        <input type="checkbox" id="mdbook-sidebar-toggle-anchor" class="hidden">
+
+        <!-- Hide / unhide sidebar before it is displayed -->
+        <script>
+            let sidebar = null;
+            const sidebar_toggle = document.getElementById("mdbook-sidebar-toggle-anchor");
+            if (document.body.clientWidth >= 1080) {
+                try { sidebar = localStorage.getItem('mdbook-sidebar'); } catch(e) { }
+                sidebar = sidebar || 'visible';
+            } else {
+                sidebar = 'hidden';
+                sidebar_toggle.checked = false;
+            }
+            if (sidebar === 'visible') {
+                sidebar_toggle.checked = true;
+            } else {
+                html.classList.remove('sidebar-visible');
+            }
+        </script>
+
+        <nav id="mdbook-sidebar" class="sidebar" aria-label="Table of contents">
+            <!-- populated by js -->
+            <mdbook-sidebar-scrollbox class="sidebar-scrollbox"></mdbook-sidebar-scrollbox>
+            <noscript>
+                <iframe class="sidebar-iframe-outer" src="../toc.html"></iframe>
+            </noscript>
+            <div id="mdbook-sidebar-resize-handle" class="sidebar-resize-handle">
+                <div class="sidebar-resize-indicator"></div>
+            </div>
+        </nav>
+
+        <div id="mdbook-page-wrapper" class="page-wrapper">
+
+            <div class="page">
+                <div id="mdbook-menu-bar-hover-placeholder"></div>
+                <div id="mdbook-menu-bar" class="menu-bar sticky">
+                    <div class="left-buttons">
+                        <label id="mdbook-sidebar-toggle" class="icon-button" for="mdbook-sidebar-toggle-anchor" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M0 96C0 78.3 14.3 64 32 64H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32H32c-17.7 0-32-14.3-32-32s14.3-32 32-32H416c17.7 0 32 14.3 32 32z"/></svg></span>
+                        </label>
+                        <button id="mdbook-theme-toggle" class="icon-button" type="button" title="Change theme" aria-label="Change theme" aria-haspopup="true" aria-expanded="false" aria-controls="mdbook-theme-list">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M371.3 367.1c27.3-3.9 51.9-19.4 67.2-42.9L600.2 74.1c12.6-19.5 9.4-45.3-7.6-61.2S549.7-4.4 531.1 9.6L294.4 187.2c-24 18-38.2 46.1-38.4 76.1L371.3 367.1zm-19.6 25.4l-116-104.4C175.9 290.3 128 339.6 128 400c0 3.9 .2 7.8 .6 11.6c1.8 17.5-10.2 36.4-27.8 36.4H96c-17.7 0-32 14.3-32 32s14.3 32 32 32H240c61.9 0 112-50.1 112-112c0-2.5-.1-5-.2-7.5z"/></svg></span>
+                        </button>
+                        <ul id="mdbook-theme-list" class="theme-popup" aria-label="Themes" role="menu">
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-default_theme">Auto</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-light">Light</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-rust">Rust</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-coal">Coal</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-navy">Navy</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-ayu">Ayu</button></li>
+                        </ul>
+                        <button id="mdbook-search-toggle" class="icon-button" type="button" title="Search (`/`)" aria-label="Toggle Searchbar" aria-expanded="false" aria-keyshortcuts="/ s" aria-controls="mdbook-searchbar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M416 208c0 45.9-14.9 88.3-40 122.7L502.6 457.4c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376c-34.4 25.2-76.8 40-122.7 40C93.1 416 0 322.9 0 208S93.1 0 208 0S416 93.1 416 208zM208 352c79.5 0 144-64.5 144-144s-64.5-144-144-144S64 128.5 64 208s64.5 144 144 144z"/></svg></span>
+                        </button>
+                    </div>
+
+                    <h1 class="menu-title">Autoxide documentation v0.0.4</h1>
+
+                    <div class="right-buttons">
+                        <a href="../print.html" title="Print this book" aria-label="Print this book">
+                            <span class=fa-svg id="print-button"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M128 0C92.7 0 64 28.7 64 64v96h64V64H354.7L384 93.3V160h64V93.3c0-17-6.7-33.3-18.7-45.3L400 18.7C388 6.7 371.7 0 354.7 0H128zM384 352v32 64H128V384 368 352H384zm64 32h32c17.7 0 32-14.3 32-32V256c0-35.3-28.7-64-64-64H64c-35.3 0-64 28.7-64 64v96c0 17.7 14.3 32 32 32H64v64c0 35.3 28.7 64 64 64H384c35.3 0 64-28.7 64-64V384zm-16-88c-13.3 0-24-10.7-24-24s10.7-24 24-24s24 10.7 24 24s-10.7 24-24 24z"/></svg></span>
+                        </a>
+                        <a href="https://github.com/thuongtamduy/autoxide" title="Git repository" aria-label="Git repository">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 496 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M165.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6zm-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3zm44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9zM244.8 8C106.1 8 0 113.3 0 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C428.2 457.8 496 362.9 496 252 496 113.3 383.5 8 244.8 8zM97.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1zm-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7zm32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1zm-11.4-14.7c-1.6 1-1.6 3.6 0 5.9 1.6 2.3 4.3 3.3 5.6 2.3 1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2z"/></svg></span>
+                        </a>
+
+                    </div>
+                </div>
+
+                <div id="mdbook-search-wrapper" class="hidden">
+                    <form id="mdbook-searchbar-outer" class="searchbar-outer">
+                        <div class="search-wrapper">
+                            <input type="search" id="mdbook-searchbar" name="searchbar" placeholder="Search this book ..." aria-controls="mdbook-searchresults-outer" aria-describedby="searchresults-header">
+                            <div class="spinner-wrapper">
+                                <span class=fa-svg id="fa-spin"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M304 48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zm0 416c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM48 304c26.5 0 48-21.5 48-48s-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48zm464-48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM142.9 437c18.7-18.7 18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zm0-294.2c18.7-18.7 18.7-49.1 0-67.9S93.7 56.2 75 75s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zM369.1 437c18.7 18.7 49.1 18.7 67.9 0s18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9z"/></svg></span>
+                            </div>
+                        </div>
+                    </form>
+                    <div id="mdbook-searchresults-outer" class="searchresults-outer hidden">
+                        <div id="mdbook-searchresults-header" class="searchresults-header"></div>
+                        <ul id="mdbook-searchresults">
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- Apply ARIA attributes after the sidebar and the sidebar toggle button are added to the DOM -->
+                <script>
+                    document.getElementById('mdbook-sidebar-toggle').setAttribute('aria-expanded', sidebar === 'visible');
+                    document.getElementById('mdbook-sidebar').setAttribute('aria-hidden', sidebar !== 'visible');
+                    Array.from(document.querySelectorAll('#mdbook-sidebar a')).forEach(function(link) {
+                        link.setAttribute('tabIndex', sidebar === 'visible' ? 0 : -1);
+                    });
+                </script>
+
+                <div id="mdbook-content" class="content">
+                    <main>
+                        <h1 id="compatibility-policy"><a class="header" href="#compatibility-policy">Compatibility policy</a></h1>
+<h2 id="versions-0x"><a class="header" href="#versions-0x">Versions 0.x</a></h2>
+<p>While the version is <code>0.x</code>, any release may change the HTTP API, the Rust contract, unreleased migrations and
+settings without notice. Every user-visible change is in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.4/CHANGELOG.md"><code>CHANGELOG.md</code></a>; breaks go under
+<strong>Changed</strong> or <strong>Removed</strong> with what to do instead.</p>
+<p>The rest of this page is the promise from the first stable major version (<code>1.x</code>) on. Its checks
+(<code>cargo xtask api-diff</code>, <code>cargo xtask semver</code>, the <code>migration-safety</code> check) already run on every change: with major version
+<code>0</code> they only report a break (log, CI job summary); from <code>1</code> on a break fails the gate.</p>
+<h2 id="semantic-versioning"><a class="header" href="#semantic-versioning">Semantic Versioning</a></h2>
+<p><a href="https://semver.org">Semantic Versioning</a>, one version number for the server, the Rust crates and the SDKs.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Release</th><th>Example</th><th>May contain</th></tr>
+</thead>
+<tbody>
+<tr><td>Patch</td><td><code>1.4.0 → 1.4.1</code></td><td>Bug and security fixes. No new features, no new settings to set.</td></tr>
+<tr><td>Minor</td><td><code>1.4.1 → 1.5.0</code></td><td>New features, endpoints, settings, deprecations. No breaks.</td></tr>
+<tr><td>Major</td><td><code>1.9.3 → 2.0.0</code></td><td>Breaking changes, each listed with what to do instead.</td></tr>
+</tbody>
+</table>
+</div>
+<p>A <strong>break</strong> is any change after which a client, installation or module that followed the documentation stops working
+unchanged.</p>
+<h2 id="at-a-glance"><a class="header" href="#at-a-glance">At a glance</a></h2>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Tier</th><th>What</th><th>Promise</th></tr>
+</thead>
+<tbody>
+<tr><td><strong>Stable</strong></td><td>Of the core and official modules (<a href="MODULES.html"><code>docs/MODULES.md</code></a>): REST <code>/api/v1</code> and <code>docs/openapi.json</code> (extensions, generated SDKs), error codes, MCP tools, events and webhooks, the CLI (<code>docs/cli.json</code>), backup and export files, migrations that never break a running installation, <a href="#configuration">stable settings</a>, the <a href="#rust-api-for-modules">stable Rust API for modules</a></td><td>Breaks only in a major release</td></tr>
+<tr><td><strong>Experimental</strong></td><td>Experimental modules (none ships with the core today), operations, tools and events marked experimental, GraphQL</td><td>May change in a minor release; every change in the changelog</td></tr>
+<tr><td><strong>Unstable</strong></td><td>The rest of the kernel and test kit (<code>autoxide_kernel::unstable::…</code>), the Rust <code>api</code> of every module, advanced settings</td><td>May change in a minor release; user-visible changes in the changelog</td></tr>
+<tr><td><strong>Internal</strong></td><td><code>autoxide-host</code>, database tables, log lines, text for people</td><td>None</td></tr>
+</tbody>
+</table>
+</div>
+<h2 id="what-is-a-stable-contract"><a class="header" href="#what-is-a-stable-contract">What is a stable contract</a></h2>
+<p>Applies to the <strong>core</strong> and <strong>official</strong> modules only.</p>
+<h3 id="rest-api-and-openapi"><a class="header" href="#rest-api-and-openapi">REST API and OpenAPI</a></h3>
+<p>Contract: <code>docs/openapi.json</code>, served at <code>/api/v1/openapi.json</code>.</p>
+<ul>
+<li>Within <code>/api/v1</code> nothing breaks in any release: no endpoint removed or renamed, no required input added, no response
+field removed or retyped, no status code changes meaning.</li>
+<li>A breaking change is a <strong>new endpoint</strong>. The old one keeps working unchanged and is deprecated
+(<code>Manifest::deprecations</code>): marked <code>deprecated</code> in OpenAPI, responses carry <code>Deprecation</code>, <code>Sunset</code> and <code>Link</code>
+headers (RFC 9745, RFC 8594) pointing to the replacement.</li>
+<li>A deprecated endpoint is removed only after its <strong>sunset date</strong>: at least <strong>six months</strong> after the deprecating
+release, never in a patch release.</li>
+<li>Minor releases may <strong>add</strong> endpoints, optional request fields, query parameters, response fields, headers and new
+response enum values. Clients must ignore unknown response fields and treat an unknown enum value as “other”.</li>
+<li><code>/api/v2</code> would appear only in a major release; <code>/api/v1</code> keeps running alongside it for at least one more major
+release.</li>
+<li><code>cargo xtask api-diff</code> checks every change against the last release.</li>
+</ul>
+<h3 id="error-codes"><a class="header" href="#error-codes">Error codes</a></h3>
+<p>The <code>code</code> of an error (<code>notes.title_taken</code>, <code>validation_failed</code>…) is a contract.</p>
+<ul>
+<li>Never renamed, never reused with another meaning.</li>
+<li>A request that failed with a code fails with the same code after a minor release.</li>
+<li>New codes may come in a minor release, for new failures; clients handle unknown codes by HTTP status.</li>
+<li><code>message</code>, its translations and <code>errors[].detail</code> are for people and may change in any release.</li>
+</ul>
+<h3 id="configuration"><a class="header" href="#configuration">Configuration</a></h3>
+<p>Stable: the names, meaning and defaults of the settings below (what an installation needs; the ones
+<a href="DEPLOY.html"><code>docs/DEPLOY.md</code></a> describes).</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Group</th><th>Stable settings</th></tr>
+</thead>
+<tbody>
+<tr><td>Database</td><td><code>DATABASE_URL</code>, <code>DATABASE_READ_URL</code>, <code>AUTOXIDE_DATABASE_READ_CONNECTIONS</code>, <code>AUTOXIDE_DATABASE_WRITE_CONNECTIONS</code></td></tr>
+<tr><td>Secrets</td><td><code>AUTOXIDE_SECRET_KEY</code>, <code>AUTOXIDE_SECRET_KEY_PREVIOUS</code>, <code>AUTOXIDE_AUTH_TOKEN_SECRET</code>, <code>AUTOXIDE_AUTH_TOKEN_SECRET_PREVIOUS</code>, <code>AUTOXIDE_KEY_STORE</code></td></tr>
+<tr><td>Process</td><td><code>AUTOXIDE_MODULES</code>, <code>AUTOXIDE_PROCESS_ROLE</code>, <code>AUTOXIDE_MIGRATE_ON_START</code>, <code>AUTOXIDE_STARTUP_TASKS</code>, <code>AUTOXIDE_JOBS_CONCURRENCY</code>, <code>AUTOXIDE_UPDATE_CHECK</code></td></tr>
+<tr><td>First administrator</td><td><code>AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL</code>, <code>AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD</code>, <code>AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD_FILE</code></td></tr>
+<tr><td>HTTP</td><td><code>AUTOXIDE_HTTP_ADDRESS</code>, <code>AUTOXIDE_HTTP_PUBLIC_URL</code>, <code>AUTOXIDE_HTTP_CORS_ORIGINS</code>, <code>AUTOXIDE_HTTP_CLIENT_IP_HEADER</code>, <code>AUTOXIDE_HTTP_TRUSTED_PROXIES</code>, <code>AUTOXIDE_HTTP_TRUSTED_PROXY_COUNT</code>, <code>AUTOXIDE_HTTP_API_DOCS</code>, <code>AUTOXIDE_HTTP_BODY_LIMIT_BYTES</code>, <code>AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS</code>, <code>AUTOXIDE_HTTP_SHUTDOWN_SECONDS</code>, <code>AUTOXIDE_HTTP_METRICS</code>, <code>AUTOXIDE_HTTP_METRICS_ADDRESS</code>, <code>AUTOXIDE_HTTP_RATE_LIMIT_PER_MINUTE</code>, <code>AUTOXIDE_HTTP_RATE_LIMIT_BURST</code>, <code>AUTOXIDE_HTTP_RATE_LIMIT_STORE</code></td></tr>
+<tr><td>Logs and traces</td><td><code>AUTOXIDE_LOG_LEVEL</code>, <code>AUTOXIDE_LOG_FORMAT</code>, <code>OTEL_EXPORTER_OTLP_ENDPOINT</code>, <code>OTEL_SERVICE_NAME</code></td></tr>
+<tr><td>Mail</td><td><code>AUTOXIDE_MAIL_SMTP_URL</code>, <code>AUTOXIDE_MAIL_FROM</code></td></tr>
+<tr><td>Files</td><td><code>AUTOXIDE_FILES_DIR</code>, <code>AUTOXIDE_FILES_S3_BUCKET</code>, <code>AWS_ACCESS_KEY_ID</code>, <code>AWS_SECRET_ACCESS_KEY</code>, <code>AWS_REGION</code>, <code>AWS_ENDPOINT_URL</code></td></tr>
+<tr><td>Backups</td><td><code>AUTOXIDE_BACKUP_INTERVAL_HOURS</code>, <code>AUTOXIDE_BACKUP_KEEP</code>, <code>AUTOXIDE_BACKUP_INCLUDE_FILES</code></td></tr>
+<tr><td>Tenancy</td><td><code>AUTOXIDE_TENANCY_MODE</code>, <code>AUTOXIDE_TENANCY_SQLITE_DIR</code></td></tr>
+<tr><td>Sign-in</td><td><code>AUTOXIDE_AUTH_ACCESS_TOKEN_SECONDS</code>, <code>AUTOXIDE_AUTH_REFRESH_TOKEN_DAYS</code>, <code>AUTOXIDE_AUTH_SELF_REGISTRATION</code>, <code>AUTOXIDE_AUTH_PASSWORD_RESET_URL</code>, <code>AUTOXIDE_AUTH_EMAIL_VERIFICATION_URL</code>, <code>AUTOXIDE_AUTH_INVITATION_URL</code>, <code>AUTOXIDE_AUTH_TOTP_ISSUER</code>, <code>AUTOXIDE_AUTH_PASSKEY_RP_ID</code>, <code>AUTOXIDE_AUTH_PASSKEY_ORIGINS</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>Stable settings:</p>
+<ul>
+<li>Never removed or renamed in a minor release. A rename adds the new name and the <strong>old name keeps working</strong>, with a
+startup-log warning naming the new one, for at least one minor release and six months; it goes only in a major
+release. <code>autoxide config</code> and <code>autoxide doctor</code> show the same warning; <code>.env.example</code> lists both names. When both
+are set the new name wins (a different old value is reported). Warnings never print the value.</li>
+<li>A default that changes behaviour (for example a stricter limit) changes only in a major release, unless it fixes a
+security problem (then under <strong>Security</strong> in the changelog).</li>
+<li>New settings always have a default, so an existing <code>.env</code> keeps working.</li>
+<li><code>AUTOXIDE_MODULES</code> follows the same rules: a module never moves from official to experimental (off by default)
+within a major version.</li>
+</ul>
+<p>Every other variable in <code>.env.example</code> is <strong>advanced</strong> (tuning, optional features, per-module settings): it may be
+renamed, removed or get another default in a minor release, always in the changelog; a rename keeps the old name
+with a warning when that is cheap. Promoting a setting to stable is a recorded decision, in the changelog.</p>
+<h3 id="database-and-migrations"><a class="header" href="#database-and-migrations">Database and migrations</a></h3>
+<ul>
+<li>A newer release always reads an older one’s data: start the new binary (or <code>autoxide migrate up</code>). Any 1.x upgrades
+directly to any later 1.x, no stop at each minor. CI tests the upgrade from the previous release on SQLite and
+PostgreSQL.</li>
+<li>A released migration is never edited; changes come as new migrations.</li>
+<li>Every migration has a <code>down</code> step. To go back: back up first (going down may drop data only the new release
+stores), run <code>autoxide migrate down &lt;module&gt; --steps &lt;n&gt;</code> with the <strong>new</strong> binary for each migration it added
+(changelog and <code>autoxide migrate status</code> show which), then start the old binary.</li>
+<li>SQLite and PostgreSQL are supported in every release. Support for a PostgreSQL major its upstream no longer
+maintains may end in a minor release, announced in the changelog one minor release ahead.</li>
+<li>Tables are <strong>not</strong> a contract: they belong to their module and may change in any release. Use the API, not SQL.</li>
+</ul>
+<h3 id="mcp-tools"><a class="header" href="#mcp-tools">MCP tools</a></h3>
+<p><code>docs/mcp-tools.json</code> (served by the MCP endpoint) follows the REST rules: a tool keeps its name, accepts every input
+it accepted and returns every field it returned. A tool that must change is replaced by a new one and the old one
+deprecated with a sunset date at least six months ahead (<code>Deprecation::tool</code>). A tool never needs a broader permission
+than before.</p>
+<h3 id="events-and-webhooks"><a class="header" href="#events-and-webhooks">Events and webhooks</a></h3>
+<p>Contract: <code>docs/events.json</code> (<code>autoxide events-manifest</code>, generated from <code>Manifest::events</code>): per event its name,
+publishing module, scope (<code>unit</code>: payload states <code>org_id</code>; <code>tenant</code>: it does not), the permission to receive it,
+whether its module is experimental, its deprecation, and its payload JSON Schema (<code>payload</code> = a webhook’s
+<code>data.payload</code>). Modules listen by name; webhooks send the name in <code>type</code>.</p>
+<ul>
+<li>An event keeps its name and scope. Its payload may gain <strong>optional</strong> fields in a minor release; never loses,
+retypes or makes optional a field, never gains a required one (events recorded before an upgrade are delivered
+after it without the new field). Receivers ignore unknown fields.</li>
+<li>A breaking change (name, removed or retyped field, scope) is a <strong>new name</strong> with a version suffix
+(<code>notes.note_created_v2</code>) next to the old one. The old one is deprecated (<code>EventInfo::deprecated(since, successor)</code>)
+and keeps being published with the same payload until the next major release; <code>docs/events.json</code> and
+<code>GET /api/v1/webhooks/events</code> show deprecation and successor.</li>
+<li>The webhook request (<code>webhooks</code> section of <code>docs/openapi.json</code>: signed body with <code>type</code>, <code>timestamp</code>, <code>sandbox</code>,
+<code>data</code>, and the <code>webhook-*</code> headers) follows response rules: fields and headers may be added, never removed, made
+optional or retyped.</li>
+<li><code>cargo xtask api-diff</code> compares <code>docs/events.json</code> and the <code>webhooks</code> section with the last release: a removed event
+(deprecated or not), changed scope, payload change against the rules above, removed payload schema, removed or
+retyped webhook body field, or removed header is a break.</li>
+<li>Every event of the kernel and of core and official modules has a payload schema. An experimental module’s event may
+have <code>payload: null</code>; changes to an experimental event’s payload are only warnings.</li>
+</ul>
+<h3 id="openapi-extensions"><a class="header" href="#openapi-extensions">OpenAPI extensions</a></h3>
+<p>Operation extensions in <code>docs/openapi.json</code> that programs rely on; <code>api-diff</code> checks them with the operation:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Extension</th><th>Meaning</th><th>Break</th></tr>
+</thead>
+<tbody>
+<tr><td><code>x-public: true</code></td><td>Callable without signing in</td><td>Removing it</td></tr>
+<tr><td><code>x-end-users: true</code></td><td>Callable by a signed-in end user</td><td>Removing it</td></tr>
+<tr><td><code>x-approval</code></td><td>An AI agent’s call waits for a person’s approval</td><td>Adding it</td></tr>
+<tr><td><code>x-idempotency: "required"</code></td><td><code>Idempotency-Key</code> header required</td><td>Adding it</td></tr>
+<tr><td><code>x-stability: "experimental"</code></td><td>Not covered by this policy</td><td>Adding it to a stable operation</td></tr>
+<tr><td><code>x-permissions</code></td><td>Permissions that allow the call</td><td>Any change is reported for review</td></tr>
+<tr><td><code>x-sunset</code></td><td>Sunset date of a deprecated operation</td><td>—</td></tr>
+</tbody>
+</table>
+</div>
+<p><code>x-data-class</code> and <code>x-autoxide-untrusted</code> label data and are not a contract. Changes to an experimental operation,
+tool or event are warnings only.</p>
+<h3 id="command-line"><a class="header" href="#command-line">Command line</a></h3>
+<p>Contract: <code>docs/cli.json</code> (<code>autoxide cli-manifest</code>, generated from the command definitions): commands, subcommands,
+options and positional arguments (name, short form, aliases, position, required, takes a value, accepted values,
+default, environment variable), exit codes, and the output of <code>--json</code> options.</p>
+<ul>
+<li>Same rules as configuration: added in minor releases, removed or changed only in a major. A renamed option keeps its
+old name as an alias.</li>
+<li>A minor release never adds a required argument, changes a default, an argument’s position or whether an option takes
+a value, or stops accepting a value.</li>
+<li>Exit codes keep their meaning: <code>0</code> success, <code>1</code> failed while running, <code>2</code> invalid configuration or command line,
+<code>3</code> for <code>upgrade</code> (done except some tenant databases), <code>64</code> for <code>task</code> (wrong task or argument).</li>
+<li>Hidden commands and options, <code>--help</code> and other text for people may change.</li>
+<li><code>cargo xtask api-diff</code> compares <code>docs/cli.json</code> with the last release.</li>
+</ul>
+<h3 id="backup-and-export-files"><a class="header" href="#backup-and-export-files">Backup and export files</a></h3>
+<p>The backup directory of <code>autoxide backup</code> (and the scheduled backup job), and a tenant’s data export
+(<code>exports/&lt;id&gt;.jsonl</code>, via <code>/api/v1/kernel/tenants/{id}/exports</code>).</p>
+<ul>
+<li><strong>Every file states its format version:</strong> <code>"format": N</code> in <code>backup.json</code>; an export starts with
+<code>{"format": "autoxide-tenant-export", "version": N, "tenant_id": …, "created_at": …}</code>.</li>
+<li><strong>A newer release reads every older file.</strong> Any 1.x restores a backup of any earlier 1.y (migrations bring the data
+forward). A release that meets a newer format number stops before touching the target database and names the
+release that wrote it.</li>
+<li>The format number goes up only when an existing reader could no longer read the file. New fields in <code>backup.json</code>
+or the export header do not change it; readers ignore unknown fields.</li>
+<li>The <strong>layout</strong> is the contract: <code>backup.json</code>, <code>database.sqlite</code> and <code>files/</code> in a backup; the header and one
+<code>{"table": …, "row": {…}}</code> line per row in an export (ids as UUID text, moments RFC 3339, days <code>YYYY-MM-DD</code>, bytes
+base64). Tables and columns inside follow <a href="#database-and-migrations">Database and migrations</a>.</li>
+<li>Sample backups and exports of every format (<code>crates/app/fixtures/</code>, <code>crates/kernel/fixtures/</code>) are never edited once
+released, and every release must read them.</li>
+<li>A backup restores only on its own release or newer; going back to an older release uses <code>autoxide rollback</code>, not an
+old backup.</li>
+</ul>
+<h3 id="rust-api-for-modules"><a class="header" href="#rust-api-for-modules">Rust API for modules</a></h3>
+<p>For modules in their own repository (<a href="MODULE_GUIDE.html#a-module-in-its-own-repository">guide</a>) the contract is a <strong>small</strong> part of the
+public Rust API — what a module needs to declare itself, serve endpoints, store data and react to events; exactly
+what <code>examples/external-module</code> uses:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Path</th><th>Stable items</th></tr>
+</thead>
+<tbody>
+<tr><td><code>autoxide_kernel::module</code></td><td><code>Module</code>, <code>Manifest</code>, <code>StartContext</code>, <code>DormantContext</code>, <code>Later</code>, <code>Stability</code></td></tr>
+<tr><td><code>autoxide_kernel::error</code></td><td><code>Error</code> and its constructors</td></tr>
+<tr><td><code>autoxide_kernel::access</code></td><td><code>Principal</code> (and <code>PrincipalSnapshot</code>), <code>Permission</code>, <code>Risk</code> and the scope types used to check a permission (<code>Realm</code>, <code>Scope</code>, <code>Grant</code>, <code>OrgTarget</code>, <code>ActorKind</code>, <code>AccessPath</code>)</td></tr>
+<tr><td><code>autoxide_kernel::db</code></td><td><code>Record</code> (derive), <code>Queries</code>, <code>Find</code>, <code>Col</code>, <code>Expr</code>, <code>Cond</code>, <code>Insert</code>, <code>Update</code>, <code>Delete</code>, aggregates (<code>count</code>, <code>sum</code>…), the handles <code>TenantDb</code>, <code>TenantTx</code>, <code>ControlPlane</code>, <code>AllTenants</code> and what they return, <code>Executor</code></td></tr>
+<tr><td><code>autoxide_kernel::migration</code></td><td><code>Migration</code>, <code>Plan</code>, <code>Table</code>, <code>Alter</code>, <code>Index</code>, <code>ForeignKey</code>, <code>DataStep</code>, <code>schema</code>, <code>ModuleMigrations</code>, <code>HelperTable</code>, <code>helper_tables</code>, <code>drop_helper_tables</code>, data upgrades (<code>DataUpgrade</code>, <code>UpgradeContext</code>)</td></tr>
+<tr><td><code>autoxide_kernel::pagination</code></td><td><code>Page</code>, <code>PageQuery</code>, <code>NaturalOrderPageQuery</code>, <code>SortChoicePageQuery</code></td></tr>
+<tr><td><code>autoxide_kernel::response</code></td><td><code>Data</code>, <code>Created</code></td></tr>
+<tr><td><code>autoxide_kernel::http</code></td><td><code>#[endpoint]</code>, <code>routes!</code>, <code>Routes</code>, <code>Endpoint</code>, <code>Deprecation</code>, <code>OpenApiDocument</code>, the derives <code>Schema</code>, <code>Params</code>, <code>Validate</code>, <code>ValidJson</code>, the extractors (<code>Path</code>, <code>Query</code>, <code>Body</code>, <code>State</code>, <code>Headers</code>, <code>ClientInfo</code>) and response types (<code>NoContent</code>, <code>Download</code>, <code>Redirect</code>, <code>Queued</code>)</td></tr>
+<tr><td><code>autoxide_kernel::event</code></td><td><code>Outbox</code>, <code>Event</code>, <code>EventInfo</code>, <code>Subscription</code>, <code>EventHandler</code>, <code>Delivered</code></td></tr>
+<tr><td><code>autoxide_kernel::job</code></td><td><code>JobQueue</code>, <code>EnqueueOptions</code>, <code>Job</code>, <code>JobRegistration</code>, <code>JobHandler</code>, <code>JobContext</code>, <code>Schedule</code></td></tr>
+<tr><td><code>autoxide_kernel::mcp</code></td><td>declaring tools, prompts and resources (<code>Tool</code>, <code>Prompt…</code>, <code>McpResource</code>, <code>NoInput</code>, <code>PageInput</code>, <code>Deleted</code>)</td></tr>
+<tr><td><code>autoxide_kernel::config</code></td><td><code>Setting</code>, <code>ConfigReader</code>, <code>Invalid</code>, <code>parse_in_range</code>, <code>parse_bool</code>, <code>DatabaseBackend</code></td></tr>
+<tr><td><code>autoxide_kernel::i18n</code></td><td>declaring translations</td></tr>
+<tr><td><code>autoxide_kernel::tenancy</code></td><td><code>TenantContext</code>, <code>TenantId</code>, <code>OrgId</code>, <code>OrgTree</code>, <code>root_of</code>, <code>CrossTenant</code>, <code>TenantSeed</code>, <code>TenantSetting</code>, <code>TenantSettings</code>, <code>SettingValue</code>, <code>parsed_setting</code></td></tr>
+<tr><td><code>autoxide_kernel::{privacy, version, time, currency, secret}</code></td><td><code>PersonalData</code>, <code>DataProcessors</code> (<code>Processor</code>); ETags (<code>IfMatch</code>); <code>Timestamp</code>, <code>Date</code>, <code>Duration</code>, <code>TimeZone</code>; <code>Currency</code>, <code>CURRENCIES</code>; <code>SecretKey</code></td></tr>
+<tr><td><code>autoxide_testkit</code></td><td><code>TestDatabase</code>, <code>TestApp</code>, the request builders, the fakes of stable contracts, the test-only handles <code>all_tenants</code> and <code>control_plane</code></td></tr>
+<tr><td><code>autoxide</code></td><td><code>Autoxide</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>The table is the promise, whatever path an item has today. Everything else public in <code>autoxide-kernel</code> and
+<code>autoxide-testkit</code> is <strong>unstable</strong> (see <a href="#contract-tiers-of-the-rust-api">Contract tiers</a>); the Rust <code>api</code> of every
+module crate (core and official included) is not a contract — use a module through its REST API, MCP tools and events.
+The list is <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.4/xtask/stable-surface.txt"><code>xtask/stable-surface.txt</code></a>, enforced by <code>cargo xtask stable-signatures</code>: a
+new <code>pub</code> item outside it fails the gate; signatures are checked for listed items.</p>
+<p>Rules (<a href="https://doc.rust-lang.org/cargo/reference/semver.html">Cargo’s SemVer guide</a>):</p>
+<ul>
+<li>Breaking changes (removing or renaming a public item, changing a signature, adding a required trait method without a
+default, …) only in a <strong>major</strong> release.</li>
+<li>Before removal an item is <code>#[deprecated]</code>, naming the replacement, for at least one minor release.</li>
+<li>New module features arrive as new <code>Manifest</code> builder functions or <code>StartContext</code> registration functions
+(<a href="MODULE_GUIDE.html#declaring-a-module">Declaring a module</a>), so existing modules compile unchanged.</li>
+<li><code>cargo-semver-checks</code> compares <code>autoxide-kernel</code>, <code>autoxide-testkit</code> and <code>autoxide</code> with the previous release on every
+pull request touching them and every release pull request; a break in the listed paths fails it (an item outside the
+list is outside the promise). It runs with default features, so the unstable tier is outside its report.</li>
+<li>A new major version of a third-party library does <strong>not</strong> force a major Autoxide release or module changes. Modules
+reach the database, HTTP, OpenAPI, input checks, migrations and time through kernel layers (<code>autoxide_kernel::db</code>,
+<code>http</code>, <code>migration</code>, <code>time</code>…); the stable API carries no type of the wrapped libraries (<code>sea-orm</code>, <code>sea-query</code>,
+<code>sqlx</code>, <code>axum</code>, <code>http</code>, <code>tower</code>, <code>utoipa</code>, <code>validator</code>, <code>jiff</code>, <code>async-trait</code>), so only the kernel changes. Only the
+<em>vocabulary</em> libraries (<code>serde</code>, <code>serde_json</code>, <code>uuid</code>, <code>tokio</code>, <code>tracing</code>, <code>futures-core</code>, <code>bytes</code>) may appear; a new
+major of one of those (rare: <code>serde</code> 2) is the only library change that breaks. Table:
+<a href="MODULE_GUIDE.html#stability-of-the-module-contract"><code>docs/MODULE_GUIDE.md</code></a>.</li>
+<li><code>cargo xtask check</code> (and <code>cargo autoxide check</code> for an external module) stops a module from depending directly on a
+wrapped library, except modules listed in <code>xtask/library-baseline.txt</code> (only shrinks).</li>
+<li>MSRV raises: see <a href="#minimum-supported-rust-version-msrv">MSRV</a>.</li>
+</ul>
+<h4 id="contract-tiers-of-the-rust-api"><a class="header" href="#contract-tiers-of-the-rust-api">Contract tiers of the Rust API</a></h4>
+<p>Only the first tier is covered by the rules above.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Tier</th><th>Where</th><th>Promise</th></tr>
+</thead>
+<tbody>
+<tr><td><strong>Stable</strong></td><td>The items in <a href="#rust-api-for-modules">Rust API for modules</a></td><td>Breaks only in a major release, <code>#[deprecated]</code> for at least one minor release first</td></tr>
+<tr><td><strong>Unstable</strong></td><td><code>autoxide_kernel::unstable::&lt;module&gt;</code>, behind the kernel Cargo feature <code>unstable</code> (off by default): every other public item of the kernel and test kit</td><td>May change in any minor release; every change in the changelog. A module using it turns the feature on, so its reliance is visible</td></tr>
+<tr><td><strong>Internal</strong></td><td><code>autoxide-host</code>: what only the binary uses (logging setup, Prometheus exporter and <code>/metrics</code>, trace export, and <code>autoxide_host::{backup, config, module, transfer, migration, tenancy, http}</code>: backup and restore, the binary’s log / trace configuration and generated <code>.env.example</code>, choosing a process’s modules, copying data between databases, the migration lock and rollback, placements and their migrations and upgrades, serving the HTTP app). The last seven are kernel code behind the Cargo feature <code>host</code> (<code>autoxide_kernel::host::…</code>), turned on only by <code>autoxide-host</code> (and the test kit via <code>testing</code>, for its own use)</td><td>None: modules may not depend on it or name <code>autoxide_kernel::host</code> (<code>cargo autoxide check</code>, rule <code>host-tier</code>)</td></tr>
+</tbody>
+</table>
+</div>
+<p>The unstable tier holds:</p>
+<ul>
+<li>provider connector contracts (<code>sms</code>, <code>push</code>); features still settling (<code>sync</code>, operations helpers <code>find</code>, <code>work</code>,
+<code>connections</code>, <code>approvals</code>);</li>
+<li><code>unstable::tenancy</code>: multi-tenancy outside the stable list (tenant administration and statuses, <code>DEFAULT_TENANT</code>,
+placements, <code>DatabaseRegistry</code>, splitting and merging (<code>Relocation</code>), organization-tree settings, <code>SiteLinks</code>,
+sandboxes, moves, domains, sites, link tokens) and <code>TenantDirectory</code>
+(<a href="#tenant-isolation-in-the-rust-api">Tenant isolation</a>);</li>
+<li><code>unstable::module</code> (registry <code>Modules</code>, client-configuration sections, <code>navigation</code>); <code>unstable::config</code> (the
+kernel’s <code>Config</code>, <code>ConfigSource</code>, configuration errors and value types such as <code>IpRange</code>);</li>
+<li>shared services not yet settled, each whole path moved (e.g. <code>autoxide_kernel::unstable::search</code>): <code>accounts</code>,
+<code>mail</code>, <code>storage</code>, <code>provider</code>, <code>resource</code>, <code>entitlement</code>, <code>search</code>, <code>antispam</code>, <code>throttle</code>, <code>tokens</code>, <code>net</code>,
+<code>ip_hash</code>, <code>idempotency</code>, <code>upload</code>, <code>task</code>, <code>doctor</code>, and value helpers <code>template</code>, <code>email</code>, <code>phone</code>, <code>public_url</code>;</li>
+<li>the non-stable parts of <code>http</code>, <code>access</code>, <code>mcp</code>: <code>unstable::http</code> (assembling the app: <code>build</code>, <code>Extras</code>,
+<code>AppRouter</code>, <code>lint</code>; cache and download headers, uploads, raw bodies, webhooks), <code>unstable::access</code> (permission
+catalog, the <code>Authenticator</code> a sign-in module publishes, OAuth access, step-up, sharing), <code>unstable::mcp</code>
+(background tools, tool deprecations). Serving the app (<code>serve</code>, health routes) is internal (<code>autoxide_host::http</code>);</li>
+<li>the non-stable parts of the data paths: hand-written SQL (<code>unstable::db::SqlQueries</code> gives every handle <code>sql(…)</code>;
+<code>Sql</code>, <code>FromRow</code>, <code>QUERY_TIMEOUT</code>), running migrations (<code>unstable::migration::Migrator</code> and its errors), event
+catalog, dispatcher and stream hub (<code>unstable::event</code>), job worker, <code>JobRecord</code>, <code>runs</code>, <code>backlog</code> (<code>unstable::job</code>).</li>
+</ul>
+<p>Public items outside <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.4/xtask/stable-surface.txt"><code>xtask/stable-surface.txt</code></a> carry no promise, including those still
+listed in <code>xtask/stable-surface-baseline.txt</code>. Promoting an item to stable is a recorded decision. A
+<a href="MODULE_GUIDE.html#declaring-a-module"><code>Manifest</code></a> declares experimental concepts through <code>Manifest::unstable</code>.</p>
+<p>Using it: turn the feature on for the kernel (and for the testkit, for fakes of experimental contracts such as
+<code>FakeSmsSender</code>, <code>FakeWebPushSender</code>), then write the <code>unstable::</code> path:</p>
+<pre><code class="language-toml">[dependencies]
+autoxide-kernel = { version = "…", features = ["unstable"] }
+
+[dev-dependencies]
+autoxide-testkit = { version = "…", features = ["unstable"] }
+</code></pre>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>use autoxide_kernel::unstable::sms::SmsSender;
+use autoxide_kernel::unstable::tenancy::TenantDomains;
+<span class="boring">}</span></code></pre>
+<p>Without the feature these paths, and stable items that take or return experimental types (<code>Manifest::unstable</code>, the
+<code>StartContext</code> getters of experimental registries…), are not compiled. <code>cargo xtask stable-signatures</code> checks that no
+listed stable item exposes an experimental type or a wrapped-library type (<code>crates/cli/wrapped-libraries.txt</code>).</p>
+<p>A <strong>module’s</strong> tier (<code>official</code> / <code>experimental</code>, <a href="MODULES.html"><code>docs/MODULES.md</code></a>) is separate from the kernel API
+tiers.</p>
+<p>Stable public enums and structs expected to grow are <code>#[non_exhaustive]</code> (build structs with their constructor, add a
+<code>_ =&gt;</code> arm); adding a variant or field to them is not a break. Done today for the module contract (<code>Stability</code>,
+<code>SelectionError</code>, <code>InactiveModule</code>, <code>DormantModule</code>; <code>Manifest</code> has no public fields) and some operations types.</p>
+<h4 id="tenant-isolation-in-the-rust-api"><a class="header" href="#tenant-isolation-in-the-rust-api">Tenant isolation in the Rust API</a></h4>
+<p>A module reaches its handed tenant’s data through <code>tenant.db()</code> and its own control-plane tables through
+<code>ControlPlane</code>. Anything wider is a named door:</p>
+<ul>
+<li>sweeping every tenant of the control database: <code>ControlPlane::sweep_all_tenants</code>; of the database a whole-database
+job runs on: <code>JobContext::sweep_all_tenants</code> (refused for a one-tenant job). Both take a <code>CrossTenant</code> reason the
+module declares (for a job, the job kind’s module), counted in <code>kernel_all_tenant_queries{module}</code>;</li>
+<li>a data upgrade rewrites every tenant’s rows by design, like a migration: <code>UpgradeContext::sweep_all_tenants</code>, with a
+<code>CrossTenant</code> reason of the upgrade’s module (tests load it with <code>UpgradeContext::declared_by</code>);</li>
+<li>opening another tenant, the platform tenant, every tenant, every database or every file store:
+<code>unstable::tenancy::TenantDirectory</code> (<code>open_other_tenant</code>, <code>platform_tenant</code>, <code>every_tenant</code>, <code>every_database</code>,
+<code>shared_file_store</code>, <code>every_file_store</code>), from <code>context.kernel::&lt;TenantDirectory&gt;()</code> or <code>DormantContext::tenants()</code>.</li>
+</ul>
+<p>A <code>CrossTenant</code> reason (<code>autoxide_kernel::tenancy::CrossTenant</code>: key <code>&lt;module&gt;.&lt;reason&gt;</code> and a sentence) must be
+declared in <code>Manifest::cross_tenant</code>; an undeclared reason is refused at call time, and every use is counted in
+<code>kernel_cross_tenant_access_total{module, kind}</code>.</p>
+<p>Only the test kit (feature <code>testing</code>) may build or change a <code>TenantContext</code>, build a <code>JobContext</code> (<code>for_tenant</code>,
+<code>for_database</code>; no reason accepted until <code>declared_by(&amp;manifest)</code> loads the job’s module manifest), or build a
+<code>TenantDirectory</code> by hand (<code>autoxide_testkit::tenant_directory</code>, <code>TestApp::tenant_directory</code>: only the given
+manifest’s reasons). Only the binary and the test kit (feature <code>host</code>) may open a database (<code>Database::connect</code>), its
+raw connections (<code>read</code>, <code>write</code>, <code>begin_write</code>, <code>begin_snapshot</code>, <code>database::statement</code>) or the database
+configuration (<code>DatabaseConfig::read</code>, <code>DatabaseUrl::expose</code>, <code>ConfigSource::load</code> / <code>get</code>,
+<code>unstable::config::Config::read</code>), even with <code>unstable</code> on. A module declaring a <code>Setting</code> under a kernel name
+(<code>DATABASE_URL</code>) still reads it: deliberate, and outside this promise. <code>cargo autoxide check</code> builds each module alone
+(<code>cargo check --lib</code>), so using such an item fails even if a workspace turns the feature on for tests.</p>
+<p><strong>Known limits</strong> (all in the unstable tier): <code>unstable::tenancy::DatabaseRegistry</code> and
+<code>DormantContext::tenancy()</code> hand out the whole tenant registry; <code>ControlPlane::all_tenants_in</code> and
+<code>JobContext::database</code> reach a raw database (<code>unstable::throttle::Throttle::purge</code> accepts one);
+<code>ControlPlane::all_tenants</code> and <code>JobContext::all_tenants</code> take a free-form reason, not a
+declared <code>CrossTenant</code> (their <code>sweep_all_tenants</code> already do); <code>unstable::tenancy::resolve_link_token</code> takes the whole
+registry (<code>TenantDirectory::resolve_link_token</code> takes a declared reason). New code uses <code>TenantDirectory</code>.</p>
+<p><strong>Not a sandbox.</strong> These rules stop accidental cross-tenant access and make deliberate access visible (named call,
+declared reason, metric, list reviewed with every change). A module runs in the server process with its permissions,
+so a malicious module can bypass them (read the environment, open its own connection). Run only modules you trust;
+running untrusted code in isolation is not supported.</p>
+<h3 id="typescript-and-python-sdks"><a class="header" href="#typescript-and-python-sdks">TypeScript and Python SDKs</a></h3>
+<p><code>sdk/typescript</code> and <code>sdk/python</code> are generated from <code>docs/openapi.json</code>, carry the same version and follow the REST
+rules: minor releases add methods and optional fields; a method or type disappears only in a major release.
+Deprecated endpoints stay until their sunset date. Python names of types generated for nested objects (e.g.
+<code>ClientConfigResponseAuth</code>) are not stable: use types named in <code>docs/openapi.json</code>, or none.</p>
+<h2 id="what-is-not-covered"><a class="header" href="#what-is-not-covered">What is not covered</a></h2>
+<p>May change in any release, including a patch release that fixes a bug:</p>
+<ul>
+<li><strong>Experimental modules</strong> (off by default): endpoints, tools, events, settings and Rust API may break between minor
+releases; every change in the changelog, manual data steps in the upgrade notes.</li>
+<li>Anything else marked experimental: operations with <code>"x-stability": "experimental"</code>, MCP tools with
+<code>"stability": "experimental"</code>, features documented as experimental.</li>
+<li>The unstable and internal Rust tiers, and the Rust <code>api</code> of every module crate.</li>
+<li><strong>Advanced settings</strong> (not in the <a href="#configuration">stable list</a>).</li>
+<li><strong>GraphQL</strong> (<code>/api/v1/graphql</code>): projects REST, but field names and limits may change in a minor release; use REST
+for the promise.</li>
+<li>Non-public Rust items: <code>pub(crate)</code>, private and <code>#[doc(hidden)]</code> items, everything in a module crate outside <code>api</code>
+and <code>module(…)</code>. The sample module <code>notes</code> and the <code>xtask</code> crate are not part of the contract at all.</li>
+<li>Log lines (format, messages, fields). Metric names and labels follow the changelog but are not frozen.</li>
+<li>Text for people: error <code>message</code>s, translations, OpenAPI and MCP descriptions, CLI output without <code>--json</code>, <code>--help</code>.</li>
+<li>Database tables, columns and indexes, item order where the API promises none, performance figures.</li>
+</ul>
+<h2 id="supported-platforms"><a class="header" href="#supported-platforms">Supported platforms</a></h2>
+<p>What the project builds, tests and fixes bugs for. Outside it Autoxide may work but is untested and may not get fixes.
+<code>autoxide doctor</code> reports the database version (<code>database_version</code>) and warns outside the list; the server still
+starts.</p>
+<h3 id="databases"><a class="header" href="#databases">Databases</a></h3>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Database</th><th>Supported</th><th>Tested by the CI</th></tr>
+</thead>
+<tbody>
+<tr><td>PostgreSQL</td><td>16, 17, 18, 19 — maintained upstream majors from 16; <strong>19 recommended</strong></td><td>16 on every pull request; 16, 18 and 19 on every push to <code>main</code> (so before every release) and nightly</td></tr>
+<tr><td>SQLite</td><td>3.45 or newer</td><td>the SQLite bundled in the binary (3.54)</td></tr>
+</tbody>
+</table>
+</div>
+<ul>
+<li><strong>PostgreSQL.</strong> A new major is added in a minor release once the full gate passes on it. A major is dropped only after
+the <a href="https://www.postgresql.org/support/versioning/">PostgreSQL project</a> stops maintaining it (16: November 2028),
+announced in the changelog one minor release ahead; <code>doctor</code> warns from that date. Upgrading PostgreSQL itself
+(<code>pg_upgrade</code>, dump and restore) needs nothing from Autoxide.</li>
+<li><strong>SQLite.</strong> Official binaries and the image bundle it; only a build linked to the system SQLite can be older, and
+such a build is not tested.</li>
+<li>Managed PostgreSQL and compatible proxies (e.g. PgBouncer in session mode) work when they speak the protocol of a
+supported major; products that only resemble PostgreSQL are not supported.</li>
+</ul>
+<h3 id="operating-systems-and-cpu-architectures"><a class="header" href="#operating-systems-and-cpu-architectures">Operating systems and CPU architectures</a></h3>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Artifact</th><th>Platforms</th></tr>
+</thead>
+<tbody>
+<tr><td>Docker image</td><td><code>linux/amd64</code>, <code>linux/arm64</code> (Debian 13 base, distroless)</td></tr>
+<tr><td>Linux binary</td><td><code>x86_64</code> and <code>aarch64</code> (<code>*-unknown-linux-gnu</code>), glibc 2.41 or newer (Debian 13, Ubuntu 25.04 and later)</td></tr>
+<tr><td>macOS binary</td><td>Apple silicon (<code>aarch64-apple-darwin</code>) and Intel (<code>x86_64-apple-darwin</code>), macOS 11 or newer</td></tr>
+<tr><td>Windows binary</td><td><code>x86_64-pc-windows-msvc</code>, Windows 10 / Server 2016 or newer; not signed</td></tr>
+<tr><td>Build from source</td><td>any target the <a href="#minimum-supported-rust-version-msrv">MSRV</a> supports at Rust tier 1 or 2 with <code>std</code></td></tr>
+</tbody>
+</table>
+</div>
+<ul>
+<li>Production: the image or the Linux binary. macOS and Windows binaries are for development and trying it out; release
+CI builds them, tests run on Linux only.</li>
+<li>Older Linux (glibc below 2.41): use the image, or build from source there.</li>
+<li>A platform is removed only in a minor release, announced in the changelog one minor release ahead.</li>
+</ul>
+<h2 id="building-from-source"><a class="header" href="#building-from-source">Building from source</a></h2>
+<h3 id="minimum-supported-rust-version-msrv"><a class="header" href="#minimum-supported-rust-version-msrv">Minimum supported Rust version (MSRV)</a></h3>
+<p>The <code>rust-version</code> of the workspace <code>Cargo.toml</code> (today the release before the toolchain pinned in
+<code>rust-toolchain.toml</code>).</p>
+<ul>
+<li>The repository builds and its library crates compile with the MSRV; a CI job builds the workspace with exactly that
+version.</li>
+<li>The pinned toolchain (developers, CI, Docker image) is newer and follows stable Rust. The MSRV is raised only when a
+dependency or feature needs it, only in a minor release (never a patch), and listed in the changelog.</li>
+<li>External modules need at least the MSRV; <code>examples/external-module</code> uses the same <code>rust-version</code> (checked by
+<code>cargo xtask check</code>).</li>
+</ul>
+<h3 id="cargo-features"><a class="header" href="#cargo-features">Cargo features</a></h3>
+<p>The default build has everything a production server needs. Optional features, none in releases and none part of the
+promise (never enable them in an application):</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Crate</th><th>Feature</th><th>What it does</th></tr>
+</thead>
+<tbody>
+<tr><td><code>autoxide</code></td><td><code>bench-seed</code></td><td><code>task &lt;module&gt;.bench_seed</code> generates sample data for measurements</td></tr>
+<tr><td><code>autoxide-kernel</code></td><td><code>permission-audit</code></td><td>Test-only: builds routes without the permission layer for audits</td></tr>
+<tr><td>module crates</td><td><code>testing</code></td><td>Test helpers a module shares with <code>autoxide-testkit</code></td></tr>
+<tr><td>module crates</td><td><code>bench-seed</code></td><td>Forwarded from the <code>autoxide</code> feature above</td></tr>
+</tbody>
+</table>
+</div>
+<p>Features are additive; a new feature never changes the default build.</p>
+<h3 id="reproducible-builds"><a class="header" href="#reproducible-builds">Reproducible builds</a></h3>
+<p>Not verified (nothing builds twice and compares), so do not rely on byte-for-byte identity. In place:</p>
+<ul>
+<li><code>Cargo.lock</code> committed, release builds <code>--locked</code>; toolchain pinned (<code>rust-toolchain.toml</code>, Docker <code>RUST_VERSION</code>);
+base images pinned by digest.</li>
+<li>Fixed build directory, <code>--remap-path-prefix</code> (no build path in the binary), <code>SOURCE_DATE_EPOCH</code> (release commit time)
+for every timestamp, including release archives (sorted, fixed owner and mtime).</li>
+<li>To compare: rebuild from the tag with the same Dockerfile, copy <code>/usr/local/bin/autoxide</code> out of your image, unpack
+<code>autoxide-X.Y.Z-&lt;target&gt;.tar.gz</code>, compare <code>sha256sum</code> of both binaries (<code>SHA256SUMS</code> lists archives, not the binary).
+A difference is not proof of tampering (base image digest or architecture also change it); the supported check is
+<a href="VERIFYING.html"><code>docs/VERIFYING.md</code></a>.</li>
+</ul>
+<h3 id="software-bill-of-materials-sbom"><a class="header" href="#software-bill-of-materials-sbom">Software bill of materials (SBOM)</a></h3>
+<ul>
+<li><strong>Embedded:</strong> built with <code>cargo auditable</code>, so <code>cargo audit bin autoxide</code>, Syft, Trivy or Grype see the exact Rust
+crates even in a stripped binary.</li>
+<li><strong>Files:</strong> <code>autoxide.cdx.json</code> (CycloneDX 1.5 from <code>Cargo.lock</code> via <code>cargo cyclonedx</code>), attached to the GitHub
+Release and attested; the image carries an SPDX SBOM (<code>sbom.spdx.json</code>).</li>
+</ul>
+<h2 id="support"><a class="header" href="#support">Support</a></h2>
+<ul>
+<li>Supported lines and fix periods (from <code>1.x</code>: latest minor every fix; previous minor security fixes for 3 months; last
+minor of the previous major for 6 months): <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.4/.github/SECURITY.md#supported-versions"><code>SECURITY.md</code></a>.</li>
+<li><strong>Backporting.</strong> Fixed on <code>main</code> first. For a supported older line, a maintainer cherry-picks onto <code>release/X.Y</code> cut
+from the latest <code>vX.Y.Z</code> tag, runs the full gate on both databases, and ships <code>X.Y.Z+1</code> with only that fix. A patch
+release never has new features, new required settings or contract changes, so it is safe on its own.</li>
+<li>Database compatibility between versions (upgrade-from version, manual steps) is in each release’s changelog.</li>
+</ul>
+
+                    </main>
+
+                    <nav class="nav-wrapper" aria-label="Page navigation">
+                        <!-- Mobile navigation buttons -->
+                            <a rel="prev" href="../docs/CAPACITY.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                            </a>
+
+                            <a rel="next prefetch" href="../docs/DEPLOY.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                            </a>
+
+                        <div style="clear: both"></div>
+                    </nav>
+                </div>
+            </div>
+
+            <nav class="nav-wide-wrapper" aria-label="Page navigation">
+                    <a rel="prev" href="../docs/CAPACITY.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                    </a>
+
+                    <a rel="next prefetch" href="../docs/DEPLOY.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                    </a>
+            </nav>
+
+        </div>
+
+        <template id=fa-eye><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M288 32c-80.8 0-145.5 36.8-192.6 80.6C48.6 156 17.3 208 2.5 243.7c-3.3 7.9-3.3 16.7 0 24.6C17.3 304 48.6 356 95.4 399.4C142.5 443.2 207.2 480 288 480s145.5-36.8 192.6-80.6c46.8-43.5 78.1-95.4 93-131.1c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C433.5 68.8 368.8 32 288 32zM432 256c0 79.5-64.5 144-144 144s-144-64.5-144-144s64.5-144 144-144s144 64.5 144 144zM288 192c0 35.3-28.7 64-64 64c-11.5 0-22.3-3-31.6-8.4c-.2 2.8-.4 5.5-.4 8.4c0 53 43 96 96 96s96-43 96-96s-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6z"/></svg></span></template>
+        <template id=fa-eye-slash><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M38.8 5.1C28.4-3.1 13.3-1.2 5.1 9.2S-1.2 34.7 9.2 42.9l592 464c10.4 8.2 25.5 6.3 33.7-4.1s6.3-25.5-4.1-33.7L525.6 386.7c39.6-40.6 66.4-86.1 79.9-118.4c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C465.5 68.8 400.8 32 320 32c-68.2 0-125 26.3-169.3 60.8L38.8 5.1zM223.1 149.5C248.6 126.2 282.7 112 320 112c79.5 0 144 64.5 144 144c0 24.9-6.3 48.3-17.4 68.7L408 294.5c5.2-11.8 8-24.8 8-38.5c0-53-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6c0 10.2-2.4 19.8-6.6 28.3l-90.3-70.8zm223.1 298L373 389.9c-16.4 6.5-34.3 10.1-53 10.1c-79.5 0-144-64.5-144-144c0-6.9 .5-13.6 1.4-20.2L83.1 161.5C60.3 191.2 44 220.8 34.5 243.7c-3.3 7.9-3.3 16.7 0 24.6c14.9 35.7 46.2 87.7 93 131.1C174.5 443.2 239.2 480 320 480c47.8 0 89.9-12.9 126.2-32.5z"/></svg></span></template>
+        <template id=fa-copy><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M502.6 70.63l-61.25-61.25C435.4 3.371 427.2 0 418.7 0H255.1c-35.35 0-64 28.66-64 64l.0195 256C192 355.4 220.7 384 256 384h192c35.2 0 64-28.8 64-64V93.25C512 84.77 508.6 76.63 502.6 70.63zM464 320c0 8.836-7.164 16-16 16H255.1c-8.838 0-16-7.164-16-16L239.1 64.13c0-8.836 7.164-16 16-16h128L384 96c0 17.67 14.33 32 32 32h47.1V320zM272 448c0 8.836-7.164 16-16 16H63.1c-8.838 0-16-7.164-16-16L47.98 192.1c0-8.836 7.164-16 16-16H160V128H63.99c-35.35 0-64 28.65-64 64l.0098 256C.002 483.3 28.66 512 64 512h192c35.2 0 64-28.8 64-64v-32h-47.1L272 448z"/></svg></span></template>
+        <template id=fa-play><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M73 39c-14.8-9.1-33.4-9.4-48.5-.9S0 62.6 0 80V432c0 17.4 9.4 33.4 24.5 41.9s33.7 8.1 48.5-.9L361 297c14.3-8.7 23-24.2 23-41s-8.7-32.2-23-41L73 39z"/></svg></span></template>
+        <template id=fa-clock-rotate-left><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M75 75L41 41C25.9 25.9 0 36.6 0 57.9V168c0 13.3 10.7 24 24 24H134.1c21.4 0 32.1-25.9 17-41l-30.8-30.8C155 85.5 203 64 256 64c106 0 192 86 192 192s-86 192-192 192c-40.8 0-78.6-12.7-109.7-34.4c-14.5-10.1-34.4-6.6-44.6 7.9s-6.6 34.4 7.9 44.6C151.2 495 201.7 512 256 512c141.4 0 256-114.6 256-256S397.4 0 256 0C185.3 0 121.3 28.7 75 75zm181 53c-13.3 0-24 10.7-24 24V256c0 6.4 2.5 12.5 7 17l72 72c9.4 9.4 24.6 9.4 33.9 0s9.4-24.6 0-33.9l-65-65V152c0-13.3-10.7-24-24-24z"/></svg></span></template>
+
+
+
+        <script>
+            window.playground_copyable = true;
+        </script>
+
+
+        <script src="../elasticlunr-ef4e11c1.min.js"></script>
+        <script src="../mark-09e88c2c.min.js"></script>
+        <script src="../searcher-09f2665d.js"></script>
+
+        <script src="../clipboard-1626706a.min.js"></script>
+        <script src="../highlight-abc7f01d.js"></script>
+        <script src="../book-609e4cb8.js"></script>
+
+        <!-- Custom JS scripts -->
+        <script src="../version-switcher-aa4af6ac.js"></script>
+
+
+
+    </div>
+    </body>
+</html>

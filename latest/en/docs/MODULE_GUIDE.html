@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Writing a module - Autoxide documentation v0.0.3</title>
+        <title>Writing a module - Autoxide documentation v0.0.4</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-6f3c0609.js";
+            window.path_to_searchindex_js = "../searchindex-de9d6fa1.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-3c5f93d5.js"></script>
+        <script src="../toc-ec7d97f8.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.3</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.4</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -190,9 +190,9 @@ Working examples, built and tested by CI on both databases:</p>
 <tr><th>Example</th><th>Shows</th></tr>
 </thead>
 <tbody>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.3/examples/external-module"><code>examples/external-module</code></a></td><td>a module (<code>bookmarks/</code>) and its server (<code>server/</code>) in a repository of their own — what <code>cargo autoxide new</code> generates</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.3/examples/external-module/hello/src/lib.rs"><code>examples/external-module/hello</code></a></td><td>the smallest module: one public endpoint, no table</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.3/modules/notes"><code>modules/notes</code></a></td><td>every part of the contract (tenants, units, sync, trash, plans, import)</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.4/examples/external-module"><code>examples/external-module</code></a></td><td>a module (<code>bookmarks/</code>) and its server (<code>server/</code>) in a repository of their own — what <code>cargo autoxide new</code> generates</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.4/examples/external-module/hello/src/lib.rs"><code>examples/external-module/hello</code></a></td><td>the smallest module: one public endpoint, no table</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.4/modules/notes"><code>modules/notes</code></a></td><td>every part of the contract (tenants, units, sync, trash, plans, import)</td></tr>
 </tbody>
 </table>
 </div>
@@ -387,9 +387,9 @@ of one unit carries <code>org_id</code>; permissions reach it with a scope: <cod
 <li><strong>Column</strong>: <code>org_id</code> with an index <code>(tenant_id, org_id, id)</code>; existing rows: <code>UPDATE … SET org_id = tenant_id</code>.</li>
 <li><strong>Permission</strong>: scoped — only a scoped permission can be given for less than the whole tenant. Declare it as
 <code>ScopedPermission::new("shop.read", "…")</code> (listed with <code>.permission()</code>): it has no <code>require</code>, so “holds it
-somewhere” does not compile; a handler may refuse early with <code>principal.may_attempt(&amp;SHOP_WRITE)?</code>. The older form
-<code>Permission::new("notes.read", "…").scoped()</code> (still used by <code>notes</code>) compiles with <code>require</code>; either way the
-service checks the record’s unit (rule <code>scoped-check</code>).</li>
+somewhere” does not compile; a handler may refuse early with <code>principal.may_attempt(&amp;SHOP_WRITE)?</code>, and the
+service checks the record’s unit (rule <code>scoped-check</code>, which also refuses a unit-level permission typed
+<code>Permission</code>).</li>
 <li><strong>List</strong>: <code>principal.scope(&amp;NOTES_READ, Note::ORG_ID, Some(Note::OWNER_ID))?</code> as a filter (<code>None</code> when there is no
 owner column; <code>own</code> then means <code>unit</code>).</li>
 <li><strong>One record</strong>: <code>principal.require_at(read, &amp;NOTES_READ, OrgTarget::owned(org, owner))</code> (or <code>unowned(org)</code>); answer
@@ -398,8 +398,9 @@ owner column; <code>own</code> then means <code>unit</code>).</li>
 refuses a unit that is pending, suspended or archived (<code>org_frozen</code>). Before the transaction (an upload) use
 <code>require_write_at_unlocked(&amp;tenant.db().read(), …)</code>, never <code>require_at</code>. Jobs and event handlers call
 <code>OrgTree::ensure_writable(&amp;transaction, tenant.id(), org)</code>.</li>
-<li><strong>Create</strong>: the caller names <code>org_id</code>, or <code>principal.default_unit(&amp;NOTES_WRITE)?</code> picks their only unit (422
-<code>org_required</code> when they have several).</li>
+<li><strong>Create</strong>: the caller names <code>org_id</code>, or <code>principal.default_unit(&amp;tenant.db().read_latest(), &amp;NOTES_WRITE).await?</code>
+picks their only unit (422 <code>org_required</code> when they have several; for a unit-bound API key only the part of each
+grant inside the key’s unit counts, 403 <code>org_out_of_scope</code> when none does).</li>
 <li><strong>Inherited settings</strong> (time zone, currency, policy): <code>Manifest::org_settings</code> with
 <code>OrgSetting::new("shop.return_days", "…").with_default("30").with_schema(…).checked(check)</code>; the <code>organizations</code>
 module stores them; read with <code>OrgDirectory::setting(tenant, unit, key)</code>. Do not copy them into your tables.</li>
@@ -454,7 +455,8 @@ and registered with <code>context.routes(…)</code>. A module declares only the
 <li><strong>Who may call</strong> is part of <code>#[endpoint]</code>: <code>permission = "notes.read"</code> (or a list), <code>signed_in</code> or <code>public</code>.
 The handler checks first, before reading input: <code>principal.require(&amp;NOTES_READ)?</code>. A public endpoint where
 signed-in callers see more takes <code>Option&lt;Principal&gt;</code>. <code>approval = "agent"</code> makes an AI agent’s call wait for a
-person.</li>
+person, who sees every field of the command (<a href="guides/mcp.html#commands-that-wait-for-a-person"><code>guides/mcp.md</code></a>):
+mark a secret request field <code>#[schema(write_only)]</code> (or <code>format = Password</code>) so it is masked.</li>
 <li><strong>Docs</strong>: a <code>///</code> summary, the permission, and a <code>description</code> for every response naming its error <code>code</code>s —
 English, for callers.</li>
 <li><strong>Input</strong>: JSON bodies with <code>ValidJson&lt;T&gt;</code>. A field the service checks is checked only there; the service collects
@@ -488,7 +490,7 @@ the server at start.</li>
 <li>Breaking change: a new tool, the old one as <code>Deprecation::tool(…).successor(…)</code> in <code>Manifest::deprecations</code>.</li>
 </ul>
 <p>Everything a module declares is listed at <code>GET /api/v1/kernel/modules</code>; GraphQL fields come from the REST handlers
-(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.3/docs/openapi.json">graphql</a>). After changing the API or settings run <code>cargo xtask regen</code> (this repository) —
+(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.4/docs/openapi.json">graphql</a>). After changing the API or settings run <code>cargo xtask regen</code> (this repository) —
 <code>docs/openapi.json</code>, <code>docs/mcp-tools.json</code>, <code>docs/events.json</code>, <code>.env.example</code>.</p>
 <h2 id="events"><a class="header" href="#events">Events</a></h2>
 <p>Declare in <code>src/events.rs</code>, return from <code>Manifest::events</code>. The payload type implements <code>Event</code> and derives
@@ -665,10 +667,10 @@ concurrently (unique values, single-use tokens, counters), a tenant leak test, t
 </ol>
 <p>Dependencies are <code>&lt;library&gt;.workspace = true</code>, with <code>license.workspace = true</code> and <code>[lints] workspace = true</code>. Done
 means <code>./gate.sh --quick</code> green before each commit and the full <code>./gate.sh</code> (both databases) before a release
-(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.3/AGENTS.md"><code>AGENTS.md</code></a>).</p>
+(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.4/AGENTS.md"><code>AGENTS.md</code></a>).</p>
 <h2 id="a-module-in-its-own-repository"><a class="header" href="#a-module-in-its-own-repository">A module in its own repository</a></h2>
 <p><code>cargo autoxide new &lt;module&gt;</code> writes a workspace with the module, a server, <code>check.sh</code>, CI, a README and <code>AGENTS.md</code>
-for AI agents; <a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.3/examples/external-module"><code>examples/external-module</code></a> is its source. Options: <code>--entity &lt;name&gt;</code>
+for AI agents; <a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.4/examples/external-module"><code>examples/external-module</code></a> is its source. Options: <code>--entity &lt;name&gt;</code>
 (when the singular is not the name without its final <code>s</code>), <code>--dir</code>, <code>--db postgres</code> (for <code>.env.example</code>),
 <code>--core-path &lt;checkout&gt;</code> (a local Autoxide instead of the tag).</p>
 <ul>

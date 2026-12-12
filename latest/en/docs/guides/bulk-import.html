@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Bulk import: CSV and Excel files - Autoxide documentation v0.0.3</title>
+        <title>Bulk import: CSV and Excel files - Autoxide documentation v0.0.4</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-6f3c0609.js";
+            window.path_to_searchindex_js = "../../searchindex-de9d6fa1.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-3c5f93d5.js"></script>
+        <script src="../../toc-ec7d97f8.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.3</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.4</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -231,6 +231,7 @@ printf 'title,body,org_id\nFirst note,Imported from a file,\nSecond note,,\n' &g
 curl -sS -X POST "$API/api/v1/kernel/imports?importer=notes.notes&amp;dry_run=true&amp;name=notes.csv" \
   -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
   -H 'Content-Type: text/csv' --data-binary @notes.csv
+# The answer's `data.id` is the import: set IMPORT to it (IMPORT=$(… | jq -r .data.id) works too).
 curl -sS "$API/api/v1/kernel/imports/$IMPORT" -H "Authorization: Bearer $TOKEN"
 curl -sS "$API/api/v1/kernel/imports/$IMPORT/errors" -H "Authorization: Bearer $TOKEN"
 </code></pre>

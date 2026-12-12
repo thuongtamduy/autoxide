@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Error codes - Autoxide documentation v0.0.3</title>
+        <title>Error codes - Autoxide documentation v0.0.4</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-6f3c0609.js";
+            window.path_to_searchindex_js = "../searchindex-de9d6fa1.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-3c5f93d5.js"></script>
+        <script src="../toc-ec7d97f8.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.3</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.4</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -261,7 +261,7 @@
 <tr><td><a id="idempotency_key_reused"></a><code>idempotency_key_reused</code></td><td><a href="#status-422">422</a></td><td>This <code>Idempotency-Key</code> was already used for a different request. Use a new key for each distinct request.</td></tr>
 <tr><td><a id="idempotency_key_used_streamed"></a><code>idempotency_key_used_streamed</code></td><td><a href="#status-409">409</a></td><td>This <code>Idempotency-Key</code> was already used for a request whose body was too large to compare, so its stored response is not replayed. Check whether the earlier request took effect, or send it again with a new key.</td></tr>
 <tr><td><a id="idempotency_result_not_kept"></a><code>idempotency_result_not_kept</code></td><td><a href="#status-409">409</a></td><td>The first request with this <code>Idempotency-Key</code> succeeded, but its response held a secret that the server does not keep. Do not repeat it: look the result up instead (for example list your API keys), or use a new key to do it again.</td></tr>
-<tr><td><a id="idempotency_result_too_large"></a><code>idempotency_result_too_large</code></td><td><a href="#status-409">409</a></td><td>The first request with this <code>Idempotency-Key</code> succeeded, but its response was too large to keep. Do not repeat it: look the result up instead, or use a new key to do it again.</td></tr>
+<tr><td><a id="idempotency_result_too_large"></a><code>idempotency_result_too_large</code></td><td><a href="#status-409">409</a></td><td>The first request with this <code>Idempotency-Key</code> was already handled (it may have succeeded or failed), but its response was too large to keep. Do not repeat it: look the result up instead, or use a new key to send it again.</td></tr>
 <tr><td><a id="idempotency_result_unknown"></a><code>idempotency_result_unknown</code></td><td><a href="#status-409">409</a></td><td>The first request with this <code>Idempotency-Key</code> did not finish in time (or its result could not be saved), so the server cannot tell whether it took effect. Look the result up before repeating it, then use a new key.</td></tr>
 <tr><td><a id="import_cancelled"></a><code>import_cancelled</code></td><td><a href="#status-409">409</a></td><td>Import <code>{id}</code> was cancelled while its file was uploading; nothing will be imported.</td></tr>
 <tr><td><a id="import_importer_not_found"></a><code>import_importer_not_found</code></td><td><a href="#status-404">404</a></td><td>No installed module offers importer <code>{key}</code>; list them with <code>GET /api/v1/kernel/imports/importers</code>.</td></tr>
@@ -274,9 +274,11 @@
 <tr><td><a id="invalid_body"></a><code>invalid_body</code></td><td><a href="#status-422">422</a></td><td>The request body is invalid: {detail}</td></tr>
 <tr><td><a id="invalid_character"></a><code>invalid_character</code></td><td><a href="#status-400">400</a></td><td>The request contains the NUL character (<code>\u0000</code> in JSON, <code>%00</code> in a URL), which no text field accepts. Remove it and send again.</td></tr>
 <tr><td><a id="invalid_json"></a><code>invalid_json</code></td><td><a href="#status-400">400</a></td><td>The request body is not valid JSON: {detail}</td></tr>
+<tr><td><a id="invalid_path_parameter"></a><code>invalid_path_parameter</code></td><td><a href="#status-400">400</a></td><td>Invalid URL: the path parameter <code>{name}</code> has the invalid value <code>{value}</code>: {reason}</td></tr>
 <tr><td><a id="invalid_request"></a><code>invalid_request</code></td><td><a href="#status-422">422</a></td><td><em>Varies with the cause.</em> A value is wrong.</td></tr>
 <tr><td><a id="job_module_not_found"></a><code>job_module_not_found</code></td><td><a href="#status-404">404</a></td><td>Module <code>{module}</code> has no job queue. Modules with one: {modules}.</td></tr>
 <tr><td><a id="job_not_found"></a><code>job_not_found</code></td><td><a href="#status-404">404</a></td><td>Module <code>{module}</code> has no failed job with id <code>{id}</code>. List failed jobs with <code>autoxide jobs failed</code>.</td></tr>
+<tr><td><a id="kernel.approval_busy"></a><code>kernel.approval_busy</code></td><td><a href="#status-503">503</a></td><td>The approval request for this command is changing; send it again.</td></tr>
 <tr><td><a id="kernel.approval_decided"></a><code>kernel.approval_decided</code></td><td><a href="#status-409">409</a></td><td>Approval request <code>{id}</code> is not pending any more (it is <code>{status}</code>).</td></tr>
 <tr><td><a id="kernel.approval_forbidden"></a><code>kernel.approval_forbidden</code></td><td><a href="#status-403">403</a></td><td>Only a person holding one of the command’s permissions decides: {permissions}.</td></tr>
 <tr><td><a id="kernel.approval_invalid"></a><code>kernel.approval_invalid</code></td><td><a href="#status-409">409</a></td><td>The <code>Autoxide-Approval</code> header names no approved request for exactly this command (same method, address and body) by you: it may be pending, rejected, expired, already used, or for another command.</td></tr>
@@ -485,6 +487,7 @@
 <tr><td><a id="auth.api_key_cannot_approve_keys"></a><code>auth.api_key_cannot_approve_keys</code></td><td><a href="#status-403">403</a></td><td>An API key cannot approve API keys. Sign in to approve keys.</td></tr>
 <tr><td><a id="auth.api_key_cannot_create_keys"></a><code>auth.api_key_cannot_create_keys</code></td><td><a href="#status-403">403</a></td><td>An API key cannot create API keys: a leaked key must not be able to make more. Sign in with a password to create keys.</td></tr>
 <tr><td><a id="auth.api_key_expired"></a><code>auth.api_key_expired</code></td><td><a href="#status-401">401</a></td><td>This API key has expired. Create a new one.</td></tr>
+<tr><td><a id="auth.api_key_kind_reserved"></a><code>auth.api_key_kind_reserved</code></td><td><a href="#status-422">422</a></td><td>The key kind <code>service</code> is only for keys of service accounts. Use <code>human</code> or <code>agent</code> for your own key, or create a service account (POST /api/v1/auth/service-accounts) and give it a key.</td></tr>
 <tr><td><a id="auth.api_key_limit"></a><code>auth.api_key_limit</code></td><td><a href="#status-409">409</a></td><td>You already have {limit} API keys. Revoke keys you no longer use first.</td></tr>
 <tr><td><a id="auth.api_key_not_found"></a><code>auth.api_key_not_found</code></td><td><a href="#status-404">404</a></td><td>You have no API key with id <code>{id}</code>.</td></tr>
 <tr><td><a id="auth.api_key_not_pending"></a><code>auth.api_key_not_pending</code></td><td><a href="#status-409">409</a></td><td>The API key <code>{id}</code> does not wait for approval: it already works.</td></tr>
@@ -512,7 +515,7 @@
 <tr><td><a id="auth.invalid_passkey_ceremony"></a><code>auth.invalid_passkey_ceremony</code></td><td><a href="#status-400">400</a></td><td>This passkey ceremony is unknown, expired (after 5 minutes) or already used. Start a new one.</td></tr>
 <tr><td><a id="auth.invalid_refresh_token"></a><code>auth.invalid_refresh_token</code></td><td><a href="#status-401">401</a></td><td>Your session has ended. Sign in again.</td></tr>
 <tr><td><a id="auth.invalid_reset_token"></a><code>auth.invalid_reset_token</code></td><td><a href="#status-400">400</a></td><td>This password-reset link is unknown, expired or already used. Ask for a new one.</td></tr>
-<tr><td><a id="auth.invalid_token"></a><code>auth.invalid_token</code></td><td><a href="#status-401">401</a></td><td>Your sign-in is not valid. Sign in again.</td></tr>
+<tr><td><a id="auth.invalid_token"></a><code>auth.invalid_token</code></td><td><a href="#status-401">401</a></td><td>The access token or API key is not valid. Sign in again, or use a valid API key.</td></tr>
 <tr><td><a id="auth.invalid_verification_token"></a><code>auth.invalid_verification_token</code></td><td><a href="#status-400">400</a></td><td>This verification link is unknown, expired or already used. Ask for a new verification mail.</td></tr>
 <tr><td><a id="auth.invitation_email_mismatch"></a><code>auth.invitation_email_mismatch</code></td><td><a href="#status-403">403</a></td><td>This invitation was sent to another email than the account you are using.</td></tr>
 <tr><td><a id="auth.invitation_invalid"></a><code>auth.invitation_invalid</code></td><td><a href="#status-400">400</a></td><td>This invitation is wrong, already used, revoked or expired. Ask for a new one.</td></tr>
@@ -530,6 +533,7 @@
 <tr><td><a id="auth.mfa_setup_not_started"></a><code>auth.mfa_setup_not_started</code></td><td><a href="#status-409">409</a></td><td>There is no two-step sign-in setup to confirm. Start the setup again.</td></tr>
 <tr><td><a id="auth.missing_token"></a><code>auth.missing_token</code></td><td><a href="#status-401">401</a></td><td>You need to sign in.</td></tr>
 <tr><td><a id="auth.no_pending_email_change"></a><code>auth.no_pending_email_change</code></td><td><a href="#status-404">404</a></td><td>There is no email change waiting to be confirmed.</td></tr>
+<tr><td><a id="auth.not_a_person"></a><code>auth.not_a_person</code></td><td><a href="#status-409">409</a></td><td>User <code>{id}</code> is a service account, not a person: it has no password or email and never signs in. Manage it with /api/v1/auth/service-accounts/{id}.</td></tr>
 <tr><td><a id="auth.oauth_client_invalid"></a><code>auth.oauth_client_invalid</code></td><td><a href="#status-400">400</a></td><td>The client is not valid: {detail}</td></tr>
 <tr><td><a id="auth.oauth_disabled"></a><code>auth.oauth_disabled</code></td><td><a href="#status-404">404</a></td><td>OAuth sign-in for MCP clients is off on this server: set AUTOXIDE_HTTP_PUBLIC_URL and AUTOXIDE_AUTH_OAUTH_CONSENT_URL, or connect with an API key.</td></tr>
 <tr><td><a id="auth.oauth_grant_not_found"></a><code>auth.oauth_grant_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no client approval with id <code>{id}</code>.</td></tr>
@@ -569,6 +573,7 @@
 <tr><td><a id="auth.role_activation_rule_not_found"></a><code>auth.role_activation_rule_not_found</code></td><td><a href="#status-404">404</a></td><td>Role <code>{role_id}</code> has no activation rule.</td></tr>
 <tr><td><a id="auth.role_beyond_you"></a><code>auth.role_beyond_you</code></td><td><a href="#status-403">403</a></td><td>Role <code>{role_id}</code> at unit <code>{org_id}</code> has permissions that you do not have (for a SCIM token: that the person who created the token does not have now), or has them more widely; you cannot give it or take it away this way. Ask someone who holds every permission of that role at that unit.</td></tr>
 <tr><td><a id="auth.role_builtin"></a><code>auth.role_builtin</code></td><td><a href="#status-409">409</a></td><td>The built-in <code>admin</code> role cannot be changed or deleted. Create another role instead.</td></tr>
+<tr><td><a id="auth.role_held_by_service_account"></a><code>auth.role_held_by_service_account</code></td><td><a href="#status-409">409</a></td><td>A service account holds role <code>{role_id}</code>, and service accounts never have two-step sign-in: requiring it would silently take the role away from them. Remove the role from those service accounts first, or make another role for people.</td></tr>
 <tr><td><a id="auth.role_name_taken"></a><code>auth.role_name_taken</code></td><td><a href="#status-409">409</a></td><td>A role named <code>{name}</code> already exists. Choose another name.</td></tr>
 <tr><td><a id="auth.role_not_eligible"></a><code>auth.role_not_eligible</code></td><td><a href="#status-403">403</a></td><td>You are not eligible for this role in this unit; an administrator makes you eligible with <code>PUT /api/v1/auth/users/{id}/memberships</code> (<code>eligible_role_ids</code>).</td></tr>
 <tr><td><a id="auth.role_not_found"></a><code>auth.role_not_found</code></td><td><a href="#status-404">404</a></td><td>Role <code>{id}</code> does not exist.</td></tr>
@@ -580,7 +585,12 @@
 <tr><td><a id="auth.scim_member_not_found"></a><code>auth.scim_member_not_found</code></td><td><a href="#status-404">404</a></td><td>User <code>{user_id}</code> is not a member of SCIM group <code>{group_id}</code>.</td></tr>
 <tr><td><a id="auth.scim_token_limit"></a><code>auth.scim_token_limit</code></td><td><a href="#status-409">409</a></td><td>This tenant already has {limit} SCIM tokens. Revoke one you no longer use first.</td></tr>
 <tr><td><a id="auth.scim_token_not_found"></a><code>auth.scim_token_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no SCIM token with id <code>{id}</code>.</td></tr>
+<tr><td><a id="auth.service_account_key_conditions"></a><code>auth.service_account_key_conditions</code></td><td><a href="#status-403">403</a></td><td>Some of your memberships only apply from some IP ranges or at some hours, so you cannot give a service account a key that works everywhere at any time. Ask someone without such limits.</td></tr>
+<tr><td><a id="auth.service_account_limit"></a><code>auth.service_account_limit</code></td><td><a href="#status-409">409</a></td><td>This tenant already has {limit} service accounts. Delete ones you no longer use first.</td></tr>
+<tr><td><a id="auth.service_account_not_found"></a><code>auth.service_account_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no service account <code>{id}</code>.</td></tr>
+<tr><td><a id="auth.service_account_role_not_allowed"></a><code>auth.service_account_role_not_allowed</code></td><td><a href="#status-422">422</a></td><td>A service account cannot hold a role with every permission (<code>admin</code>) or a role that requires two-step sign-in. Give it a role with only the permissions its job needs.</td></tr>
 <tr><td><a id="auth.session_ended"></a><code>auth.session_ended</code></td><td><a href="#status-401">401</a></td><td>This session has been signed out (signed out, revoked, or the password was changed). Sign in again.</td></tr>
+<tr><td><a id="auth.session_expired"></a><code>auth.session_expired</code></td><td><a href="#status-401">401</a></td><td>This session has reached its maximum lifetime. Sign in again to continue.</td></tr>
 <tr><td><a id="auth.session_not_found"></a><code>auth.session_not_found</code></td><td><a href="#status-404">404</a></td><td>You have no active session <code>{id}</code>.</td></tr>
 <tr><td><a id="auth.session_required"></a><code>auth.session_required</code></td><td><a href="#status-403">403</a></td><td>This action needs you to be signed in with your password; an API key cannot do it.</td></tr>
 <tr><td><a id="auth.support_access_disabled"></a><code>auth.support_access_disabled</code></td><td><a href="#status-403">403</a></td><td>This tenant turned support access off; only a request of a competent authority can be granted.</td></tr>
@@ -665,6 +675,8 @@
 <tr><th>Code</th><th>HTTP</th><th>Message</th></tr>
 </thead>
 <tbody>
+<tr><td><a id="mail.attachment_not_found"></a><code>mail.attachment_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no file <code>{id}</code> to attach, or you may not view it.</td></tr>
+<tr><td><a id="mail.attachments_unavailable"></a><code>mail.attachments_unavailable</code></td><td><a href="#status-503">503</a></td><td>Attachments need the <code>files</code> module, which is not running on this server.</td></tr>
 <tr><td><a id="mail.bounce_not_found"></a><code>mail.bounce_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no bounce record <code>{id}</code>.</td></tr>
 <tr><td><a id="mail.message_not_found"></a><code>mail.message_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no mail <code>{id}</code> in the log.</td></tr>
 <tr><td><a id="mail.smtp_unreachable"></a><code>mail.smtp_unreachable</code></td><td><a href="#status-503">503</a></td><td>Cannot use the SMTP server: {reason}.</td></tr>
@@ -680,7 +692,6 @@
 </thead>
 <tbody>
 <tr><td><a id="notes.note_not_found"></a><code>notes.note_not_found</code></td><td><a href="#status-404">404</a></td><td>You have no note <code>{id}</code>.</td></tr>
-<tr><td><a id="notes.org_required"></a><code>notes.org_required</code></td><td><a href="#status-422">422</a></td><td>You work in several organization units: give <code>org_id</code> for the note.</td></tr>
 <tr><td><a id="notes.title_taken"></a><code>notes.title_taken</code></td><td><a href="#status-409">409</a></td><td>You already have a note titled <code>{title}</code>. Choose another title.</td></tr>
 </tbody>
 </table>
@@ -692,6 +703,7 @@
 <tr><th>Code</th><th>HTTP</th><th>Message</th></tr>
 </thead>
 <tbody>
+<tr><td><a id="notifications.attachments_unavailable"></a><code>notifications.attachments_unavailable</code></td><td><a href="#status-503">503</a></td><td>Attachments need the <code>files</code> module, which is not running on this server.</td></tr>
 <tr><td><a id="notifications.device_token_not_found"></a><code>notifications.device_token_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no such device of yours.</td></tr>
 <tr><td><a id="notifications.inbox_not_found"></a><code>notifications.inbox_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no such notification in your inbox.</td></tr>
 <tr><td><a id="notifications.kind_unknown"></a><code>notifications.kind_unknown</code></td><td><a href="#status-422">422</a></td><td>There is no notification kind <code>{kind}</code>; see <code>GET /api/v1/notifications/kinds</code>.</td></tr>
@@ -727,6 +739,7 @@
 <tr><td><a id="organizations.move_widens_access"></a><code>organizations.move_widens_access</code></td><td><a href="#status-403">403</a></td><td>Moving this unit there would give you <code>{permission}</code> on it, which you do not have now. Ask someone who already has that permission on the unit, or on the whole tenant, to move it.</td></tr>
 <tr><td><a id="organizations.setting_invalid"></a><code>organizations.setting_invalid</code></td><td><a href="#status-422">422</a></td><td>The value of <code>{key}</code> is invalid: {reason}</td></tr>
 <tr><td><a id="organizations.setting_unknown"></a><code>organizations.setting_unknown</code></td><td><a href="#status-404">404</a></td><td>There is no setting <code>{key}</code>; see <code>GET /api/v1/organizations/settings</code>.</td></tr>
+<tr><td><a id="organizations.unit_changed"></a><code>organizations.unit_changed</code></td><td><a href="#status-409">409</a></td><td>The unit <code>{id}</code> changed while your request ran (another request archived, reactivated or retyped it). Get it again and retry.</td></tr>
 <tr><td><a id="organizations.unit_code_taken"></a><code>organizations.unit_code_taken</code></td><td><a href="#status-409">409</a></td><td>The code <code>{code}</code> is already used by another unit. Choose another code.</td></tr>
 <tr><td><a id="organizations.unit_not_found"></a><code>organizations.unit_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no organization unit <code>{id}</code>.</td></tr>
 <tr><td><a id="organizations.unit_type_in_use"></a><code>organizations.unit_type_in_use</code></td><td><a href="#status-409">409</a></td><td>The unit type <code>{code}</code> is used by {count} units, so it cannot be deleted; a type that units use stays in place.</td></tr>
@@ -748,6 +761,15 @@
 <tr><td><a id="privacy.breach_not_found"></a><code>privacy.breach_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no breach record <code>{id}</code>.</td></tr>
 <tr><td><a id="privacy.breach_notification_overdue"></a><code>privacy.breach_notification_overdue</code></td><td><a href="#status-409">409</a></td><td>The subjects of breach <code>{id}</code> were due to be notified already; record that notification first.</td></tr>
 <tr><td><a id="privacy.breach_notification_pending"></a><code>privacy.breach_notification_pending</code></td><td><a href="#status-409">409</a></td><td>Breach <code>{id}</code> cannot be closed before the authority (and the subjects, when required) are notified.</td></tr>
+<tr><td><a id="privacy.controller_not_set"></a><code>privacy.controller_not_set</code></td><td><a href="#status-404">404</a></td><td>The tenant has not set its legal-entity profile yet (<code>PUT /privacy/controller</code>).</td></tr>
+<tr><td><a id="privacy.dossier_already_submitted"></a><code>privacy.dossier_already_submitted</code></td><td><a href="#status-409">409</a></td><td>The filing of dossier <code>{id}</code> is already recorded; it cannot be overwritten.</td></tr>
+<tr><td><a id="privacy.dossier_draft_exists"></a><code>privacy.dossier_draft_exists</code></td><td><a href="#status-409">409</a></td><td>Dossier <code>{id}</code> already has a draft (<code>{draft}</code>); edit or complete that one.</td></tr>
+<tr><td><a id="privacy.dossier_not_draft"></a><code>privacy.dossier_not_draft</code></td><td><a href="#status-409">409</a></td><td>Dossier <code>{id}</code> is completed and cannot change; start a new version (<code>POST /privacy/dossiers/{id}/revisions</code>).</td></tr>
+<tr><td><a id="privacy.dossier_not_filed"></a><code>privacy.dossier_not_filed</code></td><td><a href="#status-409">409</a></td><td>Dossier <code>{id}</code> is a kind that is kept, not filed with the authority (<code>submit_within_days</code> is <code>null</code>).</td></tr>
+<tr><td><a id="privacy.dossier_not_final"></a><code>privacy.dossier_not_final</code></td><td><a href="#status-409">409</a></td><td>Dossier <code>{id}</code> is a draft; complete it (<code>POST /privacy/dossiers/{id}/finalize</code>) before recording that it was filed.</td></tr>
+<tr><td><a id="privacy.dossier_not_found"></a><code>privacy.dossier_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no dossier <code>{id}</code>.</td></tr>
+<tr><td><a id="privacy.dossier_superseded"></a><code>privacy.dossier_superseded</code></td><td><a href="#status-409">409</a></td><td>Dossier version <code>{id}</code> was replaced by a newer version; work on the latest one.</td></tr>
+<tr><td><a id="privacy.not_a_person"></a><code>privacy.not_a_person</code></td><td><a href="#status-403">403</a></td><td>A service account has no personal data of its own, so it cannot make a data request or give consent for itself. Staff record a person’s request or consent with the staff endpoints instead.</td></tr>
 <tr><td><a id="privacy.notice_of_other_controller"></a><code>privacy.notice_of_other_controller</code></td><td><a href="#status-409">409</a></td><td>The notice of <code>{key}</code> was published by another tenant that was merged into this one. Publish your own notice version before asking for consent.</td></tr>
 <tr><td><a id="privacy.notice_outdated"></a><code>privacy.notice_outdated</code></td><td><a href="#status-409">409</a></td><td>The notice of <code>{key}</code> is now version {version}. Show it to the person and send that version.</td></tr>
 <tr><td><a id="privacy.notice_required"></a><code>privacy.notice_required</code></td><td><a href="#status-409">409</a></td><td>The key of <code>{key}</code> changed after its notice was published. Publish a new notice version before asking for consent.</td></tr>
@@ -773,6 +795,7 @@
 <tr><td><a id="webhooks.delivery_in_progress"></a><code>webhooks.delivery_in_progress</code></td><td><a href="#status-409">409</a></td><td>Delivery <code>{id}</code> is still being sent or retried; wait until it succeeds or fails.</td></tr>
 <tr><td><a id="webhooks.delivery_not_found"></a><code>webhooks.delivery_not_found</code></td><td><a href="#status-404">404</a></td><td>No webhook delivery <code>{id}</code>.</td></tr>
 <tr><td><a id="webhooks.endpoint_disabled"></a><code>webhooks.endpoint_disabled</code></td><td><a href="#status-409">409</a></td><td>Webhook <code>{id}</code> is turned off; turn it on (<code>PATCH</code> with <code>disabled: false</code>) first.</td></tr>
+<tr><td><a id="webhooks.endpoint_limit_exceeded"></a><code>webhooks.endpoint_limit_exceeded</code></td><td><a href="#status-403">403</a></td><td>The tenant already keeps {max} webhook endpoints, the most its plan allows. Delete one (paused and turned-off endpoints count too) or move to a bigger plan.</td></tr>
 <tr><td><a id="webhooks.endpoint_not_found"></a><code>webhooks.endpoint_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no webhook <code>{id}</code>.</td></tr>
 <tr><td><a id="webhooks.event_not_found"></a><code>webhooks.event_not_found</code></td><td><a href="#status-404">404</a></td><td>No event is named <code>{name}</code>; see <code>GET /api/v1/webhooks/events</code>.</td></tr>
 <tr><td><a id="webhooks.owner_outside_tenant"></a><code>webhooks.owner_outside_tenant</code></td><td><a href="#status-403">403</a></td><td>A unit’s webhook answers to one person of this tenant, and you entered from another tenant. Ask a person of this tenant who manages webhooks in that unit to create or change it, or use a tenant-wide webhook.</td></tr>

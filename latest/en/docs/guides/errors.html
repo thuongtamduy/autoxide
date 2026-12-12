@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Reading errors - Autoxide documentation v0.0.3</title>
+        <title>Reading errors - Autoxide documentation v0.0.4</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-6f3c0609.js";
+            window.path_to_searchindex_js = "../../searchindex-de9d6fa1.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-3c5f93d5.js"></script>
+        <script src="../../toc-ec7d97f8.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.3</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.4</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -180,9 +180,9 @@
                         <h1 id="reading-errors"><a class="header" href="#reading-errors">Reading errors</a></h1>
 <p>Read when: handling any non-2xx answer. Every code, its status and message: <a href="../error-codes.html">error catalog</a>.</p>
 <p>Shape (<code>code</code>, <code>errors[]</code>, <code>Accept-Language</code>, <code>X-Request-Id</code>, <code>Retry-After</code>): the Conventions of
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.3/docs/openapi.json"><code>docs/openapi.json</code></a> (<code>info.description</code>). Beyond them:</p>
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.4/docs/openapi.json"><code>docs/openapi.json</code></a> (<code>info.description</code>). Beyond them:</p>
 <ul>
-<li>An unknown or misspelt body field is refused (<code>422 invalid_body</code>, <code>detail</code> names the expected fields), never ignored.</li>
+<li>An unknown or misspelt body field is refused (<code>422 invalid_body</code>, its <code>errors[]</code> entry names the expected fields), never ignored.</li>
 <li>An unknown query parameter is refused (<code>400 unknown_query_parameter</code>, one <code>errors[]</code> entry per name), so a misspelt
 filter never returns the unfiltered list. Endpoints that follow an outside standard (OAuth, SCIM, inbound webhooks,
 provider callbacks) ignore extra parameters, as the standard requires.</li>
@@ -239,7 +239,7 @@ provider callbacks) ignore extra parameters, as the standard requires.</li>
 <tbody>
 <tr><td>401</td><td><code>auth.token_expired</code></td><td>Refresh once, resend (the SDK’s <code>refresh</code> option does it)</td></tr>
 <tr><td>401</td><td><code>auth.missing_token</code>, <code>auth.invalid_token</code>, <code>auth.session_ended</code></td><td>Forget the tokens, show sign-in</td></tr>
-<tr><td>401</td><td><code>auth.invalid_refresh_token</code>, <code>auth.refresh_token_reused</code></td><td>Sign in again; never refresh twice at once</td></tr>
+<tr><td>401</td><td><code>auth.invalid_refresh_token</code>, <code>auth.refresh_token_reused</code>, <code>auth.session_expired</code></td><td>Sign in again; never refresh twice at once</td></tr>
 <tr><td>401</td><td><code>auth.invalid_credentials</code></td><td>Say “wrong email or password”, not which</td></tr>
 <tr><td>401</td><td><code>auth.invalid_mfa_code</code> / <code>auth.invalid_mfa_token</code></td><td>Ask for the next code / start again with the password</td></tr>
 <tr><td>401</td><td><code>step_up_required</code></td><td>Ask for proof (<code>POST /api/v1/auth/me/reauth</code>), retry</td></tr>
@@ -247,11 +247,12 @@ provider callbacks) ignore extra parameters, as the standard requires.</li>
 <tr><td>403</td><td><code>auth.user_disabled</code></td><td>Tell the user; do not retry</td></tr>
 <tr><td>404</td><td><code>not_found</code>, <code>&lt;module&gt;.…_not_found</code></td><td>Gone, never existed or in another tenant: refresh the list</td></tr>
 <tr><td>409</td><td><code>idempotency_key_in_progress</code></td><td>Wait <code>Retry-After</code>, resend with the <strong>same</strong> key</td></tr>
+<tr><td>any 4xx</td><td>replayed answer (<code>Idempotent-Replayed: true</code>)</td><td>A <code>4xx</code> is stored under its <code>Idempotency-Key</code> for 24 hours too: after fixing the cause, resend with a <strong>new</strong> key</td></tr>
 <tr><td>409</td><td><code>&lt;module&gt;.…_taken</code>, <code>conflict</code></td><td>Show <code>detail</code> next to the field</td></tr>
 <tr><td>412 / 428</td><td><code>precondition_failed</code> / <code>precondition_required</code></td><td>Read the record again, reapply, send its <code>ETag</code></td></tr>
 <tr><td>413</td><td><code>payload_too_large</code></td><td>Show the limit; files go through <a href="files.html">uploads</a></td></tr>
 <tr><td>416</td><td><code>range_not_satisfiable</code></td><td><code>Content-Range: bytes */&lt;size&gt;</code> gives the size; ask within it</td></tr>
-<tr><td>400 / 422</td><td><code>unknown_query_parameter</code>, <code>invalid_body</code>, <code>idempotency_key_reused</code></td><td>A bug in the app: fix the request</td></tr>
+<tr><td>400 / 422</td><td><code>unknown_query_parameter</code>, <code>invalid_body</code>, <code>invalid_path_parameter</code>, <code>idempotency_key_reused</code></td><td>A bug in the app: fix the request (<code>invalid_body</code> lists every wrong field in <code>errors[].field</code>)</td></tr>
 <tr><td>422</td><td><code>validation_failed</code></td><td>Show each <code>errors[].detail</code> next to <code>errors[].field</code></td></tr>
 <tr><td>429</td><td><code>rate_limited</code>, <code>tenant_rate_limited</code></td><td>Wait <code>Retry-After</code>, send less (<code>RateLimit</code> header shows what is left)</td></tr>
 <tr><td>429</td><td><code>auth.login_throttled</code></td><td>Failed sign-ins per email: <strong>never retry by yourself</strong>; tell the user to wait <code>Retry-After</code> (often minutes; the right password is refused too)</td></tr>

@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Guides - Autoxide documentation v0.0.3</title>
+        <title>Guides - Autoxide documentation v0.0.4</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-6f3c0609.js";
+            window.path_to_searchindex_js = "../../searchindex-de9d6fa1.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-3c5f93d5.js"></script>
+        <script src="../../toc-ec7d97f8.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.3</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.4</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -181,7 +181,7 @@
 <p>One line per guide: read it when. New here: <a href="../GETTING-STARTED.html">Getting started</a>.</p>
 <p><code>curl</code> examples run as tests against every build; <code>$API</code> is the server’s base address (for example
 <code>http://127.0.0.1:8080</code>). <code>--json</code> needs curl 7.82+ (older: <code>-H 'Content-Type: application/json' -H 'Accept: application/json' -d '…'</code>). Without <code>uuidgen</code>, use <code>$(cat /proc/sys/kernel/random/uuid)</code>;
-an empty <code>Idempotency-Key</code> answers <code>idempotency_key_required</code>. TypeScript examples use <a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.3/sdk/typescript"><code>sdk/typescript</code></a>.</p>
+an empty <code>Idempotency-Key</code> answers <code>idempotency_key_required</code>. TypeScript examples use <a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.4/sdk/typescript"><code>sdk/typescript</code></a>.</p>
 <h2 id="calling-the-api"><a class="header" href="#calling-the-api">Calling the API</a></h2>
 <div class="table-wrapper">
 <table>
@@ -194,7 +194,8 @@ an empty <code>Idempotency-Key</code> answers <code>idempotency_key_required</co
 <tr><td><a href="authentication.html">authentication.md</a></td><td>you sign users in and keep them signed in (access and refresh tokens)</td></tr>
 <tr><td><a href="oidc.html">oidc.md</a></td><td>users sign in with Google, Microsoft, GitHub or another OpenID Connect provider</td></tr>
 <tr><td><a href="scim.html">scim.md</a></td><td>an identity provider (Entra ID, Okta, Google Workspace) manages staff accounts</td></tr>
-<tr><td><a href="api-keys.html">api-keys.md</a></td><td>a program or AI agent needs a key</td></tr>
+<tr><td><a href="api-keys.html">api-keys.md</a></td><td>a program or AI agent needs a key, or a service account (a key no person owns)</td></tr>
+<tr><td><a href="graphql.html">graphql.md</a></td><td>you read several things in one request, or pick fields (<code>POST /api/v1/graphql</code>)</td></tr>
 <tr><td><a href="errors.html">errors.md</a></td><td>you handle an error (<code>code</code>, <code>errors</code>, <code>Retry-After</code>)</td></tr>
 <tr><td><a href="realtime-events.html">realtime-events.md</a></td><td>a screen should update live (Server-Sent Events)</td></tr>
 <tr><td><a href="webhooks.html">webhooks.md</a></td><td>another system should receive events</td></tr>

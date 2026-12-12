@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Module recipes - Autoxide documentation v0.0.3</title>
+        <title>Module recipes - Autoxide documentation v0.0.4</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-6f3c0609.js";
+            window.path_to_searchindex_js = "../../searchindex-de9d6fa1.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-3c5f93d5.js"></script>
+        <script src="../../toc-ec7d97f8.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.3</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.4</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -183,9 +183,9 @@ real code that CI builds and tests: copy the shape from there. The rules behind 
 <h2 id="add-a-table-or-a-field"><a class="header" href="#add-a-table-or-a-field">Add a table or a field</a></h2>
 <ol>
 <li>A <code>#[derive(Record)]</code> struct with <code>id</code> (UUIDv7) and <code>tenant_id</code>, listed in <code>Manifest::records</code> —
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.3/modules/notes/src/entity.rs"><code>modules/notes/src/entity.rs</code></a>.</li>
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.4/modules/notes/src/entity.rs"><code>modules/notes/src/entity.rs</code></a>.</li>
 <li>A migration with <code>up</code> and <code>down</code>, table <code>&lt;module&gt;_…</code>, listed in <code>Manifest::migrations</code> —
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.3/modules/notes/src/migration/m0001_create_note.rs"><code>modules/notes/src/migration/m0001_create_note.rs</code></a>.</li>
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.4/modules/notes/src/migration/m0001_create_note.rs"><code>modules/notes/src/migration/m0001_create_note.rs</code></a>.</li>
 <li>A field after a release is a NEW migration <code>m0002_…</code>, nullable or with a default:
 <code>plan.alter_table(Alter::table("&lt;table&gt;").add_column(schema::uuid_null("&lt;column&gt;")))</code>.
 One operation per <code>Alter</code>; <code>Alter::modify_column</code> (type or nullability) is Postgres only: on SQLite the migration
@@ -195,14 +195,14 @@ fails with <code>kernel.migration_alter_unsupported</code> before any step runs,
 <h2 id="add-a-list"><a class="header" href="#add-a-list">Add a list</a></h2>
 <ol>
 <li>Service: <code>tenant.db().read().find::&lt;T&gt;().filter(…).page(T::ID, &amp;page)</code> — <code>NoteService::list</code> in
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.3/modules/notes/src/service.rs"><code>modules/notes/src/service.rs</code></a>. The sort column needs a matching index.</li>
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.4/modules/notes/src/service.rs"><code>modules/notes/src/service.rs</code></a>. The sort column needs a matching index.</li>
 <li>Handler: take <code>Query&lt;PageQuery&gt;</code>, return <code>Page&lt;T&gt;</code> — <code>list_notes</code> in
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.3/modules/notes/src/http.rs"><code>modules/notes/src/http.rs</code></a>. Callers: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.3/docs/openapi.json">OpenAPI conventions</a>.</li>
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.4/modules/notes/src/http.rs"><code>modules/notes/src/http.rs</code></a>. Callers: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.4/docs/openapi.json">OpenAPI conventions</a>.</li>
 </ol>
 <h2 id="add-a-permission"><a class="header" href="#add-a-permission">Add a permission</a></h2>
 <ol>
 <li><code>Permission::new("&lt;module&gt;.&lt;action&gt;", "…")</code> in <code>Manifest::permissions</code> —
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.3/modules/notes/src/permissions.rs"><code>modules/notes/src/permissions.rs</code></a>.</li>
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.4/modules/notes/src/permissions.rs"><code>modules/notes/src/permissions.rs</code></a>.</li>
 <li>Handler: <code>permission = "&lt;module&gt;.&lt;action&gt;"</code> in <code>#[endpoint(…)]</code> instead of <code>public</code>, take <code>principal: Principal</code>,
 call <code>principal.require(&amp;PERMISSION)?</code>.</li>
 </ol>
@@ -210,13 +210,13 @@ call <code>principal.require(&amp;PERMISSION)?</code>.</li>
 <ol>
 <li>A <code>JobHandler</code> (safe to run twice) registered with <code>context.job(JobRegistration::new(NAME, handler))</code>; a
 repeating one also in <code>Manifest::schedules</code> —
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.3/examples/external-module/bookmarks/src/retention.rs"><code>examples/external-module/bookmarks/src/retention.rs</code></a>.</li>
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.4/examples/external-module/bookmarks/src/retention.rs"><code>examples/external-module/bookmarks/src/retention.rs</code></a>.</li>
 <li>Queue it from the service when work can wait, so the request answers fast.</li>
 </ol>
 <h2 id="add-an-mcp-tool"><a class="header" href="#add-an-mcp-tool">Add an MCP tool</a></h2>
 <ol>
 <li><code>Tool::new(…)</code> with the REST endpoint’s permission, calling the same service method, registered with
-<code>context.tools(…)</code> — <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.3/modules/notes/src/tools.rs"><code>modules/notes/src/tools.rs</code></a>.</li>
+<code>context.tools(…)</code> — <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.4/modules/notes/src/tools.rs"><code>modules/notes/src/tools.rs</code></a>.</li>
 <li>A list tool takes <code>PageInput</code> and returns <code>Page&lt;T&gt;</code>.</li>
 </ol>
 <h2 id="add-a-trash-soft-delete"><a class="header" href="#add-a-trash-soft-delete">Add a trash (soft delete)</a></h2>

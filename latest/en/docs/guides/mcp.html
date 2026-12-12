@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Connecting an AI agent over MCP - Autoxide documentation v0.0.3</title>
+        <title>Connecting an AI agent over MCP - Autoxide documentation v0.0.4</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-6f3c0609.js";
+            window.path_to_searchindex_js = "../../searchindex-de9d6fa1.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-3c5f93d5.js"></script>
+        <script src="../../toc-ec7d97f8.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.3</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.4</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -222,7 +222,7 @@
 </li>
 </ul>
 <h2 id="with-oauth-sign-in"><a class="header" href="#with-oauth-sign-in">With OAuth sign-in</a></h2>
-<p>On when both are set: <code>AUTOXIDE_HTTP_PUBLIC_URL</code> (the issuer, e.g. <code>https://api.example.com</code>, <strong>no path</strong> — with a path OAuth stays off and the log says why) and <code>AUTOXIDE_AUTH_OAUTH_CONSENT_URL</code> (your interface’s consent page, with <code>{token}</code>, e.g. <code>https://app.example.com/connect?request={token}</code>). Other settings: <code>AUTOXIDE_AUTH_OAUTH_DYNAMIC_REGISTRATION</code>, <code>AUTOXIDE_AUTH_OAUTH_GRANT_DAYS</code> (longest approval, 1–365), <code>AUTOXIDE_AUTH_OAUTH_ALLOW_PRIVATE_NETWORKS</code> (<strong>tests only</strong>: lets anyone make the server fetch internal addresses). <code>autoxide doctor</code> (line <code>mcp_oauth</code>) says whether it is on.</p>
+<p>On when both are set: <code>AUTOXIDE_HTTP_PUBLIC_URL</code> (the issuer, e.g. <code>https://api.example.com</code>, <strong>no path</strong> — with a path OAuth stays off and the log says why) and <code>AUTOXIDE_AUTH_OAUTH_CONSENT_URL</code> (your interface’s consent page, with <code>{token}</code>, e.g. <code>https://app.example.com/connect?request={token}</code>). Other settings: <code>AUTOXIDE_AUTH_OAUTH_DYNAMIC_REGISTRATION</code>, <code>AUTOXIDE_AUTH_OAUTH_GRANT_DAYS</code> (longest approval, 1–365), <code>AUTOXIDE_AUTH_OAUTH_ALLOW_PRIVATE_NETWORKS</code> (<strong>tests only</strong>: lets anyone make the server fetch internal addresses). <code>autoxide doctor</code> (check <code>auth.mcp_oauth</code>) says whether it is on: <code>ok</code> either way, with the issuer when on, and a hint naming the two settings when off.</p>
 <p>Standards: <a href="https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization">MCP authorization</a> 2026-07-28 — OAuth 2.1 + PKCE <code>S256</code>, RFC 9728 (<code>/.well-known/oauth-protected-resource/mcp</code>), RFC 8414 (<code>/.well-known/oauth-authorization-server</code>), RFC 8707, client metadata documents, RFC 7591 (<code>/api/v1/auth/oauth/register</code>), RFC 7009 (<code>/revoke</code>), RFC 8693 (token exchange). Off: the well-known documents answer <code>404 oauth_unavailable</code>, API endpoints <code>auth.oauth_disabled</code>.</p>
 <p>Connecting a client: give it <code>https://api.example.com/mcp</code> (or <code>/mcp/&lt;module&gt;</code>). Claude and ChatGPT (web) connect from the internet: the address must be public <code>https://</code>. Claude Code: <code>claude mcp add --transport http autoxide https://api.example.com/mcp</code>, then <code>/mcp</code> → authenticate. Loopback redirects accept any port for <code>127.0.0.1</code> / <code>[::1]</code>, not for <code>localhost</code> (RFC 8252).</p>
 <p>Flow: <code>/mcp</code> without a token → <code>401</code> with <code>WWW-Authenticate: Bearer resource_metadata=…</code> → client identifies (metadata document URL as <code>client_id</code>, or <code>/register</code>) → browser to <code>/api/v1/auth/oauth/authorize</code> (parameter errors answer <code>400</code> there, never redirect) → your consent page → code → <code>/token</code> → <code>Authorization: Bearer axo1_…</code>.</p>
@@ -267,7 +267,7 @@
 </div>
 <h2 id="what-the-agent-can-do"><a class="header" href="#what-the-agent-can-do">What the agent can do</a></h2>
 <ul>
-<li>Tools: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.3/docs/mcp-tools.json"><code>docs/mcp-tools.json</code></a> (input schemas, permission, kind) or <code>/llms-full.txt</code> on the server. <code>tools/list</code> shows only what the credential allows; a hidden tool answers <code>Unknown tool</code>, like one that does not exist. <code>auth.create_api_key</code> and <code>auth.rotate_api_key</code> need a password session and are hidden from API keys.</li>
+<li>Tools: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.4/docs/mcp-tools.json"><code>docs/mcp-tools.json</code></a> (input schemas, permission, kind) or <code>/llms-full.txt</code> on the server. <code>tools/list</code> shows only what the credential allows; a hidden tool answers <code>Unknown tool</code>, like one that does not exist. <code>auth.create_api_key</code> and <code>auth.rotate_api_key</code> need a password session and are hidden from API keys.</li>
 <li>Results have the REST shape (<code>{"data": …}</code> or a page with <code>pagination</code>); errors carry the REST <code>code</code>. Deprecated tools say so in their description and in <code>_meta.autoxide/deprecation</code>.</li>
 <li>A record with <code>version</code>: send it as returned (quoted or not); a stale one answers <code>precondition_failed</code>.</li>
 <li>An unknown filter value (e.g. <code>audit.list_entries</code> <code>module</code>) is an error listing accepted values, not an empty list.</li>
@@ -276,7 +276,9 @@
 <li>Text from records is marked untrusted: <a href="untrusted-content.html">untrusted-content.md</a>.</li>
 </ul>
 <h3 id="commands-that-wait-for-a-person"><a class="header" href="#commands-that-wait-for-a-person">Commands that wait for a person</a></h3>
-<p>When an agent (API key of kind <code>agent</code>, or an OAuth client) calls a command marked <code>x-approval: "agent"</code> in OpenAPI (deletes, money, irreversible: any <code>DELETE</code>, replacing a role, moving or erasing a tenant), REST answers <code>202</code> with an approval request and the tool answers <code>approval_required</code>. A person holding one of the command’s permissions (for a permission-free command: the agent’s owner), in their own session, calls <code>POST /api/v1/kernel/approvals/{id}/approve</code> or <code>/reject</code>. Then the agent resends the identical request with the same <code>Idempotency-Key</code> and <code>Autoxide-Approval: &lt;id&gt;</code>. An agent never approves its own requests. Revoking a credential and editing the caller’s own small data do not wait.</p>
+<p>When an agent (API key of kind <code>agent</code>, or an OAuth client) calls a command marked <code>x-approval: "agent"</code> in OpenAPI (deletes, money, irreversible: any <code>DELETE</code>, replacing a role, moving or erasing a tenant), REST answers <code>202</code> with an approval request and the tool answers <code>approval_required</code>. A person holding one of the command’s permissions (for a permission-free command: the agent’s owner), in their own session, calls <code>POST /api/v1/kernel/approvals/{id}/approve</code> or <code>/reject</code>. Sending the identical command again while it waits answers <code>202</code> with the same request (never a second one). After approval the agent resends the identical request with the same <code>Idempotency-Key</code> and <code>Autoxide-Approval: &lt;id&gt;</code>. An agent never approves its own requests.</p>
+<p>The request carries <code>details</code>: <code>@path</code> when the summary had to cut a long path, every query parameter (<code>?name</code>), then every top-level field of the body, read from exactly the bytes the agent must send again, so the person sees the whole command that will run. Each value is JSON (texts in quotes), with invisible and direction-changing characters written as <code>\uXXXX</code>. A secret reads <code>"•••"</code> at any depth: a field the request schema marks <code>writeOnly</code> or <code>format: password</code>, or a field the schema declares under a name like a password, token, API key, credential or card. Keys inside a free-form object (one the schema does not list, such as message parameters) are never masked by name: what goes out stays visible. A masked value is the part the person cannot check. Nothing is cut: a command with more than 50 fields, or details over 32 KiB, is refused (<code>422</code>, <code>body</code> <code>too_large</code>); split it. <code>details</code> appears only when reading one request (<code>GET /api/v1/kernel/approvals/{id}</code>, MCP <code>get_approval</code>, the <code>202</code>, the answer to a decision), and only for the credential that asked (or its owner in a session) and people who may decide it, reaching at least as far as the agent; lists and other viewers get <code>null</code>. It is cleared 30 days after the request expired, and when the account of the person who asked is deleted (their waiting commands then expire); it is part of that person’s data export (<code>approval_requests</code>). The command’s hash is keyed with the server key, so a database copy does not let anyone guess a body (a password) offline.</p>
+<p>Revoking a credential and editing the caller’s own small data do not wait.</p>
 <h3 id="resources-and-prompts"><a class="header" href="#resources-and-prompts">Resources and prompts</a></h3>
 <p><code>resources/list</code> / <code>resources/read</code> and <code>prompts/list</code> / <code>prompts/get</code>, filtered by permission like tools (a prompt is listed only if the caller may call every tool it leads to). Every signed-in caller can read <code>autoxide://kernel/llms.txt</code> and <code>autoxide://kernel/openapi.json</code>. Prompts call nothing; arguments arrive inside <code>&lt;name&gt;…&lt;/name&gt;</code> tags as data.</p>
 <h2 id="discovery-for-agents"><a class="header" href="#discovery-for-agents">Discovery for agents</a></h2>
@@ -284,7 +286,7 @@
 <li><code>/llms.txt</code> (<a href="https://llmstxt.org">llmstxt.org</a>): where OpenAPI and <code>/mcp</code> are, authentication, conventions, modules with their own OpenAPI and MCP endpoint. Generated at start; absolute links when <code>AUTOXIDE_HTTP_PUBLIC_URL</code> is set. <code>/llms-full.txt</code> adds every endpoint (permission, <code>[approval]</code>) and every tool.</li>
 <li><code>/api/v1/openapi/&lt;module&gt;.json</code>: one module’s endpoints and schemas.</li>
 <li><code>/.well-known/api-catalog</code> (RFC 9727): linkset of the OpenAPI document, overview, reference, health probe and MCP endpoint.</li>
-<li>Multi-step flows (agent key, approval, token exchange) in Arazzo: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.3/docs/arazzo.json"><code>docs/arazzo.json</code></a>.</li>
+<li>Multi-step flows (agent key, approval, token exchange) in Arazzo: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.4/docs/arazzo.json"><code>docs/arazzo.json</code></a>.</li>
 </ul>
 <!-- example: llms-txt -->
 <pre><code class="language-bash">curl -sS "$API/llms.txt"

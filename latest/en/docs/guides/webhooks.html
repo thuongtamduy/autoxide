@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Webhooks: sending events to other systems - Autoxide documentation v0.0.3</title>
+        <title>Webhooks: sending events to other systems - Autoxide documentation v0.0.4</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-6f3c0609.js";
+            window.path_to_searchindex_js = "../../searchindex-de9d6fa1.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-3c5f93d5.js"></script>
+        <script src="../../toc-ec7d97f8.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.3</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.4</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -185,10 +185,16 @@
 <code>webhooks.manage</code>; creating, re-pointing and replacing the secret also need a recent sign-in (REST only, not MCP).</li>
 <li><strong>Events:</strong> <code>GET /api/v1/webhooks/events</code> lists names with payload JSON Schema; subscribe to names or <code>*</code>.
 <code>GET /api/v1/webhooks/events/{name}/example</code> returns a body exactly as a receiver gets it.</li>
-<li><strong>Create:</strong> <code>POST /api/v1/webhooks</code> answers the <code>secret</code> (<code>whsec_…</code>) <strong>once</strong>. Private / local addresses are refused
-unless <code>AUTOXIDE_WEBHOOKS_ALLOW_PRIVATE_NETWORKS=true</code>. Optional <code>headers</code> (≤ 10, stored encrypted, only
+<li><strong>Create:</strong> <code>POST /api/v1/webhooks</code> answers the <code>secret</code> (<code>whsec_…</code>) <strong>once</strong>. Only <code>https://</code> URLs to public
+addresses are accepted. For a local trial, set both <code>AUTOXIDE_WEBHOOKS_ALLOW_HTTP=true</code> (accepts <code>http://</code>) and
+<code>AUTOXIDE_WEBHOOKS_ALLOW_PRIVATE_NETWORKS=true</code> (accepts loopback / private addresses such as
+<code>http://127.0.0.1:9000/hook</code>); keep both off in production. Optional <code>headers</code> (≤ 10, stored encrypted, only
 <code>header_names</code> shown; <code>PATCH</code> replaces them all, <code>{}</code> removes); server headers (<code>webhook-*</code>, <code>content-type</code>,
 <code>user-agent</code>, <code>traceparent</code>, <code>autoxide-*</code>…) cannot be overridden.</li>
+<li><strong>Endpoint cap:</strong> a plan can set the limit <code>webhooks.endpoints</code> (see <a href="plans.html">plans.md</a>; 50 is a sensible level) for
+the number of endpoints a tenant keeps at all its units. Paused and turned-off (<code>disabled</code>) endpoints <strong>count</strong>; only
+deleting one frees its slot. At the cap <code>POST /api/v1/webhooks</code> (and the MCP create tool) answers
+<code>403 webhooks.endpoint_limit_exceeded</code> (<code>used</code>, <code>max</code>). No plan, or a plan without that key, means no cap.</li>
 <li><strong>Receiver:</strong> verify <code>webhook-id</code>, <code>webhook-timestamp</code>, <code>webhook-signature</code> with a Standard Webhooks library before
 trusting the body; reject old timestamps; dedupe on <code>webhook-id</code> (retries keep it); answer <code>2xx</code> within
 <code>AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS</code>, do slow work afterwards.</li>
@@ -224,13 +230,13 @@ for a leak.</li>
 <pre><code class="language-bash">curl -sS "$API/api/v1/webhooks/events?limit=5" -H "Authorization: Bearer $TOKEN"
 </code></pre>
 <!-- example: create-endpoint -->
-<pre><code class="language-bash">curl -sS "$API/api/v1/webhooks" -H "Authorization: Bearer $TOKEN" \
+<pre><code class="language-bash">curl -sS "$API/api/v1/webhooks" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
   --json '{"url":"https://example.com/hooks/autoxide","description":"CRM sync","events":["auth.user_created"]}'
 # expect: 201
 # save: ENDPOINT=.data.id
 </code></pre>
 <!-- example: send-test -->
-<pre><code class="language-bash">curl -sS -X POST "$API/api/v1/webhooks/$ENDPOINT/test" -H "Authorization: Bearer $TOKEN"
+<pre><code class="language-bash">curl -sS -X POST "$API/api/v1/webhooks/$ENDPOINT/test" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)"
 # expect: 202
 # save: DELIVERY=.data.id
 </code></pre>
@@ -238,12 +244,12 @@ for a leak.</li>
 <pre><code class="language-bash">curl -sS "$API/api/v1/webhooks/deliveries/$DELIVERY/attempts" -H "Authorization: Bearer $TOKEN"
 </code></pre>
 <!-- example: recover -->
-<pre><code class="language-bash">curl -sS "$API/api/v1/webhooks/$ENDPOINT/recover" -H "Authorization: Bearer $TOKEN" \
+<pre><code class="language-bash">curl -sS "$API/api/v1/webhooks/$ENDPOINT/recover" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
   --json '{"since":"2026-12-01T00:00:00Z"}'
 # expect: 202
 </code></pre>
 <!-- example: rotate-secret -->
-<pre><code class="language-bash">curl -sS "$API/api/v1/webhooks/$ENDPOINT/secret" -H "Authorization: Bearer $TOKEN" \
+<pre><code class="language-bash">curl -sS "$API/api/v1/webhooks/$ENDPOINT/secret" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
   --json '{"keep_previous_hours":24}'
 </code></pre>
 <p>Receiver (Node, <code>standardwebhooks</code>):</p>

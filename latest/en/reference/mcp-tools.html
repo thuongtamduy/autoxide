@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>MCP tools - Autoxide documentation v0.0.3</title>
+        <title>MCP tools - Autoxide documentation v0.0.4</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-6f3c0609.js";
+            window.path_to_searchindex_js = "../searchindex-de9d6fa1.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-3c5f93d5.js"></script>
+        <script src="../toc-ec7d97f8.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.3</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.4</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -187,31 +187,59 @@
 <li><strong><code>audit.get_entry</code></strong> (read-only): Get one audit log entry.</li>
 <li><strong><code>audit.list_entries</code></strong> (read-only): List audit log entries — who changed what, when, before and after — newest first; filter by user, record, action, module, kind of actor or time (<code>from</code> / <code>to</code>). Only entries about records at the units where you hold <code>audit.read</code>. Follow <code>pagination.next_cursor</code> for more.</li>
 <li><strong><code>audit.verify_chain</code></strong> (read-only): Check that the tenant’s audit log was not changed, removed or inserted into after it was written: recomputes the hash chain and compares it with the latest outside checkpoint. <code>status</code> is <code>intact</code> or <code>broken</code> (with the first broken entry). Slow on a large log; changes nothing.</li>
+<li><strong><code>auth.applied_guardrails</code></strong> (read-only): Get the guardrails that limit this tenant, and the most permissions anyone here can use.</li>
+<li><strong><code>auth.approve_scim_group_member</code></strong> (changes data): Approve a SCIM group member who waits because the one who added them could not give the group’s roles: the group’s rules then judge them by your rights. You vouch for their email.</li>
 <li><strong><code>auth.count_memberships</code></strong> (read-only): Count the people of every organization unit: <code>direct</code> (memberships on the unit) and <code>total</code> (on the unit or a unit above it).</li>
 <li><strong><code>auth.count_role_members</code></strong> (read-only): Count the people holding each role (at any unit, each person once).</li>
 <li><strong><code>auth.create_api_key</code></strong> (changes data): Create an API key that acts as you, limited to the listed permissions. Needs your current password and a password session: an API key cannot create keys. The result carries the key, shown only once.</li>
 <li><strong><code>auth.create_invitation</code></strong> (changes data): Invite someone by email to work at an organization unit with given roles; the mail goes out shortly and the link can be used once. You can only invite with roles whose permissions you have as widely (<code>auth.role_beyond_you</code>).</li>
 <li><strong><code>auth.create_oidc_provider</code></strong> (changes data): Add a sign-in provider to this tenant; register the application at the provider first. The client secret is stored encrypted and never shown again. A default role must be one you could give yourself (<code>auth.role_beyond_you</code>).</li>
 <li><strong><code>auth.create_role</code></strong> (changes data): Create a role that grants the listed permissions (see <code>list_permissions</code>).</li>
+<li><strong><code>auth.create_scim_group_mapping</code></strong> (changes data): Give every member of a SCIM group a role at a unit, now and as members come and go. Members whose voucher could not give the role wait for <code>approve_scim_group_member</code>.</li>
+<li><strong><code>auth.create_service_account</code></strong> (changes data): Create a service account with no role; give it roles with <code>set_memberships</code> (never <code>admin</code> or a role that requires two-step sign-in). A person creates its API keys over REST. At most 50 per tenant.</li>
 <li><strong><code>auth.delete_oidc_provider</code></strong> (destructive): Remove a sign-in provider from this tenant, with every account link to it.</li>
 <li><strong><code>auth.delete_role</code></strong> (destructive): Delete a role; users who had it lose its permissions. You can only delete a role you could take away: you have its permissions as widely, and every permission it bans (<code>auth.role_beyond_you</code>). The built-in <code>admin</code> role cannot be deleted.</li>
+<li><strong><code>auth.delete_scim_group_mapping</code></strong> (destructive): Delete a group mapping rule: members keep no role that only this rule gave.</li>
+<li><strong><code>auth.delete_service_account</code></strong> (destructive): Delete a service account and revoke all its API keys. This cannot be undone; to only stop it, use <code>update_service_account</code> with <code>disabled: true</code>.</li>
+<li><strong><code>auth.delete_user</code></strong> (destructive): Delete a user account and everything it owns; data other modules keep is deleted shortly after. This cannot be undone: to only stop someone signing in, use <code>update_user</code> with <code>disabled: true</code>. You need every permission the user has; the last active administrator cannot be deleted.</li>
+<li><strong><code>auth.end_user_sessions</code></strong> (destructive): Sign a user out everywhere: ends all their sessions and app approvals, and their access tokens stop working at once. API keys stay; to keep them out for good, disable the account. You need every permission the user has.</li>
+<li><strong><code>auth.get_end_user</code></strong> (read-only): Get one end-user account (email is masked without <code>auth.read_personal</code>).</li>
+<li><strong><code>auth.get_oidc_provider</code></strong> (read-only): Get one sign-in provider (the client secret is never returned).</li>
 <li><strong><code>auth.get_role</code></strong> (read-only): Get one role.</li>
+<li><strong><code>auth.get_service_account</code></strong> (read-only): Get one service account. Its roles: <code>list_memberships</code> with its id as <code>user_id</code>.</li>
+<li><strong><code>auth.get_user</code></strong> (read-only): Get one user account (email is masked without <code>auth.read_personal</code>). Its roles: <code>get_user_roles</code>.</li>
 <li><strong><code>auth.get_user_roles</code></strong> (read-only): List the roles of a user (<code>id</code> is the user’s id), by name; follow <code>pagination.next_cursor</code> for more.</li>
+<li><strong><code>auth.list_all_api_keys</code></strong> (read-only): List the API keys of every user (never the key itself), newest first; filter by <code>user_id</code> or <code>status</code>. Follow <code>pagination.next_cursor</code> for more.</li>
 <li><strong><code>auth.list_api_keys</code></strong> (read-only): List your API keys (never their secrets); called with an API key, only that key; with an OAuth token, none. Follow <code>pagination.next_cursor</code> for more.</li>
+<li><strong><code>auth.list_delegations</code></strong> (read-only): List the delegations (holders of a role of a parent tenant working in a child tenant), newest first; <code>direction</code> picks the ones given or received. Follow <code>pagination.next_cursor</code> for more.</li>
+<li><strong><code>auth.list_emergency_accounts</code></strong> (read-only): List the break-glass accounts of the tenant (accounts kept for emergencies), newest first; follow <code>pagination.next_cursor</code> for more.</li>
+<li><strong><code>auth.list_end_users</code></strong> (read-only): List or search the end-user accounts (customers of the tenant, not staff), newest first; follow <code>pagination.next_cursor</code> for more.</li>
 <li><strong><code>auth.list_invitations</code></strong> (read-only): List the invitations at units in your scope, newest first; filter by status.</li>
 <li><strong><code>auth.list_memberships</code></strong> (read-only): List who works in which organization unit with which role; filter by unit, role or user, and with <code>inherited</code> also count memberships on the units above.</li>
 <li><strong><code>auth.list_my_identities</code></strong> (read-only): List the outside sign-ins (Google, Microsoft, GitHub…) linked to your own account.</li>
 <li><strong><code>auth.list_oidc_providers</code></strong> (read-only): List the sign-in providers (Google, Microsoft, GitHub, OpenID Connect) of this tenant, with disabled ones; client secrets are never shown.</li>
 <li><strong><code>auth.list_permissions</code></strong> (read-only): List every permission that roles can grant, with what each allows, by name; follow <code>pagination.next_cursor</code> for more.</li>
 <li><strong><code>auth.list_roles</code></strong> (read-only): List roles with the permissions they grant; follow <code>pagination.next_cursor</code> for more.</li>
+<li><strong><code>auth.list_service_account_api_keys</code></strong> (read-only): List the API keys of a service account (never the key itself), newest first; follow <code>pagination.next_cursor</code> for more. A person creates the keys over REST.</li>
+<li><strong><code>auth.list_service_accounts</code></strong> (read-only): List service accounts (identities that are not people and act only through their API keys), newest first; follow <code>pagination.next_cursor</code> for more.</li>
 <li><strong><code>auth.list_users</code></strong> (read-only): List user accounts, newest first; <code>search</code> finds users by email or name. Follow <code>pagination.next_cursor</code> for more.</li>
+<li><strong><code>auth.remove_guardrail</code></strong> (destructive): Remove the guardrail this tenant set for a tenant below it.</li>
+<li><strong><code>auth.remove_user_passkey</code></strong> (destructive): Remove one passkey of a user. You need every permission the user has.</li>
+<li><strong><code>auth.remove_user_passkeys</code></strong> (destructive): Remove every passkey of a user, e.g. after they lost a device. They can still sign in another way, and register new passkeys. You need every permission the user has.</li>
 <li><strong><code>auth.replace_role</code></strong> (changes data): Replace the name, description and permissions of a role. You cannot add, widen, unban, remove, narrow or ban a permission you do not have as widely (<code>auth.permission_beyond_you</code>), nor turn off <code>requires_mfa</code> of a role you could not give (<code>auth.role_beyond_you</code>). The built-in <code>admin</code> role only changes <code>requires_mfa</code>.</li>
+<li><strong><code>auth.resend_invitation</code></strong> (changes data): Send an invitation again with a new link (the old one stops working). Only for a pending invitation at a unit in your scope.</li>
+<li><strong><code>auth.revoke_any_api_key</code></strong> (destructive): Revoke the API key of any user: it stops working at once. This cannot be undone.</li>
 <li><strong><code>auth.revoke_api_key</code></strong> (destructive): Revoke one of your API keys; it stops working at once. Called with an API key, only that same key can be revoked; an OAuth token revokes none.</li>
+<li><strong><code>auth.revoke_delegation</code></strong> (destructive): Revoke a delegation this tenant gave: its holders lose the access in the child tenant at once.</li>
 <li><strong><code>auth.revoke_invitation</code></strong> (changes data): Revoke an invitation: its link stops working.</li>
+<li><strong><code>auth.revoke_scim_token</code></strong> (destructive): Revoke a SCIM token: the identity provider can no longer push users and groups with it.</li>
 <li><strong><code>auth.rotate_api_key</code></strong> (changes data): Replace one of your API keys with a new one that has the same name, permissions, unit, allowed addresses and kind. The old key keeps working for <code>overlap_hours</code> (24 by default) so programs can switch. Needs your current password and a password session. The result carries the new key, shown only once.</li>
+<li><strong><code>auth.set_guardrail</code></strong> (changes data): Limit a tenant below this one to the given permissions (replaces its guardrail): any other permission is refused there, even for administrators.</li>
 <li><strong><code>auth.set_memberships</code></strong> (changes data): Replace every organization unit a user works in and the roles there. You can only give or take away roles whose permissions you have as widely, in units you work in, and only take away a role whose banned permissions you all have; otherwise the call is refused with <code>auth.role_beyond_you</code> (its <code>errors</code> name a role you tried to give).</li>
 <li><strong><code>auth.set_user_roles</code></strong> (changes data): Replace every role of a user with <code>role_ids</code>. You can only give or take away roles whose permissions you have yourself, as widely, and only take away a role whose banned permissions you all have (<code>auth.role_beyond_you</code>). The last administrator cannot lose the <code>admin</code> role.</li>
+<li><strong><code>auth.update_end_user</code></strong> (changes data): Rename, disable or enable an end-user account. Disabling signs the end user out everywhere.</li>
 <li><strong><code>auth.update_oidc_provider</code></strong> (changes data): Change a sign-in provider of this tenant (name, issuer, client, redirect pages, allowed email domains, sign-up, default role, enabled). Its default role must be one you could give yourself (<code>auth.role_beyond_you</code>).</li>
+<li><strong><code>auth.update_service_account</code></strong> (changes data): Rename, disable or enable a service account. Disabling revokes all its API keys at once.</li>
 <li><strong><code>auth.update_user</code></strong> (changes data): Rename, disable or enable a user account. Disabling signs the user out everywhere; the last active administrator cannot be disabled.</li>
 <li><strong><code>auth.whoami</code></strong> (read-only): Get the calling user (id, email, name) and the permissions they hold. Start here to learn what you may do.</li>
 <li><strong><code>files.cancel_upload</code></strong> (destructive): Cancel an upload that is not completed; what was sent is removed. Same access as <code>files.get_upload</code>.</li>
@@ -222,13 +250,14 @@
 <li><strong><code>files.get_file</code></strong> (read-only): Get the details of a file (name, type, size, SHA-256). Your own files need <code>files.upload</code>; anyone’s need <code>files.manage</code>.</li>
 <li><strong><code>files.get_upload</code></strong> (read-only): See an upload: <code>status</code> (<code>pending</code>, <code>completing</code>, <code>completed</code> with the <code>file</code>, or <code>failed</code> with <code>error</code>) and <code>expires_at</code>. Your own uploads need <code>files.upload</code>; anyone’s need <code>files.manage</code>.</li>
 <li><strong><code>files.list_file_variants</code></strong> (read-only): List the thumbnails made for an image file (size, type, dimensions); get one with <code>files.get_download_url</code> and its <code>variant</code>. Same access as <code>get_file</code>.</li>
-<li><strong><code>files.list_files</code></strong> (read-only): List files, newest first; follow <code>pagination.next_cursor</code> for more. Your own files; with <code>files.manage</code>, every file of the tenant, and <code>owner_id</code> narrows them to one uploader (another user’s id needs <code>files.manage</code>).</li>
+<li><strong><code>files.list_files</code></strong> (read-only): List files, newest first (with <code>q</code>, best name matches first); follow <code>pagination.next_cursor</code> for more. Your own files; with <code>files.manage</code>, every file of the tenant, and <code>owner_id</code> narrows them to one uploader (another user’s id needs <code>files.manage</code>). Narrow further by name (<code>q</code>), media type, creation time and scan state.</li>
 <li><strong><code>files.list_quarantined_files</code></strong> (read-only): List the files of every user in which the virus scanner found a threat (nobody can download them); follow <code>pagination.next_cursor</code> for more.</li>
 <li><strong><code>files.list_share_links</code></strong> (read-only): List the share links of a file (dead ones too), newest first, with their status and download count; follow <code>pagination.next_cursor</code> for more. Same access as <code>get_file</code>.</li>
 <li><strong><code>files.list_trashed_files</code></strong> (read-only): List the files in the trash you may see, with when each is deleted for good; follow <code>pagination.next_cursor</code> for more.</li>
 <li><strong><code>files.list_upload_parts</code></strong> (read-only): List the parts of an upload in part order, each with a fresh address to send it to (method, URL, headers) and whether it has arrived. Follow <code>pagination.next_cursor</code> for more. Same access as <code>files.get_upload</code>.</li>
 <li><strong><code>files.purge_file</code></strong> (destructive): Delete a file in the trash for good, with its content; it cannot be restored. Same access as <code>get_file</code>.</li>
 <li><strong><code>files.read_file</code></strong> (read-only): Get a file with its content as base64, for files up to 1 MiB; download larger ones with <code>GET /api/v1/files/{id}/content</code>. Same access as <code>get_file</code>. A file not cleared by the virus scan answers <code>files.scan_pending</code>, <code>files.infected</code> or <code>files.scan_failed</code>.</li>
+<li><strong><code>files.rename_file</code></strong> (changes data): Rename a file (the content and its type do not change). The name is cleaned like at upload and becomes the name in <code>Content-Disposition</code> on download. Always overwrites the current name (there is no <code>If-Match</code>; use <code>PATCH /api/v1/files/{id}</code> to guard against a rename made meanwhile). Same access as <code>get_file</code>.</li>
 <li><strong><code>files.restore_file</code></strong> (changes data): Restore a file from the trash, with its content. Same access as <code>get_file</code>.</li>
 <li><strong><code>files.revoke_share_link</code></strong> (changes data): Revoke a share link of a file: it stops working at once. Same access as <code>get_file</code>.</li>
 <li><strong><code>files.scan_file</code></strong> (changes data): Scan a file for viruses again, in the background: it is <code>pending_scan</code> (not downloadable) until the scan ends; check it with <code>get_file</code>.</li>
@@ -245,6 +274,7 @@
 <li><strong><code>kernel.delete_setting</code></strong> (destructive): Remove a setting of the current tenant; the module then works as when it was never set (a partner connection stops working until it is set again).</li>
 <li><strong><code>kernel.export_tenant</code></strong> (changes data): Start an export of all the data of a tenant (yours by default) into one JSON Lines file, in the background; follow it with <code>kernel.get_tenant_export</code> until it is <code>ready</code>, then download it over REST.</li>
 <li><strong><code>kernel.extend_sandbox</code></strong> (changes data): Extend a sandbox of your tenant: it is then deleted <code>AUTOXIDE_TENANCY_SANDBOX_DAYS</code> days from now.</li>
+<li><strong><code>kernel.get_approval</code></strong> (read-only): Read one approval request with <code>details</code>: every field of the command the AI agent asked to run (secrets masked), shown to the agent’s credential and to people who may decide it.</li>
 <li><strong><code>kernel.get_import</code></strong> (read-only): Get a bulk import: its status and progress (rows read, valid, failed, written).</li>
 <li><strong><code>kernel.get_migration_run</code></strong> (read-only): Get a placement migration run: its <code>status</code> (<code>pending</code>, <code>running</code>, <code>done</code>, <code>failed</code>), the migrations applied per placement and the error.</li>
 <li><strong><code>kernel.get_module</code></strong> (read-only): Describe one installed module, like an item of <code>kernel.list_modules</code>, plus whether each of its migrations is applied to the database.</li>
@@ -253,7 +283,7 @@
 <li><strong><code>kernel.get_tenant_export</code></strong> (read-only): Get a data export of a tenant: its <code>status</code> (<code>pending</code>, <code>running</code>, <code>ready</code>, <code>failed</code>, <code>expired</code>), rows per table and size.</li>
 <li><strong><code>kernel.get_tenant_move</code></strong> (read-only): Get a move of a tenant to another placement (platform staff only): its <code>state</code> (<code>copying</code>, <code>copied</code>, <code>switched</code>, <code>done</code>, <code>aborted</code>), rows copied per table and the <code>error</code> that stopped the last run, if any.</li>
 <li><strong><code>kernel.get_tenant_plan</code></strong> (read-only): Get a tenant’s plan (assigned, default or none), its own levels and every limit with its level and current use (platform staff only).</li>
-<li><strong><code>kernel.list_approvals</code></strong> (read-only): List approval requests: those of your own AI agents, and those you may decide. An agent sees here whether a person approved its command yet. A page may hold fewer items than <code>limit</code>, even none, and still have <code>pagination.next_cursor</code>: keep following it until it is null.</li>
+<li><strong><code>kernel.list_approvals</code></strong> (read-only): List approval requests: those of your own AI agents, and those you may decide. An agent sees here whether a person approved its command yet. Items leave <code>details</code> out: read one with <code>get_approval</code>. A page may hold fewer items than <code>limit</code>, even none, and still have <code>pagination.next_cursor</code>: keep following it until it is null.</li>
 <li><strong><code>kernel.list_connection_webhooks</code></strong> (read-only): List the webhook addresses of the current tenant: one per webhook an installed partner connection receives (delivery reports, status updates…), to paste into the partner’s settings page.</li>
 <li><strong><code>kernel.list_domains</code></strong> (read-only): List the current tenant’s own domains, newest first, with their status (<code>pending</code>, <code>verified</code>, <code>failed</code>) and the DNS TXT record that verifies each.</li>
 <li><strong><code>kernel.list_feature_flags</code></strong> (read-only): List the feature flags of the installed modules, by key, with each one’s platform-wide default and rollout percentage and your tenant’s override.</li>
@@ -301,32 +331,54 @@
 <li><strong><code>notifications.mark_inbox_read</code></strong> (changes data): Mark one of your in-app notifications as read, or all of them when <code>id</code> is omitted.</li>
 <li><strong><code>notifications.preview_template</code></strong> (read-only): Render a notification template (the draft by default, or the published or an older version) with the sample data of the kind or your <code>data</code>. Nothing is sent.</li>
 <li><strong><code>notifications.retry_message</code></strong> (changes data): Send a <code>failed</code> message of the send log again (e.g. after the provider account was fixed). A message still waiting is returned unchanged; a sent, skipped or canceled one cannot be sent again.</li>
-<li><strong><code>notifications.send_notification</code></strong> (changes data): Send a notification of a declared kind to one recipient (user, email, phone or every admin). Always pass a <code>dedupe_key</code>: retrying with it sends nothing new.</li>
+<li><strong><code>notifications.send_notification</code></strong> (changes data): Send a notification of a declared kind to one recipient (user, email, phone or every admin). Always pass a <code>dedupe_key</code>: retrying with it (same kind) sends nothing new.</li>
+<li><strong><code>notifications.send_notification_email</code></strong> (changes data): Send a notification of a declared kind by email only, to one user or address, with <code>cc</code>, <code>bcc</code> and attached files (ids of the <code>files</code> module that you can view). Always pass a <code>dedupe_key</code> (unique within the kind). A kind that needs the recipient’s consent takes no <code>cc</code> or <code>bcc</code> (error <code>consent_required</code> on those fields). An AI agent is refused here: ask for a person’s approval with <code>POST /api/v1/notifications/messages/email</code>.</li>
 <li><strong><code>notifications.set_my_delivery_settings</code></strong> (changes data): Replace your quiet hours (<code>quiet_start</code> and <code>quiet_end</code> as <code>HH:MM</code>, or neither), their <code>time_zone</code> (IANA; omit for your account’s) and email <code>digest</code> (<code>off</code>, <code>hourly</code>, <code>daily</code>). Security notifications are never held.</li>
 <li><strong><code>notifications.update_inbox_item</code></strong> (changes data): Mark one of your in-app notifications done (or back to the inbox), saved, read or unread. Send at least one of <code>done</code>, <code>saved</code> or <code>read</code>.</li>
 <li><strong><code>notifications.update_template_draft</code></strong> (changes data): Save the draft of a notification template (template engine syntax: <code>{{ name }}</code>, <code>{% if %}</code>, <code>{% for %}</code>). Checked against the variables of the kind; every problem is reported at once. A draft is not used until a person publishes it over REST.</li>
 <li><strong><code>organizations.add_group_members</code></strong> (changes data): Add units of the tenant (any branch) to a unit group; units already in it are skipped.</li>
 <li><strong><code>organizations.change_unit_status</code></strong> (destructive): Approve, suspend, archive or reactivate an organization unit. While a unit is not active, nothing can be written to it or to the units below it.</li>
+<li><strong><code>organizations.clear_setting</code></strong> (changes data): Clear a setting of an organization unit so it inherits again; clearing a setting the unit does not set changes nothing.</li>
 <li><strong><code>organizations.create_group</code></strong> (changes data): Create a unit group for reports. A group grants no access to its units.</li>
 <li><strong><code>organizations.create_unit</code></strong> (changes data): Create an organization unit under a parent you can write to. It is active when you can also manage units there, otherwise pending until approved.</li>
+<li><strong><code>organizations.create_unit_type</code></strong> (changes data): Create a unit type (a kind of organization unit such as <code>store</code>).</li>
+<li><strong><code>organizations.delete_group</code></strong> (destructive): Delete a unit group. The units stay; only the group and its member list go.</li>
+<li><strong><code>organizations.delete_unit_type</code></strong> (destructive): Delete a unit type that no unit uses (not the root’s type).</li>
+<li><strong><code>organizations.get_group</code></strong> (read-only): Get one unit group; <code>member_count</code> counts only units in your scope and <code>excluded_org_count</code> those outside it.</li>
 <li><strong><code>organizations.get_settings</code></strong> (read-only): Get the settings in force at an organization unit (time zone, currency, language…) and where each value comes from: the unit, a unit above, or the default. By key; follow <code>pagination.next_cursor</code>.</li>
 <li><strong><code>organizations.get_unit</code></strong> (read-only): Get one organization unit in your scope.</li>
+<li><strong><code>organizations.list_available_settings</code></strong> (read-only): List the settings organization units can set (key, description, default, JSON Schema of the value), by key; follow <code>pagination.next_cursor</code>.</li>
+<li><strong><code>organizations.list_group_members</code></strong> (read-only): List the units of a group that are within your scope (units outside it are never listed); follow <code>pagination.next_cursor</code>.</li>
 <li><strong><code>organizations.list_groups</code></strong> (read-only): List the unit groups of the tenant (free sets of units such as “stores in the north”, used to filter and group reports). <code>member_count</code> counts only units in your scope.</li>
+<li><strong><code>organizations.list_unit_ancestors</code></strong> (read-only): List the units above an organization unit in your scope, nearest first and ending with the root (<code>order</code> desc: from the root down); empty for the root. Follow <code>pagination.next_cursor</code>.</li>
+<li><strong><code>organizations.list_unit_types</code></strong> (read-only): List the unit types of the tenant (store, warehouse, region…), by code; follow <code>pagination.next_cursor</code>.</li>
 <li><strong><code>organizations.list_units</code></strong> (read-only): List the organization units in your scope (head office, regions, stores…), newest first; filter by parent, type, status or name; follow <code>pagination.next_cursor</code>.</li>
 <li><strong><code>organizations.move_unit</code></strong> (changes data): Move an organization unit, with everything below it, under another parent.</li>
 <li><strong><code>organizations.remove_group_member</code></strong> (changes data): Remove one unit from a unit group (nothing happens when it is not in the group).</li>
-<li><strong><code>organizations.set_setting</code></strong> (changes data): Set a setting of an organization unit (units below follow unless they set their own), or clear it with <code>value</code> null so the unit inherits again.</li>
-<li><strong><code>organizations.update_unit</code></strong> (changes data): Rename an organization unit or change its internal code.</li>
+<li><strong><code>organizations.set_setting</code></strong> (changes data): Set a setting of an organization unit (units below follow unless they set their own).</li>
+<li><strong><code>organizations.update_group</code></strong> (changes data): Rename a unit group or change its description.</li>
+<li><strong><code>organizations.update_unit</code></strong> (changes data): Rename an organization unit, change its internal code or its unit type (the new type must exist; the unit then counts against the new type’s limit).</li>
+<li><strong><code>organizations.update_unit_type</code></strong> (changes data): Rename a unit type or change its description.</li>
 <li><strong><code>privacy.close_request</code></strong> (changes data): Close a data subject request as <code>completed</code> or <code>rejected</code>, with what was done or why not.</li>
+<li><strong><code>privacy.create_dossier</code></strong> (changes data): Start a processing register or impact assessment dossier as a draft; <code>prefill: true</code> drafts items from the declared purposes, the processors register and retention periods.</li>
+<li><strong><code>privacy.delete_dossier</code></strong> (destructive): Discard a draft dossier (a completed version is never deleted).</li>
+<li><strong><code>privacy.export_dossier</code></strong> (read-only): Export one dossier version item by item, with the legal name and basis of each item and the required items still missing.</li>
+<li><strong><code>privacy.finalize_dossier</code></strong> (changes data): Complete a draft dossier once every required item is filled in; it no longer changes afterwards.</li>
+<li><strong><code>privacy.get_controller_profile</code></strong> (read-only): Get the tenant’s legal-entity profile for personal data protection (organisation name, tax code, address, representative, data protection contact) that <code>create_dossier</code> with <code>prefill: true</code> copies into new dossiers; <code>privacy.controller_not_set</code> when it was never set.</li>
 <li><strong><code>privacy.list_breaches</code></strong> (read-only): List the personal data breaches with their notification deadlines, newest first.</li>
+<li><strong><code>privacy.list_dossiers</code></strong> (read-only): List the processing register and impact assessment dossiers, every version, newest first.</li>
 <li><strong><code>privacy.list_my_consents</code></strong> (read-only): List your answers to each purpose: the latest answer, whether it counts now (<code>effective</code>), and whether you must be asked again (<code>reconsent_required</code>).</li>
 <li><strong><code>privacy.list_my_requests</code></strong> (read-only): List your requests about your personal data, newest first.</li>
 <li><strong><code>privacy.list_purposes</code></strong> (read-only): List the purposes personal data is processed for, each with the notice to read before consenting.</li>
 <li><strong><code>privacy.list_requests</code></strong> (read-only): List the data subject requests of the tenant, newest first, with their deadlines; filter by <code>status</code> or <code>user_id</code>.</li>
 <li><strong><code>privacy.record_breach</code></strong> (changes data): Record a personal data breach; the answer has the deadline to notify the authority (and the subjects when location or biometric data is concerned).</li>
 <li><strong><code>privacy.record_breach_notification</code></strong> (changes data): Record that the authority or the subjects were notified of a breach.</li>
+<li><strong><code>privacy.record_dossier_submission</code></strong> (changes data): Record that a completed dossier was filed with the personal data protection authority (the server never files it itself).</li>
+<li><strong><code>privacy.revise_dossier</code></strong> (changes data): Draft the next version of a completed dossier, copying its content, to update it.</li>
+<li><strong><code>privacy.set_controller_profile</code></strong> (changes data): Set or replace the tenant’s legal-entity profile for personal data protection; an omitted text is cleared. Dossiers already started or completed keep the details they were made with.</li>
 <li><strong><code>privacy.set_my_consent</code></strong> (changes data): Give or withdraw your consent to a purpose. Consent must name the notice version in use.</li>
 <li><strong><code>privacy.submit_my_request</code></strong> (changes data): Make a request about your personal data: access, provide, rectify, delete, restrict, object, withdraw_consent or protect. The answer has its legal deadlines.</li>
+<li><strong><code>privacy.update_dossier</code></strong> (changes data): Edit the title or items of a draft dossier; <code>null</code> removes an item.</li>
 <li><strong><code>webhooks.get_delivery</code></strong> (read-only): Get one webhook delivery with the exact body sent (<code>payload</code>) and the start of the endpoint’s last answer (<code>response_body</code>), to see why it failed.</li>
 <li><strong><code>webhooks.get_event_example</code></strong> (read-only): Get an example webhook body for one kind of event (as an endpoint receives it, every payload field filled from the event’s schema), to test a receiver.</li>
 <li><strong><code>webhooks.list_attempts</code></strong> (read-only): List every attempt to send one webhook delivery, newest first: when, the HTTP status, how long it took (<code>duration_ms</code>) and why it failed.</li>

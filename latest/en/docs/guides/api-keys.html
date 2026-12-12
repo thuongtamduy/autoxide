@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>API keys for programs and AI agents - Autoxide documentation v0.0.3</title>
+        <title>API keys for programs and AI agents - Autoxide documentation v0.0.4</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-6f3c0609.js";
+            window.path_to_searchindex_js = "../../searchindex-de9d6fa1.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-3c5f93d5.js"></script>
+        <script src="../../toc-ec7d97f8.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.3</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.4</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -181,8 +181,8 @@
 <p>Read when: a script, build or AI agent calls the API without a person signing in.</p>
 <ul>
 <li>A key never does more than its owner can, and only its listed <code>permissions</code>; beyond them: <code>403</code>. Give each key the
-least its job needs. <code>kind</code> (<code>human</code>, <code>agent</code>, <code>service</code>) is recorded in the audit log; <code>agent</code> keys wait for a
-person’s approval on risky commands (<a href="mcp.html">MCP</a>). Other options (expiry, allowed IPs, unit): OpenAPI.</li>
+least its job needs. <code>kind</code> (<code>human</code> or <code>agent</code>) is recorded in the audit log; <code>agent</code> keys wait for a person’s
+approval on risky commands (<a href="mcp.html">MCP</a>). Other options (expiry, allowed IPs, unit): OpenAPI.</li>
 <li>Creating one needs <a href="authentication.html#your-account">proof that it is you</a> (<code>current_password</code>, <code>totp_code</code>, a
 passkey or a <code>reauth_token</code>), so a stolen access token cannot mint a key that outlives it.</li>
 <li>The key is shown <strong>once</strong>. Format <code>axk1_&lt;tenant id, 32 hex&gt;_&lt;random&gt;</code>: it names its tenant, so no
@@ -192,6 +192,22 @@ counted (unless its address is already over the address limit: <code>429</code>)
 <li>Administrators with <code>auth.api_keys.manage</code>: <code>GET /api/v1/auth/all-api-keys</code> (<code>user_id=</code> filter, never secrets) and
 <code>DELETE /api/v1/auth/all-api-keys/{id}</code> revoke anyone’s key, e.g. when it leaks.</li>
 </ul>
+<h2 id="service-accounts"><a class="header" href="#service-accounts">Service accounts</a></h2>
+<p>Use one when a program must keep working whoever leaves the team: the key belongs to the service account, not to a
+person.</p>
+<ul>
+<li>A service account is not a person: no email, password or sign-in; it acts only through its keys, recorded in the
+audit log as <code>actor_kind</code> <code>service</code>. At most 50 per tenant (a tenant merged from two may hold more, but cannot create
+another until it is under the limit); not counted as a plan seat.</li>
+<li><code>POST /api/v1/auth/service-accounts</code> (<code>auth.service_accounts.manage</code>) creates one with no role. Give it roles with
+<code>PUT /api/v1/auth/users/{id}/memberships</code> — never <code>admin</code> or a role that requires two-step sign-in (<code>422</code>).</li>
+<li><code>POST /api/v1/auth/service-accounts/{id}/api-keys</code> creates its key: from a recent sign-in (step-up), confirmed with
+<strong>your</strong> password or second factor, and only if you hold every permission the service account has. Each key
+permission must be held by both. There is no MCP tool for it.</li>
+<li><code>PATCH /api/v1/auth/service-accounts/{id}</code> with <code>{"disabled": true}</code> revokes all its keys at once;
+<code>DELETE /api/v1/auth/service-accounts/{id}</code> removes it. Revoke one key with <code>DELETE /api/v1/auth/all-api-keys/{id}</code>.</li>
+</ul>
+<h2 id="example"><a class="header" href="#example">Example</a></h2>
 <!-- example: sign-in -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/auth/login" \
   --json '{"email":"admin@example.com","password":"correct horse battery staple"}'

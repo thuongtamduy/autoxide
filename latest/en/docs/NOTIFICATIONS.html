@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Notifications - Autoxide documentation v0.0.3</title>
+        <title>Notifications - Autoxide documentation v0.0.4</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-6f3c0609.js";
+            window.path_to_searchindex_js = "../searchindex-de9d6fa1.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-3c5f93d5.js"></script>
+        <script src="../toc-ec7d97f8.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.3</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.4</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -182,8 +182,9 @@
 and an in-app inbox. Modules declare kinds; people choose which they get; platform staff can notify the admins of
 every tenant. Per-endpoint contract (paths under <code>/api/v1/notifications</code>, permissions, templates, branding): OpenAPI;
 MCP tools: <a href="guides/mcp.html"><code>guides/mcp.md</code></a>.</p>
-<p><strong>No advertising</strong>: no marketing category, consent ledger or unsubscribe link. A module of yours that advertises needs
-its own consent records and must follow the law on advertising messages (in Vietnam, Decree 91/2020/ND-CP).</p>
+<p><strong>No advertising</strong>: no marketing category, advertising label or unsubscribe link. A kind can require consent to a
+<code>privacy</code> purpose (<a href="#kinds-that-need-consent">Kinds that need consent</a>), but a module of yours that advertises must
+still follow the law on advertising messages (in Vietnam, Decree 91/2020/ND-CP).</p>
 <h2 id="kinds-and-categories"><a class="header" href="#kinds-and-categories">Kinds and categories</a></h2>
 <p>A <strong>kind</strong> (<code>notifications.platform_notice</code>, or in your module <code>notes.note_shared</code>) has:</p>
 <ul>
@@ -191,8 +192,17 @@ its own consent records and must follow the law on advertising messages (in Viet
 something the person did: on unless turned off);</li>
 <li><strong>channels</strong> it may use: <code>email</code>, <code>sms</code>, <code>web_push</code>, <code>in_app</code>, <code>mobile_push</code>;</li>
 <li><strong>default texts</strong>: title, body, short text (SMS, push) in English with <code>{name}</code> places; Vietnamese in the declaring
-module’s <code>locales/vi.json</code>.</li>
+module’s <code>locales/vi.json</code>;</li>
+<li>optionally a <strong>consent purpose</strong> (<code>consent_purpose</code> in <code>GET /kinds</code>): see below.</li>
 </ul>
+<h3 id="kinds-that-need-consent"><a class="header" href="#kinds-that-need-consent">Kinds that need consent</a></h3>
+<p>A transactional kind declared with <code>.requires_consent("marketing.email")</code> reaches only users whose consent to that
+purpose of the <a href="PRIVACY.html"><code>privacy</code> module</a> counts (<code>Consents::has_consent</code>: given, not withdrawn, purpose on, notice
+not replaced). It is checked when the notification is recorded <strong>and again right before each message is sent</strong> (or
+summarized in a digest), so a consent withdrawn while a message waits stops it. Otherwise every channel is skipped with
+<code>no_consent</code> (not an error). Also <code>no_consent</code>, the safe default: a raw email address or phone number as recipient (no
+account to hold a consent), a purpose the tenant has not declared, and a server without the <code>privacy</code> module. Security
+kinds cannot require consent; plain transactional kinds never ask.</p>
 <h2 id="how-a-notification-is-sent"><a class="header" href="#how-a-notification-is-sent">How a notification is sent</a></h2>
 <ol>
 <li>A module calls <code>Notifier::notify</code> (from an event handler or job, never inside its own write transaction) with kind,
@@ -201,7 +211,7 @@ recipient (user, email, phone number, or every tenant admin), text values, optio
 <li>Channels = the kind’s, minus those the person turned off (security ignores preferences), minus those without an
 address (account email, phone, push subscriptions), minus those with no provider on the server. Each recipient gets
 at most <code>AUTOXIDE_NOTIFICATIONS_PER_RECIPIENT_PER_HOUR</code> (20) transactional notifications per hour.</li>
-<li>One message per channel goes to the send log with a delivery job, in one transaction. The same <code>dedupe_key</code> returns
+<li>One message per channel goes to the send log with a delivery job, in one transaction. The same kind and <code>dedupe_key</code> returns
 the same messages and sends nothing new: retry safely.</li>
 <li>The job re-reads the message, renders it (tenant template, else translation, else English) and hands it to the
 provider. Temporary errors retry with backoff, up to 10 runs; permanent errors (and a temporary one on the last run)
@@ -209,7 +219,7 @@ mark it <code>failed</code> with an <code>error_code</code>; <code>POST /message
 <li><a href="#quiet-hours-and-email-digest">Quiet hours and digest</a> may hold a transactional message; security never.</li>
 </ol>
 <p>Skipped channels appear in the result (<code>skipped</code>) and the send log with a reason: <code>preference_off</code>, <code>no_address</code>,
-<code>channel_disabled</code>, <code>throttled</code>.</p>
+<code>channel_disabled</code>, <code>throttled</code>, <code>no_consent</code>.</p>
 <h2 id="channels-and-providers"><a class="header" href="#channels-and-providers">Channels and providers</a></h2>
 <div class="table-wrapper">
 <table>
@@ -278,12 +288,17 @@ never twice; <code>category</code> <code>transactional</code> (admins may turn i
 <tr><td><code>auth.support_access_requested</code></td><td><code>notifications.support_access_requested</code></td><td>every admin of the tenant (once per request)</td><td>in-app, email</td></tr>
 <tr><td><code>privacy.request_deadline</code></td><td><code>notifications.privacy_request_due_soon</code> / <code>_overdue</code></td><td>every admin of the tenant</td><td>in-app, email</td></tr>
 <tr><td><code>privacy.breach_deadline</code></td><td><code>notifications.privacy_breach_due_soon</code> / <code>_overdue</code></td><td>every admin of the tenant</td><td>in-app, email</td></tr>
+<tr><td><code>webhooks.endpoint_paused</code></td><td><code>notifications.webhook_paused</code></td><td>every admin of the tenant (once per endpoint per UTC day)</td><td>in-app, email</td></tr>
+<tr><td><code>files.file_infected</code></td><td><code>notifications.file_infected</code></td><td>every admin of the tenant (once per UTC hour)</td><td>in-app, email</td></tr>
+<tr><td><code>mail.address_suppressed</code></td><td><code>notifications.mail_suppressed</code></td><td>every admin of the tenant (once per UTC hour; not for a manual suppression)</td><td>in-app, email</td></tr>
 </tbody>
 </table>
 </div>
 <ul>
-<li>All but <code>job_finished</code> are <code>security</code>: never turned off, limited per hour or held, so a legal deadline or access
-request is not missed. The password mail carries no token or password.</li>
+<li>All but <code>job_finished</code>, <code>webhook_paused</code> and <code>mail_suppressed</code> are <code>security</code>: never turned off, limited per hour or
+held, so a legal deadline, access request or malware is not missed.</li>
+<li>Incident notices carry ids and reason codes only (the webhook’s <code>scheme://host</code>, the scanner’s threat name), never an
+email address, file name or content. Repeats in the same window are folded into the first notice, which says so. The password mail carries no token or password.</li>
 <li>“Every admin” = active users holding the <code>admin</code> role; a person holding only the <code>privacy.*</code> or
 <code>auth.support_access.approve</code> permissions without being admin does not get them.</li>
 <li>These kinds, <code>notifications.digest</code> and <code>notifications.platform_security_notice</code> are server-only: <code>POST /messages</code>

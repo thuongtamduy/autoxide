@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Verifying a release - Autoxide documentation v0.0.3</title>
+        <title>Verifying a release - Autoxide documentation v0.0.4</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-6f3c0609.js";
+            window.path_to_searchindex_js = "../searchindex-de9d6fa1.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-3c5f93d5.js"></script>
+        <script src="../toc-ec7d97f8.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.3</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.4</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -194,6 +194,7 @@ bug-free. Replace <code>X.Y.Z</code> with your version (e.g. <code>1.0.0</code>,
 <tr><td>Binaries <code>autoxide-X.Y.Z-&lt;target&gt;.tar.gz</code> / <code>.zip</code> (Linux, macOS, Windows)</td><td>yes</td><td>via <code>SHA256SUMS</code></td></tr>
 <tr><td>TypeScript SDK <code>autoxide-sdk-X.Y.Z.tgz</code>, Python SDK <code>autoxide_sdk-X.Y.Z-py3-none-any.whl</code></td><td>yes</td><td>via <code>SHA256SUMS</code></td></tr>
 <tr><td><code>sbom.spdx.json</code> (image), <code>autoxide.cdx.json</code> (Rust crates, CycloneDX), <code>THIRD-PARTY-LICENSES.html</code></td><td>yes</td><td>via <code>SHA256SUMS</code></td></tr>
+<tr><td><code>autoxide-X.Y.Z.intoto.jsonl</code></td><td>itself the provenance (Sigstore bundle, see <a href="#the-provenance-file">below</a>)</td><td>—</td></tr>
 <tr><td><code>SHA256SUMS</code></td><td>—</td><td><code>SHA256SUMS.sigstore.json</code> (bundle)</td></tr>
 </tbody>
 </table>
@@ -228,6 +229,13 @@ sha256sum --check --ignore-missing SHA256SUMS
 </code></pre>
 <p><code>gh attestation verify</code> prints <code>✓ Verification succeeded!</code> in a terminal but may print <strong>nothing</strong> when output is not a
 terminal: trust the exit code (0 = success), or add <code>--format json</code> (empty on failure).</p>
+<h2 id="the-provenance-file"><a class="header" href="#the-provenance-file">The provenance file</a></h2>
+<p><code>autoxide-X.Y.Z.intoto.jsonl</code> is one SLSA provenance statement covering every file on the release page and <code>SHA256SUMS</code>.
+It lets you verify offline, without asking GitHub for the attestation:</p>
+<pre><code class="language-sh">gh attestation verify autoxide-X.Y.Z-x86_64-unknown-linux-gnu.tar.gz --repo thuongtamduy/autoxide \
+  --bundle autoxide-X.Y.Z.intoto.jsonl &amp;&amp; echo "VERIFIED" || echo "FAILED: do not run this file"
+</code></pre>
+<p>Same exit-code rule as above. How the file is made: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.4/docs/RELEASING.md"><code>RELEASING.md</code></a>.</p>
 <h2 id="the-linux-binaries"><a class="header" href="#the-linux-binaries">The Linux binaries</a></h2>
 <p><code>…-x86_64-unknown-linux-gnu.tar.gz</code> and <code>…-aarch64-unknown-linux-gnu.tar.gz</code> hold the image’s <code>autoxide</code> binary plus
 licence files. Built on Debian 13: needs glibc at least as new. <code>GLIBC_2.… not found</code> → use the image.</p>
@@ -252,7 +260,7 @@ checksum: <code>Get-FileHash &lt;file&gt; -Algorithm SHA256</code>, compare with
 <p><code>X.Y.Z-rc.N</code>: signed and checked the same; GitHub pre-release; image tagged only <code>X.Y.Z-rc.N</code> (never <code>latest</code> or
 <code>X.Y</code>). Not for production.</p>
 <h2 id="if-a-check-fails"><a class="header" href="#if-a-check-fails">If a check fails</a></h2>
-<p>Do not run it. Download again; still failing → report privately per <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.3/.github/SECURITY.md"><code>SECURITY.md</code></a>.</p>
+<p>Do not run it. Download again; still failing → report privately per <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.4/.github/SECURITY.md"><code>SECURITY.md</code></a>.</p>
 
                     </main>
 

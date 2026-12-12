@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Personal data compliance (privacy) - Autoxide documentation v0.0.3</title>
+        <title>Personal data compliance (privacy) - Autoxide documentation v0.0.4</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-6f3c0609.js";
+            window.path_to_searchindex_js = "../searchindex-de9d6fa1.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-3c5f93d5.js"></script>
+        <script src="../toc-ec7d97f8.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.3</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.4</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -179,8 +179,8 @@
                     <main>
                         <h1 id="personal-data-compliance-privacy"><a class="header" href="#personal-data-compliance-privacy">Personal data compliance (<code>privacy</code>)</a></h1>
 <p>Helps a tenant (the data controller) meet Vietnam’s Law on Personal Data Protection No. 91/2025/QH15 and Decree
-356/2025/ND-CP (both in force since 1 January 2026); usable by any product. Routes under <code>/api/v1/privacy</code>; per-endpoint
-contract in OpenAPI. Not legal advice: the tenant stays responsible for its own compliance.</p>
+356/2025/ND-CP (both in force since 1 January 2026; the decree amended by Decree 392/2026/ND-CP); usable by any
+product. Routes under <code>/api/v1/privacy</code>; per-endpoint contract in OpenAPI. Not legal advice: the tenant stays responsible for its own compliance.</p>
 <p>Deadlines are <strong>data with an effective date</strong>, not code: <code>GET /api/v1/privacy/rules</code> lists every version and its legal
 texts. A request or breach keeps the version in force on the day it was received or detected (<code>rule_version</code>).</p>
 <h2 id="consent"><a class="header" href="#consent">Consent</a></h2>
@@ -258,15 +258,64 @@ affected (Decree 356/2025, Article 29).</li>
 <code>individual</code> / <code>public</code>); never dated before detection, never overwritten. A breach closes only once the required
 notifications are recorded. Breach records survive tenant deletion (Article 29: five years after the incident is
 resolved).</p>
+<h2 id="dossiers"><a class="header" href="#dossiers">Dossiers</a></h2>
+<p>Staff keep the records the law asks a controller for (<code>/dossiers</code>):</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th><code>kind</code></th><th>Record</th><th>Filed</th></tr>
+</thead>
+<tbody>
+<tr><td><code>processing_activities</code></td><td>Register of processing activities: the items of Form 10, Part A, section II. The law sets no general duty to keep one apart (finance and banking must log every processing, Decree 356/2025, Article 8); it feeds the assessments below.</td><td>No</td></tr>
+<tr><td><code>processing_impact</code></td><td>Processing impact assessment (Law 91/2025, Article 21; Decree 356/2025, Article 19, Form 10).</td><td>Within 60 days of starting the processing</td></tr>
+<tr><td><code>transfer_impact</code></td><td>Impact assessment of transferring personal data abroad (Law 91/2025, Article 20; Decree 356/2025, Article 18, Form 09).</td><td>Within 60 days of the first transfer</td></tr>
+</tbody>
+</table>
+</div>
+<p>The items each kind must contain are dated data: <code>GET /rules</code> lists them under <code>dossiers</code>, with the legal name, basis
+and whether each is required. Each version of a dossier goes <code>draft</code> (editable, <code>PATCH /dossiers/{id}</code>) → <code>final</code>
+(<code>POST /dossiers/{id}/finalize</code>: every required item of the rules in force is filled in; no change afterwards) →
+<code>submitted</code> (<code>POST /dossiers/{id}/submission</code>: date and receipt number; the server never files anything itself).
+Updating a completed dossier drafts the next version (<code>POST /dossiers/{id}/revisions</code>); once that one is completed,
+the previous version gets <code>superseded_by</code>, so the filed version stays as filed. A draft can be discarded
+(<code>DELETE /dossiers/{id}</code>); a completed version never. An AI agent’s call to complete, record the filing or discard
+waits for a person’s approval (202), over REST and MCP alike. The law asks for an update every six
+months after a new purpose or a new party, and within 10 days after a reorganisation or a change of business lines
+(Decree 356/2025, Article 20). Filing and updates go to the personal data protection authority of the Ministry of
+Public Security; since 15 November 2026 the processing assessment and every update go through the National Public
+Service Portal, in person or by post, and the authority answers within 11 working days (Decree 392/2026, Articles
+43–45; dossiers received earlier follow the old procedure, Article 49).</p>
+<p><code>prefill: true</code> on creation drafts the items that have a <code>prefill</code> source: the declared purposes and their data kinds,
+the processors register (recipients, those outside Vietnam and their countries), every module’s retention period,
+and the controller line of <code>parties</code> and the <code>protection_contacts</code> from the legal-entity profile below. Review them:
+the server does not know contracts, diagrams or measures. <code>GET /dossiers/{id}/export</code> lays a
+version out item by item, with the required items still missing.</p>
+<p>Small enterprises and start-ups may skip the processing impact assessment until 1 January 2031, household businesses
+and micro enterprises always, unless they sell processing services, process sensitive data or the data of 100,000
+people or more, counted cumulatively (Law 91/2025, Article 38; Decree 356/2025, Article 41); the transfer assessment
+has no such exemption.</p>
+<h3 id="legal-entity-profile"><a class="header" href="#legal-entity-profile">Legal-entity profile</a></h3>
+<p>The controller’s own details that Forms 09 and 10 ask for (Decree 356/2025, Article 18 clause 3 point a and b, Article
+19 clause 3 point a and b) are kept once per tenant, in <code>GET</code> / <code>PUT /controller</code>: organisation <code>name</code> (the only
+required text), <code>tax_code</code> (enterprise or tax code), <code>address</code> of the head office, <code>representative</code>, <code>contact</code>, and
+the unit or staff in charge of personal data protection (<code>protection_unit</code>, <code>protection_contact</code>). <code>PUT</code> replaces the
+whole profile (an omitted text is cleared), sends <code>ETag</code> / takes <code>If-Match</code> (<code>412</code> carries the current profile), and
+sending the stored values again changes nothing. Reading needs <code>privacy.dossiers.read</code>, writing
+<code>privacy.dossiers.manage</code>, as for the dossiers it feeds. MCP: <code>get_controller_profile</code>, <code>set_controller_profile</code>; event
+<code>privacy.controller_updated</code>.</p>
+<p>A dossier started with <code>prefill: true</code> copies the profile into <code>parties</code> (first line, before the recipients or the
+parties abroad) and <code>protection_contacts</code>; nothing is copied while the profile is not set. The copy is the dossier’s
+own text: editing the profile later changes no dossier, and a completed or filed version stays exactly as filed. A new
+version of a dossier copies the previous version, not the profile.</p>
 <h2 id="splitting-and-merging-tenants"><a class="header" href="#splitting-and-merging-tenants">Splitting and merging tenants</a></h2>
 <ul>
-<li><strong>Split</strong>: every privacy record stays with the source tenant; the new tenant is another controller and declares its
-own purposes and asks for consent again.</li>
-<li><strong>Merge</strong>: purposes, notices, consent history, requests and breaches move to the receiving tenant (open deadlines
-keep their reminders); current consents do not (consent to one controller is not consent to another). An imported
+<li><strong>Split</strong>: every privacy record (dossiers included) stays with the source tenant; so does the legal-entity profile; the new tenant is another
+controller and declares its own purposes and asks for consent again.</li>
+<li><strong>Merge</strong>: purposes, notices, consent history, requests, breaches and dossiers move to the receiving tenant (open
+deadlines keep their reminders); current consents do not (consent to one controller is not consent to another). An imported
 purpose shows <code>inherited: true</code> and takes no new consent until the receiver publishes its own notice version. A
 <code>key</code> declared in both is reported by the merge plan: first turn the purpose off and change its key at the tenant
-being merged (<code>PATCH /purposes/{id}</code>).</li>
+being merged (<code>PATCH /purposes/{id}</code>). The legal-entity profile does not move: the receiving tenant keeps its own.</li>
 </ul>
 <h2 id="reminders"><a class="header" href="#reminders">Reminders</a></h2>
 <p>Hourly job <code>privacy.remind</code> records <code>privacy.request_deadline</code> / <code>privacy.breach_deadline</code> events before a deadline
@@ -289,6 +338,8 @@ Reading purposes, answering for yourself and sending your own requests need only
 <tr><td><code>privacy.requests.export</code></td><td>Export all the data of an <code>access</code> / <code>provide</code> request’s subject (sensitive: step-up when the tenant asks for it)</td></tr>
 <tr><td><code>privacy.breaches.read</code></td><td>Read the breach register</td></tr>
 <tr><td><code>privacy.breaches.manage</code></td><td>Record and update breaches and notifications</td></tr>
+<tr><td><code>privacy.dossiers.read</code></td><td>Read and export the register and impact assessment dossiers</td></tr>
+<tr><td><code>privacy.dossiers.manage</code></td><td>Draft, complete, revise dossiers and record their filing</td></tr>
 </tbody>
 </table>
 </div>

@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Signing in and staying signed in - Autoxide documentation v0.0.3</title>
+        <title>Signing in and staying signed in - Autoxide documentation v0.0.4</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-6f3c0609.js";
+            window.path_to_searchindex_js = "../../searchindex-de9d6fa1.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-3c5f93d5.js"></script>
+        <script src="../../toc-ec7d97f8.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.3</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.4</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -238,6 +238,12 @@ time without acting; invitations answer <code>auth.form_token_used</code>): fetc
 <p>Exchange the refresh token shortly before <code>expires_in</code> runs out. Each refresh token works <strong>once</strong>: keep the new one.
 Sending a used one again counts as theft: <code>401 auth.refresh_token_reused</code> <strong>and the whole session ends</strong>, newest
 token included.</p>
+<p>A session also has an absolute lifetime counted from the sign-in that started it: <code>AUTOXIDE_AUTH_SESSION_MAX_DAYS</code>
+(default 30, per NIST SP 800-63B-4 AAL1), which a tenant can only shorten with <code>auth.session_max_days</code>. Refreshing never
+moves it: <code>refresh_token_expires_at</code> and the access token’s <code>expires_in</code> stop at it, and a refresh after it answers
+<code>401 auth.session_expired</code> and ends the session. Sign in again. When a tenant shortens the lifetime, open sessions
+follow it at their next refresh or reauthentication; access tokens already issued (and view-as sessions, at most 30
+minutes) keep working until they expire.</p>
 <!-- example: refresh -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/auth/refresh" --json '{"refresh_token":"'"$REFRESH"'"}'
 # save: TOKEN=.data.access_token

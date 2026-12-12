@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Access control - Autoxide documentation v0.0.3</title>
+        <title>Access control - Autoxide documentation v0.0.4</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-6f3c0609.js";
+            window.path_to_searchindex_js = "../searchindex-de9d6fa1.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-3c5f93d5.js"></script>
+        <script src="../toc-ec7d97f8.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.3</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.4</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -384,12 +384,14 @@ ending the session. Events <code>auth.view_as_started</code>, <code>auth.view_as
 <h2 id="4-for-module-authors"><a class="header" href="#4-for-module-authors">4. For module authors</a></h2>
 <p>Walk-through: <a href="MODULE_GUIDE.html"><code>MODULE_GUIDE.md</code></a>; example: <code>modules/notes</code> (<code>src/permissions.rs</code>, <code>src/service.rs</code>).</p>
 <ol>
-<li><strong>Declare</strong>: <code>Permission::new("notes.read", "…").scoped()</code> (or <code>ScopedPermission::new</code>, see
-<a href="MODULE_GUIDE.html#organization-units">Organization units</a>), listed in <code>Manifest::permissions</code>; optional
+<li><strong>Declare</strong>: <code>ScopedPermission::new("notes.read", "…")</code> for data at a unit (see
+<a href="MODULE_GUIDE.html#organization-units">Organization units</a>), <code>Permission::new</code> for the rest; listed in
+<code>Manifest::permissions</code> (a <code>ScopedPermission</code> with <code>.permission()</code>); optional
 <code>.conflicts([PermissionConflict::new(&amp;A, &amp;B, "why")])</code>.</li>
 <li><strong>Endpoint</strong>: <code>#[endpoint(…, permission = "notes.read")]</code> (<code>["a.x", "b.y"]</code> = any one; <code>signed_in</code>; <code>public</code>;
 <code>approval = "agent"</code>); missing = compile error. Handler takes <code>principal: Principal</code>; its doc names the permission.</li>
-<li><strong>Service</strong> (the real check, shared by REST and MCP): <code>principal.require(&amp;P)?</code> (any depth); <code>require_at</code> /
+<li><strong>Service</strong> (the real check, shared by REST and MCP): <code>principal.require(&amp;P)?</code> for a plain <code>Permission</code>,
+<code>principal.may_attempt(&amp;S)?</code> as the early check of a <code>ScopedPermission</code>; <code>require_at</code> /
 <code>require_write_at(db, &amp;P, org)</code> for a unit; <code>scope_on(…)</code> for lists (same rules as per record, so lists match);
 <code>require_on(…)</code> for one record (with shares).</li>
 <li><strong>MCP tool</strong>: <code>.requires(P)</code>, plus <code>.read_only()</code> for reads; calls the same service.</li>
@@ -402,10 +404,8 @@ the name (<code>….read</code> → <code>read</code>, else <code>write</code>).
 handler) unless <code>principal.sees_personal(&amp;READ_PERSONAL)?</code> (<code>sees_personal_at</code> per unit), with
 <code>autoxide_kernel::privacy</code> (<code>mask_email</code>, <code>mask_phone</code>, <code>mask_url</code>, <code>mask_text</code>; <code>SensitiveReads::record</code> for the
 event); wrap a masked <code>Tagged</code> in <code>version::Masked</code>. Personal-data events: <code>EventInfo::personal(READ_PERSONAL)</code>.</li>
-<li><strong>Shares</strong>: <code>ShareKind::new("notes.note", NOTES_WRITE, &amp;[ShareRelation::new("viewer", &amp;[NOTES_READ]), …])</code>,
-registered with <code>StartContext::shareable(kind, target)</code>; <code>ShareTarget</code> reads with <code>read_latest()</code>.
-<code>Principal::grants()</code> returns nothing for a fenced permission of a records-only key, so listing by grants instead of
-<code>scope_on</code> fails closed (the module still applies the key’s unit fence itself).</li>
+<li><strong>Shares</strong>: <code>ShareKind::new("notes.note", NOTES_WRITE.permission(), &amp;[ShareRelation::new("viewer", &amp;[NOTES_READ.permission()]), …])</code>, registered with <code>StartContext::shareable(kind, target)</code>; <code>ShareTarget</code> reads with
+<code>read_latest()</code>. Lists of a shareable kind use <code>scope_on</code>, which opens the records shared with a records-only key.</li>
 </ul>
 <h2 id="5-error-codes"><a class="header" href="#5-error-codes">5. Error codes</a></h2>
 <p>All in <a href="error-codes.html"><code>error-codes.md</code></a> (English and Vietnamese); each is named above where its rule is.</p>
