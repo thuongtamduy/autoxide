@@ -52,10 +52,7 @@ mod who;
 mod work;
 
 use details::ApprovalDetails;
-pub(crate) use personal::{
-    CLEAN_APPROVALS, CLEAN_APPROVALS_REASON, CleanApprovals, WithApprovals, retention_policy,
-    schedule,
-};
+pub(crate) use personal::{CLEAN_APPROVALS, CleanApprovals, WithApprovals, retention_policy};
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub use raise::{NewApproval, decider, raise, withdraw};
 pub(crate) use rest::{ApprovalsState, routes, tools};
@@ -372,7 +369,7 @@ async fn checked(
                     now.into(),
                 ])
                 .to_owned();
-            match tenant.database().write().execute(&insert).await {
+            let id = match tenant.database().write().execute(&insert).await {
                 Ok(_) => {
                     tracing::info!(approval_id = %id, "command of an agent waits for approval");
                     id
@@ -406,7 +403,10 @@ async fn checked(
                     }
                 }
                 Err(error) => return Err(error.into()),
-            }
+            };
+            // Hạn lưu của `details`: job dọn của khách (một job chờ mỗi khách).
+            personal::queue_cleanup(&tenant).await?;
+            id
         }
     };
     // Vừa ghi: đọc qua kết nối ghi, bản sao đọc có thể chưa có dòng này.

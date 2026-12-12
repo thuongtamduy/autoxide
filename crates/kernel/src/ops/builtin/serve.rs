@@ -333,7 +333,6 @@ impl KernelModule {
         }
         schedules.extend(self.sandboxes.schedules(multi));
         schedules.extend(self.plans.schedules(multi));
-        schedules.push(crate::ops::approvals::schedule());
         schedules
     }
 }

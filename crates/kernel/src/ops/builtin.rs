@@ -334,9 +334,8 @@ impl Module for KernelModule {
         // `AUTOXIDE_IMPORT_RETENTION_DAYS` ngày (job dọn theo từng khách, tự hoãn mỗi ngày).
         .body_limits(self.imports.body_limits())
         .retention(self.imports.retention_policies())
-        // Nội dung lệnh của agent chờ duyệt (người nhận, bcc…): job dọn mỗi ngày trên mọi database của mọi khách.
+        // Nội dung lệnh của agent chờ duyệt (người nhận, bcc…): job dọn của từng khách, tự hoãn mỗi ngày.
         .retention([crate::ops::approvals::retention_policy()])
-        .cross_tenant([crate::ops::approvals::CLEAN_APPROVALS_REASON])
         // Lịch phụ thuộc tên miền riêng và kho file: manifest được đọc lại sau `start`.
         .schedules(self.schedules())
     }

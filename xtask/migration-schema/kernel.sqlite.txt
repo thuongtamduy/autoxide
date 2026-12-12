@@ -554,7 +554,7 @@
     UNIQUE index (auto) (id)
     UNIQUE index kernel_approval_requests_pending_command_idx (tenant_id, requested_by, api_key_id, body_hash)
     UNIQUE index kernel_approval_requests_pending_keyless_idx (tenant_id, requested_by, body_hash)
-    index kernel_approval_requests_details_idx (expires_at)
+    index kernel_approval_requests_details_idx (tenant_id, expires_at)
     index kernel_approval_requests_list_idx (tenant_id, id)
     index kernel_approval_requests_reference_idx (tenant_id, kind, reference, status)
     index kernel_approval_requests_status_page_idx (tenant_id, status, id)

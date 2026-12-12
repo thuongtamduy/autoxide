@@ -93,10 +93,10 @@ impl Migration for ApprovalPendingUnique {
         plan.alter_table(
             Alter::table("kernel_approval_requests").add_column(schema::text_null("details")),
         );
-        // Job dọn hằng ngày tìm `details` đã quá hạn lưu: chỉ mục từng phần, chỉ dòng còn `details`.
+        // Job dọn của khách tìm `details` đã quá hạn lưu: chỉ mục từng phần, chỉ dòng còn `details`.
         plan.create_index(
             Index::new("kernel_approval_requests_details_idx")
-                .on("kernel_approval_requests", ["expires_at"])
+                .on("kernel_approval_requests", ["tenant_id", "expires_at"])
                 .filter("\"details\" IS NOT NULL"),
         );
         // `NULLS NOT DISTINCT` chỉ Postgres có (SQLite không): tách hai chỉ mục từng phần, mỗi bên một nhánh của

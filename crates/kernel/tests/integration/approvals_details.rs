@@ -337,7 +337,15 @@ async fn don_tom_tat_qua_han_luu_giu_cai_con_han() {
             .and_where(Expr::col(Alias::new("id")).eq(Uuid::parse_str(old_id).unwrap()))
             .to_owned();
         app.database().write().execute(&update).await.unwrap();
-        while app.run_jobs().await.unwrap() > 0 {}
+        // Job dọn của khách (xếp khi có yêu cầu đầu tiên, chạy sau một ngày): đưa tới hạn ngay. Chỉ một job cho khách.
+        let due = Query::update()
+            .table(Alias::new("kernel_jobs"))
+            .value(Alias::new("run_at"), autoxide_kernel::time::Timestamp::now())
+            .and_where(Expr::col(Alias::new("kind")).eq("kernel.clean_approvals"))
+            .to_owned();
+        let queued = app.database().write().execute(&due).await.unwrap().rows_affected();
+        assert_eq!(queued, 1);
+        assert_eq!(app.run_jobs().await.unwrap(), 1);
         assert_eq!(column(&app, old_id, "details").await, None);
         assert!(column(&app, fresh["id"].as_str().unwrap(), "details").await.is_some());
         let view = app
