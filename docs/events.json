@@ -7242,6 +7242,44 @@
     {
       "audience": false,
       "deprecation": null,
+      "description": "A failed event delivery to one module was put back in the queue.",
+      "module": "kernel",
+      "name": "kernel.event_delivery_retried",
+      "payload": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `kernel.event_delivery_retried`.",
+        "properties": {
+          "event_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "module": {
+            "description": "The module that emitted the event.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "subscriber": {
+            "description": "The module that will receive it again.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "module",
+          "event_id",
+          "subscriber"
+        ],
+        "title": "EventDeliveryRetried",
+        "type": "object"
+      },
+      "recipient": false,
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
       "description": "The platform-wide default or rollout percentage of a feature flag changed (`before`, `after`).",
       "module": "kernel",
       "name": "kernel.feature_flag_changed",

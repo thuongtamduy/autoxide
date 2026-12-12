@@ -565,7 +565,8 @@ impl Worker {
             if !self.has_table(placement, &database, module).await? {
                 continue;
             }
-            if queue::retry(database.write(), module, id).await? {
+            // tenant-scope: lệnh vận hành `autoxide jobs retry` xem mọi khách của mọi database.
+            if queue::retry(database.write(), module, id, None).await? {
                 tracing::info!(module, job_id = %id, "failed job queued again");
                 return Ok(());
             }

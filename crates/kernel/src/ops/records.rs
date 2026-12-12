@@ -103,6 +103,68 @@ impl RecordsState {
             Err(not_found(kind, id))
         }
     }
+
+    /// One page of the activity of record `kind` / `id`, newest first unless `order=asc`. REST and MCP call this.
+    pub(crate) async fn record_activity(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        kind: &str,
+        id: &str,
+        page: Result<PageRequest, Error>,
+        language: Language,
+    ) -> Result<Page<ActivityItem>, Error> {
+        // Kiểm quyền đọc bản ghi TRƯỚC: người không đọc được bản ghi luôn nhận `kernel.record_not_found`, không biết
+        // chương trình có audit hay không, và không biết tham số trang sai.
+        self.require_read(tenant, principal, kind, id).await?;
+        let page = page?;
+        let history = self.history.get().ok_or_else(|| {
+            Error::not_found(
+                "kernel.record_history_unavailable",
+                "This program keeps no audit log, so records have no activity; add the `audit` module.",
+            )
+        })?;
+        let subject = format!("{kind}:{id}");
+        let lines = history.history_page(tenant, principal, &subject, &page, language).await?;
+        Ok(lines.map(|line| ActivityItem {
+            id: line.id,
+            at: line.at,
+            actor_id: line.actor_user_id,
+            actor_name: line.actor_name,
+            action: line.action,
+            text: line.sentence,
+        }))
+    }
+
+    /// One page of the record types `principal` may read (by name). REST and MCP call this.
+    pub(crate) fn types(
+        &self,
+        principal: &Principal,
+        page: &PageRequest,
+    ) -> Result<Page<RecordType>, Error> {
+        let types: Vec<RecordType> = self
+            .resources
+            .types()
+            .into_iter()
+            .filter_map(|kind| {
+                let module = kind.split_once('.').map_or(kind, |(module, _)| module);
+                let reader = format!("{module}.read");
+                let readable = self
+                    .permissions
+                    .iter()
+                    .find(|permission| permission.name() == reader)
+                    .is_some_and(|permission| crate::ops::holds_tenant_wide(principal, permission));
+                readable.then(|| RecordType {
+                    kind: kind.to_owned(),
+                    module: module.to_owned(),
+                    has_children: self.resources.has_children(kind),
+                })
+            })
+            .collect();
+        // Loại bản ghi do module khai trong code (sổ tài nguyên cố định theo bản build): phân trang trong bộ nhớ
+        // theo tên loại.
+        page_of(types, |kind| kind.kind.clone(), page)
+    }
 }
 
 /// Get the activity of a record.
@@ -136,26 +198,9 @@ async fn get_record_activity(
     Path((kind, id)): Path<(String, String)>,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<ActivityItem>, Error> {
-    state.require_read(&tenant, &principal, &kind, &id).await?;
-    let page = PageRequest::try_from(page)?;
-    // Kiểm quyền đọc bản ghi TRƯỚC: người không đọc được bản ghi luôn nhận `kernel.record_not_found`, không biết
-    // chương trình có audit hay không.
-    let history = state.history.get().ok_or_else(|| {
-        Error::not_found(
-            "kernel.record_history_unavailable",
-            "This program keeps no audit log, so records have no activity; add the `audit` module.",
-        )
-    })?;
-    let subject = format!("{kind}:{id}");
-    let lines = history.history_page(&tenant, &principal, &subject, &page, language).await?;
-    Ok(lines.map(|line| ActivityItem {
-        id: line.id,
-        at: line.at,
-        actor_id: line.actor_user_id,
-        actor_name: line.actor_name,
-        action: line.action,
-        text: line.sentence,
-    }))
+    state
+        .record_activity(&tenant, &principal, &kind, &id, PageRequest::try_from(page), language)
+        .await
 }
 
 /// A type of record in the resource directory.
@@ -195,29 +240,7 @@ async fn list_record_types(
     principal: Principal,
     Query(page): Query<NaturalOrderPageQuery>,
 ) -> Result<Page<RecordType>, Error> {
-    let page = PageRequest::try_from(page)?;
-    let types: Vec<RecordType> = state
-        .resources
-        .types()
-        .into_iter()
-        .filter_map(|kind| {
-            let module = kind.split_once('.').map_or(kind, |(module, _)| module);
-            let reader = format!("{module}.read");
-            let readable = state
-                .permissions
-                .iter()
-                .find(|permission| permission.name() == reader)
-                .is_some_and(|permission| crate::ops::holds_tenant_wide(&principal, permission));
-            readable.then(|| RecordType {
-                kind: kind.to_owned(),
-                module: module.to_owned(),
-                has_children: state.resources.has_children(kind),
-            })
-        })
-        .collect();
-    // Loại bản ghi do module khai trong code (sổ tài nguyên cố định theo bản build): phân trang trong bộ nhớ
-    // theo tên loại.
-    page_of(types, |kind| kind.kind.clone(), &page)
+    state.types(&principal, &PageRequest::try_from(page)?)
 }
 
 pub(crate) fn routes(state: RecordsState) -> OpenApiRouter {
@@ -225,4 +248,64 @@ pub(crate) fn routes(state: RecordsState) -> OpenApiRouter {
         .routes(routes!(list_record_types))
         .routes(routes!(get_record_activity))
         .with_state(Arc::new(state))
+}
+
+/// Which record, and which page of its activity.
+#[derive(Debug, Deserialize, crate::http::Validate, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ActivityInput {
+    /// Type of the record, e.g. `notes.note` (see `list_record_types`).
+    kind: String,
+    /// Id of the record.
+    id: String,
+    /// Maximum number of lines to return, 1 to 200. Defaults to 50.
+    #[serde(default)]
+    #[schema(minimum = 1, maximum = 200)]
+    limit: Option<u32>,
+    /// Where to continue: the `next_cursor` of the previous page.
+    #[serde(default)]
+    cursor: Option<String>,
+    /// `desc` (newest first, the default) or `asc` (oldest first).
+    #[serde(default)]
+    order: Option<String>,
+    /// `true` to also get `pagination.total` on the first page.
+    #[serde(default)]
+    count: Option<bool>,
+}
+
+/// The MCP tools `kernel.get_record_activity` and `kernel.list_record_types`: they call exactly the functions REST
+/// calls. Activity sentences are in English (a tool call has no `Accept-Language`).
+pub(crate) fn tools(state: RecordsState) -> Vec<crate::mcp::Tool> {
+    let (activity, types) = (state.clone(), state);
+    vec![
+        crate::mcp::Tool::new(
+            "get_record_activity",
+            "Get the activity of a record you may read: the events the audit log recorded about it (who did what, \
+             when), newest first. Needs the `audit` module.",
+            move |tenant: TenantContext, principal: Principal, input: ActivityInput| {
+                let activity = activity.clone();
+                async move {
+                    let page = crate::mcp::PageInput::new(input.limit, input.cursor, input.order)
+                        .with_count(input.count.unwrap_or(false))
+                        .page();
+                    activity
+                        .record_activity(&tenant, &principal, &input.kind, &input.id, page, Language::En)
+                        .await
+                }
+            },
+        )
+        .for_any_signed_in()
+        .read_only(),
+        crate::mcp::Tool::new(
+            "list_record_types",
+            "List the types of record whose activity you may open (the modules whose `<module>.read` you hold \
+             across the tenant), by name; use a type with `find_records` (`is:<type>`) or `get_record_activity`.",
+            move |_tenant: TenantContext, principal: Principal, input: crate::mcp::PageInput| {
+                let types = types.clone();
+                async move { types.types(&principal, &input.natural_page()?) }
+            },
+        )
+        .for_any_signed_in()
+        .read_only(),
+    ]
 }

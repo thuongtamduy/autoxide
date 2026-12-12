@@ -230,9 +230,9 @@ pub(crate) struct WorkCounts {
 #[into_params(parameter_in = Query)]
 pub(crate) struct WorkQuery {
     /// The organization unit chosen; omitted: the whole tenant.
-    org_id: Option<Uuid>,
+    pub(crate) org_id: Option<Uuid>,
     /// At most this many items, 1 to 200. Defaults to 50.
-    limit: Option<u16>,
+    pub(crate) limit: Option<u16>,
 }
 
 #[derive(Clone)]
@@ -292,6 +292,13 @@ impl WorkState {
     ) -> Result<WorkView, Error> {
         let org_id = query.org_id;
         let limit = query.limit.unwrap_or(50);
+        if !(1..=200).contains(&limit) {
+            return Err(Error::validation(vec![crate::error::FieldError::new(
+                "limit",
+                "invalid",
+                "must be between 1 and 200",
+            )]));
+        }
         let target = target_of(tenant, org_id);
         let sources = self.allowed(tenant, principal, target).await?;
         let answers =
@@ -439,14 +446,6 @@ async fn list_work(
     language: Language,
     Query(query): Query<WorkQuery>,
 ) -> Result<Data<WorkView>, Error> {
-    let limit = query.limit.unwrap_or(50);
-    if !(1..=200).contains(&limit) {
-        return Err(Error::validation(vec![crate::error::FieldError::new(
-            "limit",
-            "invalid",
-            "must be between 1 and 200",
-        )]));
-    }
     Ok(Data { data: state.items(&tenant, &principal, &query, language).await? })
 }
 
@@ -473,6 +472,61 @@ async fn count_work(
     Query(query): Query<WorkQuery>,
 ) -> Result<Data<WorkCounts>, Error> {
     Ok(Data { data: state.counts(&tenant, &principal, query.org_id).await? })
+}
+
+/// Where the caller works, for the MCP tools (the query parameters of `GET /kernel/work`).
+#[derive(Debug, Default, Deserialize, crate::http::Validate, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct WorkInput {
+    /// The organization unit chosen; omitted: the whole tenant.
+    #[serde(default)]
+    org_id: Option<Uuid>,
+    /// At most this many items, 1 to 200. Defaults to 50.
+    #[serde(default)]
+    #[schema(minimum = 1, maximum = 200)]
+    limit: Option<u16>,
+}
+
+/// Which unit, for `kernel.count_work`.
+#[derive(Debug, Default, Deserialize, crate::http::Validate, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct WorkCountInput {
+    /// The organization unit chosen; omitted: the whole tenant.
+    #[serde(default)]
+    org_id: Option<Uuid>,
+}
+
+/// The MCP tools `kernel.list_work` and `kernel.count_work`: they call exactly the functions REST calls. Titles are
+/// in English (a tool call has no `Accept-Language`).
+pub(crate) fn tools(state: WorkState) -> Vec<crate::mcp::Tool> {
+    let (items, counts) = (state.clone(), state);
+    vec![
+        crate::mcp::Tool::new(
+            "list_work",
+            "List the work waiting for you (comments to approve, new submissions, reviews…) from the sources you \
+             have permission for at `org_id`, most urgent first, each with the screen and record where it is done. \
+             Sources that failed are named in `incomplete`.",
+            move |tenant: TenantContext, principal: Principal, input: WorkInput| {
+                let items = items.clone();
+                async move {
+                    let query = WorkQuery { org_id: input.org_id, limit: input.limit };
+                    items.items(&tenant, &principal, &query, Language::En).await
+                }
+            },
+        )
+        .for_any_signed_in()
+        .read_only(),
+        crate::mcp::Tool::new(
+            "count_work",
+            "Count the work waiting for you at `org_id`, by source; `work` is the total.",
+            move |tenant: TenantContext, principal: Principal, input: WorkCountInput| {
+                let counts = counts.clone();
+                async move { counts.counts(&tenant, &principal, input.org_id).await }
+            },
+        )
+        .for_any_signed_in()
+        .read_only(),
+    ]
 }
 
 #[cfg(test)]

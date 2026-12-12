@@ -24,6 +24,7 @@ pub(crate) mod backlog;
 pub(crate) mod backlog_api;
 pub(crate) mod backoff;
 pub(crate) mod claim;
+pub(crate) mod dead_letter;
 pub(crate) mod defer;
 mod execute;
 pub(crate) mod migration;

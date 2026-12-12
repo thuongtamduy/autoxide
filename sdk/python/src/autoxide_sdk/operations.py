@@ -4381,6 +4381,51 @@ class Operations:
             self._call('get', '/api/v1/kernel/connections/webhooks', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
+    def kernel_list_dead_event_deliveries(
+        self,
+        *,
+        module: str | None = None,
+        subscriber: str | None = None,
+        limit: int | None = None,
+        cursor: str | None = None,
+        order: Literal["asc", "desc"] | None = None,
+        count: bool | None = None,
+    ) -> Page_DeadDeliveryView:
+        """`GET /api/v1/kernel/dead-letter/events`: List the event deliveries that failed for good.
+
+        Requires `kernel.jobs.read`. Each item is one event of your tenant that one subscribing module
+        never got (its handler kept failing), with the error of the last attempt; the other
+        subscribers got it. Fix the cause, then queue it again with
+        `POST /kernel/dead-letter/events/{id}/retry`. Newest first unless `order=asc`; paged with
+        `limit` / `cursor`.
+        """
+        return cast(
+            'Page_DeadDeliveryView',
+            self._call('get', '/api/v1/kernel/dead-letter/events', query={'module': module, 'subscriber': subscriber, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+        )
+
+    def kernel_list_dead_jobs(
+        self,
+        *,
+        module: str | None = None,
+        kind: str | None = None,
+        limit: int | None = None,
+        cursor: str | None = None,
+        order: Literal["asc", "desc"] | None = None,
+        count: bool | None = None,
+    ) -> Page_DeadJobView:
+        """`GET /api/v1/kernel/dead-letter/jobs`: List the jobs of a module that failed for good.
+
+        Requires `kernel.jobs.read`. The dead-letter queue of one module's job queue in your tenant: jobs
+        that ran out of attempts, with the error of their last run. Fix the cause, then queue them again
+        with `POST /kernel/dead-letter/jobs/{module}/{id}/retry`. Newest first unless `order=asc`; paged
+        with `limit` / `cursor`.
+        """
+        return cast(
+            'Page_DeadJobView',
+            self._call('get', '/api/v1/kernel/dead-letter/jobs', query={'module': module, 'kind': kind, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+        )
+
     def kernel_list_feature_flags(
         self,
         *,
@@ -4987,6 +5032,41 @@ class Operations:
         return cast(
             'TenantExport',
             self._call('post', '/api/v1/kernel/tenants/{id}/exports', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
+        )
+
+    def kernel_retry_dead_event_delivery(
+        self,
+        id: str,
+        *,
+        idempotency_key: str | None = None,
+    ) -> DeadDeliveryView:
+        """`POST /api/v1/kernel/dead-letter/events/{id}/retry`: Queue a failed event delivery again.
+
+        Requires `kernel.jobs.manage`. Delivers the event to that one subscribing module again, from
+        its first attempt; the other subscribers are not called. Fix what made it fail first. The
+        retry is recorded in the audit log (event `kernel.event_delivery_retried`).
+        """
+        return cast(
+            'DeadDeliveryView',
+            self._call('post', '/api/v1/kernel/dead-letter/events/{id}/retry', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
+        )
+
+    def kernel_retry_dead_job(
+        self,
+        module: str,
+        id: str,
+        *,
+        idempotency_key: str | None = None,
+    ) -> RequeuedJob:
+        """`POST /api/v1/kernel/dead-letter/jobs/{module}/{id}/retry`: Queue a failed job again.
+
+        Requires `kernel.jobs.manage`. Puts a job that failed for good back in its module's queue, as
+        new (attempts start again); a tracked job (`GET /kernel/jobs/{id}`) goes back to `queued`. Fix
+        what made it fail first. The retry is recorded in the audit log (event `kernel.job_retried`).
+        """
+        return cast(
+            'RequeuedJob',
+            self._call('post', '/api/v1/kernel/dead-letter/jobs/{module}/{id}/retry', path_params={'module': module, 'id': id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
     def kernel_retry_job(

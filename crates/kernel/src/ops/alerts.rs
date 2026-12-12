@@ -71,6 +71,17 @@ impl Alerts {
         Alerts { catalog, last: Mutex::new(None) }
     }
 
+    /// The current alerts, for platform staff with `kernel.tenants.read`. REST and MCP call this.
+    pub(crate) async fn list(
+        &self,
+        principal: &Principal,
+        refresh: bool,
+    ) -> Result<AlertsResponse, Error> {
+        principal.require(&crate::tenancy::TENANTS_READ)?;
+        crate::tenancy::require_platform(principal)?;
+        Ok(self.current(refresh).await)
+    }
+
     async fn current(&self, refresh: bool) -> AlertsResponse {
         if !refresh {
             let last = self.last.lock().unwrap_or_else(PoisonError::into_inner);
@@ -144,7 +155,32 @@ async fn list_alerts(
     principal: Principal,
     Query(query): Query<AlertsQuery>,
 ) -> Result<Data<AlertsResponse>, Error> {
-    principal.require(&crate::tenancy::TENANTS_READ)?;
-    crate::tenancy::require_platform(&principal)?;
-    Ok(Data { data: alerts.current(query.refresh.unwrap_or(false)).await })
+    Ok(Data { data: alerts.list(&principal, query.refresh.unwrap_or(false)).await? })
+}
+
+/// Whether to run the checks again, for `kernel.list_ops_alerts`.
+#[derive(Debug, Default, Deserialize, crate::http::Validate, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct AlertsInput {
+    /// `true`: run every check now instead of using the result of the last minute.
+    #[serde(default)]
+    refresh: Option<bool>,
+}
+
+/// The MCP tool `kernel.list_ops_alerts`: calls exactly the function REST calls.
+pub(crate) fn tools(alerts: Arc<Alerts>) -> Vec<crate::mcp::Tool> {
+    vec![
+        crate::mcp::Tool::new(
+            "list_ops_alerts",
+            "List what needs attention on the server (platform staff only): the `autoxide doctor` checks that \
+             are not fine (mail server, file storage, signing keys…), failed ones first, each with what to do. \
+             Results are kept for a minute; `refresh: true` runs the checks now.",
+            move |_tenant: crate::tenancy::TenantContext, principal: Principal, input: AlertsInput| {
+                let alerts = alerts.clone();
+                async move { alerts.list(&principal, input.refresh.unwrap_or(false)).await }
+            },
+        )
+        .requires(crate::tenancy::TENANTS_READ)
+        .read_only(),
+    ]
 }

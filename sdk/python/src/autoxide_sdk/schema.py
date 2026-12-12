@@ -1834,6 +1834,13 @@ class Data_CurrentTenant(TypedDict):
     data: CurrentTenant
 
 
+class Data_DeadDeliveryView(TypedDict):
+    """Envelope of a single result."""
+
+    #: An event that one subscribing module never got.
+    data: DeadDeliveryView
+
+
 class Data_DelegationResponse(TypedDict):
     """Envelope of a single result."""
 
@@ -2288,6 +2295,13 @@ class Data_RequestResponse(TypedDict):
     data: RequestResponse
 
 
+class Data_RequeuedJob(TypedDict):
+    """Envelope of a single result."""
+
+    #: A module job queued again.
+    data: RequeuedJob
+
+
 class Data_RoleResponse(TypedDict):
     """Envelope of a single result."""
 
@@ -2591,6 +2605,54 @@ class DatabaseBacklog(TypedDict):
 
     #: The `read` and `write` connection pools.
     pools: list[Pool]
+
+
+class DeadDeliveryView(TypedDict):
+    """An event that one subscribing module never got."""
+
+    attempts: int
+
+    created_at: str
+
+    event_id: str
+
+    #: `null` once queued again.
+    failed_at: NotRequired[str | None]
+
+    #: Id of the delivery (to retry it).
+    id: str
+
+    #: The error of the last attempt.
+    last_error: NotRequired[str | None]
+
+    #: The module that emitted the event.
+    module: str
+
+    #: The module that did not get it.
+    subscriber: str
+
+
+class DeadJobView(TypedDict):
+    """A module job that failed for good."""
+
+    #: How many times it ran.
+    attempts: int
+
+    created_at: str
+
+    failed_at: str
+
+    id: str
+
+    kind: str
+
+    #: The error of its last run.
+    last_error: NotRequired[str | None]
+
+    max_attempts: int
+
+    #: The module whose queue holds the job.
+    module: str
 
 
 class DelegationRequest(TypedDict):
@@ -5433,6 +5495,14 @@ Page_ConsentStateResponse: TypeAlias = 'Page[ConsentStateResponse]'
 
 
 # One page of a list.
+Page_DeadDeliveryView: TypeAlias = 'Page[DeadDeliveryView]'
+
+
+# One page of a list.
+Page_DeadJobView: TypeAlias = 'Page[DeadJobView]'
+
+
+# One page of a list.
 Page_DelegationResponse: TypeAlias = 'Page[DelegationResponse]'
 
 
@@ -6632,6 +6702,16 @@ class RequestRule(TypedDict):
 
     #: Days from receipt when a processor or third party must act too.
     third_party_days: int
+
+
+class RequeuedJob(TypedDict):
+    """A module job queued again."""
+
+    id: str
+
+    kind: str
+
+    module: str
 
 
 class ResetConfirmation(TypedDict):
