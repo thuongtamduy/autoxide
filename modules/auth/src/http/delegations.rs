@@ -251,8 +251,8 @@ async fn grant_delegation(
 
 /// Revoke a delegation.
 ///
-/// Requires `auth.delegations.manage` in the parent tenant that granted it. The people it let
-/// in lose access at their next request. Revoking again changes nothing.
+/// Requires `auth.delegations.manage` in the parent tenant that granted it, or in the child tenant that received
+/// it. The people it let in lose access at their next request. Revoking again changes nothing.
 #[endpoint(
     delete,
     path = "/delegations/{id}",
@@ -263,7 +263,7 @@ async fn grant_delegation(
         (status = 200, description = "The delegation, revoked.", body = Data<DelegationResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `auth.delegations.manage`; code `permission_denied`.", body = Problem),
-        (status = 404, description = "This tenant granted no delegation with this id; code `auth.delegation_not_found`.", body = Problem),
+        (status = 404, description = "This tenant neither granted nor received a delegation with this id; code `auth.delegation_not_found`.", body = Problem),
     )
 )]
 async fn revoke_delegation(
