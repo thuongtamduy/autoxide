@@ -11,8 +11,8 @@
 //! of labels is a separate series in memory, so do NOT use an ID, email or raw
 //! path as a label.
 //!
-//! Until [`Metrics::install`] is called, the macros above do nothing. [`routes`] serves what was collected at
-//! `/metrics` on the API's port ([`router`] on a port of its own); the kernel's HTTP layer records `http_requests_total` and `http_request_duration_seconds`. When
+//! Until [`Metrics::install`] is called, the macros above do nothing. [`router`] serves what was collected at
+//! `/metrics` on a port of its own (`AUTOXIDE_HTTP_METRICS_ADDRESS`); the kernel's HTTP layer records `http_requests_total` and `http_request_duration_seconds`. When
 //! given an OpenTelemetry meter, the same measurements are also exported over OTLP.
 
 mod otlp;
@@ -20,7 +20,7 @@ mod otlp;
 use std::fmt;
 use std::time::Duration;
 
-use autoxide_kernel::http::{Routes, State, endpoint};
+use autoxide_kernel::http::{State, endpoint};
 use axum::http::header;
 use axum::response::IntoResponse;
 use metrics_exporter_prometheus::{PrometheusBuilder, PrometheusHandle};
@@ -96,11 +96,6 @@ impl fmt::Debug for Metrics {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Metrics").finish_non_exhaustive()
     }
-}
-
-/// The `/metrics` route, mounted at the root (outside `/api/v1`) of the API's port.
-pub fn routes(metrics: Metrics) -> Routes {
-    autoxide_kernel::routes![scrape].with_state(metrics)
 }
 
 /// The `/metrics` route alone, for a port of its own (`AUTOXIDE_HTTP_METRICS_ADDRESS`): nothing else is served there,

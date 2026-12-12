@@ -15,7 +15,7 @@
 #     --from-literal=AUTOXIDE_MAIL_SMTP_URL='smtps://<user>:<password>@<smtp host>:465'
 #
 # Then replace every `<…>` below: `<version>` is a release such as `1.2.3` (in the Job name write
-# it with dashes, `0-17-0`), the bucket, the domain. Then:
+# it with dashes, `1-2-3`), the bucket, the domain. Then:
 #
 #   kubectl -n autoxide apply -f deploy/kubernetes/autoxide.yaml
 #   kubectl -n autoxide wait --for=condition=complete job/autoxide-upgrade-<version> --timeout=30m
@@ -38,19 +38,22 @@ data:
   AUTOXIDE_LOG_FORMAT: json
   # The first administrator, created on start while there is none, and the reference data (administrative units).
   # The password is in the Secret (AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD); change it after the first sign-in.
-  AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL: "admin@example.com"
+  AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL: "<admin email>"
   AUTOXIDE_STARTUP_TASKS: "address.import"
   # Which modules run (docs/MODULES.md): every official module; an experimental module runs only when named. Name
   # the modules this installation uses: `autoxide upgrade` refuses when a module that holds data is not selected.
   AUTOXIDE_MODULES: "official"
   # Several pods share one database: count the per-key limit there, not per pod.
   AUTOXIDE_HTTP_RATE_LIMIT_STORE: database
-  # The ingress controller is one proxy in front of the pods; it passes the client's address here. The header is
-  # trusted only from the ingress controller's pods (the pod network range of your cluster, replace the example):
-  # with the NetworkPolicy below, nothing else can reach the pods and forge the header. Without a range, use
-  # AUTOXIDE_HTTP_TRUSTED_PROXY_COUNT: "1" and keep the NetworkPolicy.
+  # The ingress controller is one proxy in front of the pods; it passes the client's address here. Keep the
+  # NetworkPolicy below: it makes the ingress controller the only thing that can reach the pods, so nothing else
+  # can send its own X-Forwarded-For.
   AUTOXIDE_HTTP_CLIENT_IP_HEADER: X-Forwarded-For
-  AUTOXIDE_HTTP_TRUSTED_PROXIES: "10.0.0.0/8"
+  AUTOXIDE_HTTP_TRUSTED_PROXY_COUNT: "1"
+  # Optional, instead of the count: AUTOXIDE_HTTP_TRUSTED_PROXIES: "<ingress controller pod CIDR>". Be careful: a
+  # trusted range also makes Autoxide trust `Forwarded` / `X-Forwarded-Host` from those addresses, and ingress-nginx
+  # does not remove a client's `Forwarded` header by default, so a client could pick another tenant's host. Use it
+  # only when the ingress strips both headers (docs/OPERATIONS.md, Reverse proxy and client addresses).
   # Drain longer than the readinessProbe needs to take a pod out (5 s × 2 failures).
   AUTOXIDE_HTTP_DRAIN_SECONDS: "15"
   AUTOXIDE_HTTP_SHUTDOWN_SECONDS: "30"
@@ -203,8 +206,10 @@ spec:
                   name: http
 ---
 # Only the ingress controller may reach the pods: any other pod could otherwise send its own X-Forwarded-For and pick
-# its rate-limit identity. Adjust the namespace label to where your ingress controller runs; needs a CNI that
-# enforces NetworkPolicy.
+# its rate-limit identity. Adjust the namespace label to where your ingress controller runs (the example is
+# ingress-nginx; Traefik usually runs in `traefik` or `kube-system`); needs a CNI that enforces NetworkPolicy.
+# The kubelet's probes come from the node, which most CNIs always allow; if yours does not (the pods go
+# unready right after this is applied), add an `ipBlock` rule for the node range.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

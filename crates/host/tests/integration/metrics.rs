@@ -41,7 +41,7 @@ async fn so_do_cua_request_duoc_thu_va_phuc_vu_o_metrics() {
     let notes = autoxide_kernel::routes![get_note];
     let api = autoxide_kernel::unstable::http::build(
         &config,
-        host_metrics::routes(metrics),
+        autoxide_kernel::http::Routes::new(),
         vec![("notes", notes)],
         autoxide_kernel::unstable::http::Extras::default(),
     );
@@ -58,7 +58,13 @@ async fn so_do_cua_request_duoc_thu_va_phuc_vu_o_metrics() {
     assert_eq!(send("/api/v1/notes/404").await.status(), StatusCode::NOT_FOUND);
     assert_eq!(send("/some/random/path").await.status(), StatusCode::NOT_FOUND);
 
-    let response = send("/metrics").await;
+    // `/metrics` vẫn không có trên router của API (không tài liệu, không lẫn vào port công khai): nó chỉ ở router riêng.
+    assert_eq!(send("/metrics").await.status(), StatusCode::NOT_FOUND);
+    let own_port = host_metrics::router(metrics);
+    let response = own_port
+        .oneshot(Request::builder().uri("/metrics").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(
         response.headers()[header::CONTENT_TYPE],
@@ -95,7 +101,7 @@ async fn so_do_cua_request_duoc_thu_va_phuc_vu_o_metrics() {
     );
     assert!(text.contains(r#"http_request_duration_seconds_bucket{method="GET",route="/api/v1/notes/{id}",le="0.005"}"#));
 
-    // `/metrics` có trong tài liệu OpenAPI và đủ mô tả.
-    assert!(api.openapi.has_path("/metrics"));
+    // `/metrics` không nằm trong tài liệu OpenAPI của API.
+    assert!(!api.openapi.has_path("/metrics"));
     assert_eq!(autoxide_kernel::unstable::http::lint(&api.openapi), Vec::<String>::new());
 }

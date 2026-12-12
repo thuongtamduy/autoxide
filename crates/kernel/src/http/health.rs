@@ -105,20 +105,48 @@ async fn live() -> Data<Health> {
     Health::ok()
 }
 
-/// Asks the read replica (when there is one) and records the answer: gauge `database_read_replica_up` (1 or 0). A
-/// replica that stops answering is logged once, when it changes, not on every probe.
-async fn report_replica(database: &Database) {
-    static WAS_UP: AtomicBool = AtomicBool::new(true);
-    let Some(answer) =
-        tokio::time::timeout(READY_TIMEOUT, database.ping_read_replica()).await.unwrap_or_else(
-            |_| Some(Err(Error::unavailable("not_ready", "read replica ping timed out"))),
-        )
-    else {
+/// How often the read replica is asked (see [`watch_read_replica`]).
+const REPLICA_INTERVAL: Duration = Duration::from_secs(5);
+
+/// Starts a background task that asks the read replica (when there is one) every few seconds and records the answer:
+/// gauge `database_read_replica_up` (1 or 0), and one log line when it changes. Runs until `draining` starts.
+///
+/// Outside the request path on purpose: `/health/ready` never waits for the replica, so a replica that hangs (answers
+/// nothing, not even an error) cannot make the probes time out and take every instance out of rotation. Does nothing
+/// without a replica or outside a Tokio runtime.
+pub fn watch_read_replica(database: Database, draining: Draining) {
+    if !database.has_read_replica() {
+        return;
+    }
+    let Ok(runtime) = tokio::runtime::Handle::try_current() else {
         return;
     };
+    runtime.spawn(async move {
+        let mut was_up = true;
+        let mut ticks = tokio::time::interval(REPLICA_INTERVAL);
+        // Một lần hỏi chậm không được kéo theo một loạt lần hỏi dồn lại.
+        ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        while !draining.is_draining() {
+            ticks.tick().await;
+            if let Some(up) = observe_replica(&database, READY_TIMEOUT, &mut was_up).await {
+                metrics::gauge!("database_read_replica_up").set(if up { 1.0 } else { 0.0 });
+            }
+        }
+    });
+}
+
+/// One question to the replica (public for tests only): `None` without a replica, else whether it answered within `timeout`. Logs when the
+/// answer differs from `was_up` (and updates it).
+pub async fn observe_replica(
+    database: &Database,
+    timeout: Duration,
+    was_up: &mut bool,
+) -> Option<bool> {
+    let answer = tokio::time::timeout(timeout, database.ping_read_replica())
+        .await
+        .unwrap_or_else(|_| Some(Err(Error::internal("read replica ping timed out"))))?;
     let up = answer.is_ok();
-    metrics::gauge!("database_read_replica_up").set(if up { 1.0 } else { 0.0 });
-    if WAS_UP.swap(up, Ordering::Relaxed) != up {
+    if std::mem::replace(was_up, up) != up {
         match answer {
             Ok(()) => tracing::info!("the read replica answers again"),
             Err(error) => tracing::warn!(
@@ -127,6 +155,7 @@ async fn report_replica(database: &Database) {
             ),
         }
     }
+    Some(up)
 }
 
 /// Readiness probe: can the service handle requests?
@@ -164,12 +193,6 @@ async fn ready(State(readiness): State<Readiness>) -> Result<Data<Health>, Error
                 Ok(Err(error)) => Err(error.to_string()),
                 Err(_) => Err("database ping timed out".to_owned()),
             };
-            // Bản sao đọc (nếu có) chỉ báo qua số đo, không làm readiness hỏng: nó hỏng thì mọi instance cùng hỏng,
-            // cả đàn cùng ra khỏi vòng quay còn tệ hơn. Chỉ hỏi khi database chính ổn, và chỉ một lần mỗi
-            // `READY_CACHE` như lần hỏi chính.
-            if outcome.is_ok() {
-                report_replica(&readiness.database).await;
-            }
             *last = Some((Instant::now(), outcome.clone()));
             outcome
         }

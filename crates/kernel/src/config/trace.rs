@@ -115,7 +115,9 @@ impl TraceSampler {
     }
 }
 
-/// Splits `name=value,name2=value2` (OpenTelemetry's header list) into pairs. A value may carry `%XX` escapes.
+/// Splits `name=value,name2=value2` (OpenTelemetry's header list) into pairs. A value may carry `%XX` escapes: they are
+/// checked here but kept as written, because the exporter decodes them itself (decoding twice would corrupt a value
+/// that contains a literal `%`).
 fn parse_headers(raw: &str) -> Result<Vec<(String, String)>, String> {
     let mut headers = Vec::new();
     for pair in raw.split(',').map(str::trim).filter(|pair| !pair.is_empty()) {
@@ -126,7 +128,9 @@ fn parse_headers(raw: &str) -> Result<Vec<(String, String)>, String> {
         if name.is_empty() || !name.bytes().all(|b| b.is_ascii_graphic() && b != b':') {
             return Err("a header name is empty or has characters that are not allowed".to_owned());
         }
-        headers.push((name.to_owned(), percent_decode(value.trim())?));
+        let value = value.trim();
+        percent_decode(value)?;
+        headers.push((name.to_owned(), value.to_owned()));
     }
     Ok(headers)
 }
@@ -152,7 +156,7 @@ fn percent_decode(value: &str) -> Result<String, String> {
     String::from_utf8(decoded).map_err(|_| "a header value is not valid UTF-8".to_owned())
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct TraceConfig {
     /// The collector base address (without `/v1/traces`); with `None`, nothing is exported.
@@ -170,6 +174,23 @@ pub struct TraceConfig {
     pub sampler: TraceSampler,
     /// Extra headers on every export request (`OTEL_EXPORTER_OTLP_HEADERS`); values are secrets.
     pub headers: Vec<(String, String)>,
+}
+
+// Viết tay (không `derive`): `headers` chứa secret (API key của backend), `{config:?}` trong log không được in ra.
+impl std::fmt::Debug for TraceConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let header_names: Vec<&str> = self.headers.iter().map(|(name, _)| name.as_str()).collect();
+        f.debug_struct("TraceConfig")
+            .field("otlp_endpoint", &self.otlp_endpoint)
+            .field("service_name", &self.service_name)
+            .field("export_metrics", &self.export_metrics)
+            .field("export_logs", &self.export_logs)
+            .field("metric_export_interval", &self.metric_export_interval)
+            .field("trust_traceparent", &self.trust_traceparent)
+            .field("sampler", &self.sampler)
+            .field("headers", &format_args!("{header_names:?} (values hidden)"))
+            .finish()
+    }
 }
 
 impl TraceConfig {
@@ -321,7 +342,7 @@ mod tests {
         assert_eq!(config.sampler, TraceSampler::Ratio(0.25));
         assert_eq!(
             config.headers,
-            [("api-key".to_owned(), "a b".to_owned()), ("tenant".to_owned(), "prod".to_owned())]
+            [("api-key".to_owned(), "a%20b".to_owned()), ("tenant".to_owned(), "prod".to_owned())]
         );
         assert_eq!(
             read(&[("OTEL_TRACES_SAMPLER", "parentbased_traceidratio")]).unwrap().sampler,
@@ -334,6 +355,10 @@ mod tests {
         assert!(message.contains("from 0 to 1"), "{message}");
         let message = read(&[("OTEL_EXPORTER_OTLP_HEADERS", "key-without-value")]).unwrap_err();
         assert!(message.contains("name=value"), "{message}");
+        // Debug che giá trị header (log `{config:?}` không lộ API key), vẫn cho thấy tên header.
+        let printed =
+            format!("{:?}", read(&[("OTEL_EXPORTER_OTLP_HEADERS", "api-key=hunter2")]).unwrap());
+        assert!(printed.contains("api-key") && !printed.contains("hunter2"), "{printed}");
         // Giá trị header là secret: không nằm trong thông báo lỗi.
         let message = read(&[("OTEL_EXPORTER_OTLP_HEADERS", "k=%zz-hunter2")]).unwrap_err();
         assert!(!message.contains("hunter2"), "{message}");

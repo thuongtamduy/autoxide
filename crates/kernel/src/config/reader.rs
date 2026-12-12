@@ -310,10 +310,14 @@ impl<'a> ConfigReader<'a> {
         let from_file = match (self.source.file_for(setting), configured) {
             (None, _) => None,
             (Some(_), Some(_)) => {
-                let variable = ConfigSource::file_variable(setting).unwrap_or_default();
+                // Tên lỗi là biến gốc: "`X` and `X_FILE` are both set: keep only one".
                 self.errors.push(ConfigError::new(
-                    variable,
-                    format!("and {} are both set: keep only one of them", setting.name),
+                    setting.name,
+                    format!(
+                        "`{}` and `{}` are both set: keep only one",
+                        setting.name,
+                        ConfigSource::file_variable(setting).unwrap_or_default()
+                    ),
                 ));
                 None
             }
@@ -465,7 +469,7 @@ mod tests {
         let mut reader = ConfigReader::new(&both);
         let _ = reader.get::<String>(&TOKEN);
         let errors = reader.finish::<()>(Ok(())).unwrap_err();
-        assert_eq!(errors.errors()[0].subject, "TOKEN_FILE");
+        assert_eq!(errors.errors()[0].subject, "TOKEN");
         assert!(errors.errors()[0].problem.contains("both set"), "{errors}");
 
         // File không đọc được: lỗi nêu tên biến, không nêu nội dung.

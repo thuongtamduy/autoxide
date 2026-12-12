@@ -32,7 +32,9 @@ pub mod module {
 /// Serving the HTTP application: listening, the health endpoints, graceful shutdown. The binary builds the app with
 /// `autoxide_kernel::unstable::http::build` and serves it with these.
 pub mod http {
-    pub use crate::http::health::{Draining, health_routes};
+    #[cfg(feature = "testing")]
+    pub use crate::http::health::observe_replica;
+    pub use crate::http::health::{Draining, health_routes, watch_read_replica};
     pub use crate::http::server::{Shutdown, serve, serve_with_limit, shutdown_signal};
 }
 

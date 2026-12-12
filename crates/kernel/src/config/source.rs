@@ -175,7 +175,13 @@ impl ConfigSource {
     /// (`DATABASE_URL_FILE`, `AUTOXIDE_SECRET_KEY_FILE`, …). `None` for a setting that is not secret or opted out
     /// with [`Setting::without_file`](super::Setting::without_file).
     pub fn file_variable(setting: &super::Setting) -> Option<String> {
-        (setting.secret && setting.file).then(|| format!("{}_FILE", setting.name))
+        (setting.secret && setting.file).then(|| Self::file_name(setting.name))
+    }
+
+    /// `<name>_FILE`: the one place that spells the variable that points to a file holding the value of `name`.
+    /// For code that works with names, not [`Setting`](super::Setting)s (`autoxide demo` clears and defaults both).
+    pub fn file_name(name: &str) -> String {
+        format!("{name}_FILE")
     }
 
     /// The content of the file named by `<NAME>_FILE` (see [`file_variable`](Self::file_variable)), without
@@ -189,7 +195,7 @@ impl ConfigSource {
             Ok(content) if content.trim().is_empty() => {
                 Err(format!("`{path}` is empty: put the value of {} in it", setting.name))
             }
-            Ok(content) => Ok(content.trim().to_owned()),
+            Ok(content) => Ok(content.trim_end().to_owned()),
             Err(error) => Err(format!("cannot read `{path}`: {error}")),
         })
     }
@@ -260,7 +266,7 @@ mod tests {
     }
 
     #[test]
-    fn bien_file_chi_cho_secret_va_doc_noi_dung_bo_khoang_trang() {
+    fn bien_file_chi_cho_secret_va_doc_noi_dung_bo_khoang_trang_cuoi() {
         use crate::config::Setting;
         const SECRET: Setting = Setting::new("MY_SECRET", "s.").secret();
         const OWN: Setting = Setting::new("MY_OWN", "o.").secret().without_file();
@@ -271,7 +277,7 @@ mod tests {
 
         let directory = TempDir::new("secret-file");
         let file = directory.0.join("secret");
-        std::fs::write(&file, "  hunter2\n").unwrap();
+        std::fs::write(&file, "hunter2  \n\n").unwrap();
         let path = file.display().to_string();
         let source = ConfigSource::from_pairs([("MY_SECRET_FILE", path.as_str())]);
         assert_eq!(source.file_for(&SECRET), Some(Ok("hunter2".to_owned())));

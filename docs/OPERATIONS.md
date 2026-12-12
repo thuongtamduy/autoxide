@@ -155,9 +155,11 @@ the `GRANT SELECT ON ALL TABLES` line.
   refuses without a good one from the last 30 hours. Pods refuse to start while a migration is pending, so old pods
   serve until the `Job` ends.
 - Probes, a 15-second drain and `terminationGracePeriodSeconds: 60` give rolling updates without dropped requests.
-- `AUTOXIDE_HTTP_RATE_LIMIT_STORE=database`; `AUTOXIDE_HTTP_CLIENT_IP_HEADER` with `AUTOXIDE_HTTP_TRUSTED_PROXIES` set to
-  the pod range (replace the example `10.0.0.0/8`), and a `NetworkPolicy` that lets only the ingress controller reach
-  the pods, so no other pod can forge the header.
+- `AUTOXIDE_HTTP_RATE_LIMIT_STORE=database`; `AUTOXIDE_HTTP_CLIENT_IP_HEADER` with `AUTOXIDE_HTTP_TRUSTED_PROXY_COUNT=1`
+  (the ingress controller), and a `NetworkPolicy` that lets only the ingress controller reach the pods, so no other pod
+  can forge the header. `AUTOXIDE_HTTP_TRUSTED_PROXIES=<pod CIDR>` is the alternative: it also trusts `Forwarded` /
+  `X-Forwarded-Host` from that range, and ingress-nginx does not remove a client's `Forwarded` by default, so use it only
+  when the ingress strips both (see [Reverse proxy](#reverse-proxy-and-client-addresses)).
 - The first administrator and the reference data come from `AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL` /
   `AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD` (in the `Secret`) and `AUTOXIDE_STARTUP_TASKS=address.import`; without them a
   fresh install has no account and no provinces. Change the password after the first sign-in.
@@ -620,8 +622,8 @@ tenant active or suspended. One transaction per table; a unique-key clash names 
 
 `AUTOXIDE_HTTP_METRICS=true` with `AUTOXIDE_HTTP_METRICS_ADDRESS` (`127.0.0.1:9090` on a machine, `0.0.0.0:9090` in a
 container, published to Prometheus only): `/metrics` has no authentication, so `AUTOXIDE_HTTP_METRICS=true` without
-`AUTOXIDE_HTTP_METRICS_ADDRESS` stops the server at start with an error that says so (it never serves `/metrics` on the
-public API port). `AUTOXIDE_OTEL_METRICS=true` / `AUTOXIDE_OTEL_LOGS=true` also send
+`AUTOXIDE_HTTP_METRICS_ADDRESS` stops `autoxide serve` at start with an error that says so (`autoxide doctor` reports it too); `/metrics` is never
+served on the public API port. `AUTOXIDE_OTEL_METRICS=true` / `AUTOXIDE_OTEL_LOGS=true` also send
 metrics and logs to the OTLP collector.
 
 Traces: `OTEL_TRACES_SAMPLER` (`always_on`, `always_off`, `traceidratio`, and the `parentbased_` forms; default
@@ -630,8 +632,8 @@ only some traces on a busy server; `OTEL_EXPORTER_OTLP_HEADERS` (`api-key=…,te
 hosted backend asks for, to every export. These are the standard OpenTelemetry variables.
 
 Readiness: `/health/ready` follows the main database only. A read replica (`DATABASE_READ_URL`) that stops answering
-does not take every server out of rotation: it is reported by the gauge `database_read_replica_up` (1 or 0) and one
-warning in the log when it changes; reads that go to the replica fail until it is back, so alert on that gauge.
+does not take every server out of rotation, and a hanging one cannot slow the probes: a background task asks it every
+5 seconds and sets the gauge `database_read_replica_up` (1 or 0) with one warning in the log when it changes; reads that go to the replica fail until it is back, and the alert `AutoxideReadReplicaDown` watches that gauge.
 
 Shipped files:
 

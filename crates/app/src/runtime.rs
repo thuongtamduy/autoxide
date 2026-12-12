@@ -22,6 +22,16 @@ const METRICS_WITHOUT_ADDRESS: &str = "AUTOXIDE_HTTP_METRICS is on but AUTOXIDE_
      separate address that only your monitoring can reach (for example 127.0.0.1:9100), or turn AUTOXIDE_HTTP_METRICS \
      off (metrics can still be sent with OTEL_EXPORTER_OTLP_ENDPOINT and AUTOXIDE_OTEL_METRICS=true).";
 
+/// `/metrics` không có xác thực: trên port công khai ai cũng đọc được, nên cấu hình bật nó mà không có port riêng bị
+/// từ chối (người vận hành chọn: port riêng hay tắt). Chỉ `serve` và `doctor` kiểm: lệnh CLI khác (`backup`,
+/// `graphql-schema`…) không phục vụ `/metrics` nên không có gì để chặn.
+pub fn check_metrics_address(config: &Config) -> Result<(), String> {
+    if config.http.metrics && config.http.metrics_address.is_none() {
+        return Err(METRICS_WITHOUT_ADDRESS.to_owned());
+    }
+    Ok(())
+}
+
 /// Chương trình đã khởi động xong, sẵn sàng phục vụ.
 pub struct Runtime {
     pub config: Config,
@@ -135,23 +145,22 @@ pub async fn start(settings: Settings, migrations: Migrations) -> Result<Runtime
     };
     let draining = autoxide_host::http::Draining::default();
     let root = autoxide_host::http::health_routes(database.clone(), draining.clone());
+    // Bản sao đọc được hỏi ở nền (không trong request của probe): xem `watch_read_replica`. Chỉ tiến trình phục vụ
+    // mới cần số đo này.
+    if config.process.role.serves_api() {
+        autoxide_host::http::watch_read_replica(database.clone(), draining.clone());
+    }
     let mut metrics_router = None;
     // Bộ thu số đo là toàn tiến trình: bật một lần, ở đây — khi phục vụ `/metrics`, khi gửi số đo qua OTLP,
     // hay cả hai (mỗi số đo đi tới cả hai nơi).
     let otlp_meter = telemetry::otlp_meter();
-    // `/metrics` không có xác thực: trên port công khai ai cũng đọc được, nên không chạy với cấu hình đó (từ chối
-    // khởi động thay vì chỉ cảnh báo), rồi người vận hành phải chọn: port riêng hay tắt.
-    if config.http.metrics && config.http.metrics_address.is_none() {
-        let _ = database.close().await;
-        return Err(METRICS_WITHOUT_ADDRESS.to_owned());
-    }
     if config.http.metrics || otlp_meter.is_some() {
         match Metrics::install(otlp_meter) {
             Ok(metrics) => {
                 metrics.spawn_upkeep();
-                if config.http.metrics {
-                    // Port riêng: số đo không có xác thực, nên không để chung port công khai. (Chỉ gửi qua OTLP:
-                    // không mở `/metrics`.)
+                // Port riêng: số đo không có xác thực, nên không để chung port công khai. (Chỉ gửi qua OTLP, hay
+                // lệnh CLI không phục vụ: không mở `/metrics`; `serve` đã từ chối cấu hình thiếu port riêng.)
+                if config.http.metrics && config.http.metrics_address.is_some() {
                     metrics_router = Some(metrics::router(metrics));
                 }
             }
@@ -247,5 +256,25 @@ mod tests {
         let failed =
             outcome_after_close(Err::<(), _>("refused".to_owned()), Err("busy".to_owned()));
         assert_eq!(failed, Err("refused".to_owned()));
+    }
+
+    /// Chỉ `serve` và `doctor` hỏi `check_metrics_address`: bật `/metrics` mà thiếu port riêng thì lỗi, có port riêng
+    /// hay tắt thì qua. Lệnh CLI khác (`backup`, `graphql-schema`…) không gọi nó nên không bị chặn.
+    #[test]
+    fn bat_so_do_thieu_port_rieng_chi_bi_kiem_o_ham_kiem() {
+        use autoxide_kernel::unstable::config::ConfigSource;
+        let config = |pairs: &[(&str, &str)]| {
+            let source = ConfigSource::from_pairs(pairs.iter().copied());
+            crate::settings::read(&source).unwrap().config
+        };
+        let error =
+            check_metrics_address(&config(&[("AUTOXIDE_HTTP_METRICS", "true")])).unwrap_err();
+        assert!(error.contains("AUTOXIDE_HTTP_METRICS_ADDRESS"), "{error}");
+        assert!(check_metrics_address(&config(&[])).is_ok());
+        let own_port = [
+            ("AUTOXIDE_HTTP_METRICS", "true"),
+            ("AUTOXIDE_HTTP_METRICS_ADDRESS", "127.0.0.1:9100"),
+        ];
+        assert!(check_metrics_address(&config(&own_port)).is_ok());
     }
 }

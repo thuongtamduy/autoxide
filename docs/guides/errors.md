@@ -76,6 +76,7 @@ Show `detail` to the user (already in their language). A module code without a s
 
 | Status | `code` | What the app does |
 | --- | --- | --- |
+| 400 | `idempotency_key_required` | A signed-in `POST` needs `Idempotency-Key` (a new random UUID per new request, the same one on its retry): add the header |
 | 401 | `auth.token_expired` | Refresh once, resend (the SDK's `refresh` option does it) |
 | 401 | `auth.missing_token`, `auth.invalid_token`, `auth.session_ended` | Forget the tokens, show sign-in |
 | 401 | `auth.invalid_refresh_token`, `auth.refresh_token_reused`, `auth.session_expired` | Sign in again; never refresh twice at once |
@@ -91,7 +92,6 @@ Show `detail` to the user (already in their language). A module code without a s
 | 412 / 428 | `precondition_failed` / `precondition_required` | Read the record again, reapply, send its `ETag` |
 | 413 | `payload_too_large` | Show the limit; files go through [uploads](files.md) |
 | 416 | `range_not_satisfiable` | `Content-Range: bytes */<size>` gives the size; ask within it |
-| 400 | `idempotency_key_required` | A signed-in `POST` needs `Idempotency-Key` (a new random UUID per new request, the same one on its retry): add the header |
 | 400 / 422 | `unknown_query_parameter`, `invalid_body`, `invalid_path_parameter`, `idempotency_key_reused` | A bug in the app: fix the request (`invalid_body` lists every wrong field in `errors[].field`) |
 | 422 | `validation_failed` | Show each `errors[].detail` next to `errors[].field` |
 | 429 | `rate_limited`, `tenant_rate_limited` | Wait `Retry-After`, send less (`RateLimit` header shows what is left) |

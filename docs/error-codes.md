@@ -159,7 +159,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="not_acceptable"></a>`not_acceptable` | [406](#status-406) | _Varies with the cause._ The server cannot answer in a type the `Accept` header allows. |
 | <a id="not_found"></a>`not_found` | [404](#status-404) | _Varies with the cause._ The id or path is wrong, or the record is not visible to this caller. |
 | <a id="not_implemented"></a>`not_implemented` | [501](#status-501) | _Varies with the cause._ The server does not implement this. |
-| <a id="not_ready"></a>`not_ready` | [503](#status-503) | read replica ping timed out<br>The service cannot handle requests right now: the database is not answering. |
+| <a id="not_ready"></a>`not_ready` | [503](#status-503) | The service cannot handle requests right now: the database is not answering. |
 | <a id="oauth_token_audience"></a>`oauth_token_audience` | [401](#status-401) | This access token was issued for another resource. Ask the authorization server for a token for this address (the `resource` parameter), then retry. |
 | <a id="oauth_unavailable"></a>`oauth_unavailable` | [404](#status-404) | OAuth sign-in is not set up on this server. Connect with an API key instead, or ask the operator to set AUTOXIDE_HTTP_PUBLIC_URL and the authorization server settings. |
 | <a id="openapi_module_not_found"></a>`openapi_module_not_found` | [404](#status-404) | No module named `{module}` has endpoints on this server. The installed modules, with links to their documents, are listed at `/llms.txt`. |
