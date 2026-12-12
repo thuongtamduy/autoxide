@@ -39,7 +39,7 @@ const FORMATS: [&str; 4] = ["email", "uri", "date", "date-time"];
 // (`apiKey`), chỗ cuối một cụm viết hoa (`APIToken` → `API` + `Token`) và chỗ chữ ↔ số (`cvv2`). So cả từ (và cặp từ
 // liền nhau, cho `api_key` / `apiKey` / `private_key`), không so chuỗi con: `shipping` chứa `pin`, `discard` chứa `card`.
 // Dùng chung với tóm tắt yêu cầu duyệt (`ops::approvals::details`): trường mang tên này bị che.
-const SENSITIVE: [&str; 24] = [
+const SENSITIVE: [&str; 29] = [
     "password",
     "passwords",
     "passwd",
@@ -64,6 +64,11 @@ const SENSITIVE: [&str; 24] = [
     "cvc",
     "pin",
     "otp",
+    "jwt",
+    "bearer",
+    "dsn",
+    "mnemonic",
+    "seed",
 ];
 
 /// Whether the field name `field` holds a word of [`SENSITIVE`] (`new_password`, `cardNumber`, `APIToken`).

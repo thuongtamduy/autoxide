@@ -60,7 +60,8 @@ impl LabelSources {
         labels: Arc<dyn RecordLabels>,
     ) -> Result<(), Error> {
         let mut entries = self.0.write().unwrap_or_else(PoisonError::into_inner);
-        for &field in fields {
+        // Kiểm mọi tên trước rồi mới ghi: lỗi ở tên thứ hai không để lại tên thứ nhất đã đăng ký dở.
+        for (index, &field) in fields.iter().enumerate() {
             if !is_field(field) {
                 return Err(Error::internal(format!(
                     "module `{module}` registers record labels for field `{field}`; it must be snake_case"
@@ -71,8 +72,13 @@ impl LabelSources {
                     "field `{field}` gets record labels from both `{owner}` and `{module}`"
                 )));
             }
-            entries.push((module, field, labels.clone()));
+            if fields.iter().take(index).any(|known| *known == field) {
+                return Err(Error::internal(format!(
+                    "module `{module}` registers record labels for field `{field}` twice"
+                )));
+            }
         }
+        entries.extend(fields.iter().map(|&field| (module, field, labels.clone())));
         Ok(())
     }
 
@@ -112,6 +118,10 @@ mod tests {
         assert!(sources.of("org_id").is_some() && sources.of("user_id").is_none());
         assert!(sources.register("b", &["org_id"], Arc::new(Nothing)).is_err());
         assert!(sources.register("b", &["OrgId"], Arc::new(Nothing)).is_err());
+        // Tên sau lỗi: không tên nào của lần gọi đó được đăng ký.
+        assert!(sources.register("b", &["user_id", "org_id"], Arc::new(Nothing)).is_err());
+        assert!(sources.register("b", &["role_id", "Bad"], Arc::new(Nothing)).is_err());
+        assert!(sources.of("user_id").is_none() && sources.of("role_id").is_none());
         sources.release();
         assert!(sources.of("org_id").is_none());
     }

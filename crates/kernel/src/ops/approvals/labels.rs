@@ -59,7 +59,8 @@ pub(super) async fn name_records(
         }
         for id in ids_in(&field.value) {
             if let Some(label) = names.get(&id) {
-                field.labels.insert(id.to_string(), label.clone());
+                // Tên do người dùng đặt: ký tự ẩn / đổi chiều viết thành `\\uXXXX` như giá trị của lệnh.
+                field.labels.insert(id.to_string(), super::details::visible(label));
             }
         }
     }

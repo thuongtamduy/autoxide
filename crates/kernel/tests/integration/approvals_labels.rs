@@ -69,6 +69,8 @@ impl RecordLabels for Books {
         // Trả thừa một ID không được hỏi: kernel bỏ qua.
         let mut names: HashMap<Uuid, String> =
             ids.iter().map(|id| (*id, format!("Book {}", id.as_u128() % 100))).collect();
+        // Tên người dùng đặt có ký tự đổi chiều viết (U+202E): người duyệt thấy nó dưới dạng mã.
+        names.insert(Uuid::from_u128(44), "Book\u{202e}44".to_owned());
         names.insert(Uuid::from_u128(999), "Unasked".to_owned());
         Ok(names)
     }
@@ -147,10 +149,14 @@ async fn ten_ban_ghi_theo_nguoi_doc_khong_luu() {
         let boss = read("boss").await;
         // Trường thân và tham số query cùng tên đều có tên; module lỗi và trường không ai khai: ID trần.
         assert_eq!(labels(&boss, "book_id"), json!({book.to_string(): "Book 41"}), "{boss}");
-        assert_eq!(labels(&boss, "?book_id"), json!({Uuid::from_u128(44).to_string(): "Book 44"}));
+        assert_eq!(
+            labels(&boss, "?book_id"),
+            json!({Uuid::from_u128(44).to_string(): "Book\\u202e44"})
+        );
         assert_eq!(labels(&boss, "broken_id"), Value::Null);
         assert_eq!(labels(&boss, "other_id"), Value::Null);
         assert!(!boss.to_string().contains("Unasked"), "{boss}");
+        assert!(!boss.to_string().contains('\u{202e}'), "{boss}");
         // Người khác: module trả lời theo principal của họ (ở đây: không tên nào).
         let deputy = read("deputy").await;
         assert_eq!(labels(&deputy, "book_id"), Value::Null, "{deputy}");

@@ -72,6 +72,14 @@ impl BodySchema {
     /// Read from the JSON schema `schema`, a part of the OpenAPI document `document` (`$ref`, `allOf` / `oneOf` /
     /// `anyOf`, `items` followed, at any depth).
     pub(super) fn of(document: &Value, schema: &Value) -> Self {
+        // `$ref` gốc không trỏ tới đâu: coi như không có schema (lưới theo tên che mọi tên kiểu bí mật), không phải
+        // "schema không khai tên nào" — phía an toàn.
+        let unresolved = schema.get("$ref").and_then(Value::as_str).is_some_and(|reference| {
+            reference.strip_prefix('#').and_then(|path| document.pointer(path)).is_none()
+        });
+        if unresolved {
+            return BodySchema::default();
+        }
         let (mut secrets, mut declared) = (Vec::new(), Vec::new());
         collect(document, schema, &mut secrets, &mut declared, 0);
         for list in [&mut secrets, &mut declared] {
@@ -151,7 +159,7 @@ pub(super) fn build(
 /// `text` with every character a person cannot see, or that changes the direction of what follows (C1 controls,
 /// zero-width and bidi marks, line and paragraph separators, BOM), written as `\uXXXX` (JSON already escapes C0
 /// controls).
-fn visible(text: &str) -> String {
+pub(super) fn visible(text: &str) -> String {
     let mut shown = String::with_capacity(text.len());
     for character in text.chars() {
         let code = u32::from(character);
@@ -242,6 +250,10 @@ fn collect(
     if let Some(items) = schema.get("items") {
         collect(document, items, secrets, declared, depth + 1);
     }
+    // Map có giá trị là struct (`BTreeMap<String, Account>`): trường bí mật của struct đó cũng phải biết, như `items`.
+    if let Some(values) = schema.get("additionalProperties").filter(|values| values.is_object()) {
+        collect(document, values, secrets, declared, depth + 1);
+    }
 }
 
 #[cfg(test)]
@@ -326,6 +338,36 @@ mod tests {
             pairs(&details),
             [("headers", "{\"Authorization\":\"•••\"}"), ("url", "\"https://hooks.example/a\"")]
         );
+    }
+
+    #[test]
+    fn map_cua_struct_doc_truong_bi_mat_ben_trong() {
+        let document = json!({"components": {"schemas": {
+            "Body": {"type": "object", "properties": {
+                "accounts": {"type": "object", "additionalProperties": {"$ref": "#/components/schemas/Account"}},
+            }},
+            "Account": {"type": "object", "properties": {
+                "login": {"type": "string", "writeOnly": true},
+                "host": {"type": "string"},
+            }},
+        }}});
+        let schema = schema(&document);
+        assert_eq!(schema.secrets, ["login"]);
+        let body = json!({"accounts": {"smtp": {"login": "u5er", "host": "mail.example"}}});
+        let text = serde_json::to_string(&of(&schema, None, &body)).unwrap();
+        assert!(
+            !text.contains("u5er") && text.contains("mail.example") && text.contains("smtp"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn ref_goc_khong_toi_dau_thi_che_theo_ten() {
+        let schema = BodySchema::of(&json!({}), &json!({"$ref": "#/components/schemas/Missing"}));
+        assert!(schema.declared.is_none());
+        let text =
+            serde_json::to_string(&of(&schema, None, &json!({"password": "hunter2"}))).unwrap();
+        assert!(!text.contains("hunter2"), "{text}");
     }
 
     #[test]

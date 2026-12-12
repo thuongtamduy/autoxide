@@ -90,39 +90,50 @@ fn marked(schema: &Value) -> bool {
         || schema.pointer("/additionalProperties/writeOnly").and_then(Value::as_bool) == Some(true)
 }
 
-// Tên các schema thân request dẫn tới (qua `$ref`, `allOf` / `oneOf` / `anyOf`, `items`, `additionalProperties`,
-// thuộc tính lồng).
-fn reachable(document: &Value, schema: &Value, found: &mut BTreeSet<String>) {
+// Đi qua schema `schema` (nhãn `label`: tên schema, hay `Cha.truong` với object inline): mọi thuộc tính, qua `$ref`
+// (mỗi schema một lần), `allOf` / `oneOf` / `anyOf`, `items`, `additionalProperties`, object lồng inline.
+fn walk(
+    document: &Value,
+    schema: &Value,
+    label: &str,
+    seen: &mut BTreeSet<String>,
+    found: &mut Vec<String>,
+) {
     if let Some(name) = schema
         .get("$ref")
         .and_then(Value::as_str)
         .and_then(|path| path.strip_prefix("#/components/schemas/"))
     {
-        if found.insert(name.to_owned())
+        if seen.insert(name.to_owned())
             && let Some(target) = document.pointer(&format!("/components/schemas/{name}"))
         {
-            reachable(document, target, found);
+            walk(document, target, name, seen, found);
         }
         return;
     }
     for key in ["allOf", "oneOf", "anyOf"] {
         for part in schema.get(key).and_then(Value::as_array).into_iter().flatten() {
-            reachable(document, part, found);
+            walk(document, part, label, seen, found);
         }
     }
     for key in ["items", "additionalProperties"] {
         if let Some(inner) = schema.get(key).filter(|inner| inner.is_object()) {
-            reachable(document, inner, found);
+            walk(document, inner, label, seen, found);
         }
     }
-    for property in schema.get("properties").and_then(Value::as_object).into_iter().flatten() {
-        reachable(document, property.1, found);
+    for (field, property) in
+        schema.get("properties").and_then(Value::as_object).into_iter().flatten()
+    {
+        if crate::mcp::sensitive_name(field) && !is_boolean(property) && !marked(property) {
+            found.push(format!("{label}.{field}"));
+        }
+        walk(document, property, &format!("{label}.{field}"), seen, found);
     }
 }
 
-// `Schema.field` vi phạm trong tài liệu `document`.
+// `Schema.field` vi phạm trong tài liệu `document` (thuộc tính của object inline: `Schema.cha.field`).
 fn unmarked(document: &Value) -> Vec<String> {
-    let mut schemas = BTreeSet::new();
+    let (mut seen, mut found) = (BTreeSet::new(), Vec::new());
     for item in
         document.get("paths").and_then(Value::as_object).into_iter().flatten().map(|(_, item)| item)
     {
@@ -130,24 +141,13 @@ fn unmarked(document: &Value) -> Vec<String> {
             let content = operation.pointer("/requestBody/content").and_then(Value::as_object);
             for media in content.into_iter().flatten().map(|(_, media)| media) {
                 if let Some(schema) = media.get("schema") {
-                    reachable(document, schema, &mut schemas);
+                    walk(document, schema, "body", &mut seen, &mut found);
                 }
             }
         }
     }
-    let mut found = Vec::new();
-    for name in schemas {
-        let Some(schema) = document.pointer(&format!("/components/schemas/{name}")) else {
-            continue;
-        };
-        for (field, property) in
-            schema.get("properties").and_then(Value::as_object).into_iter().flatten()
-        {
-            if crate::mcp::sensitive_name(field) && !is_boolean(property) && !marked(property) {
-                found.push(format!("{name}.{field}"));
-            }
-        }
-    }
+    found.sort();
+    found.dedup();
     found
 }
 
@@ -180,11 +180,14 @@ fn bat_truong_chua_khai_bo_qua_co_va_truong_da_khai() {
                 "has_password": {"type": ["boolean", "null"]},
                 "inner": {"type": "array", "items": {"$ref": "#/components/schemas/Inner"}},
             }},
-            "Inner": {"properties": {"client_secret": {"type": "string"}}},
+            "Inner": {"properties": {
+                "client_secret": {"type": "string"},
+                "nested": {"type": "object", "properties": {"jwt": {"type": "string"}}},
+            }},
             "Response": {"properties": {"token": {"type": "string"}}},
         }},
     });
-    assert_eq!(unmarked(&document), ["Body.api_key", "Inner.client_secret"]);
+    assert_eq!(unmarked(&document), ["Body.api_key", "Inner.client_secret", "Inner.nested.jwt"]);
 }
 
 // Chi tiết yêu cầu duyệt của thân `body` theo schema thật `name` trong `docs/openapi.json`.

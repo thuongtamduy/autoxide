@@ -1,7 +1,7 @@
 //! Tên nút trong chi tiết yêu cầu duyệt (`labels` cạnh `org_id` / `org_ids`), trên cả SQLite và Postgres: người đọc
 //! chỉ thấy tên nút trong phạm vi `organizations.units.read` của họ, không bao giờ tên nút của khách khác.
 
-use autoxide_kernel::access::{ActorKind, Grant, Permission, Principal, Scope};
+use autoxide_kernel::access::{ActorKind, Grant, Principal, Scope};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::{Routes, Schema, ValidJson, Validate, endpoint};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
@@ -16,7 +16,9 @@ use uuid::Uuid;
 
 use super::{ALL, build, expect, id, org, tree};
 
-const RUN: Permission = Permission::new("probe.run", "Run the probe.");
+// Lệnh thử mượn một permission thật không theo nút của module (không khai permission thử: câu mô tả phải có bản
+// dịch trong locale thật).
+const RUN: &str = "organizations.types.manage";
 
 /// A command about units.
 // Handler không đọc trường nào: thân chỉ để người duyệt xem.
@@ -32,7 +34,7 @@ struct Target {
 #[endpoint(
     post,
     path = "/run",
-    permission = "probe.run",
+    permission = "organizations.types.manage",
     approval = "agent",
     request_body = Target,
     responses((status = 200, description = "Done.", body = String))
@@ -46,7 +48,7 @@ struct Probe;
 
 impl Module for Probe {
     fn manifest(&self) -> Manifest {
-        Manifest::new("probe", "").permissions([RUN])
+        Manifest::new("probe", "")
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
@@ -69,14 +71,14 @@ async fn ten_nut_theo_pham_vi_nguoi_doc_khong_lo_khach_khac() {
         let r1 = tree.r1.clone();
         let root = root_of(DEFAULT_TENANT);
         let app = build(test, move |builder| {
-            let robot = Principal::new(Uuid::from_u128(7), ["probe.run".to_owned()])
+            let robot = Principal::new(Uuid::from_u128(7), [RUN.to_owned()])
                 .via_api_key(Uuid::from_u128(70))
                 .with_actor_kind(ActorKind::Agent);
-            // Quyết được (`probe.run` không theo nút) nhưng chỉ đọc nút trong nhánh R1.
+            // Quyết được (`organizations.types.manage` không theo nút) nhưng chỉ đọc nút trong nhánh R1.
             let north = Principal::with_grants(
                 Uuid::from_u128(5),
                 [
-                    ("probe.run".to_owned(), Grant::new(root, Scope::Tenant)),
+                    (RUN.to_owned(), Grant::new(root, Scope::Tenant)),
                     ("organizations.units.read".to_owned(), Grant::new(org(&r1), Scope::Subtree)),
                 ],
             );
@@ -84,8 +86,8 @@ async fn ten_nut_theo_pham_vi_nguoi_doc_khong_lo_khach_khac() {
                 .module(Probe)
                 .principal("robot", robot)
                 .principal("north", north)
-                .user("boss", 9, &["probe.run", "organizations.units.read"])
-                .user("blind", 10, &["probe.run"])
+                .user("boss", 9, &[RUN, "organizations.units.read"])
+                .user("blind", 10, &[RUN])
                 .tenant("acme")
                 .principal_in(
                     "acme",
