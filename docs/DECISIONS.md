@@ -802,7 +802,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Vì: access token hay key bị lấy cắp không được đúc key sống lâu hơn nó.
 - **Key "chỉ bản ghi đã chọn"** (như token chi tiết của GitHub): `records` lúc tạo lưu thành chia sẻ cho key; key chỉ với
   tới bản ghi chia cho nó VÀ chủ còn với tới. Đóng khi không chắc: mọi đường không xét chia sẻ (`check`, `scope`,
-  `Principal::grants()`, SSE, tìm kiếm, bản chụp `bounded_by`) từ chối permission của loại đó.
+  `default_unit`, SSE, tìm kiếm, bản chụp `bounded_by`) từ chối permission của loại đó. `Principal::grant_map()` trả
+  grant thô của role, KHÔNG áp rào nút hay rào bản ghi: module lọc bằng nó phải tự áp (nên dùng `check` / `scope`).
   Giới hạn: đóng theo TÊN permission, nên permission của quan hệ còn gác thứ khác thì key mất luôn thứ đó; loại không khai
   chia sẻ không bị rào (thu hẹp bằng danh sách permission của key).
 - **Duyệt key** (`auth.api_keys.require_approval`, mặc định tắt): người có `auth.api_keys.approve` duyệt, chỉ bằng phiên,
@@ -1063,7 +1064,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **`own` đọc ở mọi nút, GHI chỉ trong nhánh của nút grant `own`**; lệnh ghi (cả chia sẻ / trao quan hệ) kiểm bằng hàm
   ghi. API key gắn nút là hàng rào.
 - **Một cách khai duy nhất**: `ScopedPermission::new`, đích `OrgTarget::owned` / `unowned`, nút mặc định
-  `default_unit` (422 `org_required` chung, không mã riêng của module). Đường cũ (`Permission::scoped`,
+  `default_unit` (422 `org_required` chung, không mã riêng của module; key gắn nút: chỉ phần giao của grant với rào —
+  grant phủ rào cho nút rào, grant trong rào cho nút của nó, không còn gì thì 403 `org_out_of_scope`, như key chỉ bản
+  ghi đã chọn). Đường cũ (`Permission::scoped`,
   `OrgTarget::new`, `Principal::grants` / `home_org` công khai) đã gỡ khỏi kernel; `grants` / `home_org` chỉ còn nội bộ
   kernel. Luật `scoped-check` (không baseline) đỏ khi crate chỉ kiểm "có ở đâu đó", hay khai permission theo nút mang
   kiểu `Permission` (lách kiểu); cố ý thì `// scoped-check: <lý do>`.

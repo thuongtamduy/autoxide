@@ -7,7 +7,9 @@
 //!   quyền ở nhánh A sửa được bản ghi của nhánh B. Cố ý (vd permission chỉ mở một trang tổng hợp không gắn nút) thì
 //!   ghi `// scoped-check: <lý do>` ngay trên dòng.
 //! - Hằng permission theo nút phải mang kiểu `ScopedPermission`: khai `const X: Permission =
-//!   ScopedPermission::new(..).permission()` ngoài test là lách kiểu (có lại `require` / `has`), luôn báo. Đường cũ
+//!   ScopedPermission::new(..).permission()` (hay `X.permission()` / `X.into()` của một hằng theo nút ở bất kỳ đâu trong
+//!   biểu thức khởi tạo, kể cả qua tên đổi khi import `as`) ngoài test là lách kiểu (có lại `require` / `has`), luôn
+//!   báo. Giới hạn: hằng theo nút của crate khác và gán qua `let` không được nhận ra. Đường cũ
 //!   (`Permission::scoped`, `OrgTarget::new`, `Principal::grants` / `home_org` công khai) đã gỡ khỏi kernel: dùng lại
 //!   thì không biên dịch.
 //!
@@ -80,10 +82,11 @@ fn check_crate(files: &[(String, Source)]) -> Vec<Violation> {
     let mut scoped = BTreeSet::new();
     // Hằng khai kiểu `ScopedPermission`: không được qua `require` / `has` bằng cách lách kiểu.
     let mut typed = BTreeSet::new();
+    let names = Names::of(files);
     let declared: Vec<(&String, &Source, String, Declared, usize)> = files
         .iter()
         .flat_map(|(file, source)| {
-            scoped_declarations(&source.code)
+            scoped_declarations(&source.code, &names)
                 .into_iter()
                 .map(move |(name, how, at)| (file, source, name, how, at))
         })
@@ -98,7 +101,9 @@ fn check_crate(files: &[(String, Source)]) -> Vec<Violation> {
         let untyped = match how {
             Declared::Typed => false,
             Declared::Untyped => true,
-            Declared::Alias(base) if direct.contains(base.as_str()) => true,
+            Declared::Alias(bases) if bases.iter().any(|base| direct.contains(base.as_str())) => {
+                true
+            }
             Declared::Alias(_) => continue,
         };
         if !untyped {
@@ -173,14 +178,55 @@ fn check_crate(files: &[(String, Source)]) -> Vec<Violation> {
 enum Declared {
     /// `ScopedPermission`.
     Typed,
-    /// Kiểu `Permission` dựng từ `ScopedPermission::new(..)`.
+    /// Kiểu `Permission` dựng từ `ScopedPermission::new(..)` / `ScopedPermission::permission(..)`.
     Untyped,
-    /// Kiểu `Permission` lấy từ một hằng khác (`X.permission()`, `X.into()`): theo nút nếu hằng đó theo nút.
-    Alias(String),
+    /// Kiểu `Permission` lấy từ hằng khác (`X.permission()`, `X.into()` ở bất kỳ đâu trong biểu thức): theo nút nếu
+    /// một trong các hằng đó theo nút.
+    Alias(Vec<String>),
 }
 
-/// Hằng permission (có thể) theo nút khai trong `code`: (tên, cách khai, vị trí).
-fn scoped_declarations(code: &str) -> Vec<(String, Declared, usize)> {
+/// Tên của hai kiểu trong crate, kể cả tên đổi khi import (`use …::ScopedPermission as Unit;`).
+struct Names {
+    scoped: BTreeSet<String>,
+    plain: BTreeSet<String>,
+}
+
+impl Names {
+    fn of(files: &[(String, Source)]) -> Self {
+        let mut names = Names {
+            scoped: BTreeSet::from(["ScopedPermission".to_owned()]),
+            plain: BTreeSet::from(["Permission".to_owned()]),
+        };
+        for (_, source) in files {
+            let code = &source.code;
+            for (kind, set) in
+                [("ScopedPermission", &mut names.scoped), ("Permission", &mut names.plain)]
+            {
+                for at in find_word(code, kind) {
+                    let rest = code[at + kind.len()..].trim_start();
+                    let Some(rest) = rest.strip_prefix("as") else { continue };
+                    if !rest.starts_with(char::is_whitespace) {
+                        continue;
+                    }
+                    let alias: String = rest
+                        .trim_start()
+                        .bytes()
+                        .take_while(|byte| is_ident_byte(*byte))
+                        .map(char::from)
+                        .collect();
+                    if !alias.is_empty() && alias != "_" {
+                        set.insert(alias);
+                    }
+                }
+            }
+        }
+        names
+    }
+}
+
+/// Hằng permission (có thể) theo nút khai trong `code`: (tên, cách khai, vị trí). Kiểu viết kèm đường dẫn
+/// (`autoxide_kernel::access::Permission`) hay tên đổi khi import đều được nhận ra.
+fn scoped_declarations(code: &str, names: &Names) -> Vec<(String, Declared, usize)> {
     let mut found = Vec::new();
     let starts = find_word(code, "const").into_iter().map(|at| (at, "const"));
     for (at, keyword) in
@@ -192,31 +238,57 @@ fn scoped_declarations(code: &str) -> Vec<(String, Declared, usize)> {
         if name.is_empty() || !name.bytes().all(is_ident_byte) {
             continue;
         }
-        let Some(end) = rest.find(';') else { continue };
+        let Some(end) = statement_end(rest) else { continue };
+        if end < colon {
+            continue;
+        }
         let declaration = &rest[colon + 1..end];
         let Some((kind, value)) = declaration.split_once('=') else { continue };
+        let kind = kind.trim();
+        let kind = kind.rsplit("::").next().unwrap_or(kind).trim();
         let compact: String = value.chars().filter(|c| !c.is_whitespace()).collect();
-        match kind.trim() {
-            "ScopedPermission" => found.push((name.to_owned(), Declared::Typed, at)),
-            "Permission" if compact.contains("ScopedPermission::new(") => {
-                found.push((name.to_owned(), Declared::Untyped, at))
-            }
-            // `const X: Permission = SCOPED.permission();` (hay `.into()`): lách kiểu nếu `SCOPED` theo nút.
-            "Permission" => {
-                let base = compact
-                    .strip_suffix(".permission()")
-                    .or_else(|| compact.strip_suffix(".into()"))
-                    .map(|base| base.rsplit("::").next().unwrap_or(base).trim_start_matches('&'));
-                if let Some(base) =
-                    base.filter(|base| !base.is_empty() && base.bytes().all(is_ident_byte))
-                {
-                    found.push((name.to_owned(), Declared::Alias(base.to_owned()), at));
-                }
-            }
-            _ => {}
+        if names.scoped.contains(kind) {
+            found.push((name.to_owned(), Declared::Typed, at));
+            continue;
+        }
+        if !names.plain.contains(kind) {
+            continue;
+        }
+        let built = names.scoped.iter().any(|scoped| {
+            compact.contains(&format!("{scoped}::new("))
+                || compact.contains(&format!("{scoped}::permission("))
+        });
+        if built {
+            found.push((name.to_owned(), Declared::Untyped, at));
+            continue;
+        }
+        // `.permission()` / `.into()` ở bất kỳ đâu (khối, ngoặc, chuỗi method): lách kiểu nếu biểu thức nhắc một hằng
+        // theo nút (mọi tên trong biểu thức là ứng viên; `{ let x = READ; x.permission() }` nhắc `READ`).
+        let bases: Vec<String> = if compact.contains(".permission()") || compact.contains(".into()")
+        {
+            identifiers(&compact)
+        } else {
+            Vec::new()
+        };
+        if !bases.is_empty() {
+            found.push((name.to_owned(), Declared::Alias(bases), at));
         }
     }
     found
+}
+
+/// Vị trí `;` kết thúc câu khai ở độ sâu ngoặc 0 (bỏ qua `;` trong khối `{ … }` của biểu thức khởi tạo).
+fn statement_end(rest: &str) -> Option<usize> {
+    let mut depth = 0i32;
+    for (index, byte) in rest.bytes().enumerate() {
+        match byte {
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => depth -= 1,
+            b';' if depth == 0 => return Some(index),
+            _ => {}
+        }
+    }
+    None
 }
 
 /// Các hàm của crate kiểm theo nút, bắc cầu: thân gọi một lời kiểm theo nút hay một hàm như vậy — truyền permission
@@ -441,6 +513,32 @@ mod tests {
             run(&[("modules/n/src/perms.rs", PERMISSIONS), ("modules/n/src/service.rs", deep)]);
         assert!(
             found.iter().all(|(rule, location)| *rule != RULE || location.contains("perms.rs")),
+            "{found:?}"
+        );
+    }
+
+    // Lách kiểu bằng khối, ngoặc, chuỗi method, đường dẫn đầy đủ, `static`, `ScopedPermission::permission(..)` hay tên
+    // đổi khi import: đều bị báo ở chỗ khai.
+    #[test]
+    fn lach_kieu_qua_bieu_thuc_va_ten_doi_bi_bao() {
+        let perms = "use autoxide_kernel::access::{Permission as P, ScopedPermission as Unit};\n\
+                     pub const READ: Unit = Unit::new(\"n.read\", \"R.\");\n\
+                     pub const A: P = { let x = READ; x.permission() };\n\
+                     pub const B: autoxide_kernel::access::Permission = (READ).permission().with_risk(r);\n\
+                     pub static C: P = Unit::permission(READ);\n\
+                     pub const D: P = Unit::new(\"n.d\", \"D.\").permission();\n\
+                     pub const E: P = P::new(\"n.e\", \"E.\").with_risk(r);\n";
+        let found = run(&[("modules/n/src/perms.rs", perms)]);
+        let mut lines: Vec<&str> = found.iter().map(|(_, location)| location.as_str()).collect();
+        lines.sort_unstable();
+        assert_eq!(
+            lines,
+            [
+                "modules/n/src/perms.rs:3",
+                "modules/n/src/perms.rs:4",
+                "modules/n/src/perms.rs:5",
+                "modules/n/src/perms.rs:6"
+            ],
             "{found:?}"
         );
     }

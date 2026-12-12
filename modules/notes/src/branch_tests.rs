@@ -324,3 +324,59 @@ async fn ghi_chu_gan_don_vi_ngoai_cay_bao_cao_va_gan_lai() {
     .await
     .unwrap();
 }
+
+/// API key rào ở nút A, chủ key có `notes.write` toàn khách: không nêu `org_id` thì ghi chú vào A (gốc khách nằm ngoài
+/// rào); nêu gốc thì ngoài phạm vi; A bị khoá thì `org_frozen` — bước ghi vẫn kiểm rào và khoá.
+#[tokio::test]
+async fn key_rao_mot_nhanh_ghi_vao_nut_rao() {
+    TestDatabase::run(async |test| {
+        let org = || OrgId::from_uuid(Uuid::now_v7());
+        let (a, b) = (org(), org());
+        let root = root_of(DEFAULT_TENANT);
+        let everywhere = |name: &str| {
+            (name.to_owned(), autoxide_kernel::access::Grant::new(root, Scope::Tenant))
+        };
+        let key = autoxide_kernel::access::Principal::with_grants(
+            Uuid::from_u128(11),
+            [everywhere(READ), everywhere(WRITE)],
+        )
+        .via_api_key(Uuid::from_u128(12))
+        .with_fence(a);
+        let app = TestApp::builder(test)
+            .principal("key", key)
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
+        OrgTree::insert(&write, DEFAULT_TENANT, a, root, 8).await.unwrap();
+        OrgTree::insert(&write, DEFAULT_TENANT, b, root, 8).await.unwrap();
+        write.commit().await.unwrap();
+
+        let (status, made) = call(&app, "POST", "", "key", Some(json!({"title": "fenced"}))).await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+        assert_eq!(made["data"]["org_id"], json!(a.as_uuid()));
+        for outside in [root, b] {
+            let body = json!({"title": "outside", "org_id": outside.as_uuid()});
+            let (status, problem) = call(&app, "POST", "", "key", Some(body)).await;
+            assert_eq!(
+                (status, problem["code"].as_str()),
+                (StatusCode::FORBIDDEN, Some("org_out_of_scope")),
+                "{problem}"
+            );
+        }
+        let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        OrgTree::set_writable(&write, DEFAULT_TENANT, a, false).await.unwrap();
+        write.commit().await.unwrap();
+        let (status, problem) =
+            call(&app, "POST", "", "key", Some(json!({"title": "frozen"}))).await;
+        assert_eq!(
+            (status, problem["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("org_frozen")),
+            "{problem}"
+        );
+    })
+    .await
+    .unwrap();
+}

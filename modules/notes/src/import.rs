@@ -60,7 +60,7 @@ impl ImportHandler for NotesImport {
         // Kiểm sớm bằng chính hàm kiểm của service (độ dài, nút mặc định), rồi quyền ghi ở nút và tên chưa trùng — không
         // khoá: lúc ghi, `insert_in` kiểm lại quyền trong transaction và index unique chặn tên trùng (cả trùng trong file).
         let (tenant, principal) = (context.tenant(), context.principal());
-        let prepared = prepare(principal, input, Uuid::now_v7())?;
+        let prepared = prepare(tenant, principal, input, Uuid::now_v7()).await?;
         principal
             .require_write_at_unlocked(
                 &tenant.db().read(),
