@@ -9,10 +9,11 @@ pub(crate) struct ApprovalView {
     pub id: Uuid,
     /// The command, e.g. `DELETE /api/v1/auth/roles/0190…`, or what a module asks.
     pub summary: String,
-    /// What an AI agent's command would do: the fields of its body and query, read from exactly the bytes it must
-    /// send again, secrets masked, long values cut. Only the agent's owner and the people who may decide see a
-    /// request. `null`: a module's request, or cleared 30 days after the request expired (or when the account of the
-    /// person who asked was deleted).
+    /// What an AI agent's command would do: every query parameter and body field, read from exactly the bytes it
+    /// must send again, secrets masked, never cut. Only in a single request (`GET /approvals/{id}`, MCP `get_approval`,
+    /// the `202` and the decision's answer), and only to the credential that asked (or its owner in a session) and to
+    /// people who may decide it, reaching as far as the agent; lists leave it out. `null` otherwise, for a module's
+    /// request, or once cleared (30 days after the request expired, or when the account that asked was deleted).
     pub details: Option<ApprovalDetails>,
     /// What a module asks approval for, e.g. `auth.role_activation`; `null`: a command an AI agent asked to run.
     #[schema(example = json!(null))]
@@ -189,7 +190,6 @@ pub(super) const STATUSES: [&str; 5] = ["pending", "approved", "rejected", "expi
 /// row; the scan per request is bounded, so a page may be shorter than `limit` (even empty) while
 /// `next_cursor` is set (see `fetch_statement_page_filtered`).
 pub(crate) async fn page_for(
-    state: &ApprovalsState,
     tenant: &TenantContext,
     principal: &Principal,
     status: Option<&str>,
@@ -206,9 +206,9 @@ pub(crate) async fn page_for(
         ));
     }
     let page = with_filter_problems(problems, page)?;
+    // Danh sách không mang `details` (tới 32 KiB mỗi dòng, và cần xét phạm vi người xem từng dòng): xem từng yêu cầu.
     let mut select = SqlQuery::select()
-        .columns(DETAILED)
-        .column(Alias::new("requester"))
+        .columns(COLUMNS)
         .from(Alias::new(TABLE))
         .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
         .to_owned();
@@ -245,15 +245,7 @@ pub(crate) async fn page_for(
         tenant.database().read(),
     )
     .await?;
-    let page = try_map_page(rows, |row| {
-        Ok((view(row)?, row.try_get::<Option<String>>("", "requester")?))
-    })?;
-    let mut data = Vec::with_capacity(page.data.len());
-    for (mut approval, requester) in page.data {
-        show_details(state, tenant, principal, &mut approval, requester.as_deref()).await?;
-        data.push(approval);
-    }
-    Ok(crate::pagination::Page { data, pagination: page.pagination })
+    try_map_page(rows, brief)
 }
 
 /// Requests the caller may see, newest first, at most 200 (the work inbox's own count); `status` filters by

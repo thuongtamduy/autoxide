@@ -1,7 +1,8 @@
-- An approval request for an AI agent's command now carries `details`: the fields of the command's body and query,
-  read from exactly the bytes the agent must send again, secrets masked, never cut (a command too large to show is
-  refused with 422). Only the credential that asked and the people who may decide it see `details`. An endpoint lists the body
-  fields to show with `approval_shows = [...]` on `#[endpoint]` (OpenAPI `x-approval-shows`); without it every field is
-  shown. `POST /api/v1/notifications/messages/email` shows the kind, recipient, `cc`, `bcc`, attachments, link and
-  parameters. Details are cleared 30 days after the request expired (job `kernel.clean_approvals`) and when the account
-  of the person who asked is deleted, and are part of that person's data export (`approval_requests`).
+- An approval request for an AI agent's command now carries `details`: every query parameter and body field of the
+  command, read from exactly the bytes the agent must send again. Secrets are masked (fields the request schema marks
+  `writeOnly` or `format: password`, and fields named like a password, token, API key or card); nothing is cut, and a
+  command too large to show in full (over 50 fields or 32 KiB) is refused with 422. `details` is shown only when
+  reading one request (`GET /api/v1/kernel/approvals/{id}`, new MCP tool `kernel.get_approval`, the 202, the answer to
+  a decision), to the credential that asked and to people who may decide it; lists leave it out. It is cleared 30 days
+  after the request expired (job `kernel.clean_approvals`) and when the account of the person who asked is deleted
+  (their waiting commands then expire), and is part of that person's data export (`approval_requests`).

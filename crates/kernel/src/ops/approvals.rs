@@ -6,8 +6,8 @@
 //! request. A person holding every one of the command's permissions the agent holds (at least as widely as the agent:
 //! the request keeps the agent's reach) approves or rejects it
 //! (`POST /api/v1/kernel/approvals/{id}/approve` | `/reject`, event `kernel.approval_decided`). Once
-//! request shows the person who decides what the command would do (`details`: its body fields and query, secrets
-//! masked, never cut; see [`details`]). Once
+//! request shows the person who decides what the command would do (`details`: every query parameter and body field,
+//! secrets masked, never cut; see [`details`]). Once
 //! approved, the agent resends **exactly** the same request (same method, path, body, and the same
 //! `Idempotency-Key`) with the header `Autoxide-Approval: <id>`; each approval lets the command run once,
 //! within the deadline (24 hours by default).
@@ -121,8 +121,8 @@ struct Command {
     /// Full path template, `/api/v1/<module>/…`.
     path: String,
     permissions: Vec<String>,
-    /// The body fields shown to the person who decides (`x-approval-shows`); `None`: every top-level field.
-    shows: Option<Vec<String>>,
+    /// Body fields the request schema marks secret (`writeOnly`, `format: password`): masked in the details.
+    secrets: Vec<String>,
 }
 
 /// The commands that need approval when an agent calls them.
@@ -155,6 +155,8 @@ impl Rules {
 /// `/api/v1/<module>...`), and writes `202` into their documentation.
 pub(crate) fn rules(module: &str, openapi: &mut OpenApi) -> Rules {
     let mut commands = Vec::new();
+    // Bản JSON của tài liệu: đọc schema thân lệnh (và `$ref` tới `components`) để biết trường nào là bí mật.
+    let document = serde_json::to_value(&*openapi).unwrap_or_default();
     for (path, item) in &mut openapi.paths.paths {
         let methods = [
             (Method::POST, item.post.as_mut()),
@@ -186,12 +188,20 @@ pub(crate) fn rules(module: &str, openapi: &mut OpenApi) -> Rules {
                     })
             };
             let permissions = names("x-permissions").unwrap_or_default();
-            let shows = names("x-approval-shows");
+            let pointer = format!(
+                "/paths/{}/{}/requestBody/content/application~1json/schema",
+                path.replace('~', "~0").replace('/', "~1"),
+                method.as_str().to_ascii_lowercase()
+            );
+            let secrets = document
+                .pointer(&pointer)
+                .map(|schema| details::secret_fields(&document, schema))
+                .unwrap_or_default();
             let response = utoipa::openapi::ResponseBuilder::new()
                 .description(
                     "Called by an AI agent (API key of kind `agent`): nothing was done yet. The \
                      body is the approval request (`data`; `details` shows the person who decides \
-                     the fields of this command); sending the same command again while \
+                     every field of this command); sending the same command again while \
                      it waits returns this same request. Once a person approves it, send the \
                      same request again, with the same `Idempotency-Key`, and the header \
                      `Autoxide-Approval: <id>`.",
@@ -241,7 +251,7 @@ pub(crate) fn rules(module: &str, openapi: &mut OpenApi) -> Rules {
                 method,
                 path: format!("{}/{module}{path}", crate::http::API_PREFIX),
                 permissions,
-                shows,
+                secrets,
             });
         }
     }
@@ -270,7 +280,7 @@ async fn checked(
     request: Request,
     next: Next,
 ) -> Result<Response, Error> {
-    let Command { permissions, shows, .. } = command;
+    let Command { permissions, secrets, .. } = command;
     let (mut parts, body) = request.into_parts();
     // Không xác thực được thì để handler trả 401 như thường.
     let Ok(principal) = Principal::from_request_parts(&mut parts, &()).await else {
@@ -336,7 +346,7 @@ async fn checked(
             // Cột `summary` dài 600 ký tự: đường dẫn dài hơn bị cắt (theo ký tự, không cắt giữa ký tự nhiều byte).
             let summary: String = format!("{} {}", parts.method, path).chars().take(600).collect();
             // Dựng từ CHÍNH byte vừa băm: lệnh chỉ chạy lại được với đúng các byte này, nên người duyệt thấy đúng lệnh sẽ chạy.
-            let details = details::build(shows.as_deref(), query, &bytes)?;
+            let details = details::build(&secrets, query, &bytes)?;
             let details = serde_json::to_string(&details).map_err(Error::internal)?;
             let insert = SqlQuery::insert()
                 .into_table(Alias::new(TABLE))

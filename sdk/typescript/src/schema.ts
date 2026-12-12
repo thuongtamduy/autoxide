@@ -2724,7 +2724,7 @@ export type Data_NotificationMessage = {
 export type Data_NotificationOutcome = {
   /** What `notify` did. */
   data: {
-    /** Messages queued for delivery (or already queued with the same `dedupe_key`). */
+    /** Messages queued for delivery (or already queued with the same kind and `dedupe_key`). */
     message_ids: string[];
     /** Channels not used. */
     skipped: NotificationSkipped[];
@@ -5801,7 +5801,7 @@ export type NotificationEmailRequest = {
   bcc?: string[];
   /** Copy recipients (email addresses), shown to every recipient. */
   cc?: string[];
-  /** Required: sending again with the same key sends nothing new. */
+  /** Required, unique within the kind: sending the same kind again with the same key sends nothing new. */
   dedupe_key: string;
   /** Key of a declared kind that has the `email` channel (`GET /kinds`). */
   kind: string;
@@ -5857,6 +5857,11 @@ export type NotificationKindInfo = {
   category: NotificationCategory;
   /** Channels this kind may go to. */
   channels: NotificationChannel[];
+  /**
+   * Key of the `privacy` purpose the recipient must consent to; absent when no consent is needed. Without a
+   * consent that counts at sending time, every channel is skipped with `no_consent`.
+   */
+  consent_purpose?: string | null;
   /** `<module>.<name>`, e.g. `orders.order_shipped`. */
   key: string;
   /** `true` for security notifications: they cannot be turned off. */
@@ -5918,7 +5923,7 @@ export type NotificationMessage = {
 
 /** What `notify` did. */
 export type NotificationOutcome = {
-  /** Messages queued for delivery (or already queued with the same `dedupe_key`). */
+  /** Messages queued for delivery (or already queued with the same kind and `dedupe_key`). */
   message_ids: string[];
   /** Channels not used. */
   skipped: NotificationSkipped[];
@@ -5983,7 +5988,10 @@ export type NotificationRecipient = {
 
 /** A notification to send. */
 export type NotificationRequest = {
-  /** Required: sending again with the same key sends nothing new. */
+  /**
+   * Required, unique within the kind: sending the same kind again with the same key sends nothing new; the same
+   * key with another kind is a new notification.
+   */
   dedupe_key: string;
   /** Key of a declared kind (`GET /kinds`). */
   kind: string;
@@ -5997,7 +6005,7 @@ export type NotificationRequest = {
 };
 
 /** Why a channel was not used. */
-export type NotificationSkipReason = "preference_off" | "no_address" | "channel_disabled" | "throttled";
+export type NotificationSkipReason = "preference_off" | "no_address" | "channel_disabled" | "throttled" | "no_consent";
 
 /** A channel that was not used, and why. */
 export type NotificationSkipped = {
@@ -7524,6 +7532,11 @@ export type Page_NotificationKindInfo = {
     category: NotificationCategory;
     /** Channels this kind may go to. */
     channels: NotificationChannel[];
+    /**
+     * Key of the `privacy` purpose the recipient must consent to; absent when no consent is needed. Without a
+     * consent that counts at sending time, every channel is skipped with `no_consent`.
+     */
+    consent_purpose?: string | null;
     /** `<module>.<name>`, e.g. `orders.order_shipped`. */
     key: string;
     /** `true` for security notifications: they cannot be turned off. */

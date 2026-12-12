@@ -103,8 +103,8 @@ impl JobHandler for CleanApprovals {
 }
 
 /// The kernel's part for one user, `inner` (the interface flags) with the approval requests that person's agents
-/// raised: exported under `approval_requests`; on account deletion their details are cleared (on redelivery there is
-/// nothing left to clear).
+/// raised: exported under `approval_requests`; on account deletion their details are cleared and their agents'
+/// waiting commands expire (on redelivery there is nothing left to change).
 pub(crate) struct WithApprovals<T>(pub(crate) Arc<T>);
 
 #[async_trait::async_trait]
@@ -120,7 +120,17 @@ impl<T: EventHandler + 'static> EventHandler for WithApprovals<T> {
             .and_where(Expr::col(Alias::new("details")).is_not_null())
             .to_owned();
         let cleared = event.tenant.database().write().execute(&update).await?.rows_affected();
-        tracing::info!(user_id = %user_id, cleared, "approval details of a deleted user cleared");
+        // Lệnh agent của người đó còn chờ: không còn ai đứng sau, và người duyệt không còn thấy nội dung — hết hạn luôn.
+        let expire = SqlQuery::update()
+            .table(Alias::new(TABLE))
+            .value(Alias::new("status"), "expired")
+            .and_where(Expr::col(Alias::new("tenant_id")).eq(event.tenant.id().as_uuid()))
+            .and_where(Expr::col(Alias::new("requested_by")).eq(user_id))
+            .and_where(Expr::col(Alias::new("status")).eq("pending"))
+            .and_where(Expr::col(Alias::new("kind")).is_null())
+            .to_owned();
+        let expired = event.tenant.database().write().execute(&expire).await?.rows_affected();
+        tracing::info!(user_id = %user_id, cleared, expired, "approval requests of a deleted user cleared");
         Ok(())
     }
 }

@@ -257,6 +257,7 @@ async fn liet_ke_moi_module_theo_thu_tu_dang_ky_kem_khai_bao() {
                 "kernel.cancel_import",
                 "kernel.list_import_errors",
                 "kernel.list_approvals",
+                "kernel.get_approval",
                 "kernel.decide_approval",
                 "kernel.list_plans",
                 "kernel.get_plan",

@@ -27,6 +27,14 @@ use crate::service::{NotificationsService, notification_problems};
 /// `error_code` của tin email gửi tay mà cột `mail_extras` không đọc được (sửa tay): lỗi vĩnh viễn, không thử lại.
 const EXTRAS_UNREADABLE: &str = "notifications.mail_extras_unreadable";
 
+/// `true` khi tin email gửi tay `row` có bản sao (cc / bcc) đã lưu; cột không đọc được thì coi như có (an toàn).
+pub(crate) fn has_copies(row: &Message) -> bool {
+    match MailExtras::load(row.mail_extras.as_deref()) {
+        Ok(extras) => !extras.cc.is_empty() || !extras.bcc.is_empty(),
+        Err(_) => true,
+    }
+}
+
 /// Yêu cầu như người gọi gửi (REST / MCP), chưa kiểm.
 pub(crate) struct EmailRequest {
     pub kind: String,
@@ -135,6 +143,20 @@ impl NotificationsService {
         };
         problems.extend(notification_problems(&notification));
         let extras = MailExtras::from_request(request.extras, principal, &mut problems);
+        // Loại tin cần đồng ý: chỉ kiểm được đồng ý của người nhận chính (tài khoản), không của địa chỉ bản sao.
+        if let Some(kind) = &kind
+            && kind.consent.is_some()
+        {
+            for (field, copies) in [("cc", &extras.cc), ("bcc", &extras.bcc)] {
+                if !copies.is_empty() {
+                    problems.push(FieldError::new(
+                        field,
+                        "consent_required",
+                        "must be empty: this kind needs the recipient's consent, and a copy address has no account whose consent can be checked",
+                    ));
+                }
+            }
+        }
         // Người nhận: email sai dạng hay người dùng không có trong khách cũng là lỗi đầu vào.
         let mut to = None;
         if let Some(recipient) = &recipient {
@@ -155,7 +177,8 @@ impl NotificationsService {
             }
         }
         if problems.is_empty()
-            && let Some(outcome) = self.existing_outcome(tenant, &notification.dedupe_key).await?
+            && let Some(outcome) =
+                self.existing_outcome(tenant, &notification.kind, &notification.dedupe_key).await?
         {
             return Ok(outcome);
         }

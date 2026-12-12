@@ -1,6 +1,7 @@
-//! Nội dung lệnh agent chờ duyệt (`details`): dựng từ chính thân đã băm, che bí mật, cắt khi dài; chỉ chủ agent và
-//! người quyết được thấy (REST và MCP như nhau); dọn theo hạn lưu; có trong bản xuất dữ liệu cá nhân và bị xoá khi
-//! tài khoản người xin bị xoá.
+//! Nội dung lệnh agent chờ duyệt (`details`): mọi trường, dựng từ chính thân đã băm, che bí mật (theo tên và theo
+//! schema), không cắt (quá lớn thì từ chối); chỉ credential đã xin và người quyết được thấy (REST và MCP như nhau,
+//! danh sách không mang details); dọn theo hạn lưu của từng khách; có trong bản xuất dữ liệu cá nhân, bị xoá khi tài
+//! khoản người xin bị xoá.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -36,6 +37,9 @@ struct Mail {
     bcc: Vec<String>,
     password: Option<String>,
     note: Option<String>,
+    /// Bí mật dưới tên chung: schema đánh dấu `writeOnly`.
+    #[schema(write_only)]
+    value: Option<String>,
 }
 
 /// Anything.
@@ -53,7 +57,6 @@ struct Raw {
     path = "/send",
     permission = "mailer.send",
     approval = "agent",
-    approval_shows = ["to", "bcc", "password"],
     request_body = Mail,
     responses((status = 200, description = "Sent.", body = String))
 )]
@@ -156,6 +159,7 @@ async fn app(test: &TestDatabase) -> (TestApp, Outbox) {
         .principal("robot", robot)
         .module(Accounts(outbox.clone()))
         .module(Mailer)
+        .tenant("acme")
         .build()
         .await
         .unwrap();
@@ -206,21 +210,26 @@ fn fields(approval: &Value) -> Vec<(String, String)> {
 async fn tom_tat_dung_than_da_bam_che_bi_mat_va_cat() {
     TestDatabase::run(async |test| {
         let (app, _) = app(test).await;
-        let body = json!({"to": "ann@example.com", "bcc": ["spy@example.com"], "password": "hunter2", "note": "x"});
+        let body = json!({"to": "ann@example.com", "bcc": ["spy@example.com"], "password": "hunter2", "note": "x", "value": "s3cr3t"});
         let first = ask(&app, "/api/v1/mailer/send", body).await;
         let pair = |name: &str, value: &str| (name.to_owned(), value.to_owned());
-        // Chỉ trường đã khai, theo thứ tự khai; mật khẩu bị che.
+        // Mọi trường của thân; mật khẩu (theo tên) và `value` (schema `writeOnly`) bị che.
         assert_eq!(
             fields(&first),
             [
-                pair("to", "ann@example.com"),
                 pair("bcc", "[\"spy@example.com\"]"),
+                pair("note", "x"),
                 pair("password", "•••"),
+                pair("to", "ann@example.com"),
+                pair("value", "•••"),
             ]
         );
         let id = first["id"].as_str().unwrap();
         let stored = column(&app, id, "details").await.unwrap();
-        assert!(!stored.contains("hunter2"), "mật khẩu vào database: {stored}");
+        for secret in ["hunter2", "s3cr3t"] {
+            assert!(!stored.contains(secret), "bí mật vào database: {stored}");
+            assert!(!first.to_string().contains(secret), "bí mật trong 202: {first}");
+        }
 
         // Thân khác: yêu cầu khác, băm khác, tóm tắt khác.
         let second = ask(
@@ -232,7 +241,7 @@ async fn tom_tat_dung_than_da_bam_che_bi_mat_va_cat() {
         let other = second["id"].as_str().unwrap();
         assert_ne!(other, id);
         assert_ne!(column(&app, other, "body_hash").await, column(&app, id, "body_hash").await);
-        assert_eq!(fields(&second)[1], pair("bcc", "[\"other@example.com\"]"));
+        assert_eq!(fields(&second)[0], pair("bcc", "[\"other@example.com\"]"));
 
         // Không khai: query trước rồi mọi trường của thân; bí mật lồng sâu bị che.
         let third = ask(
@@ -278,6 +287,7 @@ async fn chi_chu_agent_va_nguoi_quyet_thay_tom_tat_rest_va_mcp_nhu_nhau() {
         )
         .await;
         let id = asked["id"].as_str().unwrap().to_owned();
+        assert!(asked["details"].is_object(), "{asked}");
         let read = async |who: &str| {
             app.get(&format!("/api/v1/kernel/approvals/{id}")).token(who).send().await.unwrap()
         };
@@ -302,20 +312,34 @@ async fn chi_chu_agent_va_nguoi_quyet_thay_tom_tat_rest_va_mcp_nhu_nhau() {
             let listed =
                 app.get("/api/v1/kernel/approvals").token(who).send().await.unwrap().json();
             assert_eq!(listed["data"][0]["id"], id.as_str(), "{who}: {listed}");
-            assert_eq!(listed["data"][0]["details"], Value::Null, "{who}");
         }
-
-        // REST và MCP trả cùng nội dung.
+        // Danh sách không mang details, kể cả cho người quyết được.
         let rest = app.get("/api/v1/kernel/approvals").token("boss").send().await.unwrap().json();
-        assert_eq!(rest["data"][0]["details"], asked["details"]);
+        assert_eq!(rest["data"][0]["id"], id.as_str());
+        assert_eq!(rest["data"][0]["details"], Value::Null, "{rest}");
+
+        // MCP `get_approval` trả cùng nội dung với REST; người ngoài nhận "không có".
         let person = app.mcp("boss").await.unwrap();
+        let got = person.call_tool(tool("kernel.get_approval", json!({"id": id}))).await.unwrap();
+        assert_eq!(got.structured_content.unwrap()["data"]["details"], asked["details"]);
         let listed = person.call_tool(tool("kernel.list_approvals", json!({}))).await.unwrap();
-        assert_eq!(listed.structured_content.unwrap()["data"][0]["details"], asked["details"]);
+        assert_eq!(listed.structured_content.unwrap()["data"][0]["details"], Value::Null);
         person.cancel().await.unwrap();
         let outsider = app.mcp("other").await.unwrap();
-        let listed = outsider.call_tool(tool("kernel.list_approvals", json!({}))).await.unwrap();
-        assert_eq!(listed.structured_content.unwrap()["data"], json!([]));
+        let got = outsider.call_tool(tool("kernel.get_approval", json!({"id": id}))).await.unwrap();
+        let got = got.structured_content.unwrap();
+        assert_eq!(got["code"], "kernel.approval_not_found", "{got}");
         outsider.cancel().await.unwrap();
+
+        // Người quyết duyệt: câu trả lời mang details; agent gửi lại đúng lệnh thì chạy.
+        let approved = app
+            .post(&format!("/api/v1/kernel/approvals/{id}/approve"))
+            .token("boss")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(approved.status_code(), StatusCode::OK, "{}", approved.text());
+        assert_eq!(approved.json()["data"]["details"], asked["details"]);
     })
     .await
     .unwrap();
@@ -337,6 +361,40 @@ async fn don_tom_tat_qua_han_luu_giu_cai_con_han() {
             .and_where(Expr::col(Alias::new("id")).eq(Uuid::parse_str(old_id).unwrap()))
             .to_owned();
         app.database().write().execute(&update).await.unwrap();
+        // Dòng cũ của khách khác: job của khách này không chạm.
+        let acme = app.tenant("acme").await.unwrap();
+        let foreign = Uuid::now_v7();
+        let insert = Query::insert()
+            .into_table(Alias::new("kernel_approval_requests"))
+            .columns(
+                [
+                    "id",
+                    "tenant_id",
+                    "requested_by",
+                    "summary",
+                    "details",
+                    "body_hash",
+                    "permissions",
+                    "status",
+                    "expires_at",
+                    "created_at",
+                ]
+                .map(Alias::new),
+            )
+            .values_panic([
+                foreign.into(),
+                acme.id().as_uuid().into(),
+                Uuid::from_u128(OWNER).into(),
+                "POST /api/v1/mailer/send".into(),
+                r#"{"fields":[]}"#.into(),
+                "h".into(),
+                "[]".into(),
+                "expired".into(),
+                expired.into(),
+                expired.into(),
+            ])
+            .to_owned();
+        app.database().write().execute(&insert).await.unwrap();
         // Job dọn của khách (xếp khi có yêu cầu đầu tiên, chạy sau một ngày): đưa tới hạn ngay. Chỉ một job cho khách.
         let due = Query::update()
             .table(Alias::new("kernel_jobs"))
@@ -345,9 +403,14 @@ async fn don_tom_tat_qua_han_luu_giu_cai_con_han() {
             .to_owned();
         let queued = app.database().write().execute(&due).await.unwrap().rows_affected();
         assert_eq!(queued, 1);
-        assert_eq!(app.run_jobs().await.unwrap(), 1);
+        // Job tới hạn chạy (cùng việc dựng khách `acme` nếu còn), rồi tự hoãn sang ngày mai.
+        while app.run_jobs().await.unwrap() > 0 {}
         assert_eq!(column(&app, old_id, "details").await, None);
         assert!(column(&app, fresh["id"].as_str().unwrap(), "details").await.is_some());
+        assert!(
+            column(&app, &foreign.to_string(), "details").await.is_some(),
+            "job chạm khách khác"
+        );
         let view = app
             .get(&format!("/api/v1/kernel/approvals/{old_id}"))
             .token("boss")
@@ -379,6 +442,10 @@ async fn xuat_du_lieu_ca_nhan_co_yeu_cau_xoa_tai_khoan_thi_xoa_tom_tat() {
         // Người khác: không có yêu cầu của chủ agent.
         let someone = registry.export(&tenant, Uuid::from_u128(2)).await.unwrap();
         assert_eq!(someone["kernel"]["approval_requests"], json!([]));
+        // Khách khác: không có yêu cầu của khách này.
+        let acme = app.tenant("acme").await.unwrap();
+        let elsewhere = registry.export(&acme, owner).await.unwrap();
+        assert_eq!(elsewhere["kernel"]["approval_requests"], json!([]));
 
         let write = tenant.db().begin_write().await.unwrap();
         let event = UserDeleted { before: json!({"id": owner}) };
@@ -386,6 +453,8 @@ async fn xuat_du_lieu_ca_nhan_co_yeu_cau_xoa_tai_khoan_thi_xoa_tom_tat() {
         write.commit().await.unwrap();
         app.modules().dispatcher().unwrap().run_once().await.unwrap();
         assert_eq!(column(&app, id, "details").await, None);
+        // Lệnh còn chờ của người bị xoá hết hạn: không ai duyệt mù được.
+        assert_eq!(column(&app, id, "status").await.as_deref(), Some("expired"));
         // Nhận lại event: không lỗi.
         let again = UserDeleted { before: json!({"id": owner}) };
         let write = tenant.db().begin_write().await.unwrap();
