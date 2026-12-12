@@ -316,7 +316,7 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "autoxide"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "async-trait",
  "autoxide-address",
@@ -355,7 +355,7 @@ dependencies = [
 
 [[package]]
 name = "autoxide-address"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "autoxide-kernel",
  "autoxide-testkit",
@@ -368,7 +368,7 @@ dependencies = [
 
 [[package]]
 name = "autoxide-audit"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "autoxide-kernel",
  "autoxide-testkit",
@@ -381,7 +381,7 @@ dependencies = [
 
 [[package]]
 name = "autoxide-auth"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "argon2",
  "autoxide-kernel",
@@ -407,7 +407,7 @@ dependencies = [
 
 [[package]]
 name = "autoxide-cli"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "clap",
  "quote",
@@ -418,7 +418,7 @@ dependencies = [
 
 [[package]]
 name = "autoxide-files"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "autoxide-kernel",
  "autoxide-testkit",
@@ -442,7 +442,7 @@ dependencies = [
 
 [[package]]
 name = "autoxide-host"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "autoxide-kernel",
  "axum",
@@ -462,7 +462,7 @@ dependencies = [
 
 [[package]]
 name = "autoxide-idempotency"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "autoxide-kernel",
  "autoxide-testkit",
@@ -476,7 +476,7 @@ dependencies = [
 
 [[package]]
 name = "autoxide-kernel"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "async-graphql",
  "async-trait",
@@ -531,7 +531,7 @@ dependencies = [
 
 [[package]]
 name = "autoxide-macros"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -540,7 +540,7 @@ dependencies = [
 
 [[package]]
 name = "autoxide-mail"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "autoxide-files",
  "autoxide-kernel",
@@ -560,7 +560,7 @@ dependencies = [
 
 [[package]]
 name = "autoxide-notes"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "autoxide-kernel",
  "autoxide-testkit",
@@ -573,7 +573,7 @@ dependencies = [
 
 [[package]]
 name = "autoxide-notifications"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "autoxide-auth",
  "autoxide-files",
@@ -592,7 +592,7 @@ dependencies = [
 
 [[package]]
 name = "autoxide-organizations"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "autoxide-kernel",
  "autoxide-testkit",
@@ -605,7 +605,7 @@ dependencies = [
 
 [[package]]
 name = "autoxide-privacy"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "autoxide-kernel",
  "autoxide-testkit",
@@ -618,7 +618,7 @@ dependencies = [
 
 [[package]]
 name = "autoxide-testkit"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "async-trait",
  "autoxide-kernel",
@@ -638,7 +638,7 @@ dependencies = [
 
 [[package]]
 name = "autoxide-webhooks"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "autoxide-kernel",
  "autoxide-testkit",
@@ -5666,7 +5666,7 @@ checksum = "66fee0b777b0f5ac1c69bb06d361268faafa61cd4682ae064a171c16c433e9e4"
 
 [[package]]
 name = "xtask"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "autoxide-cli",
  "jiff",

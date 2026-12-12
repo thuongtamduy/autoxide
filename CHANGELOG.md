@@ -8,6 +8,196 @@ release may contain breaking changes, which are always listed under **Changed** 
 
 ## [Unreleased]
 
+## [0.0.4] - 2026-12-12
+
+### Added
+
+- An approval request for an AI agent's command now carries `details`: every query parameter and body field of the
+  command (and the full path when the summary cuts it), read from exactly the bytes the agent must send again, each
+  value as JSON. Secrets are masked: fields the request schema marks `writeOnly` or `format: password`, and declared
+  fields named like a password, token, API key or card; keys of a free-form object (such as message parameters) stay
+  visible. Nothing is cut: a command too large to show in full (over 50 fields or 32 KiB) is refused with 422.
+  `details` is shown only when reading one request (`GET /api/v1/kernel/approvals/{id}`, new MCP tool
+  `kernel.get_approval`, the 202, the answer to a decision), to the credential that asked and to people who may
+  decide it; lists leave it out. It is cleared 30 days after the request expired (job `kernel.clean_approvals`) and
+  when the account of the person who asked is deleted (their waiting commands then expire), and is part of that
+  person's data export (`approval_requests`).
+- Module `auth`: MCP tools for administrators and AI agents — `get_user`, `delete_user`, `end_user_sessions`,
+  `remove_user_passkey`, `remove_user_passkeys`, `list_emergency_accounts`, `list_end_users`,
+  `get_end_user`, `update_end_user`, `list_all_api_keys`, `revoke_any_api_key`, `list_service_account_api_keys`,
+  `delete_service_account`, `get_oidc_provider`, `applied_guardrails`, `set_guardrail`,
+  `remove_guardrail`, `list_delegations`, `revoke_delegation`, `resend_invitation`, `create_scim_group_mapping`, `delete_scim_group_mapping`,
+  `approve_scim_group_member`, `revoke_scim_token`. Each runs the same service with the same
+  permission as its REST endpoint; risky writes wait for a person's approval when an AI agent calls.
+- OpenAPI: `POST /api/v1/privacy/me/requests` and `PUT /api/v1/privacy/me/consents/{purpose_id}` list the `403`
+  response `privacy.not_a_person` (a service account has no personal data of its own).
+- Module `files`: `PATCH /api/v1/files/{id}` renames a file (cleaned like at upload; `If-Match` / `ETag` guard against
+  overwriting; `GET /api/v1/files/{id}` now returns the `ETag`, and files have `updated_at`), with the event
+  `files.file_updated` and the MCP tool `files.rename_file`. `GET /api/v1/files` and `files.list_files` filter by name
+  (`q`, accent-insensitive), media type (`content_type`, full or prefix such as `image/`), creation time
+  (`created_from`, `created_to`) and virus scan state (`scan_status`). Migration `m0003_file_rename_and_filters`.
+- Module `idempotency`: its stored responses now appear in the personal data retention register
+  (`idempotency.records`, one day), and `idempotency_requests_total{outcome}` and
+  `idempotency_records_removed_total` count replays, conflicts and cleanup.
+- Mail: `cc`, `bcc` and attachments (files of the `files` module, by id) on `Mail`. Each recipient is sent, counted
+  against the sending limits, matched against the suppression list and logged on its own (`copy` in
+  `GET /api/v1/mail/messages`); `bcc` addresses never appear in any header. Attachments are read with the rights of
+  `Mail::on_behalf_of` when queued and again when sent: a file deleted or no longer viewable fails the mail with
+  `failure: mail.attachment_unavailable`. New settings `AUTOXIDE_MAIL_MAX_RECIPIENTS`, `AUTOXIDE_MAIL_MAX_ATTACHMENTS`,
+  `AUTOXIDE_MAIL_MAX_ATTACHMENT_BYTES`. In a sandbox, a mail with any recipient outside the allowed staff is held back
+  whole.
+- Notification kinds can require consent to a `privacy` purpose (`NotificationKind::requires_consent`, shown as
+  `consent_purpose` in `GET /api/v1/notifications/kinds`). Without a consent that counts when each message is sent —
+  never given, withdrawn after the message was queued, a raw address, or no `privacy` module — every channel is skipped
+  with the new reason `no_consent`.
+- Module `notifications`: a kind that requires consent is not sent by email with `cc` or `bcc` copies, because a copy
+  address has no account whose consent can be checked (`422 validation_failed`, field `cc` or `bcc`, code
+  `consent_required`). A digest email asks again for the consent of every kind it summarises before each send and retry.
+- Module `notifications`: `POST /api/v1/notifications/messages/email` (MCP tool `send_notification_email`) sends a
+  notification by email only, to one user or address, with `cc`, `bcc` and attached files of the `files` module read
+  with the caller's rights. Every input problem, including files the caller cannot view and the `mail` module's limits,
+  is reported at once. The subject and text are built when the request is accepted, so a later template change does not
+  change the email, even when retried. An AI agent's call waits for a person's approval. The event
+  `notifications.email_requested` records who asked, the kind, the number of recipients and the file ids. Blind copy
+  addresses never appear in notifications' responses, send log, events or exports; once handed to the `mail` module
+  they follow its rules (masked in its mail log, never in a header).
+- Module `mail`: `autoxide_mail::api::MailCheck` checks a mail against the sending rules (addresses, limits,
+  attachments) without queuing it.
+- Tenant admins are now notified (in-app and email) when the server turns a webhook endpoint off, when a file is
+  quarantined for malware, and when a mail address is suppressed after bounces or a spam complaint. Repeats are folded
+  (once per endpoint per day, once per hour for files and mail); notices carry ids and reason codes, never addresses or
+  file names.
+- Module `organizations`: MCP tools now cover the whole REST surface — `list_unit_ancestors`, `list_unit_types`,
+  `create_unit_type`, `update_unit_type`, `delete_unit_type`, `list_available_settings`, `clear_setting`, `get_group`,
+  `update_group`, `delete_group` and `list_group_members`. Deleting a unit type or a group and clearing a setting wait
+  for a person's approval when an agent calls them, like the REST endpoints. `set_setting` no longer clears a setting
+  with `value: null`; use `clear_setting`.
+- Module `privacy`: the tenant's legal-entity profile for personal data protection (organisation name, tax code, address,
+  representative, contact, data protection unit) under `GET` / `PUT /api/v1/privacy/controller` with `ETag` /
+  `If-Match`, and MCP tools `get_controller_profile` / `set_controller_profile`. Dossiers started with `prefill: true`
+  copy it into the controller line of `parties` and into `protection_contacts`; completed dossiers keep their copy.
+  Uses `privacy.dossiers.read` and `privacy.dossiers.manage`.
+- Module `privacy`: the processing register and the impact assessment dossiers Vietnamese law asks for (processing,
+  and transfer of personal data abroad) under `/api/v1/privacy/dossiers`, with MCP tools: versions, `draft` →
+  `final` → `submitted` (a draft can be discarded), item-by-item JSON export, and a first draft filled from declared
+  purposes, the processors register and retention periods. Required items are dated data in the rules
+  (`GET /api/v1/privacy/rules`, `dossiers`), now also with the version in force from 15 November 2026 (Decree
+  392/2026/ND-CP). New permissions `privacy.dossiers.read` and `privacy.dossiers.manage`.
+  Creating and submitting a dossier waits for a person's approval when an AI agent calls it (REST, GraphQL and MCP).
+- Releases now include `autoxide-X.Y.Z.intoto.jsonl`, the SLSA provenance of every downloadable file and of
+  `SHA256SUMS`; verify a file offline with `gh attestation verify <file> --bundle <that file>`.
+- Module `auth`: service accounts — identities that are not people (no email, password or sign-in) and act only
+  through their API keys with the roles they were given. `GET/POST /api/v1/auth/service-accounts`,
+  `GET/PATCH/DELETE /api/v1/auth/service-accounts/{id}`, `GET/POST /api/v1/auth/service-accounts/{id}/api-keys`;
+  permissions `auth.service_accounts.read` and `auth.service_accounts.manage`; events
+  `auth.service_account_created`, `auth.service_account_updated`, `auth.service_account_deleted`; MCP tools
+  `list_service_accounts`, `get_service_account`, `create_service_account`, `update_service_account`. Creating a key
+  needs a recent sign-in and every permission the service account has. At most 50 per tenant, outside plan seats;
+  never the `admin` role or a role that requires two-step sign-in. `GET /api/v1/auth/users` lists people only, and
+  `GET /api/v1/auth/users/{id}` has a new `kind` field. Migration `m0003_service_accounts`.
+- Module `privacy`: a service account cannot make a data request or give consent for itself (`privacy.not_a_person`).
+- Module `organizations`: `PATCH /api/v1/organizations/units/{id}` (and MCP tool `update_unit`) takes `unit_type` to
+  change a unit's type (needs `organizations.units.write`; not the root, not `tenant`). The unit then counts against
+  the new type's limit (`organizations.units.<type>`, `limit_exceeded` when full) and frees a slot of the old one; the
+  event `organizations.unit_updated` carries both types.
+- Webhooks: a tenant's plan can now cap how many webhook endpoints it keeps, with the new limit `webhooks.endpoints`
+  (paused and turned-off endpoints count too). Creating one past the cap answers `403 webhooks.endpoint_limit_exceeded`
+  (REST and MCP); deleting an endpoint frees its slot. With no plan, or a plan that does not set the limit, endpoints stay
+  unlimited.
+
+### Changed
+
+- Approval requests and approvals created before this version no longer match: the request hash now covers the full
+  request path. After upgrading, an agent whose command was waiting for approval (or already approved but not yet
+  used) sends the command again to get a new approval request.
+- Pagination: a `next_cursor` remembers the `order` of the page that issued it (the list's `sort` was already part of
+  it). Sending it with another `order` now answers `422` (`validation_failed`, `errors[].code` `order_mismatch` on
+  `cursor`) instead of silently continuing from a different place. A bare UUID is no longer accepted as a `cursor`:
+  pass the `next_cursor` unchanged. Rust: `pagination::text_key_cursor` takes the `Order` as a third argument;
+  `unstable::pagination::id_cursor` builds the cursor of a list sorted by ID.
+- A JSON body with several fields of the wrong shape (missing, wrong type or format, unknown) answers one
+  `422 invalid_body` that lists every such field in `errors[]` (`code` `required` or `invalid`; the unknown fields of
+  an object in one entry; at most 50 entries, then one `more_errors` entry), instead of only the first one. Value
+  rules (`validation_failed`) are still checked once the body has the right shape. Rust: the type read by
+  `ValidJson<T>` must also derive `Schema` (it already does when it is an endpoint's `request_body`).
+- Module `notifications`: the `dedupe_key` of a notification is now unique per kind (and channel), not across the
+  whole tenant, so one kind can no longer make another kind with the same key look already sent. Migration
+  `m0003_dedupe_per_kind`; rolling it back needs a tenant without two kinds sharing a key.
+- Modules `notes` and `webhooks`: creating a note or a webhook endpoint without `org_id` picks the unit the same way
+  as every module (`Principal::default_unit`). A caller who works in several units gets 422 `org_required` (field
+  `org_id`) instead of `notes.org_required` / `webhooks.org_required`; a caller without a grant of the permission
+  gets 403 `permission_denied` at once instead of a later refusal at the tenant root; an API key for selected records
+  only gets 403 `org_out_of_scope`, as when it names a unit; with a branch-bound API key whose owner holds the
+  permission across the tenant, a new note goes to the key's unit instead of the tenant root (which the key cannot
+  write).
+- Kernel: `Principal::default_unit` is now `async` and takes a database handle (`read_latest()`). For an API key
+  bound to a unit it counts only the part of each grant inside that unit: a grant covering the unit (`tenant`, or
+  `subtree` at or above it) picks the unit itself, grants inside it pick their own unit, grants outside it are
+  ignored, and 403 `org_out_of_scope` when none is left (before, a `subtree` grant above the key's unit picked a unit
+  the key could not write, and grants outside the key's unit could force 422 `org_required`).
+- Module `auth`: `PUT /api/v1/auth/roles/{id}` refuses to turn on `requires_mfa` while a service account holds the role
+  (`409 auth.role_held_by_service_account`); assigning roles a service account cannot hold is reported together with
+  the other input errors of `PUT /api/v1/auth/users/{id}/memberships`.
+- Module `auth`: the API-key kind `service` is now only for keys of service accounts; asking for it on
+  `POST /api/v1/auth/api-keys` answers `422 auth.api_key_kind_reserved`. Existing `service` keys of people become
+  `human` (migration `m0003_service_accounts`); they keep working as before.
+
+### Removed
+
+- Kernel: `Permission::scoped` and `OrgTarget::new` are removed, and `Principal::grants` / `Principal::home_org` are
+  no longer public. Declare a unit-level permission with `ScopedPermission::new`, name a record with
+  `OrgTarget::owned` / `OrgTarget::unowned`, pick a new record's unit with `Principal::default_unit`, and check or
+  filter with `require_at` / `check` / `scope`.
+
+### Fixed
+
+- Agent commands that wait for approval: two requests at once for the same command from an agent without an API key
+  or OAuth grant now record one approval request, not two (on SQLite and PostgreSQL).
+- Agent commands that wait for approval: sending the same command again while it waits (same credential, method,
+  address and body, also two requests at once) returns the existing approval request instead of recording a new one.
+  The request's `summary` carries the full path (`DELETE /api/v1/organizations/unit-types/region`). The OpenAPI
+  document now declares the `409` and `503` answers of these commands.
+- Documentation: new GraphQL guide with a first query; webhook guide names both local-trial switches
+  (`AUTOXIDE_WEBHOOKS_ALLOW_HTTP`, `AUTOXIDE_WEBHOOKS_ALLOW_PRIVATE_NETWORKS`) and sends `Idempotency-Key` in its
+  examples; Getting started shows how to create the first unit type and unit; the OpenAPI conventions say that a `4xx`
+  answer is replayed for 24 hours under the same `Idempotency-Key`.
+  Getting started says every tenant starts with the unit type `tenant` and a root unit named `Default`, created on the
+  first request that touches the organization tree. `autoxide doctor` reports OAuth for MCP as the check
+  `auth.mcp_oauth`, with the issuer when on and a hint naming the two settings when off.
+- Errors for AI agents: a path parameter of the wrong type answers `400 invalid_path_parameter` that keeps the
+  parameter name, the value and the reason, in English and in Vietnamese. A JSON body field of the wrong type or format
+  is reported in `errors[]` with its `field` (`invalid_body`; the first wrong field only). A missing `current_password`
+  now says a `reauth_token` can be used instead. `auth.invalid_token` says the access token or API key is not valid.
+  `/llms.txt` says REST errors carry `detail` (MCP: `message`).
+- The error `idempotency_result_too_large` no longer says the first request succeeded: it may have failed too.
+- Module `privacy`: the legal basis in `GET /api/v1/privacy/rules` was checked against the original texts. The
+  100,000-people threshold of the small-business exemption now cites Decree 356/2025/ND-CP, Article 41; the Decree
+  392/2026/ND-CP version cites the right clauses and adds that updates go through the National Public Service Portal
+  and that dossiers received before 15 November 2026 follow the old procedure; state agencies are listed among the
+  transfer assessment exemptions. Deadlines are unchanged.
+- Module `organizations`: archiving and reactivating the same unit at the same time could leave it active without
+  counting against the unit limit. Each time a unit starts counting it now gets its own limit hold (remembered on the
+  unit, migration `m0002_unit_quota_slots`), so concurrent requests never give back each other's hold. A request that
+  raced such a change answers `409 organizations.unit_changed`.
+
+### Security
+
+- The hash that binds an approved command to its body is now keyed with the server key (HMAC), so a copy of the
+  database does not let anyone guess a body, such as a password, offline. Approval requests waiting when upgrading
+  no longer match: the agent sends the command again for a new request.
+- Module `auth`: sign-in sessions now have an absolute lifetime counted from the sign-in that started them,
+  `AUTOXIDE_AUTH_SESSION_MAX_DAYS` (default 30 days, NIST SP 800-63B-4 AAL1); a tenant can only shorten it with
+  the setting `auth.session_max_days`. Refreshing no longer extends a session past it: new refresh and access
+  tokens expire at that point, and a later refresh answers `401 auth.session_expired` and ends the session.
+  The limit also applies to re-authentication and to live-session checks, and the event `auth.session_expired` records
+  a session that reached it.
+
+### Breaking (Rust)
+
+- `autoxide-kernel` — `pagination::text_key_cursor` takes 3 parameters instead of 2.
+- `autoxide-kernel` — removed or renamed: `OrgTarget::new`, `Permission::scoped`, `Principal::home_org`, `Principal::grants`.
+- `autoxide-kernel` — `Principal::default_unit` takes 2 parameters instead of 1 and one more generic type; `Principal::require_fresh` takes 1 generic type instead of 0.
+
 ## [0.0.3] - 2026-12-11
 
 This release also includes every change of [0.0.2], which was never published.
@@ -466,7 +656,8 @@ Not published: the release workflow failed at signing during an outage of the pu
 - Module `files`: `HEAD` on a file's content and on a download address answers with the headers only, without
   reading the content from storage.
 
-[Unreleased]: https://github.com/thuongtamduy/autoxide/compare/v0.0.3...HEAD
+[Unreleased]: https://github.com/thuongtamduy/autoxide/compare/v0.0.4...HEAD
+[0.0.4]: https://github.com/thuongtamduy/autoxide/compare/v0.0.3...v0.0.4
 [0.0.3]: https://github.com/thuongtamduy/autoxide/compare/v0.0.2...v0.0.3
 [0.0.2]: https://github.com/thuongtamduy/autoxide/compare/v0.0.1...v0.0.2
 [0.0.1]: https://github.com/thuongtamduy/autoxide/releases/tag/v0.0.1
