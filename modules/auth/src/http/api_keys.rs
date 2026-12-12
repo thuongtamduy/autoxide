@@ -81,15 +81,41 @@ async fn list_all_api_keys(
     Query(filter): Query<AllApiKeysQuery>,
     Query(query): Query<PageQuery>,
 ) -> Result<Page<ManagedApiKeyResponse>, Error> {
-    // Quyền trước tham số trang: thiếu quyền là 403, không phải 422 (luật `permission-first` của xtask).
-    // Như service: người duyệt (không quản lý key) cũng xem được; không ai trong hai thì lỗi nêu quyền quản lý.
+    require_view_all(&principal)?;
+    list_all(
+        &state,
+        &tenant,
+        &principal,
+        filter.user_id,
+        filter.status,
+        PageRequest::try_from(query),
+    )
+    .await
+}
+
+// Quyền trước tham số trang: thiếu quyền là 403, không phải 422 (luật `permission-first` của xtask). Người duyệt
+// (không quản lý key) cũng xem được; không ai trong hai thì lỗi nêu quyền quản lý.
+fn require_view_all(principal: &Principal) -> Result<(), Error> {
     if !principal.has(&crate::permissions::API_KEYS_MANAGE)
         && !principal.has(&crate::permissions::API_KEYS_APPROVE)
     {
         principal.require(&crate::permissions::API_KEYS_MANAGE)?;
     }
-    let page = PageRequest::try_from(query)?;
-    let status = filter.status.as_deref();
+    Ok(())
+}
+
+/// Thân của `list_all_api_keys`; tool MCP cùng gọi hàm này.
+pub(crate) async fn list_all(
+    state: &HttpState,
+    tenant: &TenantContext,
+    principal: &Principal,
+    user_id: Option<Uuid>,
+    status: Option<String>,
+    page: Result<PageRequest, Error>,
+) -> Result<Page<ManagedApiKeyResponse>, Error> {
+    require_view_all(principal)?;
+    let page = page?;
+    let status = status.as_deref();
     if status.is_some_and(|status| !["active", "pending"].contains(&status)) {
         return Err(Error::validation(vec![autoxide_kernel::error::FieldError::new(
             "status",
@@ -97,19 +123,19 @@ async fn list_all_api_keys(
             "must be `active` or `pending`",
         )]));
     }
-    let page = state.api_keys.list_all(&tenant, &principal, filter.user_id, status, &page).await?;
+    let page = state.api_keys.list_all(tenant, principal, user_id, status, &page).await?;
     let mut owners: Vec<Uuid> = page.data.iter().map(|key| key.user_id).collect();
     owners.sort_unstable();
     owners.dedup();
-    let users = state.users.by_ids(&tenant, &owners).await?;
-    let personal = super::users::sees_personal(&principal)?;
+    let users = state.users.by_ids(tenant, &owners).await?;
+    let personal = super::users::sees_personal(principal)?;
     Ok(page.map(|key| {
         let owner = users.get(&key.user_id);
         ManagedApiKeyResponse {
             user_id: key.user_id,
             user_name: owner.map(|user| user.name.clone()),
             user_email: owner.map(|user| {
-                super::users::email_for(&principal, personal, user.id, user.email.clone())
+                super::users::email_for(principal, personal, user.id, user.email.clone())
             }),
             key: key.into(),
         }
