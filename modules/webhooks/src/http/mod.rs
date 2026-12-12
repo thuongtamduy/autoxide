@@ -212,7 +212,7 @@ pub(crate) struct CreateEndpointRequest {
     /// and never shown again. Changing `url` to another host (or scheme, or port) without giving `headers` again
     /// drops them, so a receiver's token never reaches another server.
     #[serde(default)]
-    #[schema(example = json!({"Authorization": "Bearer EXAMPLE-receiver-token"}))]
+    #[schema(write_only, example = json!({"Authorization": "Bearer EXAMPLE-receiver-token"}))]
     headers: BTreeMap<String, String>,
 }
 
@@ -227,7 +227,7 @@ pub(crate) struct UpdateEndpointRequest {
     disabled: Option<bool>,
     /// Replaces every extra header (`{}` removes them all); same rules as when creating. Omitted while `url` moves
     /// to another host, scheme or port: the headers are dropped.
-    #[schema(example = json!({"Authorization": "Bearer EXAMPLE-receiver-token"}))]
+    #[schema(write_only, example = json!({"Authorization": "Bearer EXAMPLE-receiver-token"}))]
     headers: Option<BTreeMap<String, String>>,
 }
 

@@ -247,6 +247,7 @@ pub(crate) struct PushKeys {
     /// P-256 public key of the browser (base64url).
     p256dh: String,
     /// Authentication secret (base64url).
+    #[schema(write_only)]
     auth: String,
 }
 
@@ -367,6 +368,7 @@ pub(crate) struct DeviceTokenRequest {
     /// `ios` or `android`.
     platform: String,
     /// The push token from FCM or APNs.
+    #[schema(write_only)]
     token: String,
     /// Bundle id / package name of the app.
     app_id: String,

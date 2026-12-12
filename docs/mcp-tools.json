@@ -15989,6 +15989,19 @@
           "ApprovalField": {
             "description": "One field of the command.",
             "properties": {
+              "labels": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Readable names of the record IDs in `value` (e.g. the unit behind `org_id`), by ID: only records the reader\nmay see, read when shown (never stored). Absent when there are none.",
+                "example": {
+                  "0190a1b2-0000-7000-8000-000000000001": "Hanoi store"
+                },
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
               "name": {
                 "description": "`@path`, a query parameter (`?force`), or a body field (`cc`).",
                 "example": "bcc",
@@ -16531,6 +16544,19 @@
           "ApprovalField": {
             "description": "One field of the command.",
             "properties": {
+              "labels": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Readable names of the record IDs in `value` (e.g. the unit behind `org_id`), by ID: only records the reader\nmay see, read when shown (never stored). Absent when there are none.",
+                "example": {
+                  "0190a1b2-0000-7000-8000-000000000001": "Hanoi store"
+                },
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
               "name": {
                 "description": "`@path`, a query parameter (`?force`), or a body field (`cc`).",
                 "example": "bcc",
@@ -18504,6 +18530,19 @@
           "ApprovalField": {
             "description": "One field of the command.",
             "properties": {
+              "labels": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Readable names of the record IDs in `value` (e.g. the unit behind `org_id`), by ID: only records the reader\nmay see, read when shown (never stored). Absent when there are none.",
+                "example": {
+                  "0190a1b2-0000-7000-8000-000000000001": "Hanoi store"
+                },
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
               "name": {
                 "description": "`@path`, a query parameter (`?force`), or a body field (`cc`).",
                 "example": "bcc",

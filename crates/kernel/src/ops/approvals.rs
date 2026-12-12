@@ -44,9 +44,12 @@ use crate::tenancy::TenantContext;
 use sea_orm::sea_query::*;
 
 mod details;
+mod labels;
 mod personal;
 mod raise;
 mod rest;
+#[cfg(test)]
+mod secret_fields;
 mod store;
 mod who;
 mod work;

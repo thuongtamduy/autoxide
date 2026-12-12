@@ -115,7 +115,7 @@ pub(super) async fn find_view(tenant: &TenantContext, id: Uuid) -> Result<Approv
 }
 
 /// Request `id` as `principal` may read it: `None` when they may not see it ([`may_see`]); `details` only when they
-/// may read them ([`show_details`]). `latest`: read what was just committed (right after a decision).
+/// may read them ([`show_details`]), with the names of the records in them `principal` may see. `latest`: read what was just committed (right after a decision).
 pub(super) async fn view_for(
     state: &ApprovalsState,
     tenant: &TenantContext,
@@ -129,6 +129,9 @@ pub(super) async fn view_for(
     }
     let requester = requester_of(tenant, id).await?;
     show_details(state, tenant, principal, &mut approval, requester.as_deref()).await?;
+    if let Some(details) = &mut approval.details {
+        super::labels::name_records(state, tenant, principal, details).await;
+    }
     Ok(Some(approval))
 }
 

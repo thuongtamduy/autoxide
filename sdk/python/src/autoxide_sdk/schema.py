@@ -397,6 +397,10 @@ class ApprovalDetails(TypedDict):
 class ApprovalField(TypedDict):
     """One field of the command."""
 
+    #: Readable names of the record IDs in `value` (e.g. the unit behind `org_id`), by ID: only records the reader
+    #: may see, read when shown (never stored). Absent when there are none.
+    labels: NotRequired[dict[str, str]]
+
     #: `@path`, a query parameter (`?force`), or a body field (`cc`).
     name: str
 
