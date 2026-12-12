@@ -227,7 +227,7 @@ pub(crate) async fn child_tenants(
         (status = 201, description = "The delegation is in force.", body = Data<DelegationResponse>, headers(("Location" = String, description = "Address of the new delegation."))),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `auth.delegations.manage` (code `permission_denied`), or the role has permissions you do not have (code `auth.role_beyond_you`).", body = Problem),
-        (status = 422, description = "The child is not below this tenant, the role or unit does not exist, the expiry is past, or the reason is missing; see `errors`.", body = Problem),
+        (status = 422, description = "The child is not below this tenant, the role or unit does not exist, the expiry is past, the reason is missing, or this is the platform tenant (code `auth.delegation_from_platform`; platform staff use support access); see `errors`.", body = Problem),
     )
 )]
 async fn grant_delegation(

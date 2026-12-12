@@ -34397,7 +34397,7 @@
                 }
               }
             },
-            "description": "The child is not below this tenant, the role or unit does not exist, the expiry is past, or the reason is missing; see `errors`."
+            "description": "The child is not below this tenant, the role or unit does not exist, the expiry is past, the reason is missing, or this is the platform tenant (code `auth.delegation_from_platform`; platform staff use support access); see `errors`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"

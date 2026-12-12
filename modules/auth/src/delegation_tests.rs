@@ -535,6 +535,13 @@ async fn khach_nen_tang_khong_dung_duong_uy_quyen() {
         let (status, refused) =
             crate::support_tests::call(&setup, "GET", "/end-users", &setup.agent, Some("shop"), None).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+        // Danh sách khách vào được cũng không nêu dòng đó.
+        let (status, tenants) =
+            crate::support_tests::call(&setup, "GET", "/me/tenants", &setup.agent, None, None).await;
+        assert_eq!(status, StatusCode::OK, "{tenants}");
+        let access: Vec<&str> =
+            tenants["data"].as_array().unwrap().iter().map(|t| t["access"].as_str().unwrap()).collect();
+        assert_eq!(access, ["direct"], "{tenants}");
     })
     .await
     .unwrap();
@@ -574,6 +581,78 @@ async fn khach_con_thu_hoi_uy_quyen_den() {
         assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
         let (status, again) = call(&chain, "DELETE", &path, &owner, None, None).await;
         assert_eq!(status, StatusCode::OK, "gọi lại an toàn: {again}");
+        // Audit hai phía: khách cha giữ dòng, khách con thu hồi; mỗi bên đúng một event.
+        for tenant in [&chain.parent, &chain.child] {
+            let rows: Vec<(uuid::Uuid,)> = tenant.db().read()
+                .sql("SELECT id FROM auth_events WHERE tenant_id = :tenant AND name = 'auth.delegation_revoked'")
+                .all().await.unwrap();
+            assert_eq!(rows.len(), 1, "{}", tenant.slug());
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// Khách giữa chuỗi cha → con → cháu không thu hồi được uỷ quyền cha cấp thẳng cho cháu; cháu thì được.
+#[tokio::test]
+async fn khach_giua_khong_thu_hoi_uy_quyen_cap_cho_chau() {
+    TestDatabase::run(async |test| {
+        let (chain, services) = chain(test).await;
+        let grandchild = chain.app.tenant("stranger").await.unwrap();
+        let control = autoxide_testkit::all_tenants(chain.app.database()).begin_write().await.unwrap();
+        control
+            .sql("UPDATE kernel_tenants SET parent_id = :parent WHERE id = :child")
+            .bind("parent", chain.child.id().as_uuid())
+            .bind("child", grandchild.id().as_uuid())
+            .execute()
+            .await
+            .unwrap();
+        control.commit().await.unwrap();
+        let body = json!({"child_tenant_id": grandchild.id().as_uuid(), "role_id": chain.role_id, "reason": "Run the shop's customer care"});
+        let (status, granted) = call(&chain, "POST", "/delegations", &chain.admin, None, Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{granted}");
+        let path = format!("/delegations/{}", granted["data"]["id"].as_str().unwrap());
+
+        let mut tokens = Vec::new();
+        for (tenant, email) in [(&chain.child, "owner@child.example"), (&grandchild, "owner@stranger.example")] {
+            let owner = person(&services, tenant, email).await;
+            let write = tenant.db().begin_write().await.unwrap();
+            crate::role::grant_admin(&write, tenant, owner).await.unwrap();
+            write.commit().await.unwrap();
+            tokens.push(sign_in(&chain.app, tenant.slug(), email).await);
+        }
+        let (status, refused) = call(&chain, "DELETE", &path, &tokens[0], None, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{refused}");
+        let (status, revoked) = call(&chain, "DELETE", &path, &tokens[1], None, None).await;
+        assert_eq!(status, StatusCode::OK, "{revoked}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Role vừa bật `requires_mfa` có hiệu lực ngay khi vào khách con, kể cả khi bản đọc còn trễ.
+#[tokio::test]
+async fn role_vua_doi_mfa_co_hieu_luc_ngay_khi_vao_khach_con() {
+    TestDatabase::run(async |test| {
+        let (chain, _) = chain(test).await;
+        let body = json!({"child_tenant_id": chain.child.id().as_uuid(), "role_id": chain.role_id, "reason": "Care"});
+        let (status, granted) = call(&chain, "POST", "/delegations", &chain.admin, None, Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{granted}");
+        let (status, _) = call(&chain, "GET", "/end-users", &chain.agent, Some("child"), None).await;
+        assert_eq!(status, StatusCode::OK);
+
+        test.freeze_reads(chain.app.database()).await.unwrap();
+        let write = chain.parent.db().begin_write().await.unwrap();
+        write
+            .sql("UPDATE auth_role SET requires_mfa = :yes WHERE tenant_id = :tenant AND id = :id")
+            .bind("yes", true)
+            .bind("id", uuid::Uuid::parse_str(&chain.role_id).unwrap())
+            .execute()
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+        let (status, refused) = call(&chain, "GET", "/end-users", &chain.agent, Some("child"), None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
     })
     .await
     .unwrap();
