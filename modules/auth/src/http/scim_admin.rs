@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::HttpState;
-use crate::permissions::SCIM_MANAGE;
+use crate::permissions::{SCIM_MANAGE, SCIM_READ};
 use crate::scim::{
     BASE_PATH, CreatedScimToken, CreatorStatus, GroupMapping, GroupSummary, ScimToken,
 };
@@ -135,20 +135,20 @@ pub(crate) struct CreateScimTokenRequest {
 
 /// List the SCIM tokens of the tenant.
 ///
-/// Requires `auth.scim.manage`. Newest first unless `order=asc`; paged with `limit` / `cursor`;
+/// Requires `auth.scim.read` or `auth.scim.manage`. Newest first unless `order=asc`; paged with `limit` / `cursor`;
 /// secrets are never listed. `creator_status` tells whether a token's creator was disabled,
 /// deleted or lost `auth.scim.manage`: such a token must be rotated, or the provider's changes are
 /// refused.
 #[endpoint(
     get,
     path = "/scim/tokens",
-    permission = "auth.scim.manage",
+    permission = ["auth.scim.read", "auth.scim.manage"],
     operation_id = "list_scim_tokens",
     params(PageQuery),
     responses(
         (status = 200, description = "One page of the tenant's SCIM tokens, newest first.", body = Page<ScimTokenResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `auth.scim.manage`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `auth.scim.read` or `auth.scim.manage`; code `permission_denied`.", body = Problem),
         (status = 422, description = "A paging parameter is invalid; see `errors`.", body = Problem),
     )
 )]
@@ -158,7 +158,7 @@ async fn list_scim_tokens(
     principal: Principal,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<ScimTokenResponse>, Error> {
-    principal.require(&SCIM_MANAGE)?;
+    principal.require_any(&[&SCIM_READ, &SCIM_MANAGE])?;
     list_tokens(&state, &tenant, &principal, PageRequest::try_from(page)).await
 }
 
@@ -169,7 +169,8 @@ pub(crate) async fn list_tokens(
     principal: &Principal,
     page: Result<PageRequest, Error>,
 ) -> Result<Page<ScimTokenResponse>, Error> {
-    principal.require(&SCIM_MANAGE)?;
+    // Quyền trước tham số trang: thiếu quyền là 403, không phải 422.
+    principal.require_any(&[&SCIM_READ, &SCIM_MANAGE])?;
     let page = page?;
     let tokens = state.scim.tokens_page(tenant, &page).await?;
     let statuses = state.scim.creator_statuses(tenant, &tokens.data).await?;
@@ -370,18 +371,18 @@ pub(crate) struct CreateScimGroupMappingRequest {
 
 /// List the groups the identity provider pushed.
 ///
-/// Requires `auth.scim.manage`. With member and mapping-rule counts, oldest first unless
+/// Requires `auth.scim.read` or `auth.scim.manage`. With member and mapping-rule counts, oldest first unless
 /// `order=desc`.
 #[endpoint(
     get,
     path = "/scim/groups",
-    permission = "auth.scim.manage",
+    permission = ["auth.scim.read", "auth.scim.manage"],
     operation_id = "list_scim_groups",
     params(PageQuery),
     responses(
         (status = 200, description = "One page of groups.", body = Page<ScimGroupSummaryResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `auth.scim.manage`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `auth.scim.read` or `auth.scim.manage`; code `permission_denied`.", body = Problem),
         (status = 422, description = "A paging parameter is invalid; code `validation_failed`.", body = Problem),
     )
 )]
@@ -391,24 +392,35 @@ async fn list_scim_groups(
     principal: Principal,
     Query(query): Query<PageQuery>,
 ) -> Result<Page<ScimGroupSummaryResponse>, Error> {
-    principal.require(&SCIM_MANAGE)?;
-    let page = PageRequest::try_from(query)?;
-    Ok(state.scim.group_summaries(&tenant, &page).await?.map(ScimGroupSummaryResponse::from))
+    principal.require_any(&[&SCIM_READ, &SCIM_MANAGE])?;
+    list_groups(&state, &tenant, &principal, PageRequest::try_from(query)).await
+}
+
+/// Thân của `list_scim_groups`; tool MCP cùng gọi hàm này.
+pub(crate) async fn list_groups(
+    state: &HttpState,
+    tenant: &TenantContext,
+    principal: &Principal,
+    page: Result<PageRequest, Error>,
+) -> Result<Page<ScimGroupSummaryResponse>, Error> {
+    principal.require_any(&[&SCIM_READ, &SCIM_MANAGE])?;
+    let page = page?;
+    Ok(state.scim.group_summaries(tenant, &page).await?.map(ScimGroupSummaryResponse::from))
 }
 
 /// List the mapping rules from SCIM groups to roles.
 ///
-/// Requires `auth.scim.manage`. Newest first unless `order=asc`; paged with `limit` / `cursor`.
+/// Requires `auth.scim.read` or `auth.scim.manage`. Newest first unless `order=asc`; paged with `limit` / `cursor`.
 #[endpoint(
     get,
     path = "/scim/group-mappings",
-    permission = "auth.scim.manage",
+    permission = ["auth.scim.read", "auth.scim.manage"],
     operation_id = "list_scim_group_mappings",
     params(PageQuery),
     responses(
         (status = 200, description = "One page of the tenant's mapping rules, newest first.", body = Page<ScimGroupMappingResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `auth.scim.manage`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `auth.scim.read` or `auth.scim.manage`; code `permission_denied`.", body = Problem),
         (status = 422, description = "A paging parameter is invalid; see `errors`.", body = Problem),
     )
 )]
@@ -418,9 +430,20 @@ async fn list_scim_group_mappings(
     principal: Principal,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<ScimGroupMappingResponse>, Error> {
-    principal.require(&SCIM_MANAGE)?;
-    let page = PageRequest::try_from(page)?;
-    let rows = state.scim.mappings_page(&tenant, &page).await?;
+    principal.require_any(&[&SCIM_READ, &SCIM_MANAGE])?;
+    list_mappings(&state, &tenant, &principal, PageRequest::try_from(page)).await
+}
+
+/// Thân của `list_scim_group_mappings`; tool MCP cùng gọi hàm này.
+pub(crate) async fn list_mappings(
+    state: &HttpState,
+    tenant: &TenantContext,
+    principal: &Principal,
+    page: Result<PageRequest, Error>,
+) -> Result<Page<ScimGroupMappingResponse>, Error> {
+    principal.require_any(&[&SCIM_READ, &SCIM_MANAGE])?;
+    let page = page?;
+    let rows = state.scim.mappings_page(tenant, &page).await?;
     Ok(rows.map(ScimGroupMappingResponse::from))
 }
 

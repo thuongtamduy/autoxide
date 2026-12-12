@@ -491,7 +491,7 @@ async fn tool_mcp_rao_quyen() {
         let body = json!({"tenant_id": child_id, "max_permissions": ["auth.roles.read", "auth.users.read"]});
         let set = ok(boss.call_tool(tool("auth.set_guardrail", body)).await.unwrap());
         assert_eq!(set["data"]["max_permissions"], json!(["auth.roles.read", "auth.users.read"]), "{set}");
-        let (_, listed) = call(&app, "GET", "/guardrails", &mid, None).await;
+        let listed = ok(boss.call_tool(tool("auth.list_guardrails", json!({}))).await.unwrap());
         assert_eq!(listed["data"][0]["tenant_id"], json!(child_id), "{listed}");
         let applied = ok(kid.call_tool(tool("auth.applied_guardrails", json!({}))).await.unwrap());
         assert_eq!(applied["data"]["max_permissions"], json!(["auth.roles.read", "auth.users.read"]), "{applied}");
@@ -507,11 +507,72 @@ async fn tool_mcp_rao_quyen() {
 
         let gone = json!({"tenant_id": child_id});
         ok(boss.call_tool(tool("auth.remove_guardrail", gone)).await.unwrap());
-        let (_, listed) = call(&app, "GET", "/guardrails", &mid, None).await;
+        let listed = ok(boss.call_tool(tool("auth.list_guardrails", json!({}))).await.unwrap());
         assert!(listed["data"].as_array().unwrap().is_empty(), "{listed}");
         let role = json!({"name": "extra", "permissions": []});
         let (status, _) = call(&app, "POST", "/roles", &young, Some(role)).await;
         assert_eq!(status, StatusCode::CREATED);
+    })
+    .await
+    .unwrap();
+}
+
+/// Tool `list_child_tenants` và `list_guardrails`: khách cha thấy khách con và rào nó đặt; khách ngoài cây không thấy
+/// gì của nó.
+#[tokio::test]
+async fn tool_mcp_khach_con_va_rao_theo_cay_khach() {
+    use autoxide_testkit::tool;
+    TestDatabase::run(async |test| {
+        let services = crate::testing::services(test).await;
+        let mailer: Arc<dyn Mailer> = services.mails.clone();
+        let app = TestApp::builder(test)
+            .tenant("parent")
+            .tenant("child")
+            .tenant("other")
+            .provide::<dyn Mailer>(mailer)
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let parent = app.tenant("parent").await.unwrap();
+        let child = app.tenant("child").await.unwrap();
+        let other = app.tenant("other").await.unwrap();
+        let control = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        control
+            .sql("UPDATE kernel_tenants SET parent_id = :up WHERE id = :down")
+            .bind("up", parent.id().as_uuid())
+            .bind("down", child.id().as_uuid())
+            .execute()
+            .await
+            .unwrap();
+        control.commit().await.unwrap();
+        let mid = admin_of(&services, &app, &parent, "parent").await;
+        let outsider = admin_of(&services, &app, &other, "other").await;
+        let boss = app.mcp(&mid).await.unwrap();
+        let stranger = app.mcp(&outsider).await.unwrap();
+        let child_id = child.id().as_uuid();
+        let ok = |answer: autoxide_testkit::mcp::CallToolResult| {
+            assert_ne!(answer.is_error, Some(true), "{answer:?}");
+            answer.structured_content.unwrap()
+        };
+
+        let rail = json!({"tenant_id": child_id, "max_permissions": ["auth.roles.read"]});
+        ok(boss.call_tool(tool("auth.set_guardrail", rail)).await.unwrap());
+        let children =
+            ok(boss.call_tool(tool("auth.list_child_tenants", json!({}))).await.unwrap());
+        assert_eq!(children["data"].as_array().unwrap().len(), 1, "{children}");
+        assert_eq!(children["data"][0]["id"], json!(child_id), "{children}");
+        assert_eq!(children["data"][0]["parent_id"], json!(parent.id().as_uuid()), "{children}");
+        assert!(children["pagination"].is_object(), "{children}");
+        let rails = ok(boss.call_tool(tool("auth.list_guardrails", json!({}))).await.unwrap());
+        assert_eq!(rails["data"][0]["tenant_id"], json!(child_id), "{rails}");
+
+        // Khách ngoài cây: không có khách con, không thấy rào của khách cha.
+        let children =
+            ok(stranger.call_tool(tool("auth.list_child_tenants", json!({}))).await.unwrap());
+        assert!(children["data"].as_array().unwrap().is_empty(), "{children}");
+        let rails = ok(stranger.call_tool(tool("auth.list_guardrails", json!({}))).await.unwrap());
+        assert!(rails["data"].as_array().unwrap().is_empty(), "{rails}");
     })
     .await
     .unwrap();

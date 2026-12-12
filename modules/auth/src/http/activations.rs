@@ -1,6 +1,6 @@
 //! Nâng quyền đúng lúc và tài khoản khẩn cấp: luật kích hoạt của role, lần kích hoạt của người gọi,
-//! danh sách cho quản trị. Không có tool MCP cho việc kích hoạt và đánh dấu khẩn cấp: cả hai đòi xác nhận lại danh
-//! tính trong phiên đăng nhập.
+//! danh sách cho quản trị. Tool MCP cùng việc ở `tools/activations.rs`; kích hoạt và đánh dấu khẩn cấp đòi phiên đăng
+//! nhập vừa xác nhận lại danh tính (service kiểm), nên API key và client OAuth không làm được qua cả hai đường.
 
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;

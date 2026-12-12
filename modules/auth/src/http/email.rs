@@ -113,11 +113,22 @@ async fn resend_user_verification(
     language: Language,
     Path(id): Path<Uuid>,
 ) -> Result<Queued, Error> {
-    principal.require(&crate::permissions::USERS_MANAGE)?;
-    state.users.get(&tenant, id).await?.ok_or_else(|| crate::user::user_not_found(id))?;
-    state.roles.require_covers(&tenant, &principal, id).await?;
-    state.verifications.send_current_by(&tenant, Actor::from(&principal), id, language).await?;
+    resend_for_user(&state, &tenant, &principal, id, language).await?;
     Ok(Queued)
+}
+
+/// Thân của `resend_user_email_verification`; tool MCP cùng gọi hàm này.
+pub(crate) async fn resend_for_user(
+    state: &HttpState,
+    tenant: &TenantContext,
+    principal: &Principal,
+    id: Uuid,
+    language: Language,
+) -> Result<(), Error> {
+    principal.require(&crate::permissions::USERS_MANAGE)?;
+    state.users.get(tenant, id).await?.ok_or_else(|| crate::user::user_not_found(id))?;
+    state.roles.require_covers(tenant, principal, id).await?;
+    state.verifications.send_current_by(tenant, Actor::from(principal), id, language).await
 }
 
 /// Change your email address.
