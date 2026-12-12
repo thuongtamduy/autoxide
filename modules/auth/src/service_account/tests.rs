@@ -356,3 +356,51 @@ async fn tool_mcp_tai_khoan_dich_vu() {
     .await
     .unwrap();
 }
+
+/// Role tài khoản dịch vụ đang giữ không bật được `requires_mfa` (nó mất quyền lặng lẽ); role không ai như vậy giữ thì
+/// được. Lỗi role cấm báo cùng các lỗi đầu vào khác.
+#[tokio::test]
+async fn role_dang_giu_khong_bat_duoc_mfa() {
+    TestDatabase::run(async |test| {
+        let (app, services) = app(test).await;
+        root(&services).await;
+        let boss = bearer(&app, "root@example.com", PASSWORD).await;
+        let id = create(&app, &boss, "sync").await;
+        let reader = role(&services, "reader", &["auth.users.read"], false).await;
+        let other = role(&services, "other", &["auth.users.read"], false).await;
+        let (status, answer) = give(&app, &services, &boss, &id, &[reader]).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+
+        let strict = |name: &str| json!({"name": name, "description": "", "permissions": ["auth.users.read"], "requires_mfa": true});
+        let (status, _, refused) =
+            call(&app, "PUT", &format!("/roles/{reader}"), Some(&boss), Some(strict("reader"))).await;
+        assert_eq!(
+            (status, refused["code"].as_str()),
+            (StatusCode::CONFLICT, Some("auth.role_held_by_service_account")),
+            "{refused}"
+        );
+        let (status, _, changed) =
+            call(&app, "PUT", &format!("/roles/{other}"), Some(&boss), Some(strict("other"))).await;
+        assert_eq!(status, StatusCode::OK, "{changed}");
+
+        // Role đòi MFA và nút không có trong cùng một lần gán: một lỗi đầu vào gồm cả hai.
+        let root_unit = services.tenant.id().as_uuid();
+        let body = json!({"memberships": [
+            {"org_id": root_unit, "role_ids": [other]},
+            {"org_id": Uuid::now_v7(), "role_ids": [reader]}
+        ]});
+        let path = format!("/users/{id}/memberships");
+        let (status, _, refused) = call(&app, "PUT", &path, Some(&boss), Some(body)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+        let fields: Vec<&str> = refused["errors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|error| error["field"].as_str().unwrap())
+            .collect();
+        assert!(fields.contains(&"memberships[0].role_ids"), "{refused}");
+        assert!(fields.iter().any(|field| field.starts_with("memberships[1].")), "{refused}");
+    })
+    .await
+    .unwrap();
+}

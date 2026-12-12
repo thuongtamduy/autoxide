@@ -502,12 +502,9 @@ impl RoleService {
             let eligible = &eligible_of[index];
             problems.extend(eligible_problems(&transaction, &field, roles, eligible).await?);
         }
-        let named: Vec<_> = (wanted.iter().enumerate())
-            .flat_map(|(i, (_, roles))| {
-                roles.iter().map(move |r| (format!("memberships[{i}].role_ids"), *r))
-            })
-            .collect();
-        super::service_accounts::require_service_roles(&transaction, user_id, &named).await?;
+        let problems =
+            super::service_accounts::with_service_roles(&transaction, user_id, &wanted, problems)
+                .await?;
         if let Err(error) = refuse_grants(problems) {
             transaction.rollback().await?;
             return Err(error);

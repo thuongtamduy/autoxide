@@ -44288,7 +44288,7 @@
                 }
               }
             },
-            "description": "Another role has this name (`auth.role_name_taken`), or the role is the built-in `admin` (`auth.role_builtin`)."
+            "description": "Another role has this name (`auth.role_name_taken`), the role is the built-in `admin` (`auth.role_builtin`), or `requires_mfa` would turn on while a service account holds the role (`auth.role_held_by_service_account`)."
           },
           "412": {
             "content": {

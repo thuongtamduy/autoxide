@@ -85,9 +85,11 @@ impl ServiceAccounts<'_> {
             return Err(Error::validation(vec![problem]));
         }
         let transaction = tenant.db().begin_write().await?;
-        // Trần đếm trong transaction, sau khoá các role toàn quyền của khách (khoá chung của module, luôn có một dòng):
-        // các lần tạo đồng thời nối đuôi nhau, không cùng thấy "còn một chỗ" (SQLite vốn một bên ghi). Không có dòng
-        // người dùng nào bị khoá trước đó, nên đúng thứ tự khoá chung.
+        // Trần đếm trong transaction, sau khoá các role toàn quyền của khách (khoá chung của module): các lần tạo đồng
+        // thời nối đuôi nhau, không cùng thấy "còn một chỗ" (SQLite vốn một bên ghi). An toàn vì mọi khách luôn có dòng
+        // role `admin`: migration tạo cho khách mặc định, `AdminRoleSeed` gieo cho khách mới, và role toàn quyền không
+        // xoá được (`delete_checked` trả `auth.role_builtin`) — câu `UPDATE` khoá luôn khoá trúng một dòng. Không có
+        // dòng người dùng nào bị khoá trước đó, nên đúng thứ tự khoá chung.
         crate::role::lock_admin_roles(&transaction).await?;
         let count = transaction
             .find::<UserRow>()
