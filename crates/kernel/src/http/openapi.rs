@@ -60,8 +60,9 @@ Every endpoint follows the same rules, so learning one endpoint teaches all of t
 - **Errors**: always RFC 9457 Problem Details (`application/problem+json`). Branch on the \
 stable `code` field, never on `detail`. Problems with the request's input list every wrong field in \
 `errors`, all at once, in two rounds: first the body's shape (`422 invalid_body`: each missing field, field of \
-the wrong type or format such as a malformed UUID, and unknown field, `code` `required` or `invalid`), then, \
-once the shape is right, the values (`422 validation_failed`).
+the wrong type or format such as a malformed UUID, and the unknown fields of each object, `code` `required` or \
+`invalid`; at most 50 entries, then one `more_errors` entry), then, once the shape is right, the values \
+(`422 validation_failed`).
 - **Lists**: accept `limit` (1–200, default 50), `order` (`desc` or `asc`, by creation time) and \
 `cursor`. Some lists also take `sort` to order by another field, and their own filters. To get the \
 next page, pass `pagination.next_cursor` as `cursor` with the same `order`, `sort` and filters; \

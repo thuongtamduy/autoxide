@@ -115,22 +115,30 @@ fn from_rejection<T: Schema>(rejection: JsonRejection, body: &[u8]) -> Error {
 /// found by comparing the body with the schema of `T`, plus the field serde named if the schema missed it.
 fn data_error<T: Schema>(raw: &str, body: &[u8]) -> Error {
     // Serde dừng ở lỗi đầu tiên; đối chiếu thân với schema (chỉ trên đường lỗi) để báo đủ mọi trường một lần.
-    let mut fields = serde_json::from_slice::<serde_json::Value>(body)
-        .map(|value| super::body_shape::problems::<T::__Described>(&value))
-        .unwrap_or_default();
-    // Lỗi serde nêu mà schema không thấy (luật schema không nói hết, vd số quá lớn cho `u16`): vẫn báo.
-    if let Some(field) = data_error_field(raw)
-        && !fields.iter().any(|found| found.field == field.field)
-    {
-        fields.push(field);
-    }
-    // `detail` nêu mọi trường (câu tiếng Anh, như câu của serde trước đây); không trường nào thì giữ câu của serde.
+    // Lỗi serde nêu mà schema không thấy (luật schema không nói hết, vd số quá lớn cho `u16`): vẫn báo — `problems`
+    // gộp, sắp và cắt (tối đa `MAX_ERRORS` mục).
+    let serde_field = data_error_field(raw);
+    let fields = match serde_json::from_slice::<serde_json::Value>(body) {
+        Ok(value) => super::body_shape::problems::<T::__Described>(&value, serde_field),
+        Err(_) => serde_field.into_iter().collect(),
+    };
+    // `detail` nêu vài mục đầu (câu tiếng Anh, như câu của serde trước đây), phần còn lại ở `errors`; không trường
+    // nào thì giữ câu của serde.
+    const DETAIL_ENTRIES: usize = 3;
     let detail = if fields.is_empty() {
         readable_data_error(raw)
     } else {
-        let parts: Vec<String> =
-            fields.iter().map(|field| format!("`{}` {}", field.field, field.message)).collect();
-        format!("{}.", parts.join("; "))
+        let parts: Vec<String> = fields
+            .iter()
+            .take(DETAIL_ENTRIES)
+            .map(|field| format!("`{}` {}", field.field, field.message))
+            .collect();
+        let rest = fields.len().saturating_sub(DETAIL_ENTRIES);
+        if rest == 0 {
+            format!("{}.", parts.join("; "))
+        } else {
+            format!("{}; {rest} more in `errors`.", parts.join("; "))
+        }
     };
     let mut error =
         Error::new(ErrorKind::Validation, "invalid_body", "The request body is invalid: {detail}")
@@ -315,7 +323,7 @@ mod tests {
         assert_eq!(
             fields,
             [
-                ("extra", "invalid"),
+                ("body", "invalid"),
                 ("name", "invalid"),
                 ("parent_id", "invalid"),
                 ("size", "invalid")

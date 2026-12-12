@@ -149,9 +149,9 @@ async fn catalog_rong_coi_moi_permission_la_theo_pham_vi() {
 
 // Rào nút của API key (`fence`) đi theo mọi phép hỏi "tới được đâu": `bounded_by` giữ rào hẹp hơn của hai bên (bản
 // chụp của key có rào thì kết quả không thoát rào, kể cả khi bản chụp có mọi quyền); `reaches` không cho nút ngoài rào
-// dù chủ key có quyền toàn khách; `home_org` của key có rào chọn nút rào thay vì gốc khách.
+// dù chủ key có quyền toàn khách; `default_unit` của key có rào chọn nút rào thay vì gốc khách.
 #[tokio::test]
-async fn rao_nut_cua_key_di_theo_bounded_by_reaches_home_org() {
+async fn rao_nut_cua_key_di_theo_bounded_by_reaches_default_unit() {
     TestDatabase::run(async |test| {
         let app = TestApp::builder(test).build().await.unwrap();
         let tenant = app.default_tenant();
@@ -206,8 +206,8 @@ async fn rao_nut_cua_key_di_theo_bounded_by_reaches_home_org() {
         assert!(everywhere.reaches(&read, b).await.unwrap());
 
         // default_unit: quyền toàn khách + rào a → a (gốc nằm ngoài rào).
-        assert_eq!(key.default_unit(&WRITE).unwrap(), a);
-        assert_eq!(everywhere.default_unit(&WRITE).unwrap(), root);
+        assert_eq!(key.default_unit(&read, &WRITE).await.unwrap(), a);
+        assert_eq!(everywhere.default_unit(&read, &WRITE).await.unwrap(), root);
     })
     .await
     .unwrap();

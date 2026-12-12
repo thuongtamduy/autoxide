@@ -212,7 +212,7 @@ impl WebhookService {
         let headers = checked.headers.unwrap_or_default();
         let org = match input.org_id {
             Some(org) => OrgId::from_uuid(org),
-            None => principal.default_unit(&WEBHOOKS_MANAGE)?,
+            None => principal.default_unit(&tenant.db().read_latest(), &WEBHOOKS_MANAGE).await?,
         };
         let org_id = (org != root_of(tenant.id())).then_some(org.as_uuid());
         let owner = Owner::of(tenant, org_id, principal)?;
