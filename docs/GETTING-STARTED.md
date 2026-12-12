@@ -58,7 +58,8 @@ in `/api/docs`; task guides are in [`guides/`](guides/README.md).
 
 ### Your first organization tree
 
-A fresh install has one unit type, `tenant` (the root unit). Create your own types first (permission
+Every tenant starts with one unit type, `tenant`, and one root unit of that type (named `Default`); both appear on the
+first request that touches the organization tree. Create your own types first (permission
 `organizations.types.manage`; the admin account has it), then units under the root (`organizations.units.write`):
 
 ```bash

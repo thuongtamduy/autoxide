@@ -1,0 +1,208 @@
+//! Email thông báo gửi tay có cc / bcc / đính kèm (`POST /api/v1/notifications/messages/email`) trên module `mail`,
+//! `files`, `notifications` thật, cả SQLite và Postgres: bcc nhận thư nhưng không nằm trong thư nào; file đọc bằng quyền
+//! người gọi — thu hồi quyền khi tin còn chờ thì tin `failed`, không gửi; người của khách khác không đính kèm được file
+//! của khách này và không thấy nhật ký của khách này.
+
+use std::path::PathBuf;
+
+use autoxide_kernel::access::Principal;
+use autoxide_notifications::api::{
+    Category, Channel, NotificationKind, NotificationTemplate, Notifier,
+};
+use autoxide_testkit::http::StatusCode;
+use autoxide_testkit::{TestApp, TestDatabase};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+const ADA: u128 = 0xada;
+const ADA_PERMISSIONS: [&str; 3] =
+    ["files.upload", "notifications.send", "notifications.messages.read"];
+
+const INVOICE: NotificationKind = NotificationKind::new(
+    Category::Transactional,
+    &[Channel::Email, Channel::InApp],
+    NotificationTemplate::new("shop.invoice", "Invoice {code}", "Your invoice {code}.", "Invoice"),
+);
+
+/// Thư mục riêng của một test (thư `.eml`, file), tự xoá khi xong.
+struct Dirs(PathBuf);
+
+impl Dirs {
+    fn new() -> Self {
+        Dirs(std::env::temp_dir().join(format!("autoxide-notification-email-{}", Uuid::now_v7())))
+    }
+
+    fn mail(&self) -> PathBuf {
+        self.0.join("mail")
+    }
+
+    fn written(&self) -> Vec<String> {
+        let Ok(entries) = std::fs::read_dir(self.mail()) else { return Vec::new() };
+        entries.map(|entry| std::fs::read_to_string(entry.unwrap().path()).unwrap()).collect()
+    }
+}
+
+impl Drop for Dirs {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+async fn app(test: &TestDatabase, dirs: &Dirs) -> TestApp {
+    let app = TestApp::builder(test)
+        .setting("AUTOXIDE_MAIL_FILE_DIR", dirs.mail().to_str().unwrap())
+        .setting("AUTOXIDE_FILES_DIR", dirs.0.join("files").to_str().unwrap())
+        .tenant("other")
+        .user("ada", ADA, &ADA_PERMISSIONS)
+        .user_in("other", "mallory", 0xbad, &ADA_PERMISSIONS)
+        // Người gửi được kiểm lại lúc gửi qua bộ xác thực: test đổi quyền giữa chừng.
+        .publish_users()
+        .module(autoxide_mail::module())
+        .module(autoxide_files::module())
+        .module(autoxide_notifications::module())
+        .build()
+        .await
+        .unwrap();
+    app.api::<dyn Notifier>().unwrap().declare(INVOICE).unwrap();
+    app
+}
+
+async fn drain(app: &TestApp) {
+    for _ in 0..100 {
+        if app.run_jobs().await.unwrap() == 0 {
+            return;
+        }
+    }
+    panic!("jobs keep coming back");
+}
+
+/// Tải `content` lên bằng token `token` qua REST của `files`; trả ID file.
+async fn upload(app: &TestApp, token: &str, content: &[u8]) -> Uuid {
+    let start = json!({"name": "hoa-don.txt", "content_type": "text/plain", "size": content.len()});
+    let answer = app.post("/api/v1/files/uploads").token(token).json(start).send().await.unwrap();
+    assert_eq!(answer.status_code(), StatusCode::CREATED, "{}", answer.text());
+    let id = answer.json()["data"]["id"].as_str().unwrap().to_owned();
+    let parts = app
+        .get(&format!("/api/v1/files/uploads/{id}/parts?limit=200"))
+        .token(token)
+        .send()
+        .await
+        .unwrap();
+    let mut from = 0usize;
+    for part in parts.json()["data"].as_array().unwrap() {
+        let size = usize::try_from(part["size"].as_u64().unwrap()).unwrap();
+        let url = part["target"]["url"].as_str().unwrap();
+        let sent = app.put(url).bytes(content[from..from + size].to_vec()).send().await.unwrap();
+        assert_eq!(sent.status_code(), StatusCode::OK, "{}", sent.text());
+        from += size;
+    }
+    let done = app
+        .post(&format!("/api/v1/files/uploads/{id}/complete"))
+        .token(token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(done.status_code(), StatusCode::OK, "{}", done.text());
+    done.json()["data"]["file"]["id"].as_str().unwrap().parse().unwrap()
+}
+
+async fn send(app: &TestApp, token: &str, file: Uuid, key: &str) -> (StatusCode, Value) {
+    let body = json!({
+        "kind": INVOICE.key(),
+        "recipient": {"email": "client@example.com"},
+        "cc": ["boss@example.com"],
+        "bcc": ["secret@example.com"],
+        "attachments": [file],
+        "params": {"code": "HD-1"},
+        "dedupe_key": key,
+    });
+    let answer = app
+        .post("/api/v1/notifications/messages/email")
+        .token(token)
+        .json(body)
+        .send()
+        .await
+        .unwrap();
+    (answer.status_code(), answer.json())
+}
+
+async fn messages(app: &TestApp, token: &str) -> Vec<Value> {
+    let answer = app.get("/api/v1/notifications/messages").token(token).send().await.unwrap();
+    assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
+    answer.json()["data"].as_array().unwrap().clone()
+}
+
+#[tokio::test]
+async fn gui_kem_file_ban_sao_bcc_khong_nam_trong_thu() {
+    TestDatabase::run(async |test| {
+        let dirs = Dirs::new();
+        let app = app(test, &dirs).await;
+        let file = upload(&app, "ada", b"invoice HD-1").await;
+        let (status, outcome) = send(&app, "ada", file, "inv-1").await;
+        assert_eq!(status, StatusCode::OK, "{outcome}");
+        drain(&app).await;
+
+        let rows = messages(&app, "ada").await;
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!(rows[0]["status"], "sent", "{rows:?}");
+        assert!(!serde_json::to_string(&rows).unwrap().contains("secret@"), "{rows:?}");
+        // Người nhận, cc, bcc: ba thư, đều có file; không thư nào mang địa chỉ bcc.
+        let written = dirs.written();
+        assert_eq!(written.len(), 3);
+        for text in &written {
+            assert!(text.contains("hoa-don.txt"), "{text}");
+            assert!(text.contains("Cc: boss@example.com"), "{text}");
+            assert!(!text.contains("secret@example.com"), "bcc lộ trong thư: {text}");
+            assert!(!text.to_lowercase().contains("\nbcc:"), "{text}");
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// Quyền xem file bị thu hồi sau khi yêu cầu được nhận, trước khi gửi: tin `failed`, không thư nào đi.
+#[tokio::test]
+async fn thu_hoi_quyen_giua_chung_thi_khong_gui() {
+    TestDatabase::run(async |test| {
+        let dirs = Dirs::new();
+        let app = app(test, &dirs).await;
+        let file = upload(&app, "ada", b"invoice HD-2").await;
+        let (status, outcome) = send(&app, "ada", file, "inv-2").await;
+        assert_eq!(status, StatusCode::OK, "{outcome}");
+        app.users().set(
+            "ada",
+            Principal::new(
+                Uuid::from_u128(ADA),
+                ["notifications.send", "notifications.messages.read"].map(str::to_owned),
+            ),
+        );
+        drain(&app).await;
+        let rows = messages(&app, "ada").await;
+        assert_eq!(rows[0]["status"], "failed", "{rows:?}");
+        assert_eq!(rows[0]["error_code"], "mail.attachment_not_found", "{rows:?}");
+        assert!(dirs.written().is_empty(), "thư không được gửi");
+    })
+    .await
+    .unwrap();
+}
+
+/// Người của khách khác (đủ permission ở khách đó) không đính kèm được file của khách này, không thấy nhật ký của nó.
+#[tokio::test]
+async fn cach_ly_khach() {
+    TestDatabase::run(async |test| {
+        let dirs = Dirs::new();
+        let app = app(test, &dirs).await;
+        let file = upload(&app, "ada", b"invoice HD-3").await;
+        let (status, _) = send(&app, "ada", file, "inv-3").await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, problem) = send(&app, "mallory", file, "steal").await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        assert_eq!(problem["errors"][0]["field"], "attachments[0]", "{problem}");
+        assert_eq!(problem["errors"][0]["code"], "not_found");
+        assert!(messages(&app, "mallory").await.is_empty());
+        drain(&app).await;
+        assert_eq!(dirs.written().len(), 3, "chỉ thư của khách mặc định");
+    })
+    .await
+    .unwrap();
+}

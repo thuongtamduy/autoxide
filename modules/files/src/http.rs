@@ -7,7 +7,7 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::{
-    Headers, NoContent, Params, Path, Query, Routes, Schema, State, endpoint,
+    Headers, NoContent, Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
 };
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Data, Problem};
@@ -15,17 +15,19 @@ use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::http::{IsHead, NoStore, StreamedDownload};
 use autoxide_kernel::unstable::tenancy::{OptionalTenant, TenantDirectory};
+use autoxide_kernel::version::{IfMatch, Tagged};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::downloads::Download;
+use crate::filter::FileFilter;
 use crate::range::{RangeRequest, Wanted};
 use crate::service::{FileRecord, FileService};
 use crate::uploads::http::UploadHttp;
 
 pub(crate) fn routes(service: Arc<FileService>, tenants: TenantDirectory) -> Routes {
     let public = Arc::new(Public { service: service.clone(), tenants: tenants.clone() });
-    routes![list_files, get_file, delete_file, download_file, get_download_url]
+    routes![list_files, get_file, update_file, delete_file, download_file, get_download_url]
         .with_state(service.clone())
         .merge(routes![download_by_link].with_state(public.clone()))
         .merge(crate::share::http::routes(public))
@@ -157,6 +159,8 @@ pub(crate) struct FileResponse {
     /// When the last scan ended.
     scanned_at: Option<Timestamp>,
     created_at: Timestamp,
+    /// When the file was last renamed (its creation time if never). The `ETag` of the file is this version.
+    updated_at: Timestamp,
 }
 
 impl From<FileRecord> for FileResponse {
@@ -172,22 +176,53 @@ impl From<FileRecord> for FileResponse {
             scan_threat: file.scan_threat,
             scanned_at: file.scanned_at,
             created_at: file.created_at,
+            updated_at: file.updated_at,
         }
     }
 }
 
-/// Filter of the file list.
-#[derive(Debug, Deserialize, Params)]
+/// Filter of the file list. Every filter given must match.
+#[derive(Debug, Default, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct FileListQuery {
     /// Only the files uploaded by this user. Anyone may pass their own id; another user's id needs `files.manage`.
     owner_id: Option<Uuid>,
+    /// Search words: only files whose name has every word as the start of one of its words, ignoring case and
+    /// accents (`bao cao` finds `Báo cáo 2026.pdf`). Best matches first (the words as whole words in the order
+    /// typed, then as word starts in that order, then in any order), then by `order` within each group.
+    #[param(example = "bao cao")]
+    q: Option<String>,
+    /// Only files of this media type: a full type (`application/pdf`) or a prefix ending in `/` or `/*`
+    /// (`image/` for every image).
+    #[param(example = "image/")]
+    content_type: Option<String>,
+    /// Only files created at or after this time (RFC 3339).
+    created_from: Option<Timestamp>,
+    /// Only files created at or before this time (RFC 3339).
+    created_to: Option<Timestamp>,
+    /// Only files with this virus scan state: `unscanned`, `pending_scan`, `clean`, `infected` or `scan_failed`.
+    #[param(example = "clean")]
+    scan_status: Option<String>,
+}
+
+impl From<FileListQuery> for FileFilter {
+    fn from(query: FileListQuery) -> Self {
+        FileFilter {
+            owner_id: query.owner_id,
+            q: query.q,
+            content_type: query.content_type,
+            created_from: query.created_from,
+            created_to: query.created_to,
+            scan_status: query.scan_status,
+        }
+    }
 }
 
 /// List files.
 ///
 /// Requires `files.upload` or `files.manage`. Your own files; with `files.manage`, every file of the tenant, and
-/// `owner_id` narrows them to one uploader. Newest first unless `order=asc`.
+/// `owner_id` narrows them to one uploader. Narrow further by name (`q`), media type, creation time and scan state.
+/// Newest first unless `order=asc` (with `q`, best name matches first).
 #[endpoint(
     get,
     path = "/",
@@ -213,7 +248,7 @@ async fn list_files(
         principal.require(&crate::permissions::FILES_UPLOAD)?;
     }
     let page =
-        service.list(&tenant, &principal, filter.owner_id, &PageRequest::try_from(query)?).await?;
+        service.list(&tenant, &principal, &filter.into(), &PageRequest::try_from(query)?).await?;
     Ok(page.map(FileResponse::from))
 }
 
@@ -227,7 +262,7 @@ async fn list_files(
     operation_id = "get_file",
     params(("id" = Uuid, Path, description = "Id of the file.")),
     responses(
-        (status = 200, description = "The file.", body = Data<FileResponse>),
+        (status = 200, description = "The file.", body = Data<FileResponse>, headers(("ETag" = String, description = "Version of the record: send it back in `If-Match` when renaming it."))),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `files.upload`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No file with this id that you may see; code `files.file_not_found`.", body = Problem),
@@ -238,8 +273,57 @@ async fn get_file(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<Data<FileResponse>, Error> {
-    Ok(Data { data: service.get(&tenant, &principal, id).await?.into() })
+) -> Result<Tagged<FileResponse>, Error> {
+    let file = service.get(&tenant, &principal, id).await?;
+    Ok(Tagged { version: file.updated_at, data: file.into() })
+}
+
+/// Changes to a file; omitted fields stay as they are.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct UpdateFileRequest {
+    /// New file name, 1 to 255 characters, without `/`, `\\`, control or invisible formatting characters (the same
+    /// rule as at upload; surrounding spaces are removed). It becomes the name in `Content-Disposition` when the
+    /// file is downloaded. The content and its type do not change.
+    #[schema(example = "report-final.pdf")]
+    name: String,
+}
+
+/// Rename a file.
+///
+/// Requires `files.upload` for your own files, `files.manage` for anyone's (the same access as deleting). Send the
+/// `ETag` you read in `If-Match` to avoid overwriting a rename made meanwhile. Renaming to the current name changes
+/// nothing. Emits `files.file_updated`.
+#[endpoint(
+    patch,
+    path = "/{id}",
+    permission = ["files.upload", "files.manage"],
+    operation_id = "update_file",
+    params(("id" = Uuid, Path, description = "Id of the file."), ("If-Match" = Option<String>, Header, description = "The `ETag` you read. When given, the rename is made only if nobody changed the file since; otherwise `412`.")),
+    request_body = UpdateFileRequest,
+    responses(
+        (status = 200, description = "The file after the change.", body = Data<FileResponse>, headers(("ETag" = String, description = "Version of the record: send it back in `If-Match` when changing it."))),
+        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
+        (status = 403, description = "Missing permission `files.upload`; code `permission_denied`.", body = Problem),
+        (status = 404, description = "No file with this id that you may see; code `files.file_not_found`.", body = Problem),
+        (status = 412, description = "`If-Match` does not match: the file changed since you read it. Get it again and retry; code `precondition_failed`.", body = Problem),
+        (status = 422, description = "The name is invalid; see `errors`.", body = Problem),
+    )
+)]
+async fn update_file(
+    State(service): State<Arc<FileService>>,
+    tenant: TenantContext,
+    principal: Principal,
+    Path(id): Path<Uuid>,
+    if_match: IfMatch,
+    ValidJson(input): ValidJson<UpdateFileRequest>,
+) -> Result<Tagged<FileResponse>, Error> {
+    if !principal.has(&crate::permissions::FILES_MANAGE) {
+        principal.require(&crate::permissions::FILES_UPLOAD)?;
+    }
+    let expected = if_match.expected()?;
+    let file = service.rename(&tenant, &principal, id, &input.name, expected).await?;
+    Ok(Tagged { version: file.updated_at, data: file.into() })
 }
 
 /// Download the content of a file.

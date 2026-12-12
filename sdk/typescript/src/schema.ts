@@ -2003,6 +2003,8 @@ export type Data_FileResponse = {
     sha256: string;
     /** Size in bytes. */
     size: number;
+    /** When the file was last renamed (its creation time if never). The `ETag` of the file is this version. */
+    updated_at: string;
   };
 };
 
@@ -2557,8 +2559,15 @@ export type Data_NotificationMessage = {
   data: {
     /** Email or phone number; `null` for push and in-app, and after the retention time. */
     address?: string | null;
+    /** Ids of the files attached to an email sent with `POST /messages/email`. */
+    attachments: string[];
     attempts: number;
     category: string;
+    /**
+     * Copy recipients of an email sent with `POST /messages/email`; emptied after the retention time. Blind copies
+     * are never shown.
+     */
+    cc: string[];
     channel: string;
     created_at: string;
     dedupe_key: string;
@@ -3623,7 +3632,10 @@ export type Data_TokenResponse = {
      * token works once: always keep only the newest one. Store it securely.
      */
     refresh_token: string;
-    /** When `refresh_token` expires; after that, sign in again. */
+    /**
+     * When `refresh_token` expires; after that, sign in again. Never after the session's absolute lifetime
+     * (`AUTOXIDE_AUTH_SESSION_MAX_DAYS`), however often it is refreshed.
+     */
     refresh_token_expires_at: string;
     /**
      * The session these tokens belong to. It stays the same across refreshes; keep it
@@ -4423,6 +4435,8 @@ export type FileResponse = {
   sha256: string;
   /** Size in bytes. */
   size: number;
+  /** When the file was last renamed (its creation time if never). The `ETag` of the file is this version. */
+  updated_at: string;
 };
 
 /** Records found, by type. */
@@ -5621,6 +5635,28 @@ export type NotificationDeviceTokenRequest = {
 /** How often your transactional emails are bundled into one summary email. */
 export type NotificationDigest = "off" | "hourly" | "daily";
 
+/** A notification sent only by email, with copies and attachments. */
+export type NotificationEmailRequest = {
+  /** Ids of files (module `files`) to attach; you must be able to view each of them. */
+  attachments?: string[];
+  /** Blind copy recipients (email addresses). Never shown to other recipients, nor in any response or log. */
+  bcc?: string[];
+  /** Copy recipients (email addresses), shown to every recipient. */
+  cc?: string[];
+  /** Required: sending again with the same key sends nothing new. */
+  dedupe_key: string;
+  /** Key of a declared kind that has the `email` channel (`GET /kinds`). */
+  kind: string;
+  /** Page opened from the notification: an http(s) URL or a path. */
+  link?: string | null;
+  /** `en` or `vi`; default the language of the user, else English. */
+  locale?: string | null;
+  /** Values for the `{name}` places of the text (display text only). */
+  params?: Record<string, unknown>;
+  /** Exactly one of `user_id` or `email`. */
+  recipient: NotificationRecipient;
+};
+
 /** A notification in your in-app inbox. */
 export type NotificationInboxItem = {
   body: string;
@@ -5688,8 +5724,15 @@ export type NotificationKindSchema = {
 export type NotificationMessage = {
   /** Email or phone number; `null` for push and in-app, and after the retention time. */
   address?: string | null;
+  /** Ids of the files attached to an email sent with `POST /messages/email`. */
+  attachments: string[];
   attempts: number;
   category: string;
+  /**
+   * Copy recipients of an email sent with `POST /messages/email`; emptied after the retention time. Blind copies
+   * are never shown.
+   */
+  cc: string[];
   channel: string;
   created_at: string;
   dedupe_key: string;
@@ -6763,6 +6806,8 @@ export type Page_FileResponse = {
     sha256: string;
     /** Size in bytes. */
     size: number;
+    /** When the file was last renamed (its creation time if never). The `ETag` of the file is this version. */
+    updated_at: string;
   }[];
   pagination: Pagination;
 };
@@ -7342,8 +7387,15 @@ export type Page_NotificationMessage = {
   data: {
     /** Email or phone number; `null` for push and in-app, and after the retention time. */
     address?: string | null;
+    /** Ids of the files attached to an email sent with `POST /messages/email`. */
+    attachments: string[];
     attempts: number;
     category: string;
+    /**
+     * Copy recipients of an email sent with `POST /messages/email`; emptied after the retention time. Blind copies
+     * are never shown.
+     */
+    cc: string[];
     channel: string;
     created_at: string;
     dedupe_key: string;
@@ -10278,7 +10330,10 @@ export type TokenResponse = {
    * token works once: always keep only the newest one. Store it securely.
    */
   refresh_token: string;
-  /** When `refresh_token` expires; after that, sign in again. */
+  /**
+   * When `refresh_token` expires; after that, sign in again. Never after the session's absolute lifetime
+   * (`AUTOXIDE_AUTH_SESSION_MAX_DAYS`), however often it is refreshed.
+   */
   refresh_token_expires_at: string;
   /**
    * The session these tokens belong to. It stays the same across refreshes; keep it
@@ -10414,6 +10469,16 @@ export type UpdateEndpointRequest = {
     [key: string]: string;
   } | null;
   url?: string | null;
+};
+
+/** Changes to a file; omitted fields stay as they are. */
+export type UpdateFileRequest = {
+  /**
+   * New file name, 1 to 255 characters, without `/`, `\\`, control or invisible formatting characters (the same
+   * rule as at upload; surrounding spaces are removed). It becomes the name in `Content-Disposition` when the
+   * file is downloaded. The content and its type do not change.
+   */
+  name: string;
 };
 
 /** Changes to a unit group; omitted fields stay as they are. */
@@ -13324,7 +13389,7 @@ export interface paths {
   "/api/v1/files": {
     /** List files. */
     get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { owner_id?: string; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      parameters: { header: { "Accept-Language"?: string }; query: { owner_id?: string; q?: string; content_type?: string; created_from?: string; created_to?: string; scan_status?: string; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
       responses: {
         200: Page_FileResponse;
         401: Problem;
@@ -13499,6 +13564,21 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Rename a file. */
+    patch: {
+      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      requestBody: UpdateFileRequest;
+      responses: {
+        200: Data_FileResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        412: Problem;
+        422: Problem;
         429: Problem;
         default: Problem;
       };
@@ -15440,6 +15520,24 @@ export interface paths {
         403: Problem;
         422: Problem;
         429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/notifications/messages/email": {
+    /** Send a notification by email with copies and attachments. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
+      requestBody: NotificationEmailRequest;
+      responses: {
+        200: Data_NotificationOutcome;
+        202: Record<string, unknown>;
+        401: Problem;
+        403: Problem;
+        409: Problem;
+        422: Problem;
+        429: Problem;
+        503: Problem;
         default: Problem;
       };
     };

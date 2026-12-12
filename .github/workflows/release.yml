@@ -536,7 +536,7 @@ jobs:
           fi
           {
             echo "paths<<EOF"
-            printf '%s\n' dist/*.tar.gz dist/*.zip dist/*.tgz dist/*.whl dist/sbom.spdx.json dist/autoxide.cdx.json dist/THIRD-PARTY-LICENSES.html
+            printf '%s\n' dist/*.tar.gz dist/*.zip dist/*.tgz dist/*.whl dist/sbom.spdx.json dist/autoxide.cdx.json dist/THIRD-PARTY-LICENSES.html dist/SHA256SUMS
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
@@ -561,6 +561,16 @@ jobs:
         if: steps.attest3_2.outcome == 'failure'
         with:
           subject-path: ${{ steps.subjects.outputs.paths }}
+      # Scorecard (check Signed-Releases) chỉ nhận provenance SLSA khi trang Release có file `*.intoto.jsonl`. Bundle
+      # của lần chứng thực thành công ở trên chính là provenance (một statement in-toto, nhiều subject) nên chỉ cần đổi
+      # tên và đính kèm; không thêm công cụ hay dịch vụ ngoài. Lần nào thành công thì lấy bundle của lần đó.
+      - name: Provenance file for the release (*.intoto.jsonl)
+        env:
+          TAG: ${{ github.ref_name }}
+          BUNDLE: ${{ steps.attest3_3.outputs.bundle-path || steps.attest3_2.outputs.bundle-path || steps.attest3_1.outputs.bundle-path }}
+        run: |
+          test -s "$BUNDLE" || { echo "::error::attestation bundle not found"; exit 1; }
+          cp "$BUNDLE" "dist/autoxide-${TAG#v}.intoto.jsonl"
       - name: Sign the checksums with cosign (keyless)
         working-directory: dist
         run: |
@@ -594,6 +604,7 @@ jobs:
             "$wheel#Python SDK (pip install <URL of this file>)"
             "SHA256SUMS#SHA-256 checksums of the release files"
             "SHA256SUMS.sigstore.json#Sigstore bundle: cosign signature of SHA256SUMS"
+            "autoxide-${TAG#v}.intoto.jsonl#SLSA provenance (Sigstore bundle) of every file on this page"
           )
           # Linux (từ image) luôn có; macOS và Windows chỉ khi job `native` của nền tảng đó xanh.
           for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu; do

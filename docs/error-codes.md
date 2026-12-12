@@ -388,6 +388,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="auth.scim_token_limit"></a>`auth.scim_token_limit` | [409](#status-409) | This tenant already has {limit} SCIM tokens. Revoke one you no longer use first. |
 | <a id="auth.scim_token_not_found"></a>`auth.scim_token_not_found` | [404](#status-404) | There is no SCIM token with id `{id}`. |
 | <a id="auth.session_ended"></a>`auth.session_ended` | [401](#status-401) | This session has been signed out (signed out, revoked, or the password was changed). Sign in again. |
+| <a id="auth.session_expired"></a>`auth.session_expired` | [401](#status-401) | This session has reached its maximum lifetime. Sign in again to continue. |
 | <a id="auth.session_not_found"></a>`auth.session_not_found` | [404](#status-404) | You have no active session `{id}`. |
 | <a id="auth.session_required"></a>`auth.session_required` | [403](#status-403) | This action needs you to be signed in with your password; an API key cannot do it. |
 | <a id="auth.support_access_disabled"></a>`auth.support_access_disabled` | [403](#status-403) | This tenant turned support access off; only a request of a competent authority can be granted. |
@@ -476,6 +477,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 
 | Code | HTTP | Message |
 | --- | --- | --- |
+| <a id="notifications.attachments_unavailable"></a>`notifications.attachments_unavailable` | [503](#status-503) | Attachments need the `files` module, which is not running on this server. |
 | <a id="notifications.device_token_not_found"></a>`notifications.device_token_not_found` | [404](#status-404) | There is no such device of yours. |
 | <a id="notifications.inbox_not_found"></a>`notifications.inbox_not_found` | [404](#status-404) | There is no such notification in your inbox. |
 | <a id="notifications.kind_unknown"></a>`notifications.kind_unknown` | [422](#status-422) | There is no notification kind `{kind}`; see `GET /api/v1/notifications/kinds`. |

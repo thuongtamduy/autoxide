@@ -31,6 +31,7 @@ use crate::api::{
     SkipReason,
 };
 
+mod email;
 mod emergency;
 mod inbox;
 mod listeners;
