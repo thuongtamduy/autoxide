@@ -598,6 +598,15 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   lời gọi của cùng người gom thành MỘT nhóm, cả khi chặn trùng lẫn khi dùng bản đã duyệt (NULL chỉ khớp NULL). Cả hai
   database coi hai NULL là khác nhau trong chỉ mục duy nhất, nên nhóm này có chỉ mục từng phần riêng
   (`api_key_id IS NULL`), không dùng `NULLS NOT DISTINCT` (SQLite không có).
+- **Người duyệt thấy nội dung lệnh (`details`):** lớp duyệt dựng từ CHÍNH byte thân đã băm (+ query), không để handler
+  tự khai bằng hàm; endpoint chọn trường bằng `approval_shows = […]` (`x-approval-shows`), không khai = mọi trường cấp
+  đầu. Tên trường giống bí mật (`mcp::sensitive_name`) che `•••` ở mọi độ sâu. Không cắt, không bỏ trường: quá 50 trường
+  hay 32 KiB thì từ chối 422 (phần bị cắt là phần người duyệt không thấy mà lệnh vẫn chạy).
+  Vì: lệnh chỉ chạy lại được với đúng byte đó nên tóm tắt không lệch lệnh; danh sách tên đi qua OpenAPI, không đăng ký thêm.
+  Dữ liệu cá nhân (người nhận, bcc): chỉ đúng credential đã xin (hay chủ trong phiên) và người quyết được, phủ phạm vi
+  agent, thấy `details`; job `kernel.clean_approvals` xoá `details` 30 ngày
+  sau hạn yêu cầu (`RetentionPolicy` `kernel.approval_details`); vào bản xuất của người xin (`approval_requests`), xoá
+  khi tài khoản người xin bị xoá. Giới hạn: ID (role, file…) chưa được tra ra tên cho người duyệt.
 - **Agent không tự duyệt;** lệnh không cần permission do chính chủ agent duyệt.
 - **Người duyệt phải với tới ít nhất bằng agent lúc xin:** giữ MỌI permission của lệnh mà agent giữ, mỗi cái phủ mọi
   grant của agent (`access::covered`, `ops/approvals/who.rs`); thiếu → 403 `kernel.approval_out_of_scope`.

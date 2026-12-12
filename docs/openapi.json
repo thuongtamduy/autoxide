@@ -866,6 +866,44 @@
         ],
         "type": "object"
       },
+      "ApprovalDetails": {
+        "description": "What the command would do, for the person who decides.",
+        "properties": {
+          "fields": {
+            "description": "Every query parameter, then the body fields shown, complete (never cut).",
+            "items": {
+              "$ref": "#/components/schemas/ApprovalField"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "fields"
+        ],
+        "type": "object"
+      },
+      "ApprovalField": {
+        "description": "One field of the command.",
+        "properties": {
+          "name": {
+            "description": "A query parameter (`?force`), or a body field (`cc`).",
+            "example": "bcc",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "value": {
+            "description": "The value: text as is, anything else as compact JSON. A secret (a field named like a password, token, key or\ncard, at any depth) reads `•••`.",
+            "example": "[\"audit@example.com\"]",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "name",
+          "value"
+        ],
+        "type": "object"
+      },
       "ApprovalRequest": {
         "description": "A command an AI agent asked to run, or a request a module raised (`kind`), waiting for a person.",
         "properties": {
@@ -892,6 +930,17 @@
             "type": [
               "string",
               "null"
+            ]
+          },
+          "details": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ApprovalDetails",
+                "description": "What an AI agent's command would do: the fields of its body and query, read from exactly the bytes it must\nsend again, secrets masked, long values cut. Only the agent's owner and the people who may decide see a\nrequest. `null`: a module's request, or cleared 30 days after the request expired (or when the account of the\nperson who asked was deleted)."
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "expires_at": {
@@ -3714,6 +3763,17 @@
                 "type": [
                   "string",
                   "null"
+                ]
+              },
+              "details": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ApprovalDetails",
+                    "description": "What an AI agent's command would do: the fields of its body and query, read from exactly the bytes it must\nsend again, secrets masked, long values cut. Only the agent's owner and the people who may decide see a\nrequest. `null`: a module's request, or cleared 30 days after the request expired (or when the account of the\nperson who asked was deleted)."
+                  },
+                  {
+                    "type": "null"
+                  }
                 ]
               },
               "expires_at": {
@@ -15968,7 +16028,7 @@
             "type": "array"
           },
           "bcc": {
-            "description": "Blind copy recipients (email addresses). Never shown to other recipients, nor in any response or log.",
+            "description": "Blind copy recipients (email addresses). Never shown to other recipients, nor in any response or log; only an\nAI agent's approval request shows them, to the people who may decide it.",
             "items": {
               "type": "string",
               "x-autoxide-untrusted": true
@@ -18010,6 +18070,17 @@
                   "type": [
                     "string",
                     "null"
+                  ]
+                },
+                "details": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ApprovalDetails",
+                      "description": "What an AI agent's command would do: the fields of its body and query, read from exactly the bytes it must\nsend again, secrets masked, long values cut. Only the agent's owner and the people who may decide see a\nrequest. `null`: a module's request, or cleared 30 days after the request expired (or when the account of the\nperson who asked was deleted)."
+                    },
+                    {
+                      "type": "null"
+                    }
                   ]
                 },
                 "expires_at": {
@@ -33950,7 +34021,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides the fields of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -35187,7 +35258,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides the fields of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "204": {
             "description": "The guardrail was removed."
@@ -35231,6 +35302,16 @@
               }
             },
             "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -35335,7 +35416,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides the fields of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -35617,7 +35698,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides the fields of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -42023,7 +42104,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides the fields of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "204": {
             "description": "Removed."
@@ -42067,6 +42148,16 @@
               }
             },
             "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -43690,7 +43781,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides the fields of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "204": {
             "description": "The role was deleted."
@@ -43734,6 +43825,16 @@
               }
             },
             "description": "The role is the built-in `admin`; code `auth.role_builtin`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -43957,7 +44058,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides the fields of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -44104,7 +44205,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides the fields of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "204": {
             "description": "Removed (or there was none)."
@@ -44148,6 +44249,16 @@
               }
             },
             "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -44343,7 +44454,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides the fields of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -44625,7 +44736,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides the fields of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -44762,7 +44873,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides the fields of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "204": {
             "description": "The rule was removed."
@@ -44806,6 +44917,16 @@
               }
             },
             "description": "Removing it would leave the tenant without an active administrator; code `auth.last_admin`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -45051,7 +45172,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides the fields of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -47689,7 +47810,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides the fields of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -48907,7 +49028,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides the fields of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "204": {
             "description": "The account was deleted."
@@ -48951,6 +49072,16 @@
               }
             },
             "description": "This is the last active administrator; code `auth.last_admin`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -49409,7 +49540,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides the fields of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "204": {
             "description": "Removed (or it was not marked)."
@@ -49453,6 +49584,16 @@
               }
             },
             "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -49534,7 +49675,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides the fields of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "204": {
             "description": "Marked (or it already was)."
@@ -49578,6 +49719,16 @@
               }
             },
             "description": "The account does not hold the built-in `admin` role at the root unit; code `auth.emergency_needs_admin`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -49828,7 +49979,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides the fields of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -49965,7 +50116,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides the fields of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "204": {
             "description": "Two-step sign-in is off for this user (also when it was not on)."
@@ -50009,6 +50160,16 @@
               }
             },
             "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -50095,7 +50256,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides the fields of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "204": {
             "description": "Every passkey of the user is removed."
@@ -50139,6 +50300,16 @@
               }
             },
             "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -50382,7 +50553,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides the fields of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "204": {
             "description": "Removed."
@@ -50426,6 +50597,16 @@
               }
             },
             "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -50522,7 +50703,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides the fields of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "204": {
             "description": "The password was set; the user can sign in with it."
@@ -50829,7 +51010,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides the fields of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -51810,7 +51991,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides the fields of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "204": {
             "description": "Deleted for good."
@@ -51854,6 +52035,16 @@
               }
             },
             "description": "The file is quarantined (a virus was found) and only `files.manage` can delete it; code `files.quarantined`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -55591,7 +55782,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides the fields of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "204": {
             "description": "The domain is removed."
@@ -55635,6 +55826,16 @@
               }
             },
             "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -59349,7 +59550,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides the fields of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "204": {
             "description": "The plan is deleted."
@@ -59393,6 +59594,16 @@
               }
             },
             "description": "Tenants are on the plan; code `plan_in_use`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -60020,7 +60231,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides the fields of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -60398,7 +60609,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides the fields of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "204": {
             "description": "Deleted."
@@ -60442,6 +60653,16 @@
               }
             },
             "description": "The sandbox is still being set up (`tenant_erase_provisioning`; the setup stops, delete again in a moment), it is being moved, split or merged (`tenant_erase_moving`, `tenant_moving`), or another deletion of it is running (`tenant_not_suspended`)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -60772,7 +60993,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides the fields of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "204": {
             "description": "The setting is unset (or never was)."
@@ -61302,7 +61523,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides the fields of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -62750,7 +62971,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides the fields of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -63653,7 +63874,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides the fields of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -63891,7 +64112,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides the fields of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "204": {
             "description": "The tenant has no plan assigned."
@@ -63935,6 +64156,16 @@
               }
             },
             "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -64701,7 +64932,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides the fields of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "204": {
             "description": "The setting is unset (or never was)."
@@ -65483,7 +65714,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides the fields of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "204": {
             "description": "Deleted."
@@ -65527,6 +65758,16 @@
               }
             },
             "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -65714,7 +65955,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides the fields of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -65755,6 +65996,16 @@
               }
             },
             "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -68956,7 +69207,7 @@
     },
     "/api/v1/notifications/messages/email": {
       "post": {
-        "description": "Requires `notifications.send`. Sends only the `email` channel of the kind, to one user or address, with\n`cc`, `bcc` and attached files read with your rights. Every input problem is reported at once, including\nfiles you cannot view and the `mail` module's limits (`AUTOXIDE_MAIL_MAX_*`). The subject and text are\nbuilt from the template when the request is accepted: later template changes do not change this email,\neven when it is retried. Files are read again when sent, with your rights at that time: a file you can\nno longer view, or one not yet cleared by the virus scan, fails the message. Copies go only with the\nrecipient's email: when it is skipped (preference off, no address), nobody gets it. `dedupe_key` is\nshared with `POST /messages`: a key already used there or here returns the earlier result and sends\nnothing new. An AI agent's call waits for a person's approval (202, see `x-approval`).",
+        "description": "Requires `notifications.send`. Sends only the `email` channel of the kind, to one user or address, with\n`cc`, `bcc` and attached files read with your rights. Every input problem is reported at once, including\nfiles you cannot view and the `mail` module's limits (`AUTOXIDE_MAIL_MAX_*`). The subject and text are\nbuilt from the template when the request is accepted: later template changes do not change this email,\neven when it is retried. Files are read again when sent, with your rights at that time: a file you can\nno longer view, or one not yet cleared by the virus scan, fails the message. Copies go only with the\nrecipient's email: when it is skipped (preference off, no address), nobody gets it. `dedupe_key` is\nshared with `POST /messages`: a key already used there or here returns the earlier result and sends\nnothing new. An AI agent's call waits for a person's approval (202, see `x-approval`); the request shows\nthe person who decides `kind`, `recipient`, `cc`, `bcc`, `attachments`, `link` and `params`.",
         "operationId": "notifications_send_notification_email",
         "parameters": [
           {
@@ -69014,7 +69265,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides the fields of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -69086,6 +69337,15 @@
           "notifications"
         ],
         "x-approval": "agent",
+        "x-approval-shows": [
+          "kind",
+          "recipient",
+          "cc",
+          "bcc",
+          "attachments",
+          "link",
+          "params"
+        ],
         "x-permissions": [
           "notifications.send"
         ]
@@ -69526,7 +69786,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides the fields of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "204": {
             "description": "Removed."
@@ -70210,7 +70470,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides the fields of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "204": {
             "description": "No longer in use."
@@ -71133,7 +71393,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides the fields of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "204": {
             "description": "Deleted."
@@ -71177,6 +71437,16 @@
               }
             },
             "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -71809,7 +72079,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides the fields of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "204": {
             "description": "The unit is not in the group (any more)."
@@ -71853,6 +72123,16 @@
               }
             },
             "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -72306,7 +72586,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides the fields of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "204": {
             "description": "Deleted."
@@ -72350,6 +72630,16 @@
               }
             },
             "description": "Units still use this type, so it stays (`organizations.unit_type_in_use`), or it is the type of the root (`organizations.unit_type_reserved`)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -73582,7 +73872,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides the fields of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -73623,6 +73913,16 @@
               }
             },
             "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -75086,7 +75386,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides the fields of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "204": {
             "description": "Discarded."
@@ -75130,6 +75430,16 @@
               }
             },
             "description": "Not a draft; code `privacy.dossier_not_draft`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -75544,7 +75854,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides the fields of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -75825,7 +76135,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides the fields of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -77959,7 +78269,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides the fields of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -78106,7 +78416,7 @@
                 }
               }
             },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides the fields of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -78147,6 +78457,16 @@
               }
             },
             "description": "Not an `access` or `provide` request (`privacy.request_kind_mismatch`), or closed (`privacy.request_closed`)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"

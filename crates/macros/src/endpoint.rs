@@ -4,6 +4,8 @@
 //! - who may call, declared on every endpoint (a missing declaration is a compile error):
 //!   `permission = "notes.read"` (or a list), `signed_in` (any signed-in caller), `public` (no sign-in);
 //! - `approval = "agent"`: an AI agent's call waits for a person's approval (`x-approval`);
+//! - `approval_shows = ["to", "cc"]` (with `approval`): the top-level body fields the person who decides sees
+//!   (`x-approval-shows`); without it, every field;
 //! - `operation_id` defaults to the function name;
 //! - `etag` inside a response adds the standard `ETag` header;
 //! - the standard 401 / 403 responses are added when the module does not write its own.
@@ -181,10 +183,11 @@ fn expand_responses(item: TokenStream, access: &Access) -> syn::Result<TokenStre
 }
 
 /// Phần mở rộng mà chỉ macro được sinh: tác giả viết thì sai lệch với kiểm quyền lúc chạy.
-const RESERVED_EXTENSIONS: [(&str, &str); 3] = [
+const RESERVED_EXTENSIONS: [(&str, &str); 4] = [
     ("x-permissions", "`permission = …` / `signed_in`"),
     ("x-public", "`public`"),
     ("x-approval", "`approval = \"agent\"`"),
+    ("x-approval-shows", "`approval_shows = [\"…\"]`"),
 ];
 
 // `extensions(("x-a" = …), ("x-b" = …))` → từng mục `("x-a" = …)`; từ chối mục dành riêng cho macro.
@@ -248,6 +251,43 @@ fn approval_of(item: TokenStream) -> syn::Result<syn::LitStr> {
     Ok(value)
 }
 
+// `approval_shows = ["to", "cc"]`: trường thân lệnh hiện cho người duyệt (kernel dựng `details` từ chính thân đã băm).
+fn shows_of(item: TokenStream) -> syn::Result<Vec<syn::LitStr>> {
+    let tokens: Vec<TokenTree> = item.clone().into_iter().collect();
+    let expected =
+        || syn::Error::new_spanned(item.clone(), "expected `approval_shows = [\"field\", …]`");
+    let group = match tokens.as_slice() {
+        [_, TokenTree::Punct(eq), TokenTree::Group(group)]
+            if eq.as_char() == '=' && group.delimiter() == Delimiter::Bracket =>
+        {
+            group
+        }
+        _ => return Err(expected()),
+    };
+    let mut names: Vec<syn::LitStr> = Vec::new();
+    for entry in split_commas(group.stream()) {
+        let name = syn::parse2::<syn::LitStr>(entry.clone()).map_err(|_| expected())?;
+        let value = name.value();
+        if value.is_empty() || value.len() > 64 || value.chars().any(char::is_whitespace) {
+            return Err(syn::Error::new_spanned(
+                &name,
+                "a field name is 1 to 64 characters, without spaces",
+            ));
+        }
+        if names.iter().any(|known| known.value() == value) {
+            return Err(syn::Error::new_spanned(&name, "this field is listed twice"));
+        }
+        names.push(name);
+    }
+    if names.is_empty() {
+        return Err(syn::Error::new_spanned(
+            item,
+            "list at least one field, or leave `approval_shows` out to show every field",
+        ));
+    }
+    Ok(names)
+}
+
 pub(crate) fn expand(args: TokenStream, function: ItemFn) -> syn::Result<TokenStream> {
     let name = &function.sig.ident;
     let mut access = None;
@@ -260,6 +300,7 @@ pub(crate) fn expand(args: TokenStream, function: ItemFn) -> syn::Result<TokenSt
     // cùng các mục nó sinh — nếu để hai nhóm, `x-permissions` (mà permission gate dựa vào) mất lặng lẽ.
     let mut extensions: Vec<TokenStream> = Vec::new();
     let mut approval = None;
+    let mut shows = None;
     for item in split_commas(args) {
         let ident = leading_ident(&item);
         let mut set_access = |value: Access, item: &TokenStream| {
@@ -296,6 +337,7 @@ pub(crate) fn expand(args: TokenStream, function: ItemFn) -> syn::Result<TokenSt
                 rest.push(item);
             }
             Some("extensions") => extensions.extend(extension_entries(item)?),
+            Some("approval_shows") => shows = Some((shows_of(item.clone())?, item)),
             Some("approval") => approval = Some(approval_of(item)?),
             _ => rest.push(item),
         }
@@ -324,8 +366,20 @@ pub(crate) fn expand(args: TokenStream, function: ItemFn) -> syn::Result<TokenSt
         Access::SignedIn => vec![quote!(("x-permissions" = json!([])))],
         Access::Public => vec![quote!(("x-public" = json!(true)))],
     };
-    if let Some(approval) = approval {
+    if let Some(approval) = &approval {
         generated.push(quote!(("x-approval" = json!(#approval))));
+    }
+    match (shows, approval.is_some()) {
+        (Some((names, _)), true) => {
+            generated.push(quote!(("x-approval-shows" = json!([#(#names),*]))));
+        }
+        (Some((_, item)), false) => {
+            return Err(syn::Error::new_spanned(
+                item,
+                "`approval_shows` goes with `approval = \"agent\"`",
+            ));
+        }
+        (None, _) => {}
     }
     generated.extend(extensions);
     all.push(quote!(extensions(#(#generated),*)));

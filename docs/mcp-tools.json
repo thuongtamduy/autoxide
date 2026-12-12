@@ -10467,6 +10467,44 @@
       },
       "name": "kernel.decide_approval",
       "output_schema": {
+        "$defs": {
+          "ApprovalDetails": {
+            "description": "What the command would do, for the person who decides.",
+            "properties": {
+              "fields": {
+                "description": "Every query parameter, then the body fields shown, complete (never cut).",
+                "items": {
+                  "$ref": "#/$defs/ApprovalField"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "fields"
+            ],
+            "type": "object"
+          },
+          "ApprovalField": {
+            "description": "One field of the command.",
+            "properties": {
+              "name": {
+                "description": "A query parameter (`?force`), or a body field (`cc`).",
+                "example": "bcc",
+                "type": "string"
+              },
+              "value": {
+                "description": "The value: text as is, anything else as compact JSON. A secret (a field named like a password, token, key or\ncard, at any depth) reads `•••`.",
+                "example": "[\"audit@example.com\"]",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "value"
+            ],
+            "type": "object"
+          }
+        },
         "properties": {
           "data": {
             "description": "A command an AI agent asked to run, or a request a module raised (`kind`), waiting for a person.",
@@ -10494,6 +10532,17 @@
                 "type": [
                   "string",
                   "null"
+                ]
+              },
+              "details": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/ApprovalDetails",
+                    "description": "What an AI agent's command would do: the fields of its body and query, read from exactly the bytes it must\nsend again, secrets masked, long values cut. Only the agent's owner and the people who may decide see a\nrequest. `null`: a module's request, or cleared 30 days after the request expired (or when the account of the\nperson who asked was deleted)."
+                  },
+                  {
+                    "type": "null"
+                  }
                 ]
               },
               "expires_at": {
@@ -12749,6 +12798,42 @@
       "name": "kernel.list_approvals",
       "output_schema": {
         "$defs": {
+          "ApprovalDetails": {
+            "description": "What the command would do, for the person who decides.",
+            "properties": {
+              "fields": {
+                "description": "Every query parameter, then the body fields shown, complete (never cut).",
+                "items": {
+                  "$ref": "#/$defs/ApprovalField"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "fields"
+            ],
+            "type": "object"
+          },
+          "ApprovalField": {
+            "description": "One field of the command.",
+            "properties": {
+              "name": {
+                "description": "A query parameter (`?force`), or a body field (`cc`).",
+                "example": "bcc",
+                "type": "string"
+              },
+              "value": {
+                "description": "The value: text as is, anything else as compact JSON. A secret (a field named like a password, token, key or\ncard, at any depth) reads `•••`.",
+                "example": "[\"audit@example.com\"]",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "value"
+            ],
+            "type": "object"
+          },
           "ApprovalRequest": {
             "description": "A command an AI agent asked to run, or a request a module raised (`kind`), waiting for a person.",
             "properties": {
@@ -12775,6 +12860,17 @@
                 "type": [
                   "string",
                   "null"
+                ]
+              },
+              "details": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/ApprovalDetails",
+                    "description": "What an AI agent's command would do: the fields of its body and query, read from exactly the bytes it must\nsend again, secrets masked, long values cut. Only the agent's owner and the people who may decide see a\nrequest. `null`: a module's request, or cleared 30 days after the request expired (or when the account of the\nperson who asked was deleted)."
+                  },
+                  {
+                    "type": "null"
+                  }
                 ]
               },
               "expires_at": {

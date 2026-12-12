@@ -5898,7 +5898,8 @@ class Operations:
         no longer view, or one not yet cleared by the virus scan, fails the message. Copies go only with the
         recipient's email: when it is skipped (preference off, no address), nobody gets it. `dedupe_key` is
         shared with `POST /messages`: a key already used there or here returns the earlier result and sends
-        nothing new. An AI agent's call waits for a person's approval (202, see `x-approval`).
+        nothing new. An AI agent's call waits for a person's approval (202, see `x-approval`); the request shows
+        the person who decides `kind`, `recipient`, `cc`, `bcc`, `attachments`, `link` and `params`.
         """
         return cast(
             'NotificationOutcome | dict[str, Any]',

@@ -9,6 +9,11 @@ pub(crate) struct ApprovalView {
     pub id: Uuid,
     /// The command, e.g. `DELETE /api/v1/auth/roles/0190…`, or what a module asks.
     pub summary: String,
+    /// What an AI agent's command would do: the fields of its body and query, read from exactly the bytes it must
+    /// send again, secrets masked, long values cut. Only the agent's owner and the people who may decide see a
+    /// request. `null`: a module's request, or cleared 30 days after the request expired (or when the account of the
+    /// person who asked was deleted).
+    pub details: Option<ApprovalDetails>,
     /// What a module asks approval for, e.g. `auth.role_activation`; `null`: a command an AI agent asked to run.
     #[schema(example = json!(null))]
     pub kind: Option<String>,
@@ -32,6 +37,7 @@ pub(crate) struct ApprovalView {
     pub url: String,
 }
 
+/// Every column of the view but `details` (the work inbox counts often and needs no details).
 pub(super) const COLUMNS: [&str; 13] = [
     "kind",
     "reference",
@@ -48,7 +54,35 @@ pub(super) const COLUMNS: [&str; 13] = [
     "created_at",
 ];
 
+/// [`COLUMNS`] and `details`.
+pub(super) const DETAILED: [&str; 14] = [
+    "kind",
+    "reference",
+    "id",
+    "summary",
+    "requested_by",
+    "api_key_id",
+    "status",
+    "permissions",
+    "decided_by",
+    "decided_at",
+    "reason",
+    "expires_at",
+    "created_at",
+    "details",
+];
+
+/// The view of a row read with [`DETAILED`].
 pub(super) fn view(row: &sea_orm::QueryResult) -> Result<ApprovalView, Error> {
+    let mut approval = brief(row)?;
+    let details: Option<String> = row.try_get("", "details")?;
+    // Không đọc được (dòng hỏng) thì coi như không có, không làm hỏng cả danh sách.
+    approval.details = details.and_then(|text| serde_json::from_str(&text).ok());
+    Ok(approval)
+}
+
+/// The view of a row read with [`COLUMNS`] (`details` left out).
+pub(super) fn brief(row: &sea_orm::QueryResult) -> Result<ApprovalView, Error> {
     let id: Uuid = row.try_get("", "id")?;
     let permissions: String = row.try_get("", "permissions")?;
     let expires_at: Timestamp = row.try_get("", "expires_at")?;
@@ -59,6 +93,7 @@ pub(super) fn view(row: &sea_orm::QueryResult) -> Result<ApprovalView, Error> {
     Ok(ApprovalView {
         id,
         summary: row.try_get("", "summary")?,
+        details: None,
         kind: row.try_get("", "kind")?,
         reference: row.try_get("", "reference")?,
         requested_by: row.try_get("", "requested_by")?,
@@ -78,6 +113,23 @@ pub(super) async fn find_view(tenant: &TenantContext, id: Uuid) -> Result<Approv
     find_view_on(tenant, id, false).await
 }
 
+/// Request `id` as `principal` may read it: `None` when they may not see it ([`may_see`]); `details` only when they
+/// may read them ([`show_details`]).
+pub(super) async fn view_for(
+    state: &ApprovalsState,
+    tenant: &TenantContext,
+    principal: &Principal,
+    id: Uuid,
+) -> Result<Option<ApprovalView>, Error> {
+    let mut approval = find_view(tenant, id).await?;
+    if !may_see(principal, &approval) {
+        return Ok(None);
+    }
+    let requester = requester_of(tenant, id).await?;
+    show_details(state, tenant, principal, &mut approval, requester.as_deref()).await?;
+    Ok(Some(approval))
+}
+
 /// Like [`find_view`], read through the write connection: right after recording a request (a read replica may
 /// lag behind).
 pub(super) async fn find_view_latest(
@@ -93,7 +145,7 @@ async fn find_view_on(
     latest: bool,
 ) -> Result<ApprovalView, Error> {
     let select = SqlQuery::select()
-        .columns(COLUMNS)
+        .columns(DETAILED)
         .from(Alias::new(TABLE))
         .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
         .and_where(Expr::col(Alias::new("id")).eq(id))
@@ -137,6 +189,7 @@ pub(super) const STATUSES: [&str; 5] = ["pending", "approved", "rejected", "expi
 /// row; the scan per request is bounded, so a page may be shorter than `limit` (even empty) while
 /// `next_cursor` is set (see `fetch_statement_page_filtered`).
 pub(crate) async fn page_for(
+    state: &ApprovalsState,
     tenant: &TenantContext,
     principal: &Principal,
     status: Option<&str>,
@@ -154,7 +207,8 @@ pub(crate) async fn page_for(
     }
     let page = with_filter_problems(problems, page)?;
     let mut select = SqlQuery::select()
-        .columns(COLUMNS)
+        .columns(DETAILED)
+        .column(Alias::new("requester"))
         .from(Alias::new(TABLE))
         .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
         .to_owned();
@@ -186,12 +240,20 @@ pub(crate) async fn page_for(
         select,
         Alias::new("id").into_column_ref(),
         |row| Ok(row.try_get("", "id")?),
-        |row| Ok(may_see(principal, &view(row)?)),
+        |row| Ok(may_see(principal, &brief(row)?)),
         &page,
         tenant.database().read(),
     )
     .await?;
-    try_map_page(rows, view)
+    let page = try_map_page(rows, |row| {
+        Ok((view(row)?, row.try_get::<Option<String>>("", "requester")?))
+    })?;
+    let mut data = Vec::with_capacity(page.data.len());
+    for (mut approval, requester) in page.data {
+        show_details(state, tenant, principal, &mut approval, requester.as_deref()).await?;
+        data.push(approval);
+    }
+    Ok(crate::pagination::Page { data, pagination: page.pagination })
 }
 
 /// Requests the caller may see, newest first, at most 200 (the work inbox's own count); `status` filters by
@@ -227,7 +289,7 @@ pub(crate) async fn list_for(
     let rows = tenant.database().read().query_all(&select).await?;
     let mut found = Vec::new();
     for row in &rows {
-        let approval = view(row)?;
+        let approval = brief(row)?;
         if may_see(principal, &approval) && status.is_none_or(|status| status == approval.status) {
             found.push(approval);
         }

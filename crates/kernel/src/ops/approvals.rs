@@ -6,6 +6,8 @@
 //! request. A person holding every one of the command's permissions the agent holds (at least as widely as the agent:
 //! the request keeps the agent's reach) approves or rejects it
 //! (`POST /api/v1/kernel/approvals/{id}/approve` | `/reject`, event `kernel.approval_decided`). Once
+//! request shows the person who decides what the command would do (`details`: its body fields and query, secrets
+//! masked, never cut; see [`details`]). Once
 //! approved, the agent resends **exactly** the same request (same method, path, body, and the same
 //! `Idempotency-Key`) with the header `Autoxide-Approval: <id>`; each approval lets the command run once,
 //! within the deadline (24 hours by default).
@@ -41,12 +43,19 @@ use crate::response::{Data, Problem};
 use crate::tenancy::TenantContext;
 use sea_orm::sea_query::*;
 
+mod details;
+mod personal;
 mod raise;
 mod rest;
 mod store;
 mod who;
 mod work;
 
+use details::ApprovalDetails;
+pub(crate) use personal::{
+    CLEAN_APPROVALS, CLEAN_APPROVALS_REASON, CleanApprovals, WithApprovals, retention_policy,
+    schedule,
+};
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub use raise::{NewApproval, decider, raise, withdraw};
 pub(crate) use rest::{ApprovalsState, routes, tools};
@@ -108,10 +117,21 @@ fn named_in(headers: &axum::http::HeaderMap) -> Option<Uuid> {
     headers.get(&APPROVAL_HEADER)?.to_str().ok()?.trim().parse::<Uuid>().ok()
 }
 
-/// A module's command that needs approval when an agent calls it: (method, full path template) -> permission.
+/// A module's command that needs approval when an agent calls it.
+#[derive(Debug, Clone)]
+struct Command {
+    method: Method,
+    /// Full path template, `/api/v1/<module>/…`.
+    path: String,
+    permissions: Vec<String>,
+    /// The body fields shown to the person who decides (`x-approval-shows`); `None`: every top-level field.
+    shows: Option<Vec<String>>,
+}
+
+/// The commands that need approval when an agent calls them.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Rules {
-    commands: Vec<(Method, String, Vec<String>)>,
+    commands: Vec<Command>,
     /// Permission catalog of every module: which permissions are scoped, when narrowing a resent command.
     catalog: Option<crate::access::PermissionCatalog>,
 }
@@ -129,11 +149,8 @@ impl Rules {
         self.commands.is_empty()
     }
 
-    fn find(&self, method: &Method, path: &str) -> Option<&Vec<String>> {
-        self.commands
-            .iter()
-            .find(|(known, template, _)| known == method && template == path)
-            .map(|(_, _, permissions)| permissions)
+    fn find(&self, method: &Method, path: &str) -> Option<&Command> {
+        self.commands.iter().find(|command| command.method == method && command.path == path)
     }
 }
 
@@ -158,19 +175,26 @@ pub(crate) fn rules(module: &str, openapi: &mut OpenApi) -> Rules {
             if !marked {
                 continue;
             }
-            let permissions = operation
-                .extensions
-                .as_ref()
-                .and_then(|extensions| extensions.get("x-permissions"))
-                .and_then(|value| value.as_array().cloned())
-                .unwrap_or_default()
-                .into_iter()
-                .filter_map(|value| value.as_str().map(str::to_owned))
-                .collect();
+            let names = |key: &str| {
+                operation
+                    .extensions
+                    .as_ref()
+                    .and_then(|extensions| extensions.get(key))
+                    .and_then(|value| value.as_array().cloned())
+                    .map(|values| {
+                        values
+                            .into_iter()
+                            .filter_map(|value| value.as_str().map(str::to_owned))
+                            .collect::<Vec<_>>()
+                    })
+            };
+            let permissions = names("x-permissions").unwrap_or_default();
+            let shows = names("x-approval-shows");
             let response = utoipa::openapi::ResponseBuilder::new()
                 .description(
                     "Called by an AI agent (API key of kind `agent`): nothing was done yet. The \
-                     body is the approval request (`data`); sending the same command again while \
+                     body is the approval request (`data`; `details` shows the person who decides \
+                     the fields of this command); sending the same command again while \
                      it waits returns this same request. Once a person approves it, send the \
                      same request again, with the same `Idempotency-Key`, and the header \
                      `Autoxide-Approval: <id>`.",
@@ -202,6 +226,13 @@ pub(crate) fn rules(module: &str, openapi: &mut OpenApi) -> Rules {
                 )
                 .into()
             });
+            operation.responses.responses.entry("422".to_owned()).or_insert_with(|| {
+                problem(
+                    "Invalid values; see `errors`. Called by an AI agent: also when the command is too large \
+                     to show in full to the person who approves it (`body`, code `too_large`).",
+                )
+                .into()
+            });
             operation.responses.responses.entry("503".to_owned()).or_insert_with(|| {
                 problem(
                     "The approval request of this command is changing (`kernel.approval_busy`): \
@@ -209,11 +240,12 @@ pub(crate) fn rules(module: &str, openapi: &mut OpenApi) -> Rules {
                 )
                 .into()
             });
-            commands.push((
+            commands.push(Command {
                 method,
-                format!("{}/{module}{path}", crate::http::API_PREFIX),
+                path: format!("{}/{module}{path}", crate::http::API_PREFIX),
                 permissions,
-            ));
+                shows,
+            });
         }
     }
     Rules { commands, catalog: None }
@@ -221,7 +253,7 @@ pub(crate) fn rules(module: &str, openapi: &mut OpenApi) -> Rules {
 
 /// Layer in front of commands that need approval (see the top of the file). Not an agent, or a command that is not marked: passes through.
 pub(crate) async fn gate(rules: Arc<Rules>, request: Request, next: Next) -> Response {
-    let Some(permissions) = request
+    let Some(command) = request
         .extensions()
         .get::<MatchedPath>()
         .and_then(|matched| rules.find(request.method(), matched.as_str()))
@@ -229,18 +261,19 @@ pub(crate) async fn gate(rules: Arc<Rules>, request: Request, next: Next) -> Res
     else {
         return next.run(request).await;
     };
-    match checked(permissions, rules.catalog.as_ref(), request, next).await {
+    match checked(command, rules.catalog.as_ref(), request, next).await {
         Ok(response) => response,
         Err(error) => error.into_response(),
     }
 }
 
 async fn checked(
-    permissions: Vec<String>,
+    command: Command,
     catalog: Option<&crate::access::PermissionCatalog>,
     request: Request,
     next: Next,
 ) -> Result<Response, Error> {
+    let Command { permissions, shows, .. } = command;
     let (mut parts, body) = request.into_parts();
     // Không xác thực được thì để handler trả 401 như thường.
     let Ok(principal) = Principal::from_request_parts(&mut parts, &()).await else {
@@ -301,9 +334,13 @@ async fn checked(
         None => {
             let id = Uuid::now_v7();
             let now = now();
-            let path = target.split('?').next().unwrap_or(target);
+            let (path, query) =
+                target.split_once('?').map_or((target, None), |(path, query)| (path, Some(query)));
             // Cột `summary` dài 600 ký tự: đường dẫn dài hơn bị cắt (theo ký tự, không cắt giữa ký tự nhiều byte).
             let summary: String = format!("{} {}", parts.method, path).chars().take(600).collect();
+            // Dựng từ CHÍNH byte vừa băm: lệnh chỉ chạy lại được với đúng các byte này, nên người duyệt thấy đúng lệnh sẽ chạy.
+            let details = details::build(shows.as_deref(), query, &bytes)?;
+            let details = serde_json::to_string(&details).map_err(Error::internal)?;
             let insert = SqlQuery::insert()
                 .into_table(Alias::new(TABLE))
                 .columns([
@@ -312,6 +349,7 @@ async fn checked(
                     "requested_by",
                     "api_key_id",
                     "summary",
+                    "details",
                     "body_hash",
                     "permissions",
                     "requester",
@@ -325,6 +363,7 @@ async fn checked(
                     principal.user_id().into(),
                     api_key.into(),
                     summary.into(),
+                    details.into(),
                     hash.clone().into(),
                     serde_json::to_string(&permissions).map_err(Error::internal)?.into(),
                     requester_snapshot(&principal, &permissions)?.into(),

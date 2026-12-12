@@ -141,6 +141,38 @@ pub(super) fn may_decide(principal: &Principal, approval: &ApprovalView) -> bool
     approval.permissions.iter().any(|permission| principal.allows(permission))
 }
 
+/// Clears `approval.details` unless the caller may read them: the agent's owner through the very credential that asked
+/// (or in their own session), or a person who may decide it AND reaches as far as the agent (`requester`, see
+/// [`covers_requester`]). The rest of the request stays visible as before ([`may_see`]).
+//
+// `details` mang dữ liệu cá nhân (người nhận, bcc…): "thấy yêu cầu" (có một permission của lệnh ở đâu đó) chưa đủ —
+// quản lý một nhánh không quyết được lệnh của agent phạm vi cả khách thì cũng không đọc nội dung lệnh. Key agent khác
+// của cùng người không đọc được nội dung lệnh của key này.
+pub(super) async fn show_details(
+    state: &ApprovalsState,
+    tenant: &TenantContext,
+    principal: &Principal,
+    approval: &mut ApprovalView,
+    requester: Option<&str>,
+) -> Result<(), Error> {
+    if approval.details.is_none() {
+        return Ok(());
+    }
+    let own = approval.requested_by == principal.user_id()
+        && principal
+            .credential_id()
+            .is_none_or(|credential| approval.api_key_id == Some(credential));
+    if own {
+        return Ok(());
+    }
+    if !(may_decide(principal, approval)
+        && covers_requester(state, tenant, principal, approval, requester).await?)
+    {
+        approval.details = None;
+    }
+    Ok(())
+}
+
 pub(super) async fn decidable(
     tenant: &TenantContext,
     principal: &Principal,

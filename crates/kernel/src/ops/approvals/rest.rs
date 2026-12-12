@@ -50,13 +50,14 @@ pub(crate) struct ApprovalsState {
     )
 )]
 pub(super) async fn list_approvals(
+    State(state): State<Arc<ApprovalsState>>,
     tenant: TenantContext,
     principal: Principal,
     Query(query): Query<ApprovalsQuery>,
     Query(page): Query<crate::pagination::PageQuery>,
 ) -> Result<crate::pagination::Page<ApprovalView>, Error> {
     let page = crate::pagination::PageRequest::try_from(page);
-    page_for(&tenant, &principal, query.status.as_deref(), page).await
+    page_for(&state, &tenant, &principal, query.status.as_deref(), page).await
 }
 
 /// Get an approval request.
@@ -76,14 +77,12 @@ pub(super) async fn list_approvals(
     )
 )]
 pub(super) async fn get_approval(
+    State(state): State<Arc<ApprovalsState>>,
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<ApprovalView>, Error> {
-    let approval = find_view(&tenant, id).await?;
-    if !may_see(&principal, &approval) {
-        return Err(not_found(id));
-    }
+    let approval = view_for(&state, &tenant, &principal, id).await?.ok_or_else(|| not_found(id))?;
     Ok(Data { data: approval })
 }
 
@@ -206,7 +205,7 @@ pub(super) async fn decide(
         )
         .await?;
     transaction.commit().await?;
-    find_view(tenant, id).await
+    view_for(state, tenant, principal, id).await?.ok_or_else(|| not_found(id))
 }
 
 /// Approve an agent's command.
@@ -311,6 +310,7 @@ pub(crate) struct DecideApprovalInput {
 pub(crate) fn tools(state: ApprovalsState) -> Vec<crate::mcp::Tool> {
     use crate::mcp::Tool;
     let state = Arc::new(state);
+    let listing = state.clone();
     vec![
         Tool::new(
             "list_approvals",
@@ -318,12 +318,15 @@ pub(crate) fn tools(state: ApprovalsState) -> Vec<crate::mcp::Tool> {
              agent sees here whether a person approved its command yet. A page may hold fewer items \
              than `limit`, even none, and still have `pagination.next_cursor`: keep following it \
              until it is null.",
-            |tenant: TenantContext, principal: Principal, input: ListApprovalsInput| async move {
+            move |tenant: TenantContext, principal: Principal, input: ListApprovalsInput| {
+                let state = listing.clone();
+                async move {
                 // Cùng kiểu tham số trang và cùng hàm với REST.
                 let page = crate::mcp::PageInput::new(input.limit, input.cursor, input.order)
                     .with_count(input.count.unwrap_or(false))
                     .page();
-                page_for(&tenant, &principal, input.status.as_deref(), page).await
+                page_for(&state, &tenant, &principal, input.status.as_deref(), page).await
+                }
             },
         )
         .for_any_signed_in()

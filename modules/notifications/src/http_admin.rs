@@ -167,7 +167,8 @@ pub(crate) struct SendEmailRequest {
     /// Copy recipients (email addresses), shown to every recipient.
     #[serde(default)]
     cc: Vec<String>,
-    /// Blind copy recipients (email addresses). Never shown to other recipients, nor in any response or log.
+    /// Blind copy recipients (email addresses). Never shown to other recipients, nor in any response or log; only an
+    /// AI agent's approval request shows them, to the people who may decide it.
     #[serde(default)]
     bcc: Vec<String>,
     /// Ids of files (module `files`) to attach; you must be able to view each of them.
@@ -196,12 +197,15 @@ pub(crate) struct SendEmailRequest {
 /// no longer view, or one not yet cleared by the virus scan, fails the message. Copies go only with the
 /// recipient's email: when it is skipped (preference off, no address), nobody gets it. `dedupe_key` is
 /// shared with `POST /messages`: a key already used there or here returns the earlier result and sends
-/// nothing new. An AI agent's call waits for a person's approval (202, see `x-approval`).
+/// nothing new. An AI agent's call waits for a person's approval (202, see `x-approval`); the request shows
+/// the person who decides `kind`, `recipient`, `cc`, `bcc`, `attachments`, `link` and `params`.
 #[endpoint(
     post,
     path = "/messages/email",
     permission = "notifications.send",
     approval = "agent",
+    // Người duyệt thấy gửi ai, cc / bcc ai, đính kèm file nào, loại và nội dung tham số (kernel dựng từ chính thân đã băm).
+    approval_shows = ["kind", "recipient", "cc", "bcc", "attachments", "link", "params"],
     operation_id = "send_notification_email",
     request_body = SendEmailRequest,
     responses(

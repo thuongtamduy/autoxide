@@ -38,13 +38,27 @@ const FORMATS: [&str; 4] = ["email", "uri", "date", "date-time"];
 // Từ trong tên trường cho thấy đó là bí mật hay dữ liệu thanh toán. Tách từ ở `_`, `-`, chỗ chữ thường → chữ hoa
 // (`apiKey`), chỗ cuối một cụm viết hoa (`APIToken` → `API` + `Token`) và chỗ chữ ↔ số (`cvv2`). So cả từ (và cặp từ
 // liền nhau, cho `api_key` / `apiKey` / `private_key`), không so chuỗi con: `shipping` chứa `pin`, `discard` chứa `card`.
-const SENSITIVE: [&str; 11] = [
+// Dùng chung với tóm tắt yêu cầu duyệt (`ops::approvals::details`): trường mang tên này bị che.
+const SENSITIVE: [&str; 24] = [
     "password",
+    "passwords",
+    "passwd",
+    "passphrase",
     "passcode",
+    "credential",
+    "credentials",
+    "authorization",
+    "cookie",
     "secret",
+    "secrets",
     "token",
+    "tokens",
     "apikey",
     "privatekey",
+    "accesskey",
+    "signingkey",
+    "recoverycode",
+    "recoverycodes",
     "card",
     "cvv",
     "cvc",
@@ -53,7 +67,7 @@ const SENSITIVE: [&str; 11] = [
 ];
 
 /// Whether the field name `field` holds a word of [`SENSITIVE`] (`new_password`, `cardNumber`, `APIToken`).
-fn sensitive_name(field: &str) -> bool {
+pub(crate) fn sensitive_name(field: &str) -> bool {
     let characters: Vec<char> = field.chars().collect();
     let mut words: Vec<String> = Vec::new();
     let mut current = String::new();

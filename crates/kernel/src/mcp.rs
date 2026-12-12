@@ -40,6 +40,7 @@
 pub(crate) mod background;
 pub(crate) mod deprecation;
 mod elicit;
+pub(crate) use elicit::sensitive_name;
 mod output;
 mod prompts;
 pub(crate) mod resources;

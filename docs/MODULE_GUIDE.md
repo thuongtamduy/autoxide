@@ -253,7 +253,8 @@ and registered with `context.routes(…)`. A module declares only the tail; it i
 - **Who may call** is part of `#[endpoint]`: `permission = "notes.read"` (or a list), `signed_in` or `public`.
   The handler checks first, before reading input: `principal.require(&NOTES_READ)?`. A public endpoint where
   signed-in callers see more takes `Option<Principal>`. `approval = "agent"` makes an AI agent's call wait for a
-  person.
+  person; `approval_shows = ["to", "cc"]` lists the body fields that person sees (default: every field; secrets are
+  always masked), see [`guides/mcp.md`](guides/mcp.md#commands-that-wait-for-a-person).
 - **Docs**: a `///` summary, the permission, and a `description` for every response naming its error `code`s —
   English, for callers.
 - **Input**: JSON bodies with `ValidJson<T>`. A field the service checks is checked only there; the service collects
