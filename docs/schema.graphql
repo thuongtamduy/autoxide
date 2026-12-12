@@ -17073,7 +17073,8 @@ type TokenResponse {
 	"""
 	refresh_token: String
 	"""
-	When `refresh_token` expires; after that, sign in again.
+	When `refresh_token` expires; after that, sign in again. Never after the session's absolute lifetime
+	(`AUTOXIDE_AUTH_SESSION_MAX_DAYS`), however often it is refreshed.
 	"""
 	refresh_token_expires_at: String
 	"""

@@ -15,6 +15,7 @@ Tools: [GitHub CLI](https://cli.github.com/) ≥ 2.49 **or** [cosign](https://do
 | Binaries `autoxide-X.Y.Z-<target>.tar.gz` / `.zip` (Linux, macOS, Windows) | yes | via `SHA256SUMS` |
 | TypeScript SDK `autoxide-sdk-X.Y.Z.tgz`, Python SDK `autoxide_sdk-X.Y.Z-py3-none-any.whl` | yes | via `SHA256SUMS` |
 | `sbom.spdx.json` (image), `autoxide.cdx.json` (Rust crates, CycloneDX), `THIRD-PARTY-LICENSES.html` | yes | via `SHA256SUMS` |
+| `autoxide-X.Y.Z.intoto.jsonl` | itself the provenance (Sigstore bundle, see [below](#the-provenance-file)) | — |
 | `SHA256SUMS` | — | `SHA256SUMS.sigstore.json` (bundle) |
 
 ## The Docker image
@@ -65,6 +66,18 @@ sha256sum --check --ignore-missing SHA256SUMS
 
 `gh attestation verify` prints `✓ Verification succeeded!` in a terminal but may print **nothing** when output is not a
 terminal: trust the exit code (0 = success), or add `--format json` (empty on failure).
+
+## The provenance file
+
+`autoxide-X.Y.Z.intoto.jsonl` is one SLSA provenance statement covering every file on the release page and `SHA256SUMS`.
+It lets you verify offline, without asking GitHub for the attestation:
+
+```sh
+gh attestation verify autoxide-X.Y.Z-x86_64-unknown-linux-gnu.tar.gz --repo thuongtamduy/autoxide \
+  --bundle autoxide-X.Y.Z.intoto.jsonl && echo "VERIFIED" || echo "FAILED: do not run this file"
+```
+
+Same exit-code rule as above. How the file is made: [`RELEASING.md`](RELEASING.md).
 
 ## The Linux binaries
 
