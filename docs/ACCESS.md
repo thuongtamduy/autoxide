@@ -62,7 +62,9 @@ A parent with `auth.guardrails.manage` sets a child's `max_permissions`: `PUT` /
 effective guardrail is the intersection along the path from the root; nothing outside it can be granted in the child,
 `admin` included (`reason: outside_guardrail`). Applies to sessions, API keys, delegation, support access and a
 view-as viewer (re-checked per request). Single-tenant installs have none. Granting a delegation needs the right to
-give its role (403 `auth.role_beyond_you`).
+give its role (403 `auth.role_beyond_you`). The platform tenant never delegates (422, field code
+`auth.delegation_from_platform`): its staff enter through §3. A child tenant may revoke a delegation it received with
+the same `DELETE /api/v1/auth/delegations/{id}` (`auth.delegations.manage` in the child); events go to both tenants.
 
 ### API keys and scope
 
@@ -102,8 +104,8 @@ Asked explicitly by the service (REST and MCP): approving an API key; deciding a
 access, role activation); changing the support access mode; opening view-as; any agent command approval (the agent is
 never asked); settings `auth.step_up`, `auth.step_up_permissions`, `auth.api_keys.require_approval`, provider
 connections, `kernel.public_url`, `auth.link.*`, `auth.passkey_rp_id`; another user's first password
-(`PUT /users/{id}/password`), turning off their MFA (`DELETE /users/{id}/mfa`), enabling a disabled account
-(`PATCH /users/{id}`); creating a webhook endpoint or changing its `url` / `events` (`webhooks.manage` is
+(`PUT /users/{id}/password`), turning off their MFA (`DELETE /users/{id}/mfa`), deleting their account
+(`DELETE /users/{id}`), enabling a disabled account (`PATCH /users/{id}`, `PATCH /end-users/{id}`); creating a webhook endpoint or changing its `url` / `events` (`webhooks.manage` is
 `sensitive_data`). An automation rule never does these (403 `step_up_not_automatable`). Protect exports or reads by
 adding their permissions to `auth.step_up_permissions`.
 
@@ -174,7 +176,7 @@ guardrail and membership conditions applied).
 
 ## 3. Platform staff entering a tenant's data
 
-Only through a **support grant**: `basis = support`, or `legal_request` for an authority's order. Mode per tenant
+Only through a **support grant** (never a delegation, see §2 Guardrails): `basis = support`, or `legal_request` for an authority's order. Mode per tenant
 (table `auth_support_policy`):
 
 | Mode | Meaning |

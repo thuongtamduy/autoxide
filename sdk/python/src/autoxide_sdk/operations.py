@@ -869,7 +869,7 @@ class Operations:
     ) -> dict[str, Any] | None:
         """`DELETE /api/v1/auth/users/{id}`: Delete a user account and everything it owns.
 
-        Requires `auth.users.manage`, and every permission the user has. Data kept by other
+        Requires `auth.users.manage`, every permission the user has, and a recent sign-in (step-up). Data kept by other
         modules is deleted shortly after. This cannot be undone; to only stop someone from
         signing in, disable the account with `PATCH /api/v1/auth/users/{id}` instead.
 
@@ -2500,8 +2500,8 @@ class Operations:
     ) -> DelegationResponse:
         """`DELETE /api/v1/auth/delegations/{id}`: Revoke a delegation.
 
-        Requires `auth.delegations.manage` in the parent tenant that granted it. The people it let
-        in lose access at their next request. Revoking again changes nothing.
+        Requires `auth.delegations.manage` in the parent tenant that granted it, or in the child tenant that received
+        it. The people it let in lose access at their next request. Revoking again changes nothing.
         """
         return cast(
             'DelegationResponse',
@@ -3065,7 +3065,8 @@ class Operations:
     ) -> EndUserResponse:
         """`PATCH /api/v1/auth/end-users/{id}`: Rename, disable or enable an end-user account.
 
-        Requires `auth.end_users.manage`. Disabling signs the end user out everywhere.
+        Requires `auth.end_users.manage`. Disabling signs the end user out everywhere. Enabling a disabled account needs a
+        recent sign-in (step-up).
         """
         return cast(
             'EndUserResponse',
@@ -3138,9 +3139,9 @@ class Operations:
     ) -> UserResponse:
         """`PATCH /api/v1/auth/users/{id}`: Rename, disable or enable a user account.
 
-        Requires `auth.users.manage`. Disabling signs the user out everywhere: their
+        Requires `auth.users.manage`, and every permission the user has. Disabling signs the user out everywhere: their
         access tokens stop working at once. The last active user with the `admin` role
-        cannot be disabled.
+        cannot be disabled. Enabling a disabled account needs a recent sign-in (step-up).
         """
         return cast(
             'UserResponse',
@@ -3615,7 +3616,7 @@ class Operations:
     ) -> Health:
         """`GET /health/ready`: Readiness probe: can the service handle requests?
 
-        Checks that the database answers. Stop sending traffic when this fails. While the process
+        Checks that the main database answers (a separate read replica is not part of it; see the metric `database_read_replica_up`). Stop sending traffic when this fails. While the process
         is shutting down (`AUTOXIDE_HTTP_DRAIN_SECONDS`), it fails even though requests are still
         handled, so load balancers move traffic away before the server stops accepting connections.
         """
@@ -6810,7 +6811,8 @@ class Operations:
 
         The same export the person gets from `GET /api/v1/auth/me/export`, one entry per module, to send to them.
         Recorded in the audit log. Requires `privacy.requests.export` for the whole tenant; the request must be open.
-        An AI agent's call waits for a person's approval (202).
+        The answer is not kept for replay: repeating the call with the same `Idempotency-Key` gets
+        `409 idempotency_result_not_kept`. An AI agent's call waits for a person's approval (202).
         """
         return cast(
             'SubjectDataResponse | dict[str, Any]',

@@ -43,6 +43,10 @@ try {
 }
 ```
 
+- A signed-in `POST` must carry `Idempotency-Key` (otherwise `400 idempotency_key_required`). The client adds a **new**
+  random key to every `POST` that has none, so two calls are two requests. To retry the same request after a lost
+  answer, create the key once and pass it on every attempt (`idempotencyKey` above); the SDK adds a key only to `POST`,
+  so pass it yourself on `PUT`, `PATCH` and `DELETE` you may retry.
 - `{"data": …}` returns `data`; a page (`data` + `pagination`) stays whole.
 - `token` may be a function returning a fresh access token per request.
 - The `fetch` option wraps every call. A multi-tenant server needs `Autoxide-Tenant: <slug>` on every call, public
@@ -58,6 +62,28 @@ const api = createClient({
     return fetch(input, { ...init, headers });
   },
 });
+```
+
+### Two answers that are not plain results
+
+Sign-in with two-step verification answers `202` with an `mfa_token` instead of tokens; so does a command an AI agent
+sends that needs a person's approval (`202` with the approval request). A `202` is a success, so it does not throw:
+check what came back.
+
+```ts
+const login = await api.post("/api/v1/auth/login", { body: { email, password } });
+if ("mfa_token" in login) {
+  // Ask for the authenticator (or recovery) code, then finish within `login.expires_in` seconds.
+  const tokens = await api.post("/api/v1/auth/login/mfa", { body: { mfa_token: login.mfa_token, code } });
+}
+
+// An agent's command that waits for approval: keep the Idempotency-Key, wait for a person to approve, then resend the
+// identical request with the same key and the `Autoxide-Approval: <id>` header (docs/guides/mcp.md).
+const { status, data } = await api.requestWithHeaders("delete", "/api/v1/organizations/groups/{id}", {
+  path: { id },
+  idempotencyKey: key,
+});
+if (status === 202) console.log("waiting for approval", data);
 ```
 
 ### Headers and `ETag`: `requestWithHeaders`, `ifMatch`, `ifNoneMatch`

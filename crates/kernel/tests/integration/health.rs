@@ -5,6 +5,8 @@
 // Trong `src/` thì KHÔNG được khai dòng này (`cargo xtask check` chặn).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use std::time::Duration;
+
 use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::unstable::config::{Config, ConfigSource};
@@ -191,6 +193,59 @@ async fn trang_chu_co_link_trang_xem_api_khi_bat() {
 
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["data"]["docs"], "/api/docs");
+    })
+    .await
+    .unwrap();
+}
+
+/// Bản sao đọc hỏng: readiness vẫn 200 (chỉ database chính quyết định), bản sao được báo qua `ping_read_replica`.
+#[tokio::test]
+async fn ban_sao_doc_hong_thi_van_san_sang() {
+    TestDatabase::run(async |database| {
+        let (api, db) = start(database).await;
+        // Không có bản sao riêng: không có gì để hỏi.
+        assert!(db.ping_read_replica().await.is_none());
+
+        database.break_read_replica(&db).await.unwrap();
+
+        assert!(db.ping_read_replica().await.is_some_and(|answer| answer.is_err()));
+        db.ping().await.unwrap();
+        assert_eq!(get(&api, "/health/ready").await.0, StatusCode::OK);
+        assert_eq!(get(&api, "/health/live").await.0, StatusCode::OK);
+    })
+    .await
+    .unwrap();
+}
+
+/// Hỏi bản sao ở nền: bản sao hỏng thì `observe` báo hỏng (đổi trạng thái chỉ log một lần), hỏi quá thời hạn
+/// (bản sao treo, không trả lời) cũng tính là hỏng; không có bản sao thì không có gì để hỏi.
+#[tokio::test]
+async fn hoi_ban_sao_o_nen_ke_ca_khi_ban_sao_treo() {
+    TestDatabase::run(async |database| {
+        let (api, db) = start(database).await;
+        let mut was_up = true;
+        assert_eq!(
+            autoxide_kernel::host::http::observe_replica(&db, Duration::from_secs(2), &mut was_up)
+                .await,
+            None
+        );
+
+        database.break_read_replica(&db).await.unwrap();
+        assert_eq!(
+            autoxide_kernel::host::http::observe_replica(&db, Duration::from_secs(2), &mut was_up)
+                .await,
+            Some(false)
+        );
+        assert!(!was_up);
+        // Hết thời hạn trước khi bản sao kịp trả lời: như bản sao treo.
+        let mut was_up = true;
+        let answer =
+            autoxide_kernel::host::http::observe_replica(&db, Duration::ZERO, &mut was_up).await;
+        assert_eq!(answer, Some(false));
+        // Readiness không bao giờ chờ bản sao.
+        let started = std::time::Instant::now();
+        assert_eq!(get(&api, "/health/ready").await.0, StatusCode::OK);
+        assert!(started.elapsed() < Duration::from_secs(1));
     })
     .await
     .unwrap();

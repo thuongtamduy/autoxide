@@ -26,7 +26,7 @@ pub(crate) use controller::{ControllerRequest, ControllerResponse};
 pub(crate) use dossiers::{
     DossierExport, DossierRequest, DossierResponse, responses as dossier_responses,
 };
-pub(crate) use requests::SubmitRequest;
+pub(crate) use requests::{SubjectDataResponse, SubmitRequest};
 
 pub(crate) fn routes(service: Arc<PrivacyService>) -> Routes {
     routes![

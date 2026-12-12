@@ -17,6 +17,9 @@ const ALLOWED: &[(&str, &str)] = &[
     ("OAuthClientRegistration.token_endpoint_auth_method", "tên phương thức xác thực"),
     ("OAuthTokenRequest.requested_token_type", "URI kiểu token"),
     ("OAuthTokenRequest.subject_token_type", "URI kiểu token"),
+    // Câu trả lời WebAuthn của authenticator: ký trên thử thách dùng một lần của chính lần đó, không dùng lại được.
+    ("AddPasskeyRequest.credential", "câu trả lời WebAuthn ký một lần"),
+    ("PasskeyLoginRequest.credential", "câu trả lời WebAuthn ký một lần"),
 ];
 
 // Trường của module `auth` chưa khai `write_only` (phiên khác đang sửa module đó; lưới tên trong `details` vẫn che
@@ -25,7 +28,6 @@ const AUTH_PENDING: &[&str] = &[
     "AcceptInvitationRequest.form_token",
     "AcceptInvitationRequest.password",
     "AcceptInvitationRequest.token",
-    "AddPasskeyRequest.credential",
     "CallbackRequest.browser_secret",
     "ChangeEmailRequest.current_password",
     "ChangeEmailRequest.reauth_token",
@@ -52,7 +54,6 @@ const AUTH_PENDING: &[&str] = &[
     "OAuthTokenRequest.actor_token",
     "OAuthTokenRequest.refresh_token",
     "OAuthTokenRequest.subject_token",
-    "PasskeyLoginRequest.credential",
     "ProviderPatch.client_secret",
     "ProviderRequest.client_secret",
     "ReauthRequest.passkey_credential",
@@ -65,10 +66,6 @@ const AUTH_PENDING: &[&str] = &[
     "RotateApiKeyRequest.current_password",
     "RotateApiKeyRequest.passkey_credential",
     "RotateApiKeyRequest.reauth_token",
-    "StartPasskeyRegistrationRequest.current_password",
-    "StartPasskeyRegistrationRequest.reauth_token",
-    "StartTotpRequest.current_password",
-    "StartTotpRequest.reauth_token",
     "VerificationConfirmation.token",
 ];
 

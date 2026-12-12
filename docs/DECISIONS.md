@@ -1324,6 +1324,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Điều 17, 18, 19, 20, 25, 26 của NĐ 356) — do AI rà 12/12/2026, đã đọc bản Công báo số 566 ngày 30/10/2026 ký số:
   congbaocdn.chinhphu.vn/180507251028987904/2026/10/30/470847-1793260356_v1_1793322377_signed.pdf (trang
   congbao.chinhphu.vn/van-ban/nghi-dinh-so-392-2026-nd-cp-470847.htm); Điều 5 khoản 2, Điều 6 đối chiếu bản ký số NĐ 356.
+- **Publish / unpublish / rollback mẫu thông báo chỉ có REST, không có tool MCP** (chủ dự án, 12/12/2026).
+  Vì: thao tác đổi nội dung gửi tới mọi người nhận; để người làm, không để agent làm qua MCP.
 - Email thông báo có cc/bcc/đính kèm đi qua endpoint riêng `POST /notifications/messages/email` (approval cho agent), vì
   approval của kernel gắn theo endpoint. Nội dung dựng một lần lúc nhận yêu cầu và gửi đúng bản đó (kể cả thử lại), để
   sửa mẫu sau khi duyệt không đổi được thư. Giới hạn và quyền đọc file kiểm qua `autoxide_mail::api::MailCheck` (một chỗ

@@ -27,6 +27,7 @@ annotation. Thresholds are starting points: tune them after a few weeks.
 | `AutoxideSlowP95` | p95 of a route slow for 10 min | [Slow requests and database connections](#slow-requests-and-database-connections) |
 | `AutoxideDbPoolExhausted` | a pool 90% in use | [Slow requests and database connections](#slow-requests-and-database-connections) |
 | `AutoxideJobsStuck`, `AutoxideEventsBacklog` | a job waiting over 10 min, events not delivered for 5 min | [Stuck queue and dead-letter queue](#stuck-queue-and-dead-letter-queue) |
+| `AutoxideReadReplicaDown` | `database_read_replica_up` is 0 for 5 min | [Read replica down](#read-replica-down) |
 | `AutoxideDeadLetterGrowing` | `jobs_dead` / `events_dead` rising | [Stuck queue and dead-letter queue](#stuck-queue-and-dead-letter-queue) |
 | `AutoxideBackupTooOld`, `AutoxideBackupFailed`, `AutoxideBackupLeftOutTables` | no recent good backup, a failed run, tables left out | [Backups](#backups) |
 | `AutoxideRateLimitedClients` | rate-limited requests above 1/s for 15 min | [Mass revocation](#mass-revocation-of-api-keys-and-sessions) |
@@ -81,6 +82,14 @@ Errors of the control (`main`) database are not counted here; they stop the work
   pg_total_relation_size(relid) DESC LIMIT 10;`.
 - **Fix:** free or add disk first. Finished jobs and delivered events are removed after 7 days by themselves; on
   PostgreSQL `VACUUM` a table after deleting much from it.
+
+## Read replica down
+
+`AutoxideReadReplicaDown`: the instance asks its read replica (`DATABASE_READ_URL`) every few seconds and it does not
+answer. `/health/ready` still follows the main database only, so the instance keeps receiving traffic; requests that read
+from the replica fail until it is back. Check the replica server and that `DATABASE_READ_URL` is right; to run without
+it, unset `DATABASE_READ_URL` and restart (reads then use the main database). `autoxide doctor` reports the same as
+`read_replica`.
 
 ## Stuck queue and dead-letter queue
 

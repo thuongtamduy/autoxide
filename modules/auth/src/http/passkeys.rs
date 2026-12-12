@@ -103,9 +103,11 @@ pub(crate) struct StartPasskeyRegistrationRequest {
     /// Your current password: a stolen access token alone must not add a passkey.
     #[serde(default)]
     #[validate(length(max = 1024))]
+    #[schema(write_only)]
     current_password: String,
     /// A confirmation token from `POST /api/v1/auth/me/reauth`, instead of `current_password`
     /// (accounts without a password use this). Exactly one of the two.
+    #[schema(write_only)]
     reauth_token: Option<String>,
 }
 

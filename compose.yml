@@ -20,6 +20,9 @@ x-autoxide: &autoxide
     # Which modules run (docs/MODULES.md): this file turns on every official module; your own modules must be named,
     # for example `official,my_module` in .env.
     AUTOXIDE_MODULES: ${AUTOXIDE_MODULES:-official}
+    # Loads the reference data shipped with the server (administrative units) after the migrations; safe to repeat.
+    # Without it /api/v1/address/provinces is empty until you run `docker compose run --rm app task address.import`.
+    AUTOXIDE_STARTUP_TASKS: ${AUTOXIDE_STARTUP_TASKS:-address.import}
     AUTOXIDE_MAIL_SMTP_URL: ${AUTOXIDE_MAIL_SMTP_URL:-}
     AUTOXIDE_MAIL_FROM: ${AUTOXIDE_MAIL_FROM:-Autoxide <noreply@localhost>}
   volumes:
