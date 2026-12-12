@@ -7,8 +7,9 @@ mod service;
 pub(crate) use service::{AccountFacts, UserStatus};
 pub(crate) use service::{NewUser, PreparedUser, display_name};
 pub(crate) use service::{
-    PasswordWrite, USER_SEARCH, UserChanges, UserService, check_email_field, invalid_credentials,
-    search_text, user_disabled, user_not_found, wrong_password,
+    PasswordWrite, USER_SEARCH, UserChanges, UserService, check_email_field, check_name,
+    invalid_credentials, not_a_person, search_text, service_account_snapshot, user_disabled,
+    user_not_found, wrong_password,
 };
 pub(crate) use service::{lock_row_in, revoke_durable_grants_in, revoke_pending_in};
 

@@ -53,8 +53,10 @@ pub(crate) struct PreparedNote {
     pub owner: Uuid,
 }
 
-/// Kiểm `input` của `principal` (độ dài, nút mặc định) — không đọc database.
-pub(crate) fn prepare(
+/// Kiểm `input` của `principal` (độ dài, nút mặc định). Chỉ đọc database (cây tổ chức) khi chọn nút mặc định cho
+/// API key gắn nút.
+pub(crate) async fn prepare(
+    tenant: &TenantContext,
     principal: &Principal,
     input: NewNote,
     id: Uuid,
@@ -63,7 +65,7 @@ pub(crate) fn prepare(
     let title = check(Some(&input.title), Some(&input.body))?.unwrap_or_default();
     let org = match input.org_id {
         Some(org) => OrgId::from_uuid(org),
-        None => principal.default_unit(&NOTES_WRITE)?,
+        None => principal.default_unit(&tenant.db().read_latest(), &NOTES_WRITE).await?,
     };
     Ok(PreparedNote { id, title, body: input.body, org, owner })
 }
@@ -190,7 +192,7 @@ impl NoteService {
         input: NewNote,
         id: Uuid,
     ) -> Result<Note, Error> {
-        let prepared = prepare(principal, input, id)?;
+        let prepared = prepare(tenant, principal, input, id).await?;
         let transaction = tenant.db().begin_write().await?;
         let note = self.insert_in(&transaction, tenant, principal, prepared).await?;
         transaction.commit().await?;

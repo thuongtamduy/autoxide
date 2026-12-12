@@ -237,8 +237,8 @@ export type ApiKeyResponse = {
   expires_at?: string | null;
   id: string;
   /**
-   * Who uses the key: `human` (you), `agent` (an AI agent: risky commands wait for a person's
-   * approval) or `service` (another program). The audit log records it as `actor_kind`.
+   * Who uses the key: `human` (its owner, a person), `agent` (an AI agent: risky commands wait for a person's
+   * approval) or `service` (a key of a service account). The audit log records it as `actor_kind`.
    */
   kind: string;
   /** Last time the key was used, to the minute; `null`: never used. */
@@ -362,7 +362,7 @@ export type AuditEntryResponse = {
   actor_api_key_id?: string | null;
   /**
    * Who made the change: `user` (a person, signed in or through an API key of kind `human`),
-   * `agent` (an AI agent's API key), `service` (another program's API key), `support` (platform
+   * `agent` (an AI agent's API key), `service` (a service account, through its API key), `support` (platform
    * staff through a support grant), `system` (command line, background jobs) or `public`
    * (someone not signed in, such as a visitor sending a form).
    */
@@ -961,8 +961,9 @@ export type CreateApiKeyRequest = {
    */
   expires_at?: string | null;
   /**
-   * Who will use the key: `human` (you, the default), `agent` (an AI agent: commands marked
-   * for approval wait for a person to approve them) or `service` (another program).
+   * Who will use the key: `human` (you or a program acting as you, the default) or `agent` (an AI agent: commands
+   * marked for approval wait for a person to approve them). `service` is only for keys of service accounts
+   * (`POST /api/v1/auth/service-accounts/{id}/api-keys`): sent here it gets 422 `auth.api_key_kind_reserved`.
    */
   kind?: string | null;
   /** What the key is for, 1 to 100 characters. */
@@ -1063,6 +1064,49 @@ export type CreateScimGroupMappingRequest = {
 /** A new SCIM token. */
 export type CreateScimTokenRequest = {
   /** 1–100 characters, e.g. the identity provider it is for. */
+  name: string;
+};
+
+/** An API key to create for a service account. */
+export type CreateServiceAccountKeyRequest = {
+  /** IP addresses or ranges the key may be used from, at most 50. Omit for any address. */
+  allowed_ips?: string[];
+  /**
+   * YOUR current password (the person creating the key): a stolen access token alone must not create a key. Or
+   * confirm with `totp_code`, a passkey (`passkey_ceremony_id` and `passkey_credential`) or a `reauth_token`
+   * instead — exactly one of them.
+   */
+  current_password?: string;
+  /**
+   * When the key stops working (RFC 3339, in the future, at most `AUTOXIDE_AUTH_API_KEY_MAX_DAYS` days ahead —
+   * 365 by default). Omit for that longest lifetime: every key expires.
+   */
+  expires_at?: string | null;
+  /** What the key is for, 1 to 100 characters. */
+  name: string;
+  /**
+   * Bind the key to an organization unit you work in: it then acts only on data of that unit and the units below
+   * it. Omit for the whole tenant.
+   */
+  org_id?: string | null;
+  /** One of your passkeys, instead of the password: see `POST /api/v1/auth/api-keys`. */
+  passkey_ceremony_id?: string | null;
+  /** The browser's `AuthenticationResponseJSON` for `passkey_ceremony_id`. */
+  passkey_credential?: Record<string, unknown> | null;
+  /**
+   * Permissions the key may use: at least one, each held both by the service account (through its roles) and by
+   * you. The key never has more than the service account has at the moment of the request.
+   */
+  permissions: string[];
+  /** A confirmation token from `POST /api/v1/auth/me/reauth`, instead of the password. */
+  reauth_token?: string | null;
+  /** A code from your authenticator app, instead of the password. */
+  totp_code?: string | null;
+};
+
+/** A service account to create. */
+export type CreateServiceAccountRequest = {
+  /** What the service account is for, 1 to 200 characters. */
   name: string;
 };
 
@@ -1332,8 +1376,8 @@ export type Data_ApiKeyResponse = {
     expires_at?: string | null;
     id: string;
     /**
-     * Who uses the key: `human` (you), `agent` (an AI agent: risky commands wait for a person's
-     * approval) or `service` (another program). The audit log records it as `actor_kind`.
+     * Who uses the key: `human` (its owner, a person), `agent` (an AI agent: risky commands wait for a person's
+     * approval) or `service` (a key of a service account). The audit log records it as `actor_kind`.
      */
     kind: string;
     /** Last time the key was used, to the minute; `null`: never used. */
@@ -1443,7 +1487,7 @@ export type Data_AuditEntryResponse = {
     actor_api_key_id?: string | null;
     /**
      * Who made the change: `user` (a person, signed in or through an API key of kind `human`),
-     * `agent` (an AI agent's API key), `service` (another program's API key), `support` (platform
+     * `agent` (an AI agent's API key), `service` (a service account, through its API key), `support` (platform
      * staff through a support grant), `system` (command line, background jobs) or `public`
      * (someone not signed in, such as a visitor sending a form).
      */
@@ -3206,6 +3250,24 @@ export type Data_SecretResponse = {
 };
 
 /** Envelope of a single result. */
+export type Data_ServiceAccountResponse = {
+  /**
+   * A service account: an identity that is not a person. It never signs in and has no password, email or other
+   * personal data; it acts only through its API keys, with the roles it was given. Its id is a user id: give it roles
+   * with `PUT /api/v1/auth/users/{id}/memberships`.
+   */
+  data: {
+    created_at: string;
+    /** When it was disabled; `null` while it is active. Disabling revoked all its API keys. */
+    disabled_at?: string | null;
+    id: string;
+    /** What the service account is for. */
+    name: string;
+    updated_at: string;
+  };
+};
+
+/** Envelope of a single result. */
 export type Data_Share = {
   /** A share of a record. */
   data: {
@@ -3854,6 +3916,11 @@ export type Data_UserResponse = {
      */
     has_password: boolean;
     id: string;
+    /**
+     * `person`, or `service` for a service account: no password, email or sign-in; manage it at
+     * `/api/v1/auth/service-accounts/{id}`.
+     */
+    kind: string;
     /**
      * When the user last started a session (sign-in, password change); `null` if not since
      * this field exists.
@@ -6332,8 +6399,8 @@ export type Page_ApiKeyResponse = {
     expires_at?: string | null;
     id: string;
     /**
-     * Who uses the key: `human` (you), `agent` (an AI agent: risky commands wait for a person's
-     * approval) or `service` (another program). The audit log records it as `actor_kind`.
+     * Who uses the key: `human` (its owner, a person), `agent` (an AI agent: risky commands wait for a person's
+     * approval) or `service` (a key of a service account). The audit log records it as `actor_kind`.
      */
     kind: string;
     /** Last time the key was used, to the minute; `null`: never used. */
@@ -6435,7 +6502,7 @@ export type Page_AuditEntryResponse = {
     actor_api_key_id?: string | null;
     /**
      * Who made the change: `user` (a person, signed in or through an API key of kind `human`),
-     * `agent` (an AI agent's API key), `service` (another program's API key), `support` (platform
+     * `agent` (an AI agent's API key), `service` (a service account, through its API key), `support` (platform
      * staff through a support grant), `system` (command line, background jobs) or `public`
      * (someone not signed in, such as a visitor sending a form).
      */
@@ -7963,6 +8030,21 @@ export type Page_ScimTokenResponse = {
 };
 
 /** One page of a list. */
+export type Page_ServiceAccountResponse = {
+  /** The items of this page, in the requested order. */
+  data: {
+    created_at: string;
+    /** When it was disabled; `null` while it is active. Disabling revoked all its API keys. */
+    disabled_at?: string | null;
+    id: string;
+    /** What the service account is for. */
+    name: string;
+    updated_at: string;
+  }[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
 export type Page_SessionResponse = {
   /** The items of this page, in the requested order. */
   data: {
@@ -8438,6 +8520,11 @@ export type Page_UserResponse = {
      */
     has_password: boolean;
     id: string;
+    /**
+     * `person`, or `service` for a service account: no password, email or sign-in; manage it at
+     * `/api/v1/auth/service-accounts/{id}`.
+     */
+    kind: string;
     /**
      * When the user last started a session (sign-in, password change); `null` if not since
      * this field exists.
@@ -9614,6 +9701,21 @@ export type SecretResponse = {
 };
 
 /**
+ * A service account: an identity that is not a person. It never signs in and has no password, email or other
+ * personal data; it acts only through its API keys, with the roles it was given. Its id is a user id: give it roles
+ * with `PUT /api/v1/auth/users/{id}/memberships`.
+ */
+export type ServiceAccountResponse = {
+  created_at: string;
+  /** When it was disabled; `null` while it is active. Disabling revoked all its API keys. */
+  disabled_at?: string | null;
+  id: string;
+  /** What the service account is for. */
+  name: string;
+  updated_at: string;
+};
+
+/**
  * A signed-in session: one device or client that stays signed in by refreshing its
  * tokens.
  */
@@ -10601,6 +10703,17 @@ export type UpdateRequestBody = {
   third_parties?: boolean | null;
 };
 
+/** Changes to a service account. Omitted fields stay as they are. */
+export type UpdateServiceAccountRequest = {
+  /**
+   * `true` disables the service account and revokes all its API keys at once; `false` enables it (its old keys do
+   * not come back: create new ones).
+   */
+  disabled?: boolean | null;
+  /** New name, 1 to 200 characters. */
+  name?: string | null;
+};
+
 /** Changes to a unit; omitted fields stay as they are. */
 export type UpdateUnitRequest = {
   /** New internal code, 1 to 64 characters; an empty string removes the code. */
@@ -10745,6 +10858,11 @@ export type UserResponse = {
    */
   has_password: boolean;
   id: string;
+  /**
+   * `person`, or `service` for a service account: no password, email or sign-in; manage it at
+   * `/api/v1/auth/service-accounts/{id}`.
+   */
+  kind: string;
   /**
    * When the user last started a session (sign-in, password change); `null` if not since
    * this field exists.
@@ -12961,6 +13079,114 @@ export interface paths {
         403: ScimErrorBody;
         404: ScimErrorBody;
         409: ScimErrorBody;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/auth/service-accounts": {
+    /** List the service accounts. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      responses: {
+        200: Page_ServiceAccountResponse;
+        401: Problem;
+        403: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Create a service account. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
+      requestBody: CreateServiceAccountRequest;
+      responses: {
+        201: Data_ServiceAccountResponse;
+        202: Record<string, unknown>;
+        401: Problem;
+        403: Problem;
+        409: Problem;
+        422: Problem;
+        429: Problem;
+        503: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/auth/service-accounts/{id}": {
+    /** Get a service account. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      responses: {
+        200: Data_ServiceAccountResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Rename, disable or enable a service account. */
+    patch: {
+      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      requestBody: UpdateServiceAccountRequest;
+      responses: {
+        200: Data_ServiceAccountResponse;
+        202: Record<string, unknown>;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        412: Problem;
+        422: Problem;
+        429: Problem;
+        503: Problem;
+        default: Problem;
+      };
+    };
+    /** Delete a service account with its API keys and roles. */
+    delete: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      responses: {
+        202: Record<string, unknown>;
+        204: void;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        429: Problem;
+        503: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/auth/service-accounts/{id}/api-keys": {
+    /** List the API keys of a service account. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      responses: {
+        200: Page_ApiKeyResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Create an API key for a service account. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
+      requestBody: CreateServiceAccountKeyRequest;
+      responses: {
+        201: Data_CreatedApiKeyResponse;
+        400: Problem;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        422: Problem;
         429: Problem;
         default: Problem;
       };

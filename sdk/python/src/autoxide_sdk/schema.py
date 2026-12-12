@@ -340,8 +340,8 @@ class ApiKeyResponse(TypedDict):
 
     id: str
 
-    #: Who uses the key: `human` (you), `agent` (an AI agent: risky commands wait for a person's
-    #: approval) or `service` (another program). The audit log records it as `actor_kind`.
+    #: Who uses the key: `human` (its owner, a person), `agent` (an AI agent: risky commands wait for a person's
+    #: approval) or `service` (a key of a service account). The audit log records it as `actor_kind`.
     kind: str
 
     #: Last time the key was used, to the minute; `null`: never used.
@@ -482,7 +482,7 @@ class AuditEntryResponse(TypedDict):
     actor_api_key_id: NotRequired[str | None]
 
     #: Who made the change: `user` (a person, signed in or through an API key of kind `human`),
-    #: `agent` (an AI agent's API key), `service` (another program's API key), `support` (platform
+    #: `agent` (an AI agent's API key), `service` (a service account, through its API key), `support` (platform
     #: staff through a support grant), `system` (command line, background jobs) or `public`
     #: (someone not signed in, such as a visitor sending a form).
     actor_kind: str
@@ -1228,8 +1228,9 @@ class CreateApiKeyRequest(TypedDict):
     #: lifetime: every key expires.
     expires_at: NotRequired[str | None]
 
-    #: Who will use the key: `human` (you, the default), `agent` (an AI agent: commands marked
-    #: for approval wait for a person to approve them) or `service` (another program).
+    #: Who will use the key: `human` (you or a program acting as you, the default) or `agent` (an AI agent: commands
+    #: marked for approval wait for a person to approve them). `service` is only for keys of service accounts
+    #: (`POST /api/v1/auth/service-accounts/{id}/api-keys`): sent here it gets 422 `auth.api_key_kind_reserved`.
     kind: NotRequired[str | None]
 
     #: What the key is for, 1 to 100 characters.
@@ -1324,6 +1325,52 @@ class CreateScimTokenRequest(TypedDict):
     name: str
 
 
+class CreateServiceAccountKeyRequest(TypedDict):
+    """An API key to create for a service account."""
+
+    #: IP addresses or ranges the key may be used from, at most 50. Omit for any address.
+    allowed_ips: NotRequired[list[str]]
+
+    #: YOUR current password (the person creating the key): a stolen access token alone must not create a key. Or
+    #: confirm with `totp_code`, a passkey (`passkey_ceremony_id` and `passkey_credential`) or a `reauth_token`
+    #: instead — exactly one of them.
+    current_password: NotRequired[str]
+
+    #: When the key stops working (RFC 3339, in the future, at most `AUTOXIDE_AUTH_API_KEY_MAX_DAYS` days ahead —
+    #: 365 by default). Omit for that longest lifetime: every key expires.
+    expires_at: NotRequired[str | None]
+
+    #: What the key is for, 1 to 100 characters.
+    name: str
+
+    #: Bind the key to an organization unit you work in: it then acts only on data of that unit and the units below
+    #: it. Omit for the whole tenant.
+    org_id: NotRequired[str | None]
+
+    #: One of your passkeys, instead of the password: see `POST /api/v1/auth/api-keys`.
+    passkey_ceremony_id: NotRequired[str | None]
+
+    #: The browser's `AuthenticationResponseJSON` for `passkey_ceremony_id`.
+    passkey_credential: NotRequired[dict[str, Any] | None]
+
+    #: Permissions the key may use: at least one, each held both by the service account (through its roles) and by
+    #: you. The key never has more than the service account has at the moment of the request.
+    permissions: list[str]
+
+    #: A confirmation token from `POST /api/v1/auth/me/reauth`, instead of the password.
+    reauth_token: NotRequired[str | None]
+
+    #: A code from your authenticator app, instead of the password.
+    totp_code: NotRequired[str | None]
+
+
+class CreateServiceAccountRequest(TypedDict):
+    """A service account to create."""
+
+    #: What the service account is for, 1 to 200 characters.
+    name: str
+
+
 class CreateShareLinkRequest(TypedDict):
     """A public share link to create."""
 
@@ -1399,8 +1446,8 @@ class CreatedApiKeyResponse(TypedDict):
 
     id: str
 
-    #: Who uses the key: `human` (you), `agent` (an AI agent: risky commands wait for a person's
-    #: approval) or `service` (another program). The audit log records it as `actor_kind`.
+    #: Who uses the key: `human` (its owner, a person), `agent` (an AI agent: risky commands wait for a person's
+    #: approval) or `service` (a key of a service account). The audit log records it as `actor_kind`.
     kind: str
 
     #: Last time the key was used, to the minute; `null`: never used.
@@ -2247,6 +2294,15 @@ class Data_SecretResponse(TypedDict):
 
     #: A new signing secret, shown only once.
     data: SecretResponse
+
+
+class Data_ServiceAccountResponse(TypedDict):
+    """Envelope of a single result."""
+
+    #: A service account: an identity that is not a person. It never signs in and has no password, email or other
+    #: personal data; it acts only through its API keys, with the roles it was given. Its id is a user id: give it roles
+    #: with `PUT /api/v1/auth/users/{id}/memberships`.
+    data: ServiceAccountResponse
 
 
 class Data_Share(TypedDict):
@@ -3736,8 +3792,8 @@ class ManagedApiKeyResponse(TypedDict):
 
     id: str
 
-    #: Who uses the key: `human` (you), `agent` (an AI agent: risky commands wait for a person's
-    #: approval) or `service` (another program). The audit log records it as `actor_kind`.
+    #: Who uses the key: `human` (its owner, a person), `agent` (an AI agent: risky commands wait for a person's
+    #: approval) or `service` (a key of a service account). The audit log records it as `actor_kind`.
     kind: str
 
     #: Last time the key was used, to the minute; `null`: never used.
@@ -5566,6 +5622,10 @@ Page_ScimTokenResponse: TypeAlias = 'Page[ScimTokenResponse]'
 
 
 # One page of a list.
+Page_ServiceAccountResponse: TypeAlias = 'Page[ServiceAccountResponse]'
+
+
+# One page of a list.
 Page_SessionResponse: TypeAlias = 'Page[SessionResponse]'
 
 
@@ -7005,6 +7065,25 @@ class SecretResponse(TypedDict):
     secret: str
 
 
+class ServiceAccountResponse(TypedDict):
+    """A service account: an identity that is not a person. It never signs in and has no password, email or other
+    personal data; it acts only through its API keys, with the roles it was given. Its id is a user id: give it roles
+    with `PUT /api/v1/auth/users/{id}/memberships`.
+    """
+
+    created_at: str
+
+    #: When it was disabled; `null` while it is active. Disabling revoked all its API keys.
+    disabled_at: NotRequired[str | None]
+
+    id: str
+
+    #: What the service account is for.
+    name: str
+
+    updated_at: str
+
+
 class SessionResponse(TypedDict):
     """A signed-in session: one device or client that stays signed in by refreshing its
     tokens.
@@ -8166,6 +8245,17 @@ class UpdateRequestBody(TypedDict):
     third_parties: NotRequired[bool | None]
 
 
+class UpdateServiceAccountRequest(TypedDict):
+    """Changes to a service account. Omitted fields stay as they are."""
+
+    #: `true` disables the service account and revokes all its API keys at once; `false` enables it (its old keys do
+    #: not come back: create new ones).
+    disabled: NotRequired[bool | None]
+
+    #: New name, 1 to 200 characters.
+    name: NotRequired[str | None]
+
+
 class UpdateUnitRequest(TypedDict):
     """Changes to a unit; omitted fields stay as they are."""
 
@@ -8323,6 +8413,10 @@ class UserResponse(TypedDict):
     has_password: bool
 
     id: str
+
+    #: `person`, or `service` for a service account: no password, email or sign-in; manage it at
+    #: `/api/v1/auth/service-accounts/{id}`.
+    kind: str
 
     #: When the user last started a session (sign-in, password change); `null` if not since
     #: this field exists.

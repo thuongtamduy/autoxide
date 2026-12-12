@@ -181,8 +181,8 @@ pub(crate) struct ApiKeyResponse {
     /// Last time the key was used, to the minute; `null`: never used.
     last_used_at: Option<Timestamp>,
     created_at: Timestamp,
-    /// Who uses the key: `human` (you), `agent` (an AI agent: risky commands wait for a person's
-    /// approval) or `service` (another program). The audit log records it as `actor_kind`.
+    /// Who uses the key: `human` (its owner, a person), `agent` (an AI agent: risky commands wait for a person's
+    /// approval) or `service` (a key of a service account). The audit log records it as `actor_kind`.
     #[schema(example = "agent")]
     kind: String,
     /// `true`: the key reaches only the records chosen when it was created (on every kind of record
@@ -261,8 +261,9 @@ pub(crate) struct CreateApiKeyRequest {
     /// What the key is for, 1 to 100 characters.
     #[schema(example = "nightly report agent")]
     name: String,
-    /// Who will use the key: `human` (you, the default), `agent` (an AI agent: commands marked
-    /// for approval wait for a person to approve them) or `service` (another program).
+    /// Who will use the key: `human` (you or a program acting as you, the default) or `agent` (an AI agent: commands
+    /// marked for approval wait for a person to approve them). `service` is only for keys of service accounts
+    /// (`POST /api/v1/auth/service-accounts/{id}/api-keys`): sent here it gets 422 `auth.api_key_kind_reserved`.
     #[serde(default)]
     #[schema(example = "agent")]
     kind: Option<String>,
@@ -343,17 +344,32 @@ impl From<CreateApiKeyRequest> for NewApiKey {
                     .map(|record| (record.kind, record.id, record.relation))
                     .collect()
             }),
-            second_factor: match (input.totp_code, input.passkey_ceremony_id) {
-                _ if input.reauth_token.is_some() => input.reauth_token.map(Reauth::Token),
-                (Some(code), _) => Some(Reauth::Totp(code)),
-                (None, Some(ceremony_id)) => Some(Reauth::Passkey {
-                    ceremony_id,
-                    // Thiếu câu trả lời thì kiểm passkey báo `credential` không hợp lệ.
-                    credential: input.passkey_credential.unwrap_or_default(),
-                }),
-                (None, None) => None,
-            },
+            second_factor: second_factor(
+                input.totp_code,
+                input.passkey_ceremony_id,
+                input.passkey_credential,
+                input.reauth_token,
+            ),
         }
+    }
+}
+
+/// Cách xác nhận lại không dùng mật khẩu, từ các ô của thân request tạo key (`reauth_token` trước, rồi mã, rồi passkey).
+pub(crate) fn second_factor(
+    totp_code: Option<String>,
+    passkey_ceremony_id: Option<Uuid>,
+    passkey_credential: Option<serde_json::Value>,
+    reauth_token: Option<String>,
+) -> Option<Reauth> {
+    match (totp_code, passkey_ceremony_id) {
+        _ if reauth_token.is_some() => reauth_token.map(Reauth::Token),
+        (Some(code), _) => Some(Reauth::Totp(code)),
+        (None, Some(ceremony_id)) => Some(Reauth::Passkey {
+            ceremony_id,
+            // Thiếu câu trả lời thì kiểm passkey báo `credential` không hợp lệ.
+            credential: passkey_credential.unwrap_or_default(),
+        }),
+        (None, None) => None,
     }
 }
 
@@ -408,7 +424,7 @@ async fn list_api_keys(
         (status = 401, description = "The passkey is not one of yours or its answer is not valid; code `auth.passkey_sign_in_failed`.", body = Problem),
         (status = 403, description = "The request used an API key; code `auth.api_key_cannot_create_keys`.", body = Problem),
         (status = 409, description = "You have too many keys (code `auth.api_key_limit`), or sent `totp_code` without two-step sign-in on (code `auth.mfa_not_enabled`).", body = Problem),
-        (status = 422, description = "A value is invalid, e.g. a permission you do not have (`not_granted`), a wrong `totp_code`, or both a password and a second factor; see `errors`.", body = Problem),
+        (status = 422, description = "A value is invalid, e.g. a permission you do not have (`not_granted`), a wrong `totp_code`, or both a password and a second factor (code `validation_failed`); or `kind` is `service`, which is only for service accounts (code `auth.api_key_kind_reserved`); see `errors`.", body = Problem),
         (status = 429, description = "Too many wrong passwords (code `auth.login_throttled`), or too many wrong codes for this account in a row (code `auth.mfa_locked`). Wait the number of seconds in the `Retry-After` header.", body = Problem),
     )
 )]

@@ -70,5 +70,6 @@
   "text:See the requests data subjects made (see, correct, delete, restrict, object…) and their deadlines.": "Xem các yêu cầu của chủ thể dữ liệu (xem, sửa, xoá, hạn chế, phản đối…) và thời hạn của chúng.",
   "text:See whether each person consents to each purpose, and the history of their consents.": "Xem từng người có đồng ý với từng mục đích không, và lịch sử đồng ý của họ.",
   "text:The data of a request's subject was exported for them by a staff member.": "Nhân sự đã xuất dữ liệu của chủ thể một yêu cầu để gửi cho họ.",
-  "text:The tenant's legal-entity profile for personal data protection was set or changed. Dossiers already completed keep the copy they were made with.": "Hồ sơ pháp nhân của khách cho mục đích bảo vệ dữ liệu cá nhân được khai hay thay đổi. Hồ sơ đã lập giữ bản sao lúc lập."
+  "text:The tenant's legal-entity profile for personal data protection was set or changed. Dossiers already completed keep the copy they were made with.": "Hồ sơ pháp nhân của khách cho mục đích bảo vệ dữ liệu cá nhân được khai hay thay đổi. Hồ sơ đã lập giữ bản sao lúc lập.",
+  "privacy.not_a_person": "Tài khoản dịch vụ không có dữ liệu cá nhân của riêng nó, nên không gửi được yêu cầu về dữ liệu hay đồng ý cho chính nó. Nhân sự ghi yêu cầu hay đồng ý của một người bằng các endpoint dành cho nhân sự."
 }

@@ -19,9 +19,15 @@ impl From<UserRow> for User {
             realm: realm_of(&model.realm),
             locale: model.locale,
             time_zone: model.time_zone,
+            service_account: model.kind == SERVICE,
         }
     }
 }
+
+/// Giá trị cột `kind`: người thật (mặc định của cột, mọi tài khoản trước khi có tài khoản dịch vụ).
+pub(crate) const PERSON: &str = "person";
+/// Giá trị cột `kind`: tài khoản dịch vụ — không đăng nhập, không mật khẩu, không email; chỉ có role và API key.
+pub(crate) const SERVICE: &str = "service";
 
 /// `realm` lưu trong database → kiểu của kernel; giá trị lạ coi như nhân sự (mặc định của cột).
 pub(crate) fn realm_of(raw: &str) -> autoxide_kernel::access::Realm {
@@ -59,4 +65,6 @@ pub(crate) struct UserRow {
     pub locale: Option<String>,
     pub time_zone: Option<String>,
     pub realm: String,
+    /// [`PERSON`] hay [`SERVICE`].
+    pub kind: String,
 }

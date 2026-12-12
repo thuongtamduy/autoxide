@@ -163,10 +163,13 @@ pub(crate) struct MemberCounter;
 #[autoxide_kernel::async_trait]
 impl autoxide_kernel::unstable::entitlement::UsageCounter for MemberCounter {
     async fn count(&self, tenant: &TenantContext) -> Result<i64, Error> {
-        let users: BTreeSet<Uuid> = tenant
-            .db()
-            .read()
+        let read = tenant.db().read();
+        // Tài khoản dịch vụ không chiếm ghế (như `with_member_limit`).
+        let people =
+            read.sub(UserRow::ID).filter(UserRow::KIND.eq(crate::user::entity::PERSON.to_owned()));
+        let users: BTreeSet<Uuid> = read
             .find::<UserRoleRow>()
+            .filter(UserRoleRow::USER_ID.in_sub(people))
             .select((UserRoleRow::USER_ID,))
             .all()
             .await?

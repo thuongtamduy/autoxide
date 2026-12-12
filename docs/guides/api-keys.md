@@ -3,8 +3,8 @@
 Read when: a script, build or AI agent calls the API without a person signing in.
 
 - A key never does more than its owner can, and only its listed `permissions`; beyond them: `403`. Give each key the
-  least its job needs. `kind` (`human`, `agent`, `service`) is recorded in the audit log; `agent` keys wait for a
-  person's approval on risky commands ([MCP](mcp.md)). Other options (expiry, allowed IPs, unit): OpenAPI.
+  least its job needs. `kind` (`human` or `agent`) is recorded in the audit log; `agent` keys wait for a person's
+  approval on risky commands ([MCP](mcp.md)). Other options (expiry, allowed IPs, unit): OpenAPI.
 - Creating one needs [proof that it is you](authentication.md#your-account) (`current_password`, `totp_code`, a
   passkey or a `reauth_token`), so a stolen access token cannot mint a key that outlives it.
 - The key is shown **once**. Format `axk1_<tenant id, 32 hex>_<random>`: it names its tenant, so no
@@ -13,6 +13,23 @@ Read when: a script, build or AI agent calls the API without a person signing in
   counted (unless its address is already over the address limit: `429`).
 - Administrators with `auth.api_keys.manage`: `GET /api/v1/auth/all-api-keys` (`user_id=` filter, never secrets) and
   `DELETE /api/v1/auth/all-api-keys/{id}` revoke anyone's key, e.g. when it leaks.
+
+## Service accounts
+
+Use one when a program must keep working whoever leaves the team: the key belongs to the service account, not to a
+person.
+
+- A service account is not a person: no email, password or sign-in; it acts only through its keys, recorded in the
+  audit log as `actor_kind` `service`. At most 50 per tenant; not counted as a plan seat.
+- `POST /api/v1/auth/service-accounts` (`auth.service_accounts.manage`) creates one with no role. Give it roles with
+  `PUT /api/v1/auth/users/{id}/memberships` — never `admin` or a role that requires two-step sign-in (`422`).
+- `POST /api/v1/auth/service-accounts/{id}/api-keys` creates its key: from a recent sign-in (step-up), confirmed with
+  **your** password or second factor, and only if you hold every permission the service account has. Each key
+  permission must be held by both. There is no MCP tool for it.
+- `PATCH /api/v1/auth/service-accounts/{id}` with `{"disabled": true}` revokes all its keys at once;
+  `DELETE /api/v1/auth/service-accounts/{id}` removes it. Revoke one key with `DELETE /api/v1/auth/all-api-keys/{id}`.
+
+## Example
 
 <!-- example: sign-in -->
 ```bash

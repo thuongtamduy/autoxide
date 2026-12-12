@@ -319,8 +319,8 @@ async fn permission_khong_scoped_co_hieu_luc_toan_khach() {
         let (_app, tree) = tree(test).await;
         let ann = Uuid::now_v7();
         let principal = member(ann, &SETTINGS, tree.a1, Scope::Unit);
-        assert_eq!(principal.default_unit(&SETTINGS).unwrap(), tree.root);
         let read = autoxide_testkit::all_tenants(&tree.database).read();
+        assert_eq!(principal.default_unit(&read, &SETTINGS).await.unwrap(), tree.root);
         assert!(principal.require_at(&read, &SETTINGS, OrgTarget::unowned(tree.b)).await.is_ok());
         // Permission không scoped: danh sách không bị giới hạn theo nút (mọi bản ghi của khách hiện ra).
         create_records(&tree.database).await;
@@ -341,7 +341,7 @@ async fn permission_khong_scoped_co_hieu_luc_toan_khach() {
         assert_eq!(rows.len(), 3, "không giới hạn");
         // Permission scoped thì giữ đúng nút.
         let scoped = member(ann, &READ, tree.a1, Scope::Unit);
-        assert_eq!(scoped.default_unit(&READ).unwrap(), tree.a1);
+        assert_eq!(scoped.default_unit(&read, &READ).await.unwrap(), tree.a1);
         assert_eq!(scoped.grant_map().unwrap()[READ.name()], [Grant::new(tree.a1, Scope::Unit)]);
         assert!(principal.require(&SETTINGS).is_ok() && scoped.require(&READ).is_ok());
     })

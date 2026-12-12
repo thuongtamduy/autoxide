@@ -108,7 +108,8 @@ impl ApiKeyService {
             super::approval::ACTIVE
         };
         let replacing = Replacing { id, until, status };
-        self.create_replacing(tenant, caller, input, Some(replacing)).await
+        self.create_replacing(tenant, caller, super::KeyOwner::Creator, input, Some(replacing))
+            .await
     }
 }
 

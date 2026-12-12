@@ -187,8 +187,9 @@ of one unit carries `org_id`; permissions reach it with a scope: `own`, `unit`, 
   refuses a unit that is pending, suspended or archived (`org_frozen`). Before the transaction (an upload) use
   `require_write_at_unlocked(&tenant.db().read(), …)`, never `require_at`. Jobs and event handlers call
   `OrgTree::ensure_writable(&transaction, tenant.id(), org)`.
-- **Create**: the caller names `org_id`, or `principal.default_unit(&NOTES_WRITE)?` picks their only unit (422
-  `org_required` when they have several).
+- **Create**: the caller names `org_id`, or `principal.default_unit(&tenant.db().read_latest(), &NOTES_WRITE).await?`
+  picks their only unit (422 `org_required` when they have several; for a unit-bound API key only the part of each
+  grant inside the key's unit counts, 403 `org_out_of_scope` when none does).
 - **Inherited settings** (time zone, currency, policy): `Manifest::org_settings` with
   `OrgSetting::new("shop.return_days", "…").with_default("30").with_schema(…).checked(check)`; the `organizations`
   module stores them; read with `OrgDirectory::setting(tenant, unit, key)`. Do not copy them into your tables.

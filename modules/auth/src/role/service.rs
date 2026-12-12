@@ -32,6 +32,7 @@ mod members;
 pub(crate) use members::MembershipWrite;
 mod principal;
 mod scim_grants;
+mod service_accounts;
 pub(crate) use admins::*;
 pub(crate) use counts::*;
 pub(crate) use grants::*;

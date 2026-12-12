@@ -321,12 +321,17 @@ impl RoleService {
         if super::grants::covers_all(&read, tenant, actor, &target).await? {
             return Ok(());
         }
-        Err(Error::forbidden(
-            "auth.target_has_more_permissions",
-            "This user has permissions that you do not have, so you cannot change their \
-             account this way. Ask someone who has all of their permissions.",
-        ))
+        Err(target_has_more_permissions())
     }
+}
+
+/// Lỗi khi người làm không bao trùm mọi quyền của người bị tác động.
+pub(crate) fn target_has_more_permissions() -> Error {
+    Error::forbidden(
+        "auth.target_has_more_permissions",
+        "This user has permissions that you do not have, so you cannot change their \
+         account this way. Ask someone who has all of their permissions.",
+    )
 }
 
 /// Giá trị cờ "phiên còn sống" trong câu của [`RoleService::session_principal`].

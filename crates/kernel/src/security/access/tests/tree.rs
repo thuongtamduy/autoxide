@@ -449,3 +449,56 @@ async fn ban_ghi_co_cot_chu_ma_chu_trong_khong_cho_own() {
     .await
     .unwrap();
 }
+
+// `default_unit`: nút của bản ghi mới khi người tạo không nêu. Có rào nút (API key gắn nút): chỉ phần giao của từng
+// grant với nhánh rào — grant phủ rào cho nút rào, grant trong rào cho nút của nó, grant ngoài rào bị bỏ.
+#[tokio::test]
+async fn nut_mac_dinh_lay_phan_giao_cua_grant_va_rao() {
+    TestDatabase::run(async |test| {
+        let tree = tree(test).await;
+        let read = tree.tenant.db().read_latest();
+        let root = root_of(tree.tenant.id());
+        let pick = async |principal: &Principal| principal.default_unit(&read, &WRITE).await;
+        let code =
+            |result: Result<OrgId, crate::error::Error>| result.unwrap_err().code().to_owned();
+        // Không rào: một nút → nút đó; toàn khách → gốc; nhiều nút → 422 `org_required`; không grant → 403.
+        assert_eq!(pick(&holding(&[(WRITE, tree.a, Scope::Unit)])).await.unwrap(), tree.a);
+        let whole = holding(&[(WRITE, tree.b, Scope::Tenant)]);
+        assert_eq!(pick(&whole).await.unwrap(), root);
+        let two = holding(&[(WRITE, tree.a, Scope::Unit), (WRITE, tree.b, Scope::Subtree)]);
+        let error = pick(&two).await.unwrap_err();
+        assert_eq!((error.code(), error.fields()[0].field.as_str()), ("org_required", "org_id"));
+        assert_eq!(code(pick(&holding(&[])).await), "permission_denied");
+        // Rào: toàn khách → nút rào (gốc nằm ngoài rào).
+        assert_eq!(pick(&whole.clone().with_fence(tree.a)).await.unwrap(), tree.a);
+        // `subtree` ở A, rào ở A1 (dưới A) → A1, không phải A (ngoài rào).
+        let branch = holding(&[(WRITE, tree.a, Scope::Subtree)]).with_fence(tree.a1);
+        assert_eq!(pick(&branch).await.unwrap(), tree.a1);
+        // `unit` ở A và B, rào ở A → chỉ A dùng được → A (không 422).
+        assert_eq!(pick(&two.clone().with_fence(tree.a)).await.unwrap(), tree.a);
+        let units = holding(&[(WRITE, tree.a, Scope::Unit), (WRITE, tree.b, Scope::Unit)]);
+        assert_eq!(pick(&units.with_fence(tree.a)).await.unwrap(), tree.a);
+        // `unit` ở A1 và A, rào ở A → hai nút trong rào → 422.
+        let inside = holding(&[(WRITE, tree.a, Scope::Unit), (WRITE, tree.a1, Scope::Unit)]);
+        assert_eq!(code(pick(&inside.with_fence(tree.a)).await), "org_required");
+        // `unit` đúng ở rào → nút rào; `unit` / `own` ở trên rào (A, rào A1) → bỏ → 403; `own` trong rào → nút đó.
+        let at_fence = holding(&[(WRITE, tree.a1, Scope::Unit)]).with_fence(tree.a1);
+        assert_eq!(pick(&at_fence).await.unwrap(), tree.a1);
+        for scope in [Scope::Unit, Scope::Own] {
+            let above = holding(&[(WRITE, tree.a, scope)]).with_fence(tree.a1);
+            assert_eq!(code(pick(&above).await), "org_out_of_scope", "{scope:?}");
+        }
+        let own_inside = holding(&[(WRITE, tree.a1, Scope::Own)]).with_fence(tree.a);
+        assert_eq!(pick(&own_inside).await.unwrap(), tree.a1);
+        // Giao rỗng: grant chỉ ở B, rào ở A → 403 `org_out_of_scope` (như khi nêu `org_id`).
+        let apart = holding(&[(WRITE, tree.b, Scope::Subtree)]).with_fence(tree.a);
+        assert_eq!(code(pick(&apart).await), "org_out_of_scope");
+        // Key chỉ bản ghi đã chọn, loại chia sẻ được: không nút nào mở cho bản ghi mới → 403 `org_out_of_scope`.
+        let picked = holding(&[(WRITE, tree.a, Scope::Unit)])
+            .via_api_key(Uuid::from_u128(9))
+            .with_record_fence([WRITE.name().to_owned()]);
+        assert_eq!(code(pick(&picked).await), "org_out_of_scope");
+    })
+    .await
+    .unwrap();
+}
