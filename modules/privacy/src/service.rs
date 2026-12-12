@@ -10,6 +10,7 @@
 use std::collections::BTreeMap;
 
 use autoxide_kernel::access::{Permission, Principal};
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Delivered, EventHandler, Outbox};
 use autoxide_kernel::privacy::{
@@ -203,7 +204,7 @@ impl EventHandler for DormantPrivacy {
         let Some(user_id) = deleted_user(event) else {
             return Ok(());
         };
-        crate::requests::forget_user(None, &event.tenant, user_id).await
+        crate::requests::forget_user(None, &event.tenant, user_id, event.id).await
     }
 }
 
@@ -227,6 +228,71 @@ impl EventHandler for PrivacyService {
         let Some(user_id) = deleted_user(event) else {
             return Ok(());
         };
-        self.forget_user(&event.tenant, user_id).await
+        self.forget_user(&event.tenant, user_id, event.id).await
+    }
+}
+
+/// Hợp đồng `api::Consents` cho module khác: đồng ý còn tính (`consent::counts`) và hạn chế / phản đối đang có hiệu lực
+/// (`requests::restricts`).
+#[autoxide_kernel::async_trait]
+impl crate::api::Consents for PrivacyService {
+    async fn has_consent(
+        &self,
+        tenant: &TenantContext,
+        user_id: Uuid,
+        purpose: &str,
+    ) -> Result<bool, Error> {
+        // `read_latest()`: quyết định xử lý dữ liệu dựa vào đây; bản sao trễ có thể chưa thấy lần rút đồng ý vừa ghi.
+        let read = tenant.db().read_latest();
+        let found = read
+            .find::<crate::entity::Purpose>()
+            .filter(crate::entity::Purpose::KEY.eq(purpose.to_owned()))
+            .one()
+            .await?
+            .ok_or_else(|| crate::consent::purpose_key_not_found(purpose))?;
+        // Mục đích đọc TRƯỚC trạng thái (hai câu, không cùng một thời điểm), và câu trả lời ghép hai bản đó — đúng tại
+        // một thời điểm có thật: trạng thái có từ trước câu đọc mục đích thì đúng lúc đọc mục đích; trạng thái ghi sau
+        // đó đã qua `append_consent`, hàm kiểm mục đích bật, bên kiểm soát và phiên bản lúc ghi (dưới khoá), và
+        // `consent_from_version` chỉ tăng — nên đúng lúc ghi, miễn khoá chưa đổi giữa chừng: đổi khoá buộc đăng bản
+        // mới trước khi nhận đồng ý, nên `counts` từ chối đồng ý theo bản mới hơn bản đã đọc. Đọc mục đích sau trạng
+        // thái thì sai: mục đích bật lại được, ghép với một lần đồng ý đã rút ngay sau câu đọc trạng thái.
+        let state = read
+            .find::<crate::entity::ConsentState>()
+            .filter(crate::entity::ConsentState::USER_ID.eq(user_id))
+            .filter(crate::entity::ConsentState::PURPOSE_ID.eq(found.id))
+            .one()
+            .await?;
+        let Some(state) = state.filter(|state| crate::consent::counts(&found, state)) else {
+            return Ok(false);
+        };
+        // Hạn chế / phản đối đọc SAU trạng thái (chỉ khi đồng ý còn tính — đường thường không thêm câu nào): yêu cầu
+        // ghi giữa hai câu đọc vẫn được thấy.
+        let restrictions = crate::requests::restrictions(&read, user_id).await?;
+        Ok(!crate::requests::restricts(&restrictions, found.id, Some(state.updated_at)))
+    }
+
+    async fn is_restricted(
+        &self,
+        tenant: &TenantContext,
+        user_id: Uuid,
+        purpose: &str,
+    ) -> Result<bool, Error> {
+        let read = tenant.db().read_latest();
+        let found = read
+            .find::<crate::entity::Purpose>()
+            .filter(crate::entity::Purpose::KEY.eq(purpose.to_owned()))
+            .one()
+            .await?
+            .ok_or_else(|| crate::consent::purpose_key_not_found(purpose))?;
+        let state = read
+            .find::<crate::entity::ConsentState>()
+            .filter(crate::entity::ConsentState::USER_ID.eq(user_id))
+            .filter(crate::entity::ConsentState::PURPOSE_ID.eq(found.id))
+            .one()
+            .await?;
+        // Chỉ một lần ĐỒNG Ý sau yêu cầu mới gỡ nó; rút đồng ý không phải ý muốn được xử lý.
+        let consented_at = state.filter(|state| state.granted).map(|state| state.updated_at);
+        let restrictions = crate::requests::restrictions(&read, user_id).await?;
+        Ok(crate::requests::restricts(&restrictions, found.id, consented_at))
     }
 }

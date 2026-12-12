@@ -103,7 +103,7 @@ pub(crate) struct Request {
     pub user_id: Uuid,
     /// Một trong `rules::KINDS`.
     pub kind: String,
-    /// `received`, `in_progress`, `completed`, `rejected`.
+    /// `received`, `in_progress`, `completed`, `rejected`, `cancelled`.
     pub status: String,
     pub details: String,
     /// Mục đích liên quan (rút đồng ý, phản đối, hạn chế).
@@ -131,6 +131,9 @@ pub(crate) struct Request {
     /// Ngày hiệu lực của bảng thời hạn đã dùng (`rules/vn.json`).
     pub rule_version: String,
     pub updated_at: Timestamp,
+    /// Bằng chứng đã thực hiện yêu cầu xoá (JSON): `account_deleted` (event xoá tài khoản đã đóng nó) hay
+    /// `confirmed` (nhân sự xác nhận, kèm module còn giữ dữ liệu lúc đóng). `None` với loại khác.
+    pub evidence: Option<String>,
 }
 
 /// Một sự cố vi phạm / lộ lọt dữ liệu cá nhân (Luật 91/2025 Điều 23, Nghị định 356/2025 Điều 28, 29).

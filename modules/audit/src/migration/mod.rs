@@ -1,12 +1,14 @@
-//! Migrations of module `audit`: one, `m0001_create_audit`, which creates every table in its current shape.
+//! Migrations of module `audit`: `m0001_create_audit` creates every table; `m0002_events` adds the module's event
+//! table (it records `audit.log_exported`).
 
 mod m0001_create_audit;
+mod m0002_events;
 pub(crate) mod u0001_sign_chain_heads;
 
 use autoxide_kernel::migration::Migration;
 
 pub(crate) fn all() -> Vec<Box<dyn Migration>> {
-    vec![Box::new(m0001_create_audit::Migration)]
+    vec![Box::new(m0001_create_audit::Migration), Box::new(m0002_events::Migration)]
 }
 
 /// Data upgrades of the module: `u0001_sign_chain_heads` signs the head of the default tenant's chain right after

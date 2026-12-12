@@ -168,7 +168,8 @@ class Operations:
         Requires `audit.read`; the same entries, filters and masking as `GET /api/v1/audit`, oldest
         first, as one file. At most 20000 entries and 32 MB of before / after / details: a larger
         result answers 422 `audit.export_too_large` — narrow it with `from` / `to`. Use it to hand a period of the log
-        to an auditor or keep it outside the system.
+        to an auditor or keep it outside the system. Each export is itself recorded (event `audit.log_exported`: who, the
+        filters, the format and the number of entries).
         """
         return cast(
             'str',

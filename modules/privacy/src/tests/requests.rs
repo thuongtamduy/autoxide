@@ -420,7 +420,10 @@ async fn xoa_tai_khoan_huy_yeu_cau_khac() {
                 retention: Default::default(),
             },
         );
-        service.forget_user(&app.default_tenant(), Uuid::from_u128(ADA)).await.unwrap();
+        service
+            .forget_user(&app.default_tenant(), Uuid::from_u128(ADA), Uuid::now_v7())
+            .await
+            .unwrap();
         let (_, listed) = rest(&app, "GET", "/requests?status=cancelled", "dpo", None).await;
         assert_eq!(listed["data"][0]["kind"], "rectify");
         assert_eq!(listed["data"][0]["details"], "");

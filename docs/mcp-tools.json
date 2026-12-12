@@ -776,6 +776,169 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "List recent activity as readable sentences (\"Ada published …\"), newest first — only the events whose module lets you see them; no before / after values. Needs no `audit.read`: any signed-in user. Same answer as `GET /api/v1/audit/activity`. Follow `pagination.next_cursor` for more.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which page of recent activity, and in which language.",
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "Where to continue: the `next_cursor` of the previous page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "language": {
+            "description": "Language of the sentences: `en` (the default) or `vi`.",
+            "example": "en",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Maximum number of lines to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "maximum": 200,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`desc` (newest first, the default) or `asc` (oldest first).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "audit.list_activity",
+      "output_schema": {
+        "$defs": {
+          "ActivityResponse": {
+            "description": "One line of recent activity.",
+            "properties": {
+              "action": {
+                "description": "The event, `<module>.<what_happened>`.",
+                "example": "notes.note_created",
+                "type": "string"
+              },
+              "actor_user_id": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "description": "Id of the audit entry.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "occurred_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "sentence": {
+                "description": "What happened, as a sentence in the language of `Accept-Language`.",
+                "example": "Ada published “Đường đến Đà Lạt”",
+                "type": "string"
+              },
+              "subject": {
+                "description": "Record that changed, as `<kind>:<id>`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "action",
+              "sentence",
+              "occurred_at"
+            ],
+            "type": "object"
+          },
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/ActivityResponse"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "List activity"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "List audit log entries — who changed what, when, before and after — newest first; filter by user, record, action, module, kind of actor or time (`from` / `to`). Only entries about records at the units where you hold `audit.read`. Follow `pagination.next_cursor` for more.",
       "input_schema": {
         "additionalProperties": false,

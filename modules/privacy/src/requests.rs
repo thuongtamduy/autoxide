@@ -3,12 +3,19 @@
 //!
 //! "Xem" / "cung cấp" dùng đúng đường xuất dữ liệu có sẵn (`PersonalDataExport`, như `GET /auth/me/export`); "xoá"
 //! dùng đúng đường xoá tài khoản (`DELETE /auth/users/{id}`): khi tài khoản bị xoá, event `auth.user_deleted` đóng
-//! các yêu cầu còn mở của người đó — module này không tự xoá dữ liệu.
+//! các yêu cầu còn mở của người đó — module này không tự xoá dữ liệu. Yêu cầu xoá luôn đóng kèm bằng chứng
+//! (`evidence`): ID event xoá tài khoản, hay — khi nhân sự đóng tay (xoá một phần dữ liệu ở module của nó) — người xác
+//! nhận và kết quả kiểm bản xuất dữ liệu lúc đó (module nào còn giữ bao nhiêu mục).
+//!
+//! "Hạn chế" / "phản đối" có hiệu lực ngay khi nhận (Luật 91/2025/QH15 Điều 4 khoản 1; Điều 10: hạn chế xử lý): từ lúc
+//! đó `has_consent` trả `false` và `is_restricted` trả `true` cho mục đích nêu trong yêu cầu (không nêu: mọi mục đích),
+//! tới khi yêu cầu bị từ chối / huỷ, hay người đó đồng ý lại với mục đích ấy SAU yêu cầu (ý chí mới nhất thắng). Đóng
+//! `completed` giữ hiệu lực. Trạng thái suy ra từ chính bảng yêu cầu — không có bảng thứ hai phải giữ khớp.
 
 use std::collections::BTreeMap;
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::db::{Queries as _, TenantKey, TenantTx};
+use autoxide_kernel::db::{Queries as _, TenantKey, TenantLatest, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::pagination::{Page, PageRequest};
@@ -39,6 +46,10 @@ pub(crate) const STATUSES: [&str; 5] = [RECEIVED, IN_PROGRESS, COMPLETED, REJECT
 const EXPORT_KINDS: [&str; 2] = ["access", "provide"];
 /// Câu kết quả khi yêu cầu đóng vì tài khoản đã bị xoá.
 const ACCOUNT_DELETED: &str = "The account and its data were deleted.";
+/// Loại yêu cầu làm dừng xử lý cho một mục đích (hay mọi mục đích).
+pub(crate) const RESTRICTING_KINDS: [&str; 2] = ["restrict", "object"];
+/// Trạng thái mà yêu cầu hạn chế / phản đối còn hiệu lực: đang mở, hay đã làm xong.
+const RESTRICTING_STATUSES: [&str; 3] = [RECEIVED, IN_PROGRESS, COMPLETED];
 
 /// Một yêu cầu mới.
 #[derive(Debug, Clone)]
@@ -127,10 +138,14 @@ impl PrivacyService {
         invalid(problems)?;
         let rules = self.rules.at(received_at);
         let transaction = tenant.db().begin_write().await?;
-        if let Some(purpose) = input.purpose_id {
-            let found = transaction.find::<Purpose>().filter(Purpose::ID.eq(purpose)).one().await?;
-            found.ok_or_else(|| purpose_not_found(purpose))?;
-        }
+        let purpose = match input.purpose_id {
+            Some(purpose) => {
+                let found =
+                    transaction.find::<Purpose>().filter(Purpose::ID.eq(purpose)).one().await?;
+                Some(found.ok_or_else(|| purpose_not_found(purpose))?)
+            }
+            None => None,
+        };
         let mut request = Request {
             id: Uuid::now_v7(),
             tenant_id: TenantKey::new(tenant.id()),
@@ -155,6 +170,7 @@ impl PrivacyService {
             remind_at: None,
             rule_version: rules.effective_from.clone(),
             updated_at: now(),
+            evidence: None,
         };
         plan(&mut request, rules, now())?;
         let lead = Duration::from_hours(rules.reminders.request_hours_before);
@@ -162,7 +178,19 @@ impl PrivacyService {
         transaction.insert(request.clone()).exec().await?;
         let event = events::RequestSubmitted(Change::created(RequestSnapshot::from(&request)));
         let subject = events::request_subject(request.id);
-        self.outbox.record(&transaction, tenant, Actor::from(principal), subject, &event).await?;
+        let actor = Actor::from(principal);
+        self.outbox.record(&transaction, tenant, actor, subject.clone(), &event).await?;
+        // Hạn chế / phản đối có hiệu lực ngay: báo module đang xử lý định kỳ dừng lại.
+        if RESTRICTING_KINDS.contains(&request.kind.as_str()) {
+            let event = events::ProcessingRestricted(events::RestrictionSnapshot {
+                request_id: request.id,
+                user_id,
+                kind: request.kind.clone(),
+                purpose_id: request.purpose_id,
+                purpose_key: purpose.map(|purpose| purpose.key),
+            });
+            self.outbox.record(&transaction, tenant, actor, subject, &event).await?;
+        }
         transaction.commit().await?;
         tracing::info!(request_id = %request.id, kind = %request.kind, "data subject request received");
         Ok(request)
@@ -339,10 +367,21 @@ impl PrivacyService {
         one_of(&mut problems, "outcome", &outcome, &[COMPLETED, REJECTED]);
         let resolution = text(&mut problems, "resolution", &resolution, 1, 5000);
         invalid(problems)?;
+        // Yêu cầu xoá đóng tay là `completed`: kiểm bản xuất dữ liệu của chủ thể NGOÀI transaction ghi (đọc mọi module,
+        // có thể lâu) và ghi kết quả làm bằng chứng.
+        let evidence = if outcome == COMPLETED {
+            self.deletion_evidence(tenant, principal, id).await?
+        } else {
+            None
+        };
         let transaction = tenant.db().begin_write().await?;
         let before = open_request(&transaction, id).await?;
         let at = now();
         let mut after = before.clone();
+        if after.kind == "delete" && outcome == COMPLETED {
+            // Loại đã kiểm ở trên (đọc trước khi khoá; loại không bao giờ đổi): bằng chứng luôn có ở đây.
+            after.evidence = evidence;
+        }
         after.status = outcome;
         after.resolution = Some(resolution);
         after.closed_at = Some(at);
@@ -408,6 +447,42 @@ impl PrivacyService {
         Ok(data)
     }
 
+    /// Bằng chứng khi nhân sự đóng `completed` một yêu cầu xoá: ai xác nhận, lúc nào, và phần dữ liệu còn lại trong bản
+    /// xuất của chủ thể (module → số mục; bỏ phần của chính `privacy`: sổ đồng ý và yêu cầu là bằng chứng phải giữ).
+    /// Không chặn khi còn dữ liệu: người đó có thể chỉ xin xoá một phần (Luật 91/2025 Điều 4 khoản 1), nên phần còn lại
+    /// được ghi rõ để bên kiểm soát chứng minh được đã làm gì. `None` với yêu cầu loại khác.
+    async fn deletion_evidence(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        id: Uuid,
+    ) -> Result<Option<String>, Error> {
+        let request = tenant
+            .db()
+            .read_latest()
+            .find::<Request>()
+            .filter(Request::ID.eq(id))
+            .one()
+            .await?
+            .ok_or_else(|| request_not_found(id))?;
+        if request.kind != "delete" || request.closed_at.is_some() {
+            return Ok(None);
+        }
+        let data = self.export.export(tenant, request.user_id).await?;
+        let remaining: BTreeMap<&str, usize> = data
+            .iter()
+            .filter(|(module, _)| **module != "privacy")
+            .map(|(module, part)| (*module, entries(part)))
+            .filter(|(_, count)| *count > 0)
+            .collect();
+        let evidence = json!({"confirmed": {
+            "by": principal.user_id(),
+            "checked_at": now(),
+            "remaining": remaining,
+        }});
+        Ok(Some(evidence.to_string()))
+    }
+
     async fn save_request(
         &self,
         transaction: &TenantTx,
@@ -430,6 +505,7 @@ impl PrivacyService {
             .set(Request::DUE_AT, after.due_at)
             .set(Request::REMIND_AT, after.remind_at)
             .set(Request::UPDATED_AT, after.updated_at)
+            .set(Request::EVIDENCE, after.evidence.clone())
             .filter(Request::ID.eq(after.id))
             .exec()
             .await?;
@@ -439,14 +515,54 @@ impl PrivacyService {
         self.outbox.record(transaction, tenant, Actor::from(principal), subject, &event).await
     }
 
-    /// Tài khoản `user_id` đã bị xoá: xem [`forget_user`].
+    /// Tài khoản `user_id` đã bị xoá (event `event_id`): xem [`forget_user`].
     pub(crate) async fn forget_user(
         &self,
         tenant: &TenantContext,
         user_id: Uuid,
+        event_id: Uuid,
     ) -> Result<(), Error> {
-        forget_user(Some(&self.outbox), tenant, user_id).await
+        forget_user(Some(&self.outbox), tenant, user_id, event_id).await
     }
+}
+
+/// Số mục trong phần dữ liệu của một module: phần tử của danh sách, trường có giá trị của đối tượng (đếm sâu); `null`
+/// không tính.
+fn entries(part: &Value) -> usize {
+    match part {
+        Value::Null => 0,
+        Value::Array(items) => items.len(),
+        Value::Object(fields) => fields.values().map(entries).sum(),
+        _ => 1,
+    }
+}
+
+/// Yêu cầu hạn chế / phản đối còn hiệu lực của `user_id` (mọi mục đích) — vài dòng mỗi người, theo index
+/// `(tenant_id, user_id, id)`. Đọc bản vừa commit: quyết định xử lý dữ liệu dựa vào đây.
+pub(crate) async fn restrictions(
+    read: &TenantLatest<'_>,
+    user_id: Uuid,
+) -> Result<Vec<Request>, Error> {
+    read.find::<Request>()
+        .filter(Request::USER_ID.eq(user_id))
+        .filter(Request::KIND.is_in(RESTRICTING_KINDS.map(str::to_owned)))
+        .filter(Request::STATUS.is_in(RESTRICTING_STATUSES.map(str::to_owned)))
+        .all()
+        .await
+}
+
+/// Trong `requests` (của [`restrictions`]) có yêu cầu chặn mục đích `purpose_id`: nêu đúng mục đích đó hay không nêu
+/// mục đích nào (mọi mục đích), và nhận SAU lần đồng ý gần nhất của người đó với mục đích (`consented_at`; đồng ý lại
+/// sau yêu cầu là ý chí mới hơn, gỡ hạn chế cho mục đích ấy).
+pub(crate) fn restricts(
+    requests: &[Request],
+    purpose_id: Uuid,
+    consented_at: Option<Timestamp>,
+) -> bool {
+    requests.iter().any(|request| {
+        request.purpose_id.is_none_or(|id| id == purpose_id)
+            && consented_at.is_none_or(|at| request.received_at > at)
+    })
 }
 
 /// Tài khoản `user_id` đã bị xoá: đóng yêu cầu còn mở của họ (yêu cầu xoá `completed`, còn lại `cancelled`), xoá nội
@@ -456,6 +572,7 @@ pub(crate) async fn forget_user(
     outbox: Option<&autoxide_kernel::event::Outbox>,
     tenant: &TenantContext,
     user_id: Uuid,
+    event_id: Uuid,
 ) -> Result<(), Error> {
     let transaction = tenant.db().begin_write().await?;
     let open = transaction
@@ -482,6 +599,10 @@ pub(crate) async fn forget_user(
         // ghi là đã làm.
         after.status = if before.kind == "delete" { COMPLETED } else { CANCELLED }.to_owned();
         after.resolution = Some(ACCOUNT_DELETED.to_owned());
+        if before.kind == "delete" {
+            // Bằng chứng: event xoá tài khoản (audit log giữ nó) đã đóng yêu cầu.
+            after.evidence = Some(json!({"account_deleted": {"event_id": event_id}}).to_string());
+        }
         after.closed_at = Some(at);
         after.responded_at = after.responded_at.or(Some(at));
         after.remind_at = None;
@@ -494,6 +615,7 @@ pub(crate) async fn forget_user(
             .set(Request::RESPONDED_AT, after.responded_at)
             .set(Request::REMIND_AT, None::<Timestamp>)
             .set(Request::UPDATED_AT, at)
+            .set(Request::EVIDENCE, after.evidence.clone())
             .filter(Request::ID.eq(before.id))
             .exec()
             .await?;
@@ -618,6 +740,7 @@ pub(crate) async fn export(tenant: &TenantContext, user_id: Uuid) -> Result<Valu
                 "due_at": request.due_at,
                 "resolution": request.resolution,
                 "closed_at": request.closed_at,
+                "evidence": request.evidence.as_deref().and_then(|text| serde_json::from_str::<Value>(text).ok()),
             })
         })
         .collect();
