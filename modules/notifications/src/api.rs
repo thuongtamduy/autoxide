@@ -4,7 +4,9 @@
 //! [`Notifier::notify`] from an event handler or job — NOT inside their own write transaction.
 //!
 //! Each kind belongs to exactly one [`Category`] group: security messages always go out, transactional ones
-//! follow the recipient's preferences. Advertising is not a notification: this module has no consent ledger,
+//! follow the recipient's preferences. A transactional kind whose sending needs the recipient's consent (e.g.
+//! product news) names the `privacy` purpose with [`NotificationKind::requires_consent`]: it reaches only users
+//! whose consent counts when each message is sent. Advertising is still not a notification: this module adds no
 //! unsubscribe link or advertising label, so a module that sends advertising needs its own channel that meets
 //! the anti-spam rules (Decree 91/2020/ND-CP).
 
@@ -193,6 +195,8 @@ pub struct NotificationKind {
     pub variables: &'static [Variable],
     /// Sample data for preview (JSON object); `None` → generated from the schema (`"[name]"`).
     pub sample: Option<&'static str>,
+    /// Key of the `privacy` purpose the recipient must consent to (`marketing.email`); `None`: no consent needed.
+    pub consent: Option<&'static str>,
 }
 
 impl NotificationKind {
@@ -201,7 +205,25 @@ impl NotificationKind {
         channels: &'static [Channel],
         template: NotificationTemplate,
     ) -> Self {
-        NotificationKind { category, channels, template, variables: &[], sample: None }
+        NotificationKind {
+            category,
+            channels,
+            template,
+            variables: &[],
+            sample: None,
+            consent: None,
+        }
+    }
+
+    /// Sends only to users whose consent to the `privacy` purpose `purpose` counts (`Consents::has_consent`),
+    /// checked when the notification is recorded and again right before each message goes out (consent can be
+    /// withdrawn while it waits). Otherwise every channel is skipped with [`SkipReason::NoConsent`]: no answer, a
+    /// withdrawal, a purpose the tenant has not declared or turned off, a raw email address or phone number (no
+    /// account to hold a consent), or no `privacy` module on the server. Only for [`Category::Transactional`]
+    /// kinds: declaring it on a security kind is an error.
+    pub const fn requires_consent(mut self, purpose: &'static str) -> Self {
+        self.consent = Some(purpose);
+        self
     }
 
     /// Declares the variable schema for tenant-authored templates, e.g. `Variable::required("link", "…")`.
@@ -305,6 +327,9 @@ pub enum SkipReason {
     ChannelDisabled,
     /// Too many notifications to this recipient in the last hour.
     Throttled,
+    /// The kind needs the recipient's consent to a purpose ([`NotificationKind::requires_consent`]) and it does
+    /// not count: never given, withdrawn (also after the message was queued), or cannot be checked.
+    NoConsent,
 }
 
 impl SkipReason {
@@ -314,6 +339,7 @@ impl SkipReason {
             SkipReason::NoAddress => "no_address",
             SkipReason::ChannelDisabled => "channel_disabled",
             SkipReason::Throttled => "throttled",
+            SkipReason::NoConsent => "no_consent",
         }
     }
 }

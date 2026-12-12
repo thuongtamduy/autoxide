@@ -31,9 +31,11 @@ use crate::api::{
     SkipReason,
 };
 
+mod consent;
 mod email;
 mod emergency;
 mod inbox;
+mod incidents;
 mod listeners;
 mod mobile;
 mod purge;
@@ -138,6 +140,15 @@ struct Fixture {
 }
 
 async fn fixture_with(test: &TestDatabase, per_hour: &str) -> Fixture {
+    fixture_full(test, per_hour, None).await
+}
+
+/// Như [`fixture_with`], kèm sổ đồng ý (`privacy`) giả nếu có.
+async fn fixture_full(
+    test: &TestDatabase,
+    per_hour: &str,
+    consents: Option<Arc<dyn autoxide_privacy::api::Consents>>,
+) -> Fixture {
     let people = Arc::new(People(HashMap::from([
         (Uuid::from_u128(1), user(1, "admin@example.com")),
         (Uuid::from_u128(2), user(2, "alice@example.com")),
@@ -153,7 +164,11 @@ async fn fixture_with(test: &TestDatabase, per_hour: &str) -> Fixture {
     let sender: Arc<dyn SmsSender> = sms.clone();
     let browser: Arc<dyn WebPushSender> = web_push.clone();
     let mobile: Arc<dyn MobilePushSender> = mobile_push.clone();
-    let app = TestApp::builder(test)
+    let mut builder = TestApp::builder(test);
+    if let Some(consents) = consents {
+        builder = builder.provide::<dyn autoxide_privacy::api::Consents>(consents);
+    }
+    let app = builder
         .setting("AUTOXIDE_NOTIFICATIONS_PER_RECIPIENT_PER_HOUR", per_hour)
         .user("admin", 1, ADMIN_PERMISSIONS)
         .user("alice", 2, &[])

@@ -153,10 +153,51 @@ pub(crate) const DIGEST: NotificationKind = NotificationKind::new(
 )
 .sample(r#"{"count": "2", "items": "- Order DH001 shipped\n- Invoice INV-7 is ready"}"#);
 
-/// Loại máy chủ tự gửi khi việc xảy ra (job xong, đăng nhập khẩn cấp, mật khẩu đổi, hạn luật định, yêu cầu hỗ trợ, mail
+// Sự cố cần quản trị biết (`crate::incidents`): chỉ mang mã / ID, không địa chỉ email, nội dung hay tên file.
+
+/// Máy chủ tắt một webhook endpoint (module `webhooks`): gửi liên tục hỏng, hay người chịu trách nhiệm mất quyền.
+pub(crate) const WEBHOOK_PAUSED: NotificationKind = NotificationKind::new(
+    Category::Transactional,
+    &[Channel::InApp, Channel::Email],
+    NotificationTemplate::new(
+        "notifications.webhook_paused",
+        "A webhook endpoint was turned off",
+        "The server turned off the webhook endpoint {endpoint} ({origin}), reason: {reason}. Events are no longer          sent to it. Fix the receiving side or its owner, then turn it on again and recover the failed deliveries          in the webhook settings.",
+        "Webhook endpoint turned off",
+    ),
+);
+
+/// Máy quét virus thấy mã độc trong một file (module `files`); file bị cách ly. Bảo mật: không tắt được.
+pub(crate) const FILE_INFECTED: NotificationKind = NotificationKind::new(
+    Category::Security,
+    &[Channel::InApp, Channel::Email],
+    NotificationTemplate::new(
+        "notifications.file_infected",
+        "Malware found in an uploaded file",
+        "The virus scanner found {threat} in an uploaded file (file {file}) and quarantined it: nobody can          download it. Check who uploaded it, then delete it in the files list. Other infected files in the same          hour are not announced again; look for quarantined files.",
+        "Malware found in a file",
+    ),
+);
+
+/// Một địa chỉ mail bị đưa vào danh sách chặn (module `mail`) vì dội nhiều lần hay bị báo spam.
+pub(crate) const MAIL_SUPPRESSED: NotificationKind = NotificationKind::new(
+    Category::Transactional,
+    &[Channel::InApp, Channel::Email],
+    NotificationTemplate::new(
+        "notifications.mail_suppressed",
+        "A mail address was suppressed",
+        "Mail to one of this workspace's addresses is no longer sent, reason: {reason} (record {bounce}). See the          mail suppression list; take the address off only once the cause is fixed. Other addresses suppressed in          the same hour are not announced again.",
+        "Mail address suppressed",
+    ),
+);
+
+/// Loại máy chủ tự gửi khi việc xảy ra (sự cố webhook / file / mail, job xong, đăng nhập khẩn cấp, mật khẩu đổi, hạn luật định, yêu cầu hỗ trợ, mail
 /// tổng hợp): không gửi tay được (`POST /messages`, tool MCP). Câu chữ của chúng nói như hệ thống ("mật khẩu của bạn vừa
 /// đổi…"), nên người giữ `notifications.send` gửi tay được thì giả được tin bảo mật kèm link lừa đảo tới bất kỳ ai.
-pub(crate) const AUTOMATIC: [NotificationKind; 10] = [
+pub(crate) const AUTOMATIC: [NotificationKind; 13] = [
+    WEBHOOK_PAUSED,
+    FILE_INFECTED,
+    MAIL_SUPPRESSED,
     JOB_FINISHED,
     EMERGENCY_SIGN_IN,
     DIGEST,
@@ -193,6 +234,11 @@ impl Kinds {
         if !valid_key(key) {
             return Err(Error::internal(format!(
                 "notification kind `{key}` must be `<module>.<name>` in snake_case"
+            )));
+        }
+        if kind.consent.is_some() && kind.category == Category::Security {
+            return Err(Error::internal(format!(
+                "notification kind `{key}` is a security kind: it cannot require consent"
             )));
         }
         if kind.channels.is_empty() {

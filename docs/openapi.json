@@ -16145,6 +16145,14 @@
             },
             "type": "array"
           },
+          "consent_purpose": {
+            "description": "Key of the `privacy` purpose the recipient must consent to; absent when no consent is needed. Without a\nconsent that counts at sending time, every channel is skipped with `no_consent`.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
           "key": {
             "description": "`<module>.<name>`, e.g. `orders.order_shipped`.",
             "type": "string",
@@ -16604,7 +16612,8 @@
           "preference_off",
           "no_address",
           "channel_disabled",
-          "throttled"
+          "throttled",
+          "no_consent"
         ],
         "type": "string"
       },
@@ -21391,6 +21400,14 @@
                     "$ref": "#/components/schemas/NotificationChannel"
                   },
                   "type": "array"
+                },
+                "consent_purpose": {
+                  "description": "Key of the `privacy` purpose the recipient must consent to; absent when no consent is needed. Without a\nconsent that counts at sending time, every channel is skipped with `no_consent`.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
                 },
                 "key": {
                   "description": "`<module>.<name>`, e.g. `orders.order_shipped`.",

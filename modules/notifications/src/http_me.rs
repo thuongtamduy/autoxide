@@ -54,6 +54,10 @@ pub(crate) struct KindResponse {
     channels: Vec<Channel>,
     /// `true` for security notifications: they cannot be turned off.
     locked: bool,
+    /// Key of the `privacy` purpose the recipient must consent to; absent when no consent is needed. Without a
+    /// consent that counts at sending time, every channel is skipped with `no_consent`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    consent_purpose: Option<String>,
 }
 
 pub(crate) fn describe_kind(kind: &NotificationKind) -> KindResponse {
@@ -62,6 +66,7 @@ pub(crate) fn describe_kind(kind: &NotificationKind) -> KindResponse {
         category: kind.category,
         channels: kind.channels.to_vec(),
         locked: kind.category == Category::Security,
+        consent_purpose: kind.consent.map(str::to_owned),
     }
 }
 

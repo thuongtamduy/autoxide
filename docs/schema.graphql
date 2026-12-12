@@ -9140,6 +9140,11 @@ type NotificationKindInfo {
 	"""
 	channels: [String]
 	"""
+	Key of the `privacy` purpose the recipient must consent to; absent when no consent is needed. Without a
+	consent that counts at sending time, every channel is skipped with `no_consent`.
+	"""
+	consent_purpose: String
+	"""
 	`<module>.<name>`, e.g. `orders.order_shipped`.
 	"""
 	key: String

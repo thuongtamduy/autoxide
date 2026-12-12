@@ -5768,6 +5768,11 @@ export type NotificationKindInfo = {
   category: NotificationCategory;
   /** Channels this kind may go to. */
   channels: NotificationChannel[];
+  /**
+   * Key of the `privacy` purpose the recipient must consent to; absent when no consent is needed. Without a
+   * consent that counts at sending time, every channel is skipped with `no_consent`.
+   */
+  consent_purpose?: string | null;
   /** `<module>.<name>`, e.g. `orders.order_shipped`. */
   key: string;
   /** `true` for security notifications: they cannot be turned off. */
@@ -5908,7 +5913,7 @@ export type NotificationRequest = {
 };
 
 /** Why a channel was not used. */
-export type NotificationSkipReason = "preference_off" | "no_address" | "channel_disabled" | "throttled";
+export type NotificationSkipReason = "preference_off" | "no_address" | "channel_disabled" | "throttled" | "no_consent";
 
 /** A channel that was not used, and why. */
 export type NotificationSkipped = {
@@ -7434,6 +7439,11 @@ export type Page_NotificationKindInfo = {
     category: NotificationCategory;
     /** Channels this kind may go to. */
     channels: NotificationChannel[];
+    /**
+     * Key of the `privacy` purpose the recipient must consent to; absent when no consent is needed. Without a
+     * consent that counts at sending time, every channel is skipped with `no_consent`.
+     */
+    consent_purpose?: string | null;
     /** `<module>.<name>`, e.g. `orders.order_shipped`. */
     key: string;
     /** `true` for security notifications: they cannot be turned off. */

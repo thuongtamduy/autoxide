@@ -4688,6 +4688,10 @@ class NotificationKindInfo(TypedDict):
     #: Channels this kind may go to.
     channels: list[NotificationChannel]
 
+    #: Key of the `privacy` purpose the recipient must consent to; absent when no consent is needed. Without a
+    #: consent that counts at sending time, every channel is skipped with `no_consent`.
+    consent_purpose: NotRequired[str | None]
+
     #: `<module>.<name>`, e.g. `orders.order_shipped`.
     key: str
 
@@ -4878,7 +4882,7 @@ class NotificationRequest(TypedDict):
 
 
 # Why a channel was not used.
-NotificationSkipReason: TypeAlias = 'Literal["preference_off", "no_address", "channel_disabled", "throttled"]'
+NotificationSkipReason: TypeAlias = 'Literal["preference_off", "no_address", "channel_disabled", "throttled", "no_consent"]'
 
 
 class NotificationSkipped(TypedDict):
