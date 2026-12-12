@@ -188,6 +188,9 @@ pub(super) fn write_options(config: &DatabaseConfig) -> ConnectOptions {
     let wait = config.wait;
     match config.url.backend() {
         DatabaseBackend::Sqlite => {
+            if let Some(path) = config.url.sqlite_path() {
+                owner_only_sqlite_files(&path);
+            }
             options
                 // Đúng một kết nối ghi, giữ mở suốt đời tiến trình.
                 .max_connections(1)
@@ -228,6 +231,53 @@ pub(super) fn write_options(config: &DatabaseConfig) -> ConnectOptions {
     options
 }
 
+// File SQLite (cùng `-wal`, `-shm`) chứa mọi dữ liệu, cả mã băm mật khẩu và secret: chỉ người chạy tiến trình được
+// đọc / ghi (`0600`). SQLite tự tạo file theo umask (thường thành `0644`, ai trên máy cũng đọc được), nên tạo trước file
+// rỗng với `0600`; `-wal` và `-shm` SQLite tạo cùng quyền với file chính. File có sẵn (bản cài cũ) thì bỏ quyền của nhóm
+// và người khác. Chỉ Unix (Windows dùng ACL của thư mục). Gọi hệ thống file đồng bộ: chỉ chạy một lần lúc mở pool ghi.
+// Không làm được thì ghi log rồi để SQLite mở như cũ — lỗi thật (không có quyền ghi thư mục) SQLite sẽ báo.
+fn owner_only_sqlite_files(path: &std::path::Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
+        if !path.exists() {
+            let created =
+                std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(path);
+            // `AlreadyExists`: tiến trình khác vừa tạo — xử lý như file có sẵn bên dưới.
+            if let Err(error) = created
+                && error.kind() != std::io::ErrorKind::AlreadyExists
+            {
+                tracing::warn!(path = %path.display(), error = %error, "cannot create the SQLite file");
+                return;
+            }
+        }
+        let mut wal = path.as_os_str().to_owned();
+        wal.push("-wal");
+        let mut shm = path.as_os_str().to_owned();
+        shm.push("-shm");
+        for file in [path.to_path_buf(), wal.into(), shm.into()] {
+            let Ok(metadata) = std::fs::metadata(&file) else { continue };
+            let mode = metadata.permissions().mode();
+            if mode & 0o077 == 0 {
+                continue;
+            }
+            match std::fs::set_permissions(&file, std::fs::Permissions::from_mode(mode & 0o700)) {
+                Ok(()) => tracing::info!(
+                    path = %file.display(),
+                    "the SQLite file was readable by other users; it is now readable only by its owner"
+                ),
+                Err(error) => tracing::warn!(
+                    path = %file.display(),
+                    error = %error,
+                    "the SQLite file is readable by other users and its permissions cannot be changed"
+                ),
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+}
+
 // Pool chỉ đọc trên `url`: pool đọc (`autoxide-read`, có thể là bản sao đọc), hay pool đọc bản mới nhất trên
 // database chính khi có bản sao (`autoxide-latest`). `application_name` giúp nhận ra pool trong `pg_stat_activity`.
 pub(super) fn read_options(
@@ -254,4 +304,57 @@ pub(super) fn read_options(
         }
     }
     options
+}
+
+#[cfg(test)]
+#[cfg(unix)]
+mod tests {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    use super::super::Database;
+    use crate::config::DatabaseConfig;
+
+    fn mode(path: &std::path::Path) -> u32 {
+        std::fs::metadata(path).unwrap().permissions().mode() & 0o777
+    }
+
+    // Quyền file chỉ có nghĩa với SQLite (Postgres giữ dữ liệu trong máy chủ database của nó).
+    #[tokio::test]
+    async fn file_sqlite_chi_chu_so_huu_doc_duoc() {
+        let dir = std::env::temp_dir().join(format!("autoxide-filemode-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let open = async |file: &std::path::Path| {
+            let url = format!("sqlite://{}", file.display());
+            let source = crate::config::ConfigSource::from_pairs([("DATABASE_URL", url.as_str())]);
+            let mut reader = crate::config::ConfigReader::new(&source);
+            let config = DatabaseConfig::read(&mut reader);
+            let (config, _) = reader.finish(config).unwrap();
+            Database::connect(&config).await.unwrap()
+        };
+
+        // File mới: chính file, `-wal`, `-shm` đều `0600`.
+        let fresh = dir.join("fresh.sqlite");
+        let database = open(&fresh).await;
+        sea_orm::ConnectionTrait::execute_unprepared(
+            database.write(),
+            "CREATE TABLE t (id INTEGER)",
+        )
+        .await
+        .unwrap();
+        for suffix in ["", "-wal", "-shm"] {
+            let path = std::path::PathBuf::from(format!("{}{suffix}", fresh.display()));
+            assert_eq!(mode(&path), 0o600, "{}", path.display());
+        }
+        database.close().await.unwrap();
+
+        // File có sẵn ai cũng đọc được (bản cài cũ): mở lại thì chỉ còn chủ sở hữu.
+        let old = dir.join("old.sqlite");
+        std::fs::write(&old, b"").unwrap();
+        std::fs::set_permissions(&old, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let database = open(&old).await;
+        assert_eq!(mode(&old), 0o600);
+        database.close().await.unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

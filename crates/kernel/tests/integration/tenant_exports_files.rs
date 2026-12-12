@@ -176,3 +176,48 @@ async fn link_tai_cua_khach_tam_khoa_bi_tu_choi() {
     .await
     .unwrap();
 }
+
+/// Khách đang tạm khoá: quản trị của khách không xin xuất, không xem, không tải, không tạo link được (`tenant_suspended`);
+/// mở lại khách thì làm được như cũ.
+#[tokio::test]
+async fn khach_tam_khoa_khong_xuat_duoc_qua_rest() {
+    use autoxide_testkit::http::Method;
+    TestDatabase::run(async |test| {
+        let app = app_with(test, Arc::new(MemoryStorage::new())).await;
+        let acme = app.tenant("acme").await.unwrap();
+        let exports = app.api::<TenantExports>().unwrap();
+        let ready = exports.request(Actor::system(), acme.id(), "manual").await.unwrap();
+        let worker = app.modules().worker(4).unwrap();
+        while worker.run_once().await.unwrap() > 0 {}
+        let base = format!("/api/v1/kernel/tenants/{}/exports", acme.id());
+        let calls = [
+            (Method::POST, base.clone()),
+            (Method::GET, base.clone()),
+            (Method::GET, format!("{base}/{}", ready.id)),
+            (Method::GET, format!("{base}/{}/content", ready.id)),
+            (Method::POST, format!("{base}/{}/link", ready.id)),
+        ];
+        let set_status = async |status: &str| {
+            let update = Query::update()
+                .table(Alias::new("kernel_tenants"))
+                .value(Alias::new("status"), status)
+                .and_where(Expr::col(Alias::new("id")).eq(acme.id().as_uuid()))
+                .to_owned();
+            app.database().write().execute(&update).await.unwrap();
+            app.registry().invalidate(acme.id());
+        };
+        set_status("suspended").await;
+        for (method, uri) in &calls {
+            let answer = app.request(method.clone(), uri).token("owner").send().await.unwrap();
+            assert_eq!(answer.status_code(), 403, "{method} {uri}: {}", answer.text());
+            assert_eq!(answer.json()["code"], "tenant_suspended", "{method} {uri}");
+        }
+        set_status("active").await;
+        for (method, uri) in &calls {
+            let answer = app.request(method.clone(), uri).token("owner").send().await.unwrap();
+            assert!(answer.status_code().is_success(), "{method} {uri}: {}", answer.text());
+        }
+    })
+    .await
+    .unwrap();
+}
