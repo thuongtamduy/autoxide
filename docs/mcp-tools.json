@@ -6339,7 +6339,7 @@
                 "type": "integer"
               },
               "updated_at": {
-                "description": "When the file was last renamed (its creation time if never). The `ETag` of the file is this version.",
+                "description": "When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the\nfile is this version.",
                 "format": "date-time",
                 "type": "string"
               }
@@ -6867,7 +6867,7 @@
                 "type": "integer"
               },
               "updated_at": {
-                "description": "When the file was last renamed (its creation time if never). The `ETag` of the file is this version.",
+                "description": "When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the\nfile is this version.",
                 "format": "date-time",
                 "type": "string"
               }
@@ -6987,7 +6987,7 @@
                 "type": "integer"
               },
               "updated_at": {
-                "description": "When the file was last renamed (its creation time if never). The `ETag` of the file is this version.",
+                "description": "When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the\nfile is this version.",
                 "format": "date-time",
                 "type": "string"
               }
@@ -7494,7 +7494,7 @@
                 "type": "integer"
               },
               "updated_at": {
-                "description": "When the file was last renamed (its creation time if never). The `ETag` of the file is this version.",
+                "description": "When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the\nfile is this version.",
                 "format": "date-time",
                 "type": "string"
               }
@@ -7684,7 +7684,7 @@
                 "type": "integer"
               },
               "updated_at": {
-                "description": "When the file was last renamed (its creation time if never). The `ETag` of the file is this version.",
+                "description": "When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the\nfile is this version.",
                 "format": "date-time",
                 "type": "string"
               }
@@ -8071,7 +8071,7 @@
                 "type": "integer"
               },
               "updated_at": {
-                "description": "When the file was last renamed (its creation time if never). The `ETag` of the file is this version.",
+                "description": "When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the\nfile is this version.",
                 "format": "date-time",
                 "type": "string"
               }
@@ -8533,7 +8533,7 @@
                 "type": "integer"
               },
               "updated_at": {
-                "description": "When the file was last renamed (its creation time if never). The `ETag` of the file is this version.",
+                "description": "When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the\nfile is this version.",
                 "format": "date-time",
                 "type": "string"
               }
@@ -8597,7 +8597,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Rename a file (the content and its type do not change). The name is cleaned like at upload and becomes the name in `Content-Disposition` on download. Same access as `get_file`.",
+      "description": "Rename a file (the content and its type do not change). The name is cleaned like at upload and becomes the name in `Content-Disposition` on download. Always overwrites the current name (there is no `If-Match`; use `PATCH /api/v1/files/{id}` to guard against a rename made meanwhile). Same access as `get_file`.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A new name for a file.",
@@ -8680,7 +8680,7 @@
                 "type": "integer"
               },
               "updated_at": {
-                "description": "When the file was last renamed (its creation time if never). The `ETag` of the file is this version.",
+                "description": "When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the\nfile is this version.",
                 "format": "date-time",
                 "type": "string"
               }
@@ -8800,7 +8800,7 @@
                 "type": "integer"
               },
               "updated_at": {
-                "description": "When the file was last renamed (its creation time if never). The `ETag` of the file is this version.",
+                "description": "When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the\nfile is this version.",
                 "format": "date-time",
                 "type": "string"
               }
@@ -8983,7 +8983,7 @@
                 "type": "integer"
               },
               "updated_at": {
-                "description": "When the file was last renamed (its creation time if never). The `ETag` of the file is this version.",
+                "description": "When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the\nfile is this version.",
                 "format": "date-time",
                 "type": "string"
               }
@@ -9123,7 +9123,7 @@
                 "type": "integer"
               },
               "updated_at": {
-                "description": "When the file was last renamed (its creation time if never). The `ETag` of the file is this version.",
+                "description": "When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the\nfile is this version.",
                 "format": "date-time",
                 "type": "string"
               }
@@ -23855,6 +23855,99 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "Get the tenant's legal-entity profile for personal data protection (organisation name, tax code, address, representative, data protection contact) that `create_dossier` with `prefill: true` copies into new dossiers; `privacy.controller_not_set` when it was never set.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "An empty input, for a tool that takes no arguments.",
+        "type": "object"
+      },
+      "name": "privacy.get_controller_profile",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The tenant's legal-entity profile for personal data protection.",
+            "properties": {
+              "address": {
+                "type": "string"
+              },
+              "contact": {
+                "type": "string"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "protection_contact": {
+                "type": "string"
+              },
+              "protection_unit": {
+                "description": "Unit or staff in charge of personal data protection.",
+                "type": "string"
+              },
+              "representative": {
+                "type": "string"
+              },
+              "tax_code": {
+                "description": "Enterprise or tax code; empty when not given.",
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "updated_by": {
+                "description": "Who made the last change.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "tax_code",
+              "address",
+              "representative",
+              "contact",
+              "protection_unit",
+              "protection_contact",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "privacy.dossiers.read"
+      ],
+      "stability": "official",
+      "title": "Get controller profile"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "List the personal data breaches with their notification deadlines, newest first.",
       "input_schema": {
         "additionalProperties": false,
@@ -25953,6 +26046,134 @@
       ],
       "stability": "official",
       "title": "Revise dossier"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": false,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Set or replace the tenant's legal-entity profile for personal data protection; an omitted text is cleared. Dossiers already started or completed keep the details they were made with.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "The tenant's legal-entity profile, as the personal data forms (Decree 356/2025/ND-CP, Forms 09 and 10) ask for the\ncontroller. It replaces the whole profile: an omitted text means \"not given\".",
+        "properties": {
+          "address": {
+            "description": "Address of the head office, up to 500 characters.",
+            "type": "string"
+          },
+          "contact": {
+            "description": "Contact details of the organisation (phone, email), up to 500 characters.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Name of the organisation, 1 to 200 characters.",
+            "example": "Example Trading Co., Ltd.",
+            "type": "string"
+          },
+          "protection_contact": {
+            "description": "Contact details of that unit or staff (phone, email), up to 500 characters.",
+            "type": "string"
+          },
+          "protection_unit": {
+            "description": "Unit or staff in charge of personal data protection (name, title), up to 500 characters.",
+            "type": "string"
+          },
+          "representative": {
+            "description": "Legal representative, up to 200 characters.",
+            "type": "string"
+          },
+          "tax_code": {
+            "description": "Enterprise or tax code, up to 50 characters.",
+            "example": "0101234567",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "name": "privacy.set_controller_profile",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The tenant's legal-entity profile for personal data protection.",
+            "properties": {
+              "address": {
+                "type": "string"
+              },
+              "contact": {
+                "type": "string"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "protection_contact": {
+                "type": "string"
+              },
+              "protection_unit": {
+                "description": "Unit or staff in charge of personal data protection.",
+                "type": "string"
+              },
+              "representative": {
+                "type": "string"
+              },
+              "tax_code": {
+                "description": "Enterprise or tax code; empty when not given.",
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "updated_by": {
+                "description": "Who made the last change.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "tax_code",
+              "address",
+              "representative",
+              "contact",
+              "protection_unit",
+              "protection_contact",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "privacy.dossiers.manage"
+      ],
+      "stability": "official",
+      "title": "Set controller profile"
     },
     {
       "annotations": {

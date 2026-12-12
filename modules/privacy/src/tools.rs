@@ -13,10 +13,12 @@ use autoxide_kernel::tenancy::TenantContext;
 use serde::Deserialize;
 use uuid::Uuid;
 
+use crate::controller::ControllerInput;
 use crate::dossiers::{DossierChanges, DossierFilter};
 use crate::http::{
-    BreachRequest, BreachResponse, ConsentRequest, ConsentStateResponse, DossierExport,
-    DossierRequest, DossierResponse, PurposeResponse, RequestResponse, SubmitRequest,
+    BreachRequest, BreachResponse, ConsentRequest, ConsentStateResponse, ControllerRequest,
+    ControllerResponse, DossierExport, DossierRequest, DossierResponse, PurposeResponse,
+    RequestResponse, SubmitRequest,
 };
 use crate::permissions::{
     BREACHES_MANAGE, BREACHES_READ, DOSSIERS_MANAGE, DOSSIERS_READ, REQUESTS_MANAGE, REQUESTS_READ,
@@ -331,6 +333,7 @@ pub(crate) fn all(service: &Arc<PrivacyService>) -> Vec<Tool> {
     ]
     .into_iter()
     .chain(dossier_tools(service))
+    .chain(controller_tools(service))
     .collect()
 }
 
@@ -461,5 +464,48 @@ fn dossier_tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
         .requires(DOSSIERS_MANAGE)
         .destructive()
         .requires_approval_for_agent(),
+    ]
+}
+
+/// An empty input, for a tool that takes no arguments.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct NoInput {}
+
+/// Tool của hồ sơ pháp nhân: cùng service, cùng permission với `/privacy/controller` (không có `If-Match`: tool ghi
+/// đè như REST khi không gửi `If-Match`).
+fn controller_tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
+    let (get, set) = (service.clone(), service.clone());
+    vec![
+        Tool::new(
+            "get_controller_profile",
+            "Get the tenant's legal-entity profile for personal data protection (organisation name, tax code, address, \
+             representative, data protection contact) that `create_dossier` with `prefill: true` copies into new \
+             dossiers; `privacy.controller_not_set` when it was never set.",
+            move |tenant: TenantContext, principal: Principal, _input: NoInput| {
+                let service = get.clone();
+                async move {
+                    let controller = service.get_controller(&tenant, &principal).await?;
+                    Ok::<_, Error>(ControllerResponse::from(controller))
+                }
+            },
+        )
+        .requires(DOSSIERS_READ)
+        .read_only(),
+        Tool::new(
+            "set_controller_profile",
+            "Set or replace the tenant's legal-entity profile for personal data protection; an omitted text is cleared. \
+             Dossiers already started or completed keep the details they were made with.",
+            move |tenant: TenantContext, principal: Principal, input: ControllerRequest| {
+                let service = set.clone();
+                async move {
+                    let controller = service
+                        .set_controller(&tenant, &principal, ControllerInput::from(input), None)
+                        .await?;
+                    Ok::<_, Error>(ControllerResponse::from(controller))
+                }
+            },
+        )
+        .requires(DOSSIERS_MANAGE),
     ]
 }

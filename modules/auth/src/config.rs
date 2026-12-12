@@ -47,6 +47,7 @@ pub(crate) const REFRESH_TOKEN_DAYS: Setting = Setting::new(
 pub(crate) const SESSION_MAX_DAYS_DEFAULT: i64 = 30;
 
 // Mặc định 30 ngày: NIST SP 800-63B-4 §2.1.3 (AAL1) đòi một hạn xác thực lại tổng thể và khuyên không quá 30 ngày.
+// Chưa `.stable()`: danh sách biến ổn định nằm ở `docs/COMPATIBILITY.md` (quyết định đã ghi), thêm vào đó khi chốt.
 pub(crate) const SESSION_MAX_DAYS: Setting = Setting::new(
     "AUTOXIDE_AUTH_SESSION_MAX_DAYS",
     "Longest a sign-in session lasts, in days (1 to 365), counted from the sign-in that started \

@@ -1615,6 +1615,67 @@ type ConsentStateResponseEdge {
 }
 
 """
+The tenant's legal-entity profile, as the personal data forms (Decree 356/2025/ND-CP, Forms 09 and 10) ask for the
+controller. It replaces the whole profile: an omitted text means "not given".
+"""
+input ControllerRequestInput {
+	"""
+	Address of the head office, up to 500 characters.
+	"""
+	address: String
+	"""
+	Contact details of the organisation (phone, email), up to 500 characters.
+	"""
+	contact: String
+	"""
+	Name of the organisation, 1 to 200 characters.
+	"""
+	name: String!
+	"""
+	Contact details of that unit or staff (phone, email), up to 500 characters.
+	"""
+	protection_contact: String
+	"""
+	Unit or staff in charge of personal data protection (name, title), up to 500 characters.
+	"""
+	protection_unit: String
+	"""
+	Legal representative, up to 200 characters.
+	"""
+	representative: String
+	"""
+	Enterprise or tax code, up to 50 characters.
+	"""
+	tax_code: String
+}
+
+"""
+The tenant's legal-entity profile for personal data protection.
+"""
+type ControllerResponse {
+	address: String
+	contact: String
+	created_at: String
+	id: ID
+	name: String
+	protection_contact: String
+	"""
+	Unit or staff in charge of personal data protection.
+	"""
+	protection_unit: String
+	representative: String
+	"""
+	Enterprise or tax code; empty when not given.
+	"""
+	tax_code: String
+	updated_at: String
+	"""
+	Who made the last change.
+	"""
+	updated_by: ID
+}
+
+"""
 A key to create.
 """
 input CreateApiKeyRequestInput {
@@ -2586,7 +2647,8 @@ type FileResponse {
 	"""
 	size: Int64
 	"""
-	When the file was last renamed (its creation time if never). The `ETag` of the file is this version.
+	When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the
+	file is this version.
 	"""
 	updated_at: String
 }
@@ -8187,6 +8249,25 @@ type Mutation {
 		"""
 		idempotency_key: String!
 	): DossierResponse
+	"""
+	Set the legal-entity profile.
+	
+	Creates the profile or replaces it as a whole; sending the stored values again changes nothing. Dossiers read it
+	only when they are started with `prefill: true`: a dossier already started or completed keeps the details it was
+	made with. Requires `privacy.dossiers.manage` for the whole tenant.
+	
+	REST: `PUT /api/v1/privacy/controller`. Permission: `privacy.dossiers.manage`.
+	"""
+	privacy_set_controller(
+		"""
+		The `ETag` you read. When given, the change is made only if nobody changed the profile since; otherwise `412`.
+		"""
+		if_match: String,
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String,		input: ControllerRequestInput!
+	): ControllerResponse
 	"""
 	Give or withdraw your consent to a purpose.
 	
@@ -13980,6 +14061,15 @@ type Query {
 		id: ID!
 	): BreachResponse
 	"""
+	Get the legal-entity profile.
+	
+	The organisation's own details that fill the controller line and the data protection contact of a new dossier
+	(`prefill: true`). Requires `privacy.dossiers.read` for the whole tenant.
+	
+	REST: `GET /api/v1/privacy/controller`. Permission: `privacy.dossiers.read`.
+	"""
+	privacy_get_controller: ControllerResponse
+	"""
 	Get one dossier version.
 	
 	Requires `privacy.dossiers.read` for the whole tenant.
@@ -17367,7 +17457,7 @@ input UpdateEndpointRequestInput {
 }
 
 """
-Changes to a file; omitted fields stay as they are.
+Changes to a file.
 """
 input UpdateFileRequestInput {
 	"""

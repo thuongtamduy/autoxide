@@ -6644,6 +6644,19 @@ class Operations:
             self._call('get', '/api/v1/privacy/breaches/{id}', path_params={'id': id}),
         )
 
+    def privacy_get_controller(
+        self,
+    ) -> ControllerResponse:
+        """`GET /api/v1/privacy/controller`: Get the legal-entity profile.
+
+        The organisation's own details that fill the controller line and the data protection contact of a new dossier
+        (`prefill: true`). Requires `privacy.dossiers.read` for the whole tenant.
+        """
+        return cast(
+            'ControllerResponse',
+            self._call('get', '/api/v1/privacy/controller'),
+        )
+
     def privacy_get_dossier(
         self,
         id: str,
@@ -7017,6 +7030,24 @@ class Operations:
         return cast(
             'DossierResponse',
             self._call('post', '/api/v1/privacy/dossiers/{id}/revisions', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
+        )
+
+    def privacy_set_controller(
+        self,
+        *,
+        body: ControllerRequest,
+        if_match: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> ControllerResponse:
+        """`PUT /api/v1/privacy/controller`: Set the legal-entity profile.
+
+        Creates the profile or replaces it as a whole; sending the stored values again changes nothing. Dossiers read it
+        only when they are started with `prefill: true`: a dossier already started or completed keeps the details it was
+        made with. Requires `privacy.dossiers.manage` for the whole tenant.
+        """
+        return cast(
+            'ControllerResponse',
+            self._call('put', '/api/v1/privacy/controller', headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def privacy_set_my_consent(
