@@ -168,7 +168,13 @@ impl NotificationsService {
             match check.check(tenant, &mail).await {
                 Ok(()) => {}
                 Err(error) if error.kind() == ErrorKind::Validation => {
-                    problems.extend(error.fields().iter().cloned());
+                    // Trường `to` của `Mail` là người nhận của yêu cầu này.
+                    problems.extend(error.fields().iter().cloned().map(|mut problem| {
+                        if problem.field == "to" {
+                            problem.field = "recipient".to_owned();
+                        }
+                        problem
+                    }));
                 }
                 Err(error) if error.kind() == ErrorKind::NotFound => {
                     problems.push(file_problem("attachments".to_owned()));

@@ -394,16 +394,20 @@ impl NotificationsService {
         }
     }
 
-    /// Kết quả của thông báo mang khoá `dedupe_key` đã ghi trước đó, nếu có (đọc trên kết nối ghi: thấy cả tin vừa
-    /// ghi bởi lần gọi trước).
+    /// Kết quả của thông báo mang khoá `dedupe_key` đã ghi trước đó, nếu có (`read_latest`: thấy cả tin vừa ghi bởi
+    /// lần gọi trước, không giữ write lock).
     pub(crate) async fn existing_outcome(
         &self,
         tenant: &TenantContext,
         dedupe_key: &str,
     ) -> Result<Option<Outcome>, Error> {
-        let transaction = tenant.db().begin_write().await?;
-        let rows = messages_of(&transaction, dedupe_key).await?;
-        transaction.commit().await?;
+        let rows = tenant
+            .db()
+            .read_latest()
+            .find::<Message>()
+            .filter(Message::DEDUPE_KEY.eq(dedupe_key.to_owned()))
+            .all()
+            .await?;
         Ok((!rows.is_empty()).then(|| outcome_of(&rows)))
     }
 
