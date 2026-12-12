@@ -11,7 +11,9 @@ use super::*;
 #[schema(as = TenantSettingValue)]
 pub(crate) struct SettingInput {
     /// 1 to 4000 characters. Secret values are stored encrypted and never returned.
-    #[schema(example = "https://shop.example")]
+    // `write_only`: tên cài đặt nằm ở đường dẫn, schema không biết giá trị nào là bí mật (mật khẩu SMTP của
+    // `mail.connection.smtp.password`…) — che mọi giá trị trong chi tiết yêu cầu duyệt, phía chặt.
+    #[schema(write_only, example = "https://shop.example")]
     value: String,
 }
 
