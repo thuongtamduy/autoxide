@@ -8,6 +8,8 @@
 // Chỉ kiểm HÌNH DẠNG (kiểu JSON, định dạng UUID / thời điểm, trường bắt buộc, trường lạ) — đúng thứ serde kiểm.
 // Luật giá trị (độ dài, khoảng, định dạng nghiệp vụ) vẫn ở `Validate` và service: không chép ra đây.
 
+use std::cell::Cell;
+use std::cmp::Ordering;
 use std::collections::HashMap;
 
 use serde_json::{Map, Value};
@@ -23,9 +25,26 @@ const REF_PREFIX: &str = "#/components/schemas/";
 /// How deep `$ref` chains and nested values are followed (a body's nesting is already bounded by the JSON reader).
 const MAX_DEPTH: usize = 128;
 
-/// The shape problems of `body` against the schema of `T`, in the order of the schema's fields. Empty when the
-/// schema accepts the body (serde may still refuse it, for a rule the schema does not state).
-pub(crate) fn problems<T: ToSchema>(body: &Value) -> Vec<FieldError> {
+/// How many (schema, value) pairs one body may cost: bounds the time of a huge body, and of `oneOf` choices that
+/// each look into the same child again.
+const STEP_BUDGET: usize = 20_000;
+
+/// How many entries `errors` lists at most; a last entry then says more may exist.
+pub(crate) const MAX_ERRORS: usize = 50;
+
+/// How many unknown names one entry quotes.
+const MAX_UNKNOWN_NAMES: usize = 10;
+
+// Thân xấu cỡ 1 MiB có thể sinh hàng trăm nghìn lỗi: giới hạn số bước và số mục để response và bộ nhớ nhỏ, thời gian
+// có trần.
+
+/// The shape problems of `body` against the schema of `T`, plus `serde_field` (the field serde named, when the
+/// schema check did not find it), sorted by field, at most [`MAX_ERRORS`] of them and then one `more_errors` entry.
+/// Empty only when neither found anything.
+pub(crate) fn problems<T: ToSchema>(
+    body: &Value,
+    serde_field: Option<FieldError>,
+) -> Vec<FieldError> {
     let mut nested: Vec<(String, RefOr<Schema>)> = Vec::new();
     T::schemas(&mut nested);
     let defs: HashMap<String, Value> = nested
@@ -33,18 +52,81 @@ pub(crate) fn problems<T: ToSchema>(body: &Value) -> Vec<FieldError> {
         .map(|(name, schema)| (name, serde_json::to_value(schema).unwrap_or(Value::Null)))
         .collect();
     let root = serde_json::to_value(T::schema()).unwrap_or(Value::Null);
+    run(&root, &defs, body, serde_field)
+}
+
+fn run(
+    root: &Value,
+    defs: &HashMap<String, Value>,
+    body: &Value,
+    serde_field: Option<FieldError>,
+) -> Vec<FieldError> {
+    let checker = Checker { defs, steps: Cell::new(0) };
     let mut found = Vec::new();
-    Checker { defs: &defs }.check(&root, body, "", false, 0, &mut found);
-    // Theo tên trường: thứ tự ổn định, dễ đọc (thuộc tính của schema đã theo bảng chữ cái).
-    found.sort_by(|left, right| left.field.cmp(&right.field));
+    checker.check(root, body, "", false, 0, &mut found);
+    if let Some(field) = serde_field
+        && !found.iter().any(|known| known.field == field.field)
+    {
+        found.push(field);
+    }
+    // Theo tên trường, chỉ số mảng so theo số (`items[2]` trước `items[10]`): thứ tự ổn định, dễ đọc.
+    found.sort_by(|left, right| natural_order(&left.field, &right.field));
+    let partial = checker.exhausted() || found.len() > MAX_ERRORS;
+    found.truncate(MAX_ERRORS);
+    if partial {
+        found.push(FieldError::new(
+            "body",
+            "more_errors",
+            "has more problems than are listed here; fix these and send it again to see the rest",
+        ));
+    }
     found
+}
+
+/// Compares two field paths, reading each run of digits as a number.
+fn natural_order(left: &str, right: &str) -> Ordering {
+    let (mut left, mut right) = (left.as_bytes(), right.as_bytes());
+    loop {
+        match (left.first(), right.first()) {
+            (None, None) => return Ordering::Equal,
+            (None, Some(_)) => return Ordering::Less,
+            (Some(_), None) => return Ordering::Greater,
+            (Some(a), Some(b)) if a.is_ascii_digit() && b.is_ascii_digit() => {
+                let digits = |text: &[u8]| text.iter().take_while(|c| c.is_ascii_digit()).count();
+                let (a_len, b_len) = (digits(left), digits(right));
+                let (a_num, b_num) = (&left[..a_len], &right[..b_len]);
+                // Bỏ số 0 đầu rồi so độ dài trước, chữ số sau: không tràn số dù dãy dài.
+                let trim = |num: &[u8]| -> usize { num.iter().take_while(|c| **c == b'0').count() };
+                let (a_sig, b_sig) = (&a_num[trim(a_num)..], &b_num[trim(b_num)..]);
+                let order = a_sig.len().cmp(&b_sig.len()).then_with(|| a_sig.cmp(b_sig));
+                if order != Ordering::Equal {
+                    return order;
+                }
+                left = &left[a_len..];
+                right = &right[b_len..];
+            }
+            (Some(a), Some(b)) => {
+                if a != b {
+                    return a.cmp(b);
+                }
+                left = &left[1..];
+                right = &right[1..];
+            }
+        }
+    }
 }
 
 struct Checker<'a> {
     defs: &'a HashMap<String, Value>,
+    /// Steps spent so far (see [`STEP_BUDGET`]).
+    steps: Cell<usize>,
 }
 
 impl Checker<'_> {
+    fn exhausted(&self) -> bool {
+        self.steps.get() >= STEP_BUDGET
+    }
+
     /// Checks `value` (at `path`) against `schema`, adding one entry per wrong field to `found`. `in_all_of`: the
     /// schema is one part of an `allOf`, whose other parts declare more fields (an unknown field is then judged by
     /// the whole, not by this part).
@@ -58,9 +140,12 @@ impl Checker<'_> {
         found: &mut Vec<FieldError>,
     ) {
         let Some(schema) = schema.as_object() else { return };
-        if depth > MAX_DEPTH {
+        // Hết ngân sách: dừng hẳn (`run` thêm mục `more_errors`). Trong `one_of` một lựa chọn bị cắt trông như hợp
+        // lệ — chỉ làm thiếu lỗi, không làm thừa.
+        if depth > MAX_DEPTH || self.exhausted() {
             return;
         }
+        self.steps.set(self.steps.get() + 1);
         if let Some(target) = schema.get("$ref").and_then(Value::as_str) {
             if let Some(resolved) =
                 target.strip_prefix(REF_PREFIX).and_then(|name| self.defs.get(name))
@@ -122,6 +207,9 @@ impl Checker<'_> {
             Value::Array(items) => {
                 if let Some(item_schema) = schema.get("items") {
                     for (index, item) in items.iter().enumerate() {
+                        if self.exhausted() {
+                            break;
+                        }
                         self.check(
                             item_schema,
                             item,
@@ -173,6 +261,9 @@ impl Checker<'_> {
             // Map (`HashMap<String, T>`): mọi giá trị theo một schema.
             Some(extra @ Value::Object(_)) => {
                 for (name, item) in object {
+                    if self.exhausted() {
+                        break;
+                    }
                     if properties.is_some_and(|known| known.contains_key(name)) {
                         continue;
                     }
@@ -190,20 +281,28 @@ impl Checker<'_> {
         path: &str,
         found: &mut Vec<FieldError>,
     ) {
+        // Mọi trường lạ của một object gộp thành MỘT mục, danh sách trường đúng nêu một lần.
+        let unknown: Vec<&String> =
+            object.keys().filter(|name| !known.contains(&name.as_str())).collect();
+        if unknown.is_empty() {
+            return;
+        }
+        let mut names: Vec<String> =
+            unknown.iter().take(MAX_UNKNOWN_NAMES).map(|name| format!("`{name}`")).collect();
+        if unknown.len() > MAX_UNKNOWN_NAMES {
+            names.push(format!("and {} more", unknown.len() - MAX_UNKNOWN_NAMES));
+        }
         let expected: Vec<String> = known.iter().map(|name| format!("`{name}`")).collect();
         let expected = if expected.is_empty() { "none".to_owned() } else { expected.join(", ") };
-        for name in object.keys() {
-            if !known.contains(&name.as_str()) {
-                found.push(
-                    FieldError::new(
-                        join(path, name),
-                        "invalid",
-                        "is not a field of this request; the fields are {expected}",
-                    )
-                    .with_param("expected", &expected),
-                );
-            }
-        }
+        found.push(
+            FieldError::new(
+                field_name(path),
+                "invalid",
+                "has fields this request does not have: {unknown}; the fields are {expected}",
+            )
+            .with_param("unknown", names.join(", "))
+            .with_param("expected", expected),
+        );
     }
 
     /// The fields an `allOf` declares when it is closed (one part refuses unknown fields and no part is a map);
@@ -421,7 +520,7 @@ mod tests {
     }
 
     fn fields(body: Value) -> Vec<(String, String, String)> {
-        problems::<Order>(&body)
+        problems::<Order>(&body, None)
             .into_iter()
             .map(|field| (field.field, field.code, field.message))
             .collect()
@@ -464,17 +563,17 @@ mod tests {
             names,
             [
                 ("at", "required"),
+                ("body", "invalid"),
                 ("count", "invalid"),
                 ("first.quantity", "invalid"),
                 ("first.sku", "required"),
                 ("flag", "invalid"),
                 ("limits.a", "invalid"),
                 ("lines[0].quantity", "invalid"),
-                ("lines[1].extra", "invalid"),
+                ("lines[1]", "invalid"),
                 ("lines[1].sku", "invalid"),
                 ("mode", "invalid"),
                 ("name", "invalid"),
-                ("nmae", "invalid"),
                 ("parent_id", "invalid"),
             ],
             "{found:#?}"
@@ -489,8 +588,10 @@ mod tests {
         assert_eq!(message("mode").as_deref(), Some("must be one of `fast`, `slow`"));
         assert_eq!(message("flag").as_deref(), Some("must be `true` or `false`"));
         assert_eq!(
-            message("lines[1].extra").as_deref(),
-            Some("is not a field of this request; the fields are `quantity`, `sku`")
+            message("lines[1]").as_deref(),
+            Some(
+                "has fields this request does not have: `extra`; the fields are `quantity`, `sku`"
+            )
         );
     }
 
@@ -510,5 +611,50 @@ mod tests {
         let found = fields(body);
         let names: Vec<&str> = found.iter().map(|(field, _, _)| field.as_str()).collect();
         assert_eq!(names, ["at", "count"]);
+    }
+
+    #[test]
+    fn than_lon_bi_cat_va_bao_con_loi() {
+        // Rất nhiều trường lạ: một mục duy nhất, nêu tối đa 10 tên.
+        let mut body = valid();
+        for index in 0..100_000 {
+            body[format!("x{index}")] = json!(0);
+        }
+        let found = fields(body);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].2.contains("and 99990 more"), "{}", found[0].2);
+        // Mảng dài toàn phần tử sai: tối đa MAX_ERRORS mục rồi một mục `more_errors`; chỉ số sắp theo số.
+        let mut body = valid();
+        body["lines"] = Value::Array(vec![json!({"sku": 1, "quantity": 1}); 300_000]);
+        let found = fields(body);
+        assert_eq!(found.len(), MAX_ERRORS + 1);
+        assert_eq!(found[MAX_ERRORS].1, "more_errors");
+        assert_eq!(found[2].0, "lines[2].sku");
+        assert_eq!(found[10].0, "lines[10].sku");
+    }
+
+    #[test]
+    fn mot_trong_hai_de_quy_khong_no_thoi_gian() {
+        // Hai lựa chọn cùng nhìn vào một con: không giới hạn thì 2^40 bước.
+        let node = json!({"oneOf": [
+            {"type": "object", "properties": {"a": {"$ref": "#/components/schemas/Node"}}, "required": ["a"]},
+            {"type": "object", "properties": {"a": {"$ref": "#/components/schemas/Node"}}, "required": ["a", "z"]}
+        ]});
+        let defs = HashMap::from([("Node".to_owned(), node)]);
+        let mut body = json!(5);
+        for _ in 0..40 {
+            body = json!({"a": body});
+        }
+        let started = std::time::Instant::now();
+        let found = run(&json!({"$ref": "#/components/schemas/Node"}), &defs, &body, None);
+        assert!(started.elapsed() < std::time::Duration::from_secs(2), "{:?}", started.elapsed());
+        assert!(found.iter().any(|field| field.code == "more_errors"), "{found:?}");
+    }
+
+    #[test]
+    fn thu_tu_tu_nhien() {
+        assert_eq!(natural_order("items[2]", "items[10]"), Ordering::Less);
+        assert_eq!(natural_order("a[02].b", "a[2].b"), Ordering::Equal);
+        assert_eq!(natural_order("b", "a[1]"), Ordering::Greater);
     }
 }

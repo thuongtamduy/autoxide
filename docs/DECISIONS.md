@@ -419,7 +419,12 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `invalid`). Vì serde dừng ở lỗi đầu tiên, khi serde từ chối thân (chỉ đường lỗi, thân đúng không tốn thêm) kernel đọc
   thân thành JSON và đối chiếu với JSON Schema của kiểu (`ValidJson<T>` đòi `T: Schema`, cùng schema OpenAPI), cộng
   trường serde nêu nếu schema bỏ sót; chỉ kiểm hình dạng (kiểu JSON, UUID / thời điểm / ngày, số ngoài dải của kiểu,
-  bắt buộc, trường lạ), luật giá trị vẫn ở `Validate` / service. Giới hạn: lỗi hình dạng và lỗi giá trị của service
+  bắt buộc, trường lạ — gộp một mục mỗi object), luật giá trị vẫn ở `Validate` / service. Có trần: tối đa 20 000 bước
+  đối chiếu và 50 mục rồi một mục `more_errors`, `detail` chỉ nêu 3 mục đầu (thân xấu 1 MiB không sinh response hàng
+  chục MB, `oneOf` đệ quy không tốn thời gian mũ). Schema có thể lệch serde ở `alias`, `skip_deserializing`, `minimum`
+  khác 0: khi đó có thể báo thừa hay thiếu một trường; trường serde nêu luôn có mặt. `detail` là câu tiếng Anh cả khi
+  `Accept-Language: vi` (như câu của serde trước đây); `errors[]` dịch theo `field` + `code`. Giới hạn: lỗi hình dạng
+  và lỗi giá trị của service
   là hai lượt (chưa có `T` thì không gọi được service; không chép luật giá trị ra ngoài service), ghi ở OpenAPI; tham số
   đường dẫn sai kiểu → 400 `invalid_path_parameter` (giữ tên, giá trị, lý do để bản dịch nêu đúng chỗ sai); giá trị sai, query sai / thiếu → 422 `validation_failed` kèm ô sai. Không thêm trường `hint`: `detail` đã nói phải sửa gì.
 - **`type` trỏ danh mục lỗi trên GitHub nhánh `main`** (`docs/error-codes.md#<code>`, sinh bằng `cargo xtask regen`);
@@ -588,7 +593,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   chính người gọi, trạng thái an toàn, bước duyệt chỉ phiên đăng nhập làm được.
 - **Một yêu cầu chờ cho mỗi lệnh và credential:** gửi lại đúng lệnh (cùng method, địa chỉ, thân) khi yêu cầu cũ còn chờ trả
   lại chính yêu cầu đó, không tạo thêm; chỉ mục duy nhất từng phần (`status = 'pending'`, lệnh của agent) chặn hai request song
-  song, yêu cầu quá hạn được đánh `expired` trước khi tạo mới. `summary` mang đường dẫn đầy đủ.
+  song, yêu cầu quá hạn được đánh `expired` trước khi tạo mới. `summary` mang đường dẫn đầy đủ. "Credential" là API key
+  hay grant OAuth; không có cái nào (phiên đăng nhập, automation, job: `Principal::credential_id` là `None`) thì mọi
+  lời gọi của cùng người gom thành MỘT nhóm, cả khi chặn trùng lẫn khi dùng bản đã duyệt (NULL chỉ khớp NULL). Cả hai
+  database coi hai NULL là khác nhau trong chỉ mục duy nhất, nên nhóm này có chỉ mục từng phần riêng
+  (`api_key_id IS NULL`), không dùng `NULLS NOT DISTINCT` (SQLite không có).
 - **Agent không tự duyệt;** lệnh không cần permission do chính chủ agent duyệt.
 - **Người duyệt phải với tới ít nhất bằng agent lúc xin:** giữ MỌI permission của lệnh mà agent giữ, mỗi cái phủ mọi
   grant của agent (`access::covered`, `ops/approvals/who.rs`); thiếu → 403 `kernel.approval_out_of_scope`.
