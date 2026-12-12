@@ -111,7 +111,8 @@ pub(crate) fn tools(dead_letter: DeadLetter) -> Vec<Tool> {
                 async move { retry_job.retry_job(&tenant, &principal, &input.module, input.id).await }
             },
         )
-        .requires(JOBS_MANAGE),
+        .requires(JOBS_MANAGE)
+        .open_world(),
         Tool::new(
             "list_dead_event_deliveries",
             "List the events that one subscribing module never got because its handler kept failing (the \
@@ -140,6 +141,7 @@ pub(crate) fn tools(dead_letter: DeadLetter) -> Vec<Tool> {
                 async move { retry_delivery.retry_delivery(&tenant, &principal, input.id).await }
             },
         )
-        .requires(JOBS_MANAGE),
+        .requires(JOBS_MANAGE)
+        .open_world(),
     ]
 }

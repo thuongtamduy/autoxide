@@ -60,6 +60,7 @@ mod idempotency_slots;
 mod idempotency_streamed;
 mod imports;
 mod job;
+mod job_claim;
 mod job_defer;
 mod job_lease;
 mod job_runs;

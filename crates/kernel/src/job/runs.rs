@@ -32,7 +32,7 @@ mod service;
 mod tools;
 
 pub(crate) use rest::routes;
-pub(crate) use service::{JobRuns, job_not_failed, requeue};
+pub(crate) use service::{JobRuns, job_not_failed, may_see, requested_by, requeue};
 pub(crate) use tools::tools;
 
 pub(crate) const TABLE: &str = "kernel_job_runs";

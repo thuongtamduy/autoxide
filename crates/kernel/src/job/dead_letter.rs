@@ -205,9 +205,10 @@ impl DeadLetter {
         if let Some(kind) = trimmed(kind) {
             select.and_where(Expr::col(Alias::new("kind")).eq(kind));
         }
-        // Bảng `<module>_jobs` thuộc module (kernel không thêm index vào đó được): index `…_tenant_pending_idx`
-        // `(tenant_id, completed_at, failed_at, run_at)` thu về đúng các job hỏng của khách, rồi sắp theo id trong tập
-        // đó — tập job hỏng nhỏ (job hỏng là sự cố, không phải dòng chảy thường).
+        // Bảng `<module>_jobs` do helper của kernel tạo trong migration của từng module; migration đã phát hành không
+        // sửa, nên thêm index `(tenant_id, …, id)` cho bảng đã có cần mỗi module một migration mới (chưa có cơ chế nâng
+        // cấp helper table). Tạm dùng index `…_tenant_pending_idx` `(tenant_id, completed_at, failed_at, run_at)`: thu
+        // về đúng các job hỏng của khách rồi sắp theo id trong tập đó — tập job hỏng nhỏ (sự cố, không phải dòng chảy thường).
         let read = tenant.db().read();
         let rows = crate::pagination::fetch_statement_page(
             select,
@@ -259,13 +260,29 @@ impl DeadLetter {
             return Err(dead_job_not_found(module, id));
         };
         let kind: String = row.try_get("", "kind")?;
+        // Cùng luật với `JobRuns::retry`: người chỉ có `kernel.jobs.manage` chạy lại được job mình thấy (job của chính
+        // mình); job khác trả 404 như không có.
+        if !crate::job::runs::may_see(
+            principal,
+            crate::job::runs::requested_by(&transaction, id).await?,
+        ) {
+            transaction.rollback().await?;
+            return Err(dead_job_not_found(module, id));
+        }
         // Hai lần chạy lại cùng lúc: lệnh `UPDATE … WHERE failed_at IS NOT NULL` của lần sau không còn dòng nào.
         if !crate::job::runs::requeue(&transaction, tenant, module, id).await? {
             transaction.rollback().await?;
             return Err(crate::job::runs::job_not_failed(id));
         }
         self.runs
-            .record_retried(&transaction, tenant, principal, id, module.to_owned(), kind.clone())
+            .record_retried(
+                &transaction,
+                tenant,
+                Actor::from(principal),
+                id,
+                module.to_owned(),
+                kind.clone(),
+            )
             .await?;
         transaction.commit().await?;
         tracing::info!(module, job_id = %id, "failed job queued again");
@@ -305,6 +322,10 @@ impl DeadLetter {
         id: Uuid,
     ) -> Result<DeadDeliveryView, Error> {
         principal.require(&JOBS_MANAGE)?;
+        // Lần giao event không có người yêu cầu: chỉ người thấy được hàng dead-letter (`kernel.jobs.read`) chạy lại.
+        if !crate::job::runs::may_see(principal, None) {
+            return Err(dead_delivery_not_found(id));
+        }
         let transaction = tenant.db().begin_write().await?;
         // Một câu `UPDATE … RETURNING` với điều kiện "còn hỏng": hai lần chạy lại cùng lúc thì lần sau không thấy dòng.
         let updated = transaction

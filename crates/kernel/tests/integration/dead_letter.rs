@@ -74,6 +74,7 @@ async fn app(test: &TestDatabase) -> (TestApp, JobQueue) {
         .tenant("acme")
         .user("ops", 1, &["kernel.jobs.read", "kernel.jobs.manage"])
         .user("clerk", 2, &[])
+        .user("manager", 4, &["kernel.jobs.manage"])
         .user_in("acme", "acme_ops", 3, &["kernel.jobs.read", "kernel.jobs.manage"])
         .module(Demo(queue.clone()))
         .build()
@@ -147,6 +148,19 @@ async fn job_hong_han_liet_ke_va_chay_lai_trong_khach() {
         let listed = listed.structured_content.unwrap();
         assert_eq!(ids(&listed), [own.to_string()], "{listed}");
         assert!(listed["pagination"].is_object(), "{listed}");
+
+        // Chỉ có `kernel.jobs.manage`, không thấy job (không `kernel.jobs.read`, không phải người yêu cầu): 404 như
+        // `POST /jobs/{id}/retry`.
+        let blind = app
+            .post(&format!("/api/v1/kernel/dead-letter/jobs/demo/{own}/retry"))
+            .token("manager")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(
+            (blind.status_code(), blind.json()["code"].as_str()),
+            (StatusCode::NOT_FOUND, Some("kernel.dead_job_not_found"))
+        );
 
         // Khách khác không chạy lại được job của khách này (như không có).
         let foreign = app
@@ -262,6 +276,18 @@ async fn giao_event_hong_han_liet_ke_va_chay_lai_trong_khach() {
             .unwrap();
         assert_eq!(
             (foreign.status_code(), foreign.json()["code"].as_str()),
+            (StatusCode::NOT_FOUND, Some("kernel.dead_delivery_not_found"))
+        );
+
+        // Chỉ có `kernel.jobs.manage`: lần giao event không có người yêu cầu, nên không thấy — 404.
+        let blind = app
+            .post(&format!("/api/v1/kernel/dead-letter/events/{own}/retry"))
+            .token("manager")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(
+            (blind.status_code(), blind.json()["code"].as_str()),
             (StatusCode::NOT_FOUND, Some("kernel.dead_delivery_not_found"))
         );
 

@@ -85,6 +85,7 @@ pub(crate) fn tools(runs: JobRuns) -> Vec<Tool> {
                 async move { retry.retry(&tenant, &principal, input.id).await }
             },
         )
-        .requires(super::JOBS_MANAGE),
+        .requires(super::JOBS_MANAGE)
+        .open_world(),
     ]
 }

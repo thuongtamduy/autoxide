@@ -54,7 +54,7 @@ impl JobRuns {
 
     /// Whether `principal` sees `row`: their own job, or any job with `kernel.jobs.read`.
     fn may_see(principal: &Principal, row: &JobRunRow) -> bool {
-        row.requested_by == Some(principal.user_id()) || principal.require(&JOBS_READ).is_ok()
+        may_see(principal, row.requested_by)
     }
 
     /// One page of the jobs `principal` sees, newest first unless `order=asc`. `page` is the paging request as the
@@ -136,17 +136,19 @@ impl JobRuns {
             transaction.rollback().await?;
             return Err(job_not_failed(id));
         }
-        self.record_retried(&transaction, tenant, principal, id, row.module, row.kind).await?;
+        self.record_retried(&transaction, tenant, Actor::from(principal), id, row.module, row.kind)
+            .await?;
         transaction.commit().await?;
         self.get(tenant, principal, id).await
     }
 
-    /// Records `kernel.job_retried` for job `id` in `transaction`.
+    /// Records `kernel.job_retried` for job `id` in `transaction`, by `actor` (the caller; the system for the
+    /// `autoxide jobs retry` command).
     pub(crate) async fn record_retried(
         &self,
         transaction: &TenantTx,
         tenant: &TenantContext,
-        principal: &Principal,
+        actor: Actor,
         id: Uuid,
         module: String,
         kind: String,
@@ -155,12 +157,24 @@ impl JobRuns {
             .record(
                 transaction,
                 tenant,
-                Actor::from(principal),
+                actor,
                 Some(format!("kernel.job:{id}")),
                 &JobRetried { module, kind },
             )
             .await
     }
+}
+
+/// Whether `principal` sees a job requested by `requested_by`: `kernel.jobs.read`, or a job it asked for itself. REST,
+/// MCP and the dead-letter queue check the same rule before a retry, so one path cannot do what another refuses.
+pub(crate) fn may_see(principal: &Principal, requested_by: Option<Uuid>) -> bool {
+    requested_by == Some(principal.user_id()) || principal.require(&JOBS_READ).is_ok()
+}
+
+/// Who asked for job `id`, from its tracking row in `transaction`; `None` when the job is not tracked.
+pub(crate) async fn requested_by(transaction: &TenantTx, id: Uuid) -> Result<Option<Uuid>, Error> {
+    let row = transaction.find::<JobRunRow>().filter(JobRunRow::ID.eq(id)).one().await?;
+    Ok(row.and_then(|row| row.requested_by))
 }
 
 /// Puts the failed job `id` of `module` (of `tenant`) back in the queue, as new, and its tracking row (if any) back
