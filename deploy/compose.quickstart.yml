@@ -9,7 +9,7 @@
 #    AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD (without it a password is generated and written to
 #    data/initial-admin-password in the data volume, never to the log).
 #
-# 2. docker compose -f compose.quickstart.yml up -d
+# 2. docker compose -f compose.quickstart.yml up -d --wait
 #    docker compose -f compose.quickstart.yml exec autoxide autoxide initial-password
 #
 #    The file (`/var/lib/autoxide/data/initial-admin-password` in the `data` volume, readable only by
@@ -24,7 +24,7 @@
 # then migrates; otherwise it does nothing). Then the server creates the first administrator while
 # there is none, and loads the reference data shipped with it (administrative units);
 # each start after the first changes nothing. To update, change the image (or AUTOXIDE_IMAGE) and run
-# `docker compose -f compose.quickstart.yml up -d` again. For PostgreSQL, several servers, HTTPS and updates, see
+# `docker compose -f compose.quickstart.yml up -d --wait` again. For PostgreSQL, several servers, HTTPS and updates, see
 # compose.yml and docs/DEPLOY.md.
 
 x-image: &image

@@ -160,36 +160,50 @@ fn demo_source(
     database_url: Option<&str>,
     keep_external_services: bool,
 ) -> ConfigSource {
+    // `DATABASE_URL` (và `_FILE` của nó) do demo đặt: `DATABASE_URL_FILE` của môi trường mà còn lại thì cấu hình báo
+    // "đặt cả hai" và demo không khởi động; bản sao đọc thì bỏ hẳn (demo không bao giờ chạm database thật).
+    let source = source.without(&ConfigSource::file_name("DATABASE_URL"));
     let mut source = match database_url {
         Some(url) => source.with_value("DATABASE_URL", url),
-        None => source.with_value("DATABASE_URL", DEMO_DATABASE_URL).without("DATABASE_READ_URL"),
+        None => {
+            without_both(source.with_value("DATABASE_URL", DEMO_DATABASE_URL), "DATABASE_READ_URL")
+        }
     };
     if !keep_external_services {
         // Dịch vụ ngoài: thư gửi đi, kho file, telemetry. Bỏ chúng thì mail ghi ra file `data/mail` và file nằm ở
         // `data/files` (mặc định của các module đó). Bộ module ép về bộ mẫu (mọi module chính thức), bỏ qua
         // `AUTOXIDE_MODULES` của môi trường.
         for name in EXTERNAL_SERVICE_SETTINGS {
-            source = source.without(name);
+            source = without_both(source, name);
         }
         source = source.with_value("AUTOXIDE_MODULES", crate::modules::SAMPLE_MODULES);
     } else {
         source = source.with_default("AUTOXIDE_MODULES", crate::modules::SAMPLE_MODULES);
     }
-    // Mật khẩu đã đặt bằng file thì không đặt thêm mặc định `_PASSWORD`: cấu hình cấm đặt cả hai.
-    let password_file_set = source.get("AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD_FILE").is_some();
-    let source = if password_file_set {
-        source
-    } else {
-        source.with_default("AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD", &state.admin_password)
-    };
+    let source =
+        default_unless_file(source, "AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD", &state.admin_password);
+    let source = default_unless_file(source, "AUTOXIDE_AUTH_TOKEN_SECRET", &state.token_secret);
+    let source = default_unless_file(source, "AUTOXIDE_SECRET_KEY", &state.secret_key);
     source
         .with_value("AUTOXIDE_MIGRATE_ON_START", "true")
         .with_value("AUTOXIDE_LOG_FORMAT", "text")
-        .with_default("AUTOXIDE_AUTH_TOKEN_SECRET", &state.token_secret)
-        .with_default("AUTOXIDE_SECRET_KEY", &state.secret_key)
         .with_default("AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL", ADMIN_EMAIL)
         .with_default("AUTOXIDE_STARTUP_TASKS", SAMPLE_DATA_TASKS)
         .with_default("AUTOXIDE_HTTP_API_DOCS", "true")
+}
+
+/// Bỏ `name` và `<name>_FILE`: bỏ mỗi biến tên gốc mà để `_FILE` lại thì giá trị vẫn được nạp từ file.
+fn without_both(source: ConfigSource, name: &str) -> ConfigSource {
+    source.without(name).without(&ConfigSource::file_name(name))
+}
+
+/// `with_default`, trừ khi `<name>_FILE` đã đặt.
+fn default_unless_file(source: ConfigSource, name: &str, value: &str) -> ConfigSource {
+    if source.get(&ConfigSource::file_name(name)).is_some() {
+        source
+    } else {
+        source.with_default(name, value)
+    }
 }
 
 /// Biến cấu hình trỏ ra dịch vụ bên ngoài: thư (SMTP), kho file (S3 và thông tin đăng nhập AWS), OpenTelemetry.
@@ -203,6 +217,7 @@ const EXTERNAL_SERVICE_SETTINGS: &[&str] = &[
     "AWS_REGION",
     "OTEL_EXPORTER_OTLP_ENDPOINT",
     "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+    "OTEL_EXPORTER_OTLP_HEADERS",
     "AUTOXIDE_OTEL_METRICS",
     "AUTOXIDE_OTEL_LOGS",
 ];
@@ -529,5 +544,42 @@ mod tests {
         assert_eq!(source.get("AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD"), None);
         // Cấu hình vẫn hợp lệ (không báo "not both").
         settings::read(&source).unwrap();
+    }
+
+    /// Biến `<TÊN>_FILE` của dịch vụ ngoài và của database thật cũng bị bỏ: để lại thì demo vẫn nạp giá trị từ file
+    /// (gửi thư, ghi S3 thật, hay báo "đặt cả hai").
+    #[test]
+    fn bien_file_cua_dich_vu_ngoai_va_database_bi_bo() {
+        let user = ConfigSource::from_pairs([
+            ("AUTOXIDE_MAIL_SMTP_URL_FILE", "/run/secrets/smtp"),
+            ("AWS_SECRET_ACCESS_KEY_FILE", "/run/secrets/aws"),
+            ("OTEL_EXPORTER_OTLP_HEADERS_FILE", "/run/secrets/otel"),
+            ("DATABASE_URL_FILE", "/run/secrets/database"),
+            ("DATABASE_READ_URL_FILE", "/run/secrets/replica"),
+        ]);
+        let source = demo_source(user, &state(), None, false);
+        for name in [
+            "AUTOXIDE_MAIL_SMTP_URL_FILE",
+            "AWS_SECRET_ACCESS_KEY_FILE",
+            "OTEL_EXPORTER_OTLP_HEADERS_FILE",
+            "DATABASE_URL_FILE",
+            "DATABASE_READ_URL_FILE",
+        ] {
+            assert_eq!(source.get(name), None, "{name}");
+        }
+        assert_eq!(source.get("DATABASE_URL"), Some(DEMO_DATABASE_URL));
+        settings::read(&source).unwrap();
+    }
+
+    /// Khoá đã đặt bằng file thì demo không thêm khoá mặc định (cấu hình cấm đặt cả hai): demo vẫn khởi động.
+    #[test]
+    fn khoa_bang_file_khong_bi_them_khoa_mac_dinh() {
+        let user = ConfigSource::from_pairs([
+            ("AUTOXIDE_SECRET_KEY_FILE", "/run/secrets/key"),
+            ("AUTOXIDE_AUTH_TOKEN_SECRET_FILE", "/run/secrets/token"),
+        ]);
+        let source = demo_source(user, &state(), None, false);
+        assert_eq!(source.get("AUTOXIDE_SECRET_KEY"), None);
+        assert_eq!(source.get("AUTOXIDE_AUTH_TOKEN_SECRET"), None);
     }
 }
