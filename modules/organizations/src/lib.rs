@@ -18,10 +18,14 @@ mod service;
 mod settings;
 mod tools;
 mod tools_groups;
+mod tools_settings;
+mod tools_types;
 mod unit_resource;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_mcp;
 
 use std::sync::Arc;
 

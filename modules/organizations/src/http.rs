@@ -390,13 +390,23 @@ async fn list_ancestors(
     Query(page): Query<NaturalOrderPageQuery>,
 ) -> Result<Page<UnitResponse>, Error> {
     principal.require(&UNITS_READ)?;
-    let page = PageRequest::try_from(page)?;
-    let rows = service.ancestors(&tenant, &principal, id).await?;
+    unit_ancestors_page(&service, &tenant, &principal, id, &PageRequest::try_from(page)?).await
+}
+
+/// Một trang tổ tiên của nút `id` (REST và tool `organizations.list_unit_ancestors`).
+pub(crate) async fn unit_ancestors_page(
+    service: &OrgService,
+    tenant: &TenantContext,
+    principal: &Principal,
+    id: Uuid,
+    page: &PageRequest,
+) -> Result<Page<UnitResponse>, Error> {
+    let rows = service.ancestors(tenant, principal, id).await?;
     // Chuỗi tổ tiên có trần theo độ sâu của cây (không lớn dần theo dữ liệu) và thứ tự là khoảng cách
     // tới nút, không phải cột nào: phân trang trong bộ nhớ, khoá là khoảng cách.
     let rows: Vec<(String, UnitRow)> =
         rows.into_iter().enumerate().map(|(step, row)| (format!("{step:05}"), row)).collect();
-    Ok(page_of(rows, |(step, _)| step.clone(), &page)?.map(|(_, row)| UnitResponse::from(row)))
+    Ok(page_of(rows, |(step, _)| step.clone(), page)?.map(|(_, row)| UnitResponse::from(row)))
 }
 
 /// Move an organization unit, with everything below it, under another parent.
@@ -657,8 +667,15 @@ async fn list_settings(
     _principal: Principal,
     Query(page): Query<NaturalOrderPageQuery>,
 ) -> Result<Page<SettingResponse>, Error> {
-    let page = PageRequest::try_from(page)?;
-    // Sổ cài đặt do module khai trong code: phân trang trong bộ nhớ theo khoá.
+    settings_catalog_page(&service, &PageRequest::try_from(page)?)
+}
+
+/// Một trang sổ cài đặt (REST và tool `organizations.list_available_settings`). Sổ do module khai
+/// trong code: phân trang trong bộ nhớ theo khoá.
+pub(crate) fn settings_catalog_page(
+    service: &OrgService,
+    page: &PageRequest,
+) -> Result<Page<SettingResponse>, Error> {
     let data: Vec<SettingResponse> = service
         .catalog
         .iter()
@@ -669,7 +686,7 @@ async fn list_settings(
             schema: setting.schema(),
         })
         .collect();
-    page_of(data, |setting| setting.key.clone(), &page)
+    page_of(data, |setting| setting.key.clone(), page)
 }
 
 /// Get the settings in force at an organization unit.
