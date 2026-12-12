@@ -197,6 +197,8 @@ pub struct NotificationKind {
     pub sample: Option<&'static str>,
     /// Key of the `privacy` purpose the recipient must consent to (`marketing.email`); `None`: no consent needed.
     pub consent: Option<&'static str>,
+    // Đặt bằng `server_only()`; đọc bằng `is_server_only()` (tin bảo mật luôn là loại chỉ máy chủ gửi).
+    server_only: bool,
 }
 
 impl NotificationKind {
@@ -212,7 +214,24 @@ impl NotificationKind {
             variables: &[],
             sample: None,
             consent: None,
+            server_only: false,
         }
+    }
+
+    /// Only the server sends this kind (your module calls `Notifier::notify` when the event happens): the manual send
+    /// endpoints (`POST /messages`, `POST /messages/email`) and MCP tools refuse it with 422, error `automatic` on
+    /// `kind`. Use it for any kind whose text speaks for the system ("your password was changed"), so a holder of
+    /// `notifications.send` cannot send that text with their own link. Every [`Category::Security`] kind is
+    /// server-only without calling this.
+    pub const fn server_only(mut self) -> Self {
+        self.server_only = true;
+        self
+    }
+
+    /// `true` when only the server sends this kind: declared with [`NotificationKind::server_only`], or a
+    /// [`Category::Security`] kind.
+    pub const fn is_server_only(&self) -> bool {
+        self.server_only || matches!(self.category, Category::Security)
     }
 
     /// Sends only to users whose consent to the `privacy` purpose `purpose` counts (`Consents::has_consent`),

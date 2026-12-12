@@ -5,6 +5,7 @@ mod breaches;
 mod consent;
 mod controller;
 mod dossiers;
+mod mcp;
 mod reconsent;
 mod requests;
 mod restrictions;

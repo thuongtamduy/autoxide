@@ -262,10 +262,13 @@ and registered with `context.routes(…)`. A module declares only the tail; it i
 - **Output**: `Data<T>`, `Created::new("/<name>/<id>", …)` (201 + `Location`), `Page<T>` for every list, or an
   `Error` (RFC 9457).
 - **Lists**: keyset pagination — `Find::page` + `PageQuery`, `Find::page_by` (other sort column, index on
-  `(column, id)`), `SortChoicePageQuery` for `sort`. No `OFFSET`. Search box: [below](#full-text-search).
+  `(column, id)`), `SortChoicePageQuery` for `sort` (`modules/notes/src/listing.rs`: sort choice + title search, each
+  sort with its index in `migration/m0002_…`). No `OFFSET`. Search box: [below](#full-text-search).
 - **Versions**: a changeable record has `updated_at`; return `Tagged { version: row.updated_at, data }` (adds
   `ETag`); the update takes `if_match: IfMatch`, passes `if_match.expected()?` (or `.required()?`: 428 when missing)
   to the service, which answers `version::changed()` (412) when no row matched. `If-None-Match` → 304 needs no code.
+  The tool of the same update takes `version` (`IfMatch::from_value`), and the response carries it
+  (`modules/notes`: `NoteResponse::version`, `update_note`).
 - **Files**: `Storage::get_range` for byte ranges; `Storage::keys_with_prefix("<name>/")` (`modules/files`).
 - **Breaking change**: a new endpoint, the old one in `Manifest::deprecations`. `cargo xtask api-diff` reports
   breaks (refuses them from `1.x`).
@@ -340,7 +343,8 @@ resolver)` (exists, public, title, path, `Resource::image`; `resolve_many`, `has
 - Subscribe to `privacy::USER_DELETED` and delete the user's rows (`privacy::deleted_user(event)`); it may arrive
   twice.
 - `Manifest::retention`: one `privacy::RetentionPolicy` per kind (`<module>.<kind>`, `DataCategory`,
-  `Keep::Days(n)` / `UntilDeleted` / `Forever`, the setting that sets it). Check each period against the law.
+  `Keep::Days(n)` / `UntilDeleted` / `Forever`, the setting that sets it; example: `modules/notes/src/lib.rs`). Check
+  each period against the law.
 - `Module::dormant`: a turned-off module still exports and deletes — register `context.personal_data` and
   `context.on_user_deleted` built without the service (`modules/notes/src/lib.rs`), keep clean-up with
   `context.retention_job` (`modules/notifications/src/lib.rs`), and delete what you keep outside the tenant's database

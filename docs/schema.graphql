@@ -4430,11 +4430,17 @@ type Mutation {
 	"""
 	Check an address and fill in the names.
 	
-	No sign-in needed. The commune must be in force and belong to the province.
+	No sign-in needed. The commune must be in force on `as_of` (default: today in Vietnam) and belong to
+	the province.
 	
 	REST: `POST /api/v1/address/validate`.
 	"""
 	address_validate_address(
+		"""
+		Check the address against the units in force on this day (`YYYY-MM-DD`); defaults to today in
+		Vietnam.
+		"""
+		as_of: String,
 		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
@@ -8254,7 +8260,8 @@ type Mutation {
 	
 	The same export the person gets from `GET /api/v1/auth/me/export`, one entry per module, to send to them.
 	Recorded in the audit log. Requires `privacy.requests.export` for the whole tenant; the request must be open.
-	An AI agent's call waits for a person's approval (202).
+	The answer is not kept for replay: repeating the call with the same `Idempotency-Key` gets
+	`409 idempotency_result_not_kept`. An AI agent's call waits for a person's approval (202).
 	
 	REST: `POST /api/v1/privacy/requests/{id}/export`. Permission: `privacy.requests.export`.
 	"""
@@ -8576,7 +8583,7 @@ type Mutation {
 	`url` as a signed `POST` (Standard Webhooks headers `webhook-id`,
 	`webhook-timestamp`, `webhook-signature`); answer with any 2xx within 10 seconds
 	(`AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS`).
-	Other answers are retried with growing delays for about two hours. The response
+	Other answers are retried with growing delays (capped at one hour) for about a day and a half (50 attempts). The response
 	carries the signing secret, shown only once.
 	
 	REST: `POST /api/v1/webhooks`. Permission: `webhooks.manage`.
@@ -8590,7 +8597,7 @@ type Mutation {
 	"""
 	Delete a webhook endpoint and its delivery history.
 	
-	Requires `webhooks.manage`. Pending retries are dropped.
+	Requires `webhooks.manage`. Pending retries are dropped. When an AI agent calls it, a person must approve first.
 	
 	REST: `DELETE /api/v1/webhooks/{id}`. Permission: `webhooks.manage`.
 	"""
@@ -8602,7 +8609,11 @@ type Mutation {
 		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
-		idempotency_key: String
+		idempotency_key: String,
+		"""
+		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
+		"""
+		approval: ID
 	): Boolean
 	"""
 	Send the failed deliveries of an endpoint again, e.g. after it was down.
@@ -9346,6 +9357,11 @@ type NotificationKindInfo {
 	`true` for security notifications: they cannot be turned off.
 	"""
 	locked: Boolean
+	"""
+	`true` when only the server sends this kind (every security kind, and kinds whose text speaks for the
+	system): `POST /messages`, `POST /messages/email` and the MCP send tools refuse it (422, `automatic`).
+	"""
+	server_only: Boolean
 }
 
 """
@@ -10742,7 +10758,7 @@ type Query {
 	"""
 	Get an administrative unit by code.
 	
-	No sign-in needed.
+	No sign-in needed. The unit in force on `as_of` (default: today in Vietnam).
 	
 	REST: `GET /api/v1/address/units/{code}`.
 	"""
@@ -10754,7 +10770,11 @@ type Query {
 		"""
 		ISO country code; only `VN` for now. Defaults to `VN`.
 		"""
-		country: String
+		country: String,
+		"""
+		The unit in force on this day (`YYYY-MM-DD`); defaults to today in Vietnam.
+		"""
+		as_of: String
 	): JSON
 	"""
 	List the communes, wards and special zones of a province.
@@ -10831,7 +10851,8 @@ type Query {
 	"""
 	Search administrative units by name.
 	
-	No sign-in needed. Units in force today, in code order.
+	No sign-in needed. Units in force on `as_of` (default: today in Vietnam), in code order unless
+	`order=desc`; paged with `limit` / `cursor`.
 	
 	REST: `GET /api/v1/address/units`.
 	"""
@@ -10853,6 +10874,10 @@ type Query {
 		"""
 		level: Int,
 		"""
+		Search the units in force on this day (`YYYY-MM-DD`); defaults to today in Vietnam.
+		"""
+		as_of: String,
+		"""
 		How many items to return (the REST `limit`).
 		"""
 		first: Int,
@@ -10861,7 +10886,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
+		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -14759,8 +14784,8 @@ type Query {
 	"""
 	List the deliveries of every endpoint, e.g. the failed ones.
 	
-	Requires `webhooks.manage`; only deliveries to endpoints you manage. Newest first unless `order=asc`. Kept for
-	30 days.
+	Requires `webhooks.manage`; only deliveries to endpoints you manage. Newest first unless `order=asc`. Filter by
+	`status`, `endpoint_id`, `event_name` and the creation time (`from` inclusive, `to` exclusive). Kept for 30 days.
 	
 	REST: `GET /api/v1/webhooks/deliveries`. Permission: `webhooks.manage`.
 	"""
@@ -14788,7 +14813,19 @@ type Query {
 		"""
 		Only deliveries to this endpoint.
 		"""
-		endpoint_id: ID
+		endpoint_id: ID,
+		"""
+		Only deliveries of this event kind, e.g. `auth.user_created` (exact name, up to 200 characters).
+		"""
+		event_name: String,
+		"""
+		Only deliveries created at or after this moment (UTC, RFC 3339).
+		"""
+		from: String,
+		"""
+		Only deliveries created before this moment (UTC, RFC 3339); must be after `from`.
+		"""
+		to: String
 	): DeliveryResponseConnection
 	"""
 	List the deliveries of an endpoint, to see what was sent and what failed.

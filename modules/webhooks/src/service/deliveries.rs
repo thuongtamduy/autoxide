@@ -67,6 +67,46 @@ async fn throttle(
     Ok(())
 }
 
+/// Bộ lọc danh sách lần gửi; mọi điều kiện đều tuỳ chọn và cộng lại (AND).
+#[derive(Debug, Default, Clone)]
+pub(crate) struct DeliveryFilter {
+    /// `pending`, `succeeded`, `failed` hoặc `sandboxed`.
+    pub status: Option<String>,
+    pub endpoint_id: Option<Uuid>,
+    /// Tên event, khớp đúng.
+    pub event_name: Option<String>,
+    /// Tạo từ lúc này (gồm).
+    pub from: Option<Timestamp>,
+    /// Tạo trước lúc này (không gồm).
+    pub to: Option<Timestamp>,
+}
+
+impl DeliveryFilter {
+    /// Gom mọi lỗi báo một lần.
+    fn check(&self) -> Result<(), Error> {
+        let mut errors = Vec::new();
+        if let Some(status) = &self.status
+            && ![STATUS_PENDING, STATUS_SUCCEEDED, STATUS_FAILED, STATUS_SANDBOXED]
+                .contains(&status.as_str())
+        {
+            errors.push(FieldError::new(
+                "status",
+                "invalid",
+                "must be `pending`, `succeeded`, `failed` or `sandboxed`",
+            ));
+        }
+        if self.event_name.as_ref().is_some_and(|name| name.is_empty() || name.len() > 200) {
+            errors.push(FieldError::new("event_name", "length", "must be 1 to 200 characters"));
+        }
+        if let (Some(from), Some(to)) = (self.from, self.to)
+            && from >= to
+        {
+            errors.push(FieldError::new("to", "range", "must be after `from`"));
+        }
+        if errors.is_empty() { Ok(()) } else { Err(Error::validation(errors)) }
+    }
+}
+
 /// Kết quả của `recover`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Recovered {
@@ -119,17 +159,17 @@ impl WebhookService {
             .await
     }
 
-    /// Một trang lần gửi của mọi endpoint trong phạm vi người gọi (bàn kỹ thuật), lọc theo trạng thái và
-    /// endpoint. Thân lần gửi là event của nhánh: chỉ lần gửi tới endpoint người gọi thấy.
+    /// Một trang lần gửi của mọi endpoint trong phạm vi người gọi (bàn kỹ thuật), lọc theo trạng thái, endpoint, tên
+    /// event và khoảng thời gian tạo. Thân lần gửi là event của nhánh: chỉ lần gửi tới endpoint người gọi thấy.
     pub(crate) async fn all_deliveries(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
-        status: Option<&str>,
-        endpoint_id: Option<Uuid>,
+        filter: &DeliveryFilter,
         page: &PageRequest,
     ) -> Result<Page<Delivery>, Error> {
         principal.may_attempt(&WEBHOOKS_MANAGE)?;
+        filter.check()?;
         let read = tenant.db().read();
         // Bảng endpoint nhỏ: lấy ID trong phạm vi rồi lọc lần gửi theo đó (lần gửi không mang nút).
         let endpoints: Vec<(Uuid,)> = read
@@ -141,20 +181,20 @@ impl WebhookService {
         let endpoints = endpoints.into_iter().map(|(id,)| id);
         let mut select =
             read.find::<DeliveryRow>().filter(DeliveryRow::ENDPOINT_ID.is_in(endpoints));
-        if let Some(status) = status {
-            if ![STATUS_PENDING, STATUS_SUCCEEDED, STATUS_FAILED, STATUS_SANDBOXED]
-                .contains(&status)
-            {
-                return Err(Error::validation(vec![FieldError::new(
-                    "status",
-                    "invalid",
-                    "must be `pending`, `succeeded`, `failed` or `sandboxed`",
-                )]));
-            }
-            select = select.filter(DeliveryRow::STATUS.eq(status.to_owned()));
+        if let Some(status) = &filter.status {
+            select = select.filter(DeliveryRow::STATUS.eq(status.clone()));
         }
-        if let Some(endpoint_id) = endpoint_id {
+        if let Some(endpoint_id) = filter.endpoint_id {
             select = select.filter(DeliveryRow::ENDPOINT_ID.eq(endpoint_id));
+        }
+        if let Some(event_name) = &filter.event_name {
+            select = select.filter(DeliveryRow::EVENT_NAME.eq(event_name.clone()));
+        }
+        if let Some(from) = filter.from {
+            select = select.filter(DeliveryRow::CREATED_AT.gte(from));
+        }
+        if let Some(to) = filter.to {
+            select = select.filter(DeliveryRow::CREATED_AT.lt(to));
         }
         select.page(DeliveryRow::ID, page).await
     }

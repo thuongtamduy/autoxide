@@ -49,15 +49,10 @@ impl NotificationsService {
     ) -> Result<Outcome, Error> {
         principal.require(&SEND)?;
         notification.reason = Some(Reason::Manual);
-        if self.kinds.get(&notification.kind).is_none() {
-            return Err(kind_unknown(&notification.kind));
-        }
-        if crate::registry::is_automatic(&notification.kind) {
-            return Err(Error::validation(vec![FieldError::new(
-                "kind",
-                "automatic",
-                "is sent by the server itself when the event happens; it cannot be sent by hand",
-            )]));
+        let kind =
+            self.kinds.get(&notification.kind).ok_or_else(|| kind_unknown(&notification.kind))?;
+        if kind.is_server_only() {
+            return Err(crate::registry::server_only_refused());
         }
         self.notify(tenant, notification).await
     }
@@ -140,6 +135,14 @@ impl NotificationsService {
             .await?
             .ok_or_else(crate::service::message_not_found)?;
         match row.status.as_str() {
+            // Tin gửi tay của loại nay chỉ máy chủ gửi (ghi trước khi loại bị chặn gửi tay): không gửi lại, để thư
+            // mang lời hệ thống với nội dung người gửi tự đặt không đi ra lần nữa.
+            "failed"
+                if row.reason == Reason::Manual.as_str()
+                    && self.kinds.get(&row.kind).is_some_and(|kind| kind.is_server_only()) =>
+            {
+                return Err(crate::registry::server_only_refused());
+            }
             "failed" => {}
             "queued" | "batched" => {
                 transaction.commit().await?;

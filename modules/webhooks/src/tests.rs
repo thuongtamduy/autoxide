@@ -35,6 +35,7 @@ mod contract;
 mod extras;
 mod latest_plan;
 mod load;
+mod mcp_tools;
 mod scope;
 
 const DEMO_EVENT: &str = "demo.thing_happened";

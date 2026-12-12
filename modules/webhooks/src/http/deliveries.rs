@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::permissions::WEBHOOKS_MANAGE;
-use crate::service::{Attempt, Delivery, Recovered, WebhookService};
+use crate::service::{Attempt, Delivery, DeliveryFilter, Recovered, WebhookService};
 
 pub(super) fn routes(service: Arc<WebhookService>) -> Routes {
     routes![
@@ -193,12 +193,31 @@ pub(crate) struct DeliveriesFilter {
     status: Option<String>,
     /// Only deliveries to this endpoint.
     endpoint_id: Option<Uuid>,
+    /// Only deliveries of this event kind, e.g. `auth.user_created` (exact name, up to 200 characters).
+    #[param(example = "auth.user_created")]
+    event_name: Option<String>,
+    /// Only deliveries created at or after this moment (UTC, RFC 3339).
+    from: Option<Timestamp>,
+    /// Only deliveries created before this moment (UTC, RFC 3339); must be after `from`.
+    to: Option<Timestamp>,
+}
+
+impl From<DeliveriesFilter> for DeliveryFilter {
+    fn from(filter: DeliveriesFilter) -> Self {
+        DeliveryFilter {
+            status: filter.status,
+            endpoint_id: filter.endpoint_id,
+            event_name: filter.event_name,
+            from: filter.from,
+            to: filter.to,
+        }
+    }
 }
 
 /// List the deliveries of every endpoint, e.g. the failed ones.
 ///
-/// Requires `webhooks.manage`; only deliveries to endpoints you manage. Newest first unless `order=asc`. Kept for
-/// 30 days.
+/// Requires `webhooks.manage`; only deliveries to endpoints you manage. Newest first unless `order=asc`. Filter by
+/// `status`, `endpoint_id`, `event_name` and the creation time (`from` inclusive, `to` exclusive). Kept for 30 days.
 #[endpoint(
     get,
     path = "/deliveries",
@@ -209,7 +228,7 @@ pub(crate) struct DeliveriesFilter {
         (status = 200, description = "One page of deliveries.", body = Page<DeliveryResponse>),
         (status = 401, description = "Not signed in.", body = Problem),
         (status = 403, description = "Missing permission `webhooks.manage`; code `permission_denied`.", body = Problem),
-        (status = 422, description = "`status` or a paging parameter is invalid; see `errors`.", body = Problem),
+        (status = 422, description = "A filter (`status`, `event_name`, `from` / `to`) or a paging parameter is invalid; see `errors`.", body = Problem),
     )
 )]
 async fn list_all_deliveries(
@@ -221,13 +240,7 @@ async fn list_all_deliveries(
 ) -> Result<Page<DeliveryResponse>, Error> {
     principal.may_attempt(&WEBHOOKS_MANAGE)?;
     let page = service
-        .all_deliveries(
-            &tenant,
-            &principal,
-            filter.status.as_deref(),
-            filter.endpoint_id,
-            &PageRequest::try_from(query)?,
-        )
+        .all_deliveries(&tenant, &principal, &filter.into(), &PageRequest::try_from(query)?)
         .await?;
     Ok(page.map(DeliveryResponse::from))
 }

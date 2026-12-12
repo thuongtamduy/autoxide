@@ -454,3 +454,48 @@ async fn gui_lai_dong_thoi_chi_mot_mail() {
     .await
     .unwrap();
 }
+
+/// Tin gửi tay của một loại nay chỉ máy chủ gửi (ghi từ trước khi loại bị chặn gửi tay) không gửi lại được; tin cùng
+/// loại do máy chủ gửi thì vẫn gửi lại được.
+#[tokio::test]
+async fn tin_gui_tay_cua_loai_chi_may_chu_gui_khong_gui_lai_duoc() {
+    TestDatabase::run(async |test| {
+        let fx = fixture(test).await;
+        fx.flaky.fail(true);
+        fx.notifier.notify(DEFAULT_TENANT, to_alice(&SHIPPED, "old-1")).await.unwrap();
+        run_jobs(&fx.app).await;
+        let id = message(&fx.app, "old-1", "email").await["id"].as_str().unwrap().to_owned();
+        let transaction = all_tenants(fx.app.database()).begin_write().await.unwrap();
+        transaction
+            .sql("UPDATE notifications_messages SET status = 'failed', reason = 'manual', kind = 'notifications.platform_notice' WHERE dedupe_key = 'old-1'")
+            .execute()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+        let (status, problem) =
+            call(&fx.app, "POST", &format!("/messages/{id}/retry"), "admin", None).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        assert_eq!(problem["errors"][0]["code"], "automatic", "{problem}");
+
+        let transaction = all_tenants(fx.app.database()).begin_write().await.unwrap();
+        transaction
+            .sql("UPDATE notifications_messages SET reason = 'role' WHERE dedupe_key = 'old-1'")
+            .execute()
+            .await
+            .unwrap();
+        // Job gửi cũ coi như đã xong (hết lượt), để gửi lại thêm được job mới.
+        transaction
+            .sql("UPDATE notifications_jobs SET completed_at = :now WHERE kind = 'notifications.deliver' AND completed_at IS NULL")
+            .bind("now", Timestamp::now())
+            .execute()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+        let (status, retried) =
+            call(&fx.app, "POST", &format!("/messages/{id}/retry"), "admin", None).await;
+        assert_eq!(status, StatusCode::OK, "{retried}");
+        assert_eq!(retried["data"]["status"], "queued");
+    })
+    .await
+    .unwrap();
+}

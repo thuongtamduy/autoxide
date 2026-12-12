@@ -1,0 +1,183 @@
+//! Tool MCP về yêu cầu của chủ thể dữ liệu: cùng service, cùng permission với REST `/privacy/me/requests/{id}` và
+//! `/privacy/requests…`.
+
+use std::sync::Arc;
+
+use autoxide_kernel::access::Principal;
+use autoxide_kernel::error::Error;
+use autoxide_kernel::http::{Schema, Validate};
+use autoxide_kernel::mcp::Tool;
+use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::time::Timestamp;
+use serde::Deserialize;
+use uuid::Uuid;
+
+use crate::http::{RequestResponse, SubjectDataResponse};
+use crate::permissions::{REQUESTS_EXPORT, REQUESTS_MANAGE, REQUESTS_READ};
+use crate::requests::{NewRequest, ReceivedRequest, RequestChanges};
+use crate::service::PrivacyService;
+
+/// One request.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RequestIdInput {
+    /// Id of the request.
+    id: Uuid,
+}
+
+/// A request a data subject made on another channel (letter, paper form, phone), recorded by staff.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RecordRequestInput {
+    /// The data subject.
+    user_id: Uuid,
+    /// `access`, `provide`, `rectify`, `delete`, `restrict`, `object`, `withdraw_consent` or `protect`.
+    kind: String,
+    /// What was asked, up to 5000 characters.
+    #[serde(default)]
+    details: String,
+    /// The purpose concerned (withdrawing consent, objecting, restricting).
+    purpose_id: Option<Uuid>,
+    /// `paper`, `call`, `sms`, `email` or `other`.
+    channel: String,
+    /// When it was received (deadlines count from it); default now. Not in the future, not more than a year ago.
+    received_at: Option<Timestamp>,
+}
+
+/// Changes to an open request; omitted fields stay as they are.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct UpdateRequestInput {
+    /// Id of the request.
+    id: Uuid,
+    /// The staff member handling it.
+    assignee_id: Option<Uuid>,
+    /// A processor or third party must act too: the longer legal deadline applies.
+    third_parties: Option<bool>,
+    /// `true`: the first answer was sent to the subject (status `in_progress`).
+    responded: Option<bool>,
+}
+
+/// The one extension the law allows.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ExtendRequestInput {
+    /// Id of the request.
+    id: Uuid,
+    /// Days to add, at most what the rules allow for this kind (`max_extension_days`).
+    days: i32,
+    /// Why, as told to the subject; 1 to 1000 characters.
+    reason: String,
+}
+
+pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
+    let (mine, record, get, update) =
+        (service.clone(), service.clone(), service.clone(), service.clone());
+    let (extend, export) = (service.clone(), service.clone());
+    vec![
+        Tool::new(
+            "get_my_request",
+            "Get one of your requests about your personal data, with its legal deadlines.",
+            move |tenant: TenantContext, principal: Principal, input: RequestIdInput| {
+                let service = mine.clone();
+                async move {
+                    let request = service.get_request(&tenant, &principal, input.id).await?;
+                    // Như REST: không phải của người gọi thì coi như không có.
+                    if request.user_id != principal.user_id() {
+                        return Err(crate::requests::request_not_found(input.id));
+                    }
+                    Ok::<_, Error>(RequestResponse::from(request))
+                }
+            },
+        )
+        .read_only()
+        .for_any_signed_in(),
+        Tool::new(
+            "record_privacy_request",
+            "Record a request a data subject made on another channel (letter, paper form, phone); deadlines count \
+             from `received_at`.",
+            move |tenant: TenantContext, principal: Principal, input: RecordRequestInput| {
+                let service = record.clone();
+                async move {
+                    let received = ReceivedRequest {
+                        user_id: input.user_id,
+                        request: NewRequest {
+                            kind: input.kind,
+                            details: input.details,
+                            purpose_id: input.purpose_id,
+                        },
+                        channel: input.channel,
+                        received_at: input.received_at,
+                    };
+                    let request = service.record_request(&tenant, &principal, received).await?;
+                    Ok::<_, Error>(RequestResponse::from(request))
+                }
+            },
+        )
+        .requires(REQUESTS_MANAGE),
+        Tool::new(
+            "get_privacy_request",
+            "Get a data subject request with its legal deadlines.",
+            move |tenant: TenantContext, principal: Principal, input: RequestIdInput| {
+                let service = get.clone();
+                async move {
+                    let request = service.get_request(&tenant, &principal, input.id).await?;
+                    Ok::<_, Error>(RequestResponse::from(request))
+                }
+            },
+        )
+        .requires(REQUESTS_READ)
+        .read_only(),
+        Tool::new(
+            "update_privacy_request",
+            "Assign a request, mark that third parties must act, or record the first answer; deadlines are computed \
+             again.",
+            move |tenant: TenantContext, principal: Principal, input: UpdateRequestInput| {
+                let service = update.clone();
+                async move {
+                    let changes = RequestChanges {
+                        assignee_id: input.assignee_id,
+                        third_parties: input.third_parties,
+                        responded: input.responded,
+                    };
+                    let request =
+                        service.update_request(&tenant, &principal, input.id, changes).await?;
+                    Ok::<_, Error>(RequestResponse::from(request))
+                }
+            },
+        )
+        .requires(REQUESTS_MANAGE)
+        .idempotent(),
+        Tool::new(
+            "extend_privacy_request",
+            "Extend the deadline of a request, once; the reason is told to the subject.",
+            move |tenant: TenantContext, principal: Principal, input: ExtendRequestInput| {
+                let service = extend.clone();
+                async move {
+                    let request = service
+                        .extend_request(&tenant, &principal, input.id, input.days, input.reason)
+                        .await?;
+                    Ok::<_, Error>(RequestResponse::from(request))
+                }
+            },
+        )
+        .requires(REQUESTS_MANAGE),
+        Tool::new(
+            "export_privacy_request_data",
+            "Export the data of the subject of an open `access` or `provide` request, one entry per module. \
+             Recorded in the audit log.",
+            move |tenant: TenantContext, principal: Principal, input: RequestIdInput| {
+                let service = export.clone();
+                async move {
+                    let data = service.export_request_data(&tenant, &principal, input.id).await?;
+                    let modules =
+                        data.into_iter().map(|(module, value)| (module.to_owned(), value)).collect();
+                    Ok::<_, Error>(SubjectDataResponse { modules })
+                }
+            },
+        )
+        .requires(REQUESTS_EXPORT)
+        .returns_secret()
+        .requires_approval_for_agent(),
+    ]
+}

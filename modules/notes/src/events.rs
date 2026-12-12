@@ -31,9 +31,8 @@ pub(crate) const NOTE_PURGED: EventInfo =
 pub(crate) struct NoteRef {
     /// The note's id.
     pub id: Uuid,
-    /// The organization unit that owns the note; absent when it belongs to none.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub org_id: Option<Uuid>,
+    /// The organization unit that owns the note.
+    pub org_id: Uuid,
 }
 
 /// Một loại event: tên + payload `Change<NoteRef>` (kiểu `Change` của kernel; schema vào `docs/events.json`).

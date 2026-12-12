@@ -1,0 +1,1 @@
+- Webhook deliveries are retried for about a day and a half (50 attempts, waits doubling from 2 seconds up to one hour, with jitter) instead of about two hours.
