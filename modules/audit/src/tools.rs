@@ -26,8 +26,8 @@ pub(crate) struct ListEntriesInput {
     action: Option<String>,
     /// Only changes from this module, e.g. `auth`.
     module: Option<String>,
-    /// Only changes made by these kinds of actor, comma-separated: `user`, `agent`, `service`,
-    /// `support`, `app`, `scim`, `system` or `public`.
+    /// Only changes made by these kinds of actor, comma-separated: `user`, `agent`, `service` (a service
+    /// account), `support`, `app`, `scim`, `system` or `public`.
     actor_kind: Option<String>,
     /// Only changes that happened at or after this time (RFC 3339).
     from: Option<Timestamp>,

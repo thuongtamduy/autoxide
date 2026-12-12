@@ -59,7 +59,7 @@ pub(crate) struct AuditEntryResponse {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     actor_name: Option<Option<String>>,
     /// Who made the change: `user` (a person, signed in or through an API key of kind `human`),
-    /// `agent` (an AI agent's API key), `service` (another program's API key), `support` (platform
+    /// `agent` (an AI agent's API key), `service` (a service account, through its API key), `support` (platform
     /// staff through a support grant), `system` (command line, background jobs) or `public`
     /// (someone not signed in, such as a visitor sending a form).
     #[schema(example = "user")]
@@ -123,7 +123,7 @@ pub(crate) struct AuditFilter {
     /// Only changes in this module, e.g. `auth`.
     module: Option<String>,
     /// Only changes made by these kinds of actor, comma-separated: `user` (a person), `agent`,
-    /// `service`, `support`, `app`, `scim`, `system` or `public` (see `actor_kind`).
+    /// `service` (a service account), `support`, `app`, `scim`, `system` or `public` (see `actor_kind`).
     #[param(example = "agent,service")]
     actor_kind: Option<String>,
     /// Only changes that happened at or after this time (RFC 3339).

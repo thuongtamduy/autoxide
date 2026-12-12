@@ -292,6 +292,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="auth.api_key_cannot_approve_keys"></a>`auth.api_key_cannot_approve_keys` | [403](#status-403) | An API key cannot approve API keys. Sign in to approve keys. |
 | <a id="auth.api_key_cannot_create_keys"></a>`auth.api_key_cannot_create_keys` | [403](#status-403) | An API key cannot create API keys: a leaked key must not be able to make more. Sign in with a password to create keys. |
 | <a id="auth.api_key_expired"></a>`auth.api_key_expired` | [401](#status-401) | This API key has expired. Create a new one. |
+| <a id="auth.api_key_kind_reserved"></a>`auth.api_key_kind_reserved` | [422](#status-422) | The key kind `service` is only for keys of service accounts. Use `human` or `agent` for your own key, or create a service account (POST /api/v1/auth/service-accounts) and give it a key. |
 | <a id="auth.api_key_limit"></a>`auth.api_key_limit` | [409](#status-409) | You already have {limit} API keys. Revoke keys you no longer use first. |
 | <a id="auth.api_key_not_found"></a>`auth.api_key_not_found` | [404](#status-404) | You have no API key with id `{id}`. |
 | <a id="auth.api_key_not_pending"></a>`auth.api_key_not_pending` | [409](#status-409) | The API key `{id}` does not wait for approval: it already works. |
@@ -337,6 +338,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="auth.mfa_setup_not_started"></a>`auth.mfa_setup_not_started` | [409](#status-409) | There is no two-step sign-in setup to confirm. Start the setup again. |
 | <a id="auth.missing_token"></a>`auth.missing_token` | [401](#status-401) | You need to sign in. |
 | <a id="auth.no_pending_email_change"></a>`auth.no_pending_email_change` | [404](#status-404) | There is no email change waiting to be confirmed. |
+| <a id="auth.not_a_person"></a>`auth.not_a_person` | [409](#status-409) | User `{id}` is a service account, not a person: it has no password or email and never signs in. Manage it with /api/v1/auth/service-accounts/{id}. |
 | <a id="auth.oauth_client_invalid"></a>`auth.oauth_client_invalid` | [400](#status-400) | The client is not valid: {detail} |
 | <a id="auth.oauth_disabled"></a>`auth.oauth_disabled` | [404](#status-404) | OAuth sign-in for MCP clients is off on this server: set AUTOXIDE_HTTP_PUBLIC_URL and AUTOXIDE_AUTH_OAUTH_CONSENT_URL, or connect with an API key. |
 | <a id="auth.oauth_grant_not_found"></a>`auth.oauth_grant_not_found` | [404](#status-404) | There is no client approval with id `{id}`. |
@@ -387,6 +389,10 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="auth.scim_member_not_found"></a>`auth.scim_member_not_found` | [404](#status-404) | User `{user_id}` is not a member of SCIM group `{group_id}`. |
 | <a id="auth.scim_token_limit"></a>`auth.scim_token_limit` | [409](#status-409) | This tenant already has {limit} SCIM tokens. Revoke one you no longer use first. |
 | <a id="auth.scim_token_not_found"></a>`auth.scim_token_not_found` | [404](#status-404) | There is no SCIM token with id `{id}`. |
+| <a id="auth.service_account_key_conditions"></a>`auth.service_account_key_conditions` | [403](#status-403) | Some of your memberships only apply from some IP ranges or at some hours, so you cannot give a service account a key that works everywhere at any time. Ask someone without such limits. |
+| <a id="auth.service_account_limit"></a>`auth.service_account_limit` | [409](#status-409) | This tenant already has {limit} service accounts. Delete ones you no longer use first. |
+| <a id="auth.service_account_not_found"></a>`auth.service_account_not_found` | [404](#status-404) | There is no service account `{id}`. |
+| <a id="auth.service_account_role_not_allowed"></a>`auth.service_account_role_not_allowed` | [422](#status-422) | A service account cannot hold a role with every permission (`admin`) or a role that requires two-step sign-in. Give it a role with only the permissions its job needs. |
 | <a id="auth.session_ended"></a>`auth.session_ended` | [401](#status-401) | This session has been signed out (signed out, revoked, or the password was changed). Sign in again. |
 | <a id="auth.session_expired"></a>`auth.session_expired` | [401](#status-401) | This session has reached its maximum lifetime. Sign in again to continue. |
 | <a id="auth.session_not_found"></a>`auth.session_not_found` | [404](#status-404) | You have no active session `{id}`. |
@@ -532,6 +538,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="privacy.dossier_not_final"></a>`privacy.dossier_not_final` | [409](#status-409) | Dossier `{id}` is a draft; complete it (`POST /privacy/dossiers/{id}/finalize`) before recording that it was filed. |
 | <a id="privacy.dossier_not_found"></a>`privacy.dossier_not_found` | [404](#status-404) | There is no dossier `{id}`. |
 | <a id="privacy.dossier_superseded"></a>`privacy.dossier_superseded` | [409](#status-409) | Dossier version `{id}` was replaced by a newer version; work on the latest one. |
+| <a id="privacy.not_a_person"></a>`privacy.not_a_person` | [403](#status-403) | A service account has no personal data of its own, so it cannot make a data request or give consent for itself. Staff record a person's request or consent with the staff endpoints instead. |
 | <a id="privacy.notice_of_other_controller"></a>`privacy.notice_of_other_controller` | [409](#status-409) | The notice of `{key}` was published by another tenant that was merged into this one. Publish your own notice version before asking for consent. |
 | <a id="privacy.notice_outdated"></a>`privacy.notice_outdated` | [409](#status-409) | The notice of `{key}` is now version {version}. Show it to the person and send that version. |
 | <a id="privacy.notice_required"></a>`privacy.notice_required` | [409](#status-409) | The key of `{key}` changed after its notice was published. Publish a new notice version before asking for consent. |
@@ -552,6 +559,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="webhooks.delivery_in_progress"></a>`webhooks.delivery_in_progress` | [409](#status-409) | Delivery `{id}` is still being sent or retried; wait until it succeeds or fails. |
 | <a id="webhooks.delivery_not_found"></a>`webhooks.delivery_not_found` | [404](#status-404) | No webhook delivery `{id}`. |
 | <a id="webhooks.endpoint_disabled"></a>`webhooks.endpoint_disabled` | [409](#status-409) | Webhook `{id}` is turned off; turn it on (`PATCH` with `disabled: false`) first. |
+| <a id="webhooks.endpoint_limit_exceeded"></a>`webhooks.endpoint_limit_exceeded` | [403](#status-403) | The tenant already keeps {max} webhook endpoints, the most its plan allows. Delete one (paused and turned-off endpoints count too) or move to a bigger plan. |
 | <a id="webhooks.endpoint_not_found"></a>`webhooks.endpoint_not_found` | [404](#status-404) | There is no webhook `{id}`. |
 | <a id="webhooks.event_not_found"></a>`webhooks.event_not_found` | [404](#status-404) | No event is named `{name}`; see `GET /api/v1/webhooks/events`. |
 | <a id="webhooks.owner_outside_tenant"></a>`webhooks.owner_outside_tenant` | [403](#status-403) | A unit's webhook answers to one person of this tenant, and you entered from another tenant. Ask a person of this tenant who manages webhooks in that unit to create or change it, or use a tenant-wide webhook. |

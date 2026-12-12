@@ -452,8 +452,8 @@ type ApiKeyResponse {
 	expires_at: String
 	id: ID
 	"""
-	Who uses the key: `human` (you), `agent` (an AI agent: risky commands wait for a person's
-	approval) or `service` (another program). The audit log records it as `actor_kind`.
+	Who uses the key: `human` (its owner, a person), `agent` (an AI agent: risky commands wait for a person's
+	approval) or `service` (a key of a service account). The audit log records it as `actor_kind`.
 	"""
 	kind: String
 	"""
@@ -721,7 +721,7 @@ type AuditEntryResponse {
 	actor_api_key_id: ID
 	"""
 	Who made the change: `user` (a person, signed in or through an API key of kind `human`),
-	`agent` (an AI agent's API key), `service` (another program's API key), `support` (platform
+	`agent` (an AI agent's API key), `service` (a service account, through its API key), `support` (platform
 	staff through a support grant), `system` (command line, background jobs) or `public`
 	(someone not signed in, such as a visitor sending a form).
 	"""
@@ -1723,8 +1723,9 @@ input CreateApiKeyRequestInput {
 	"""
 	expires_at: String
 	"""
-	Who will use the key: `human` (you, the default), `agent` (an AI agent: commands marked
-	for approval wait for a person to approve them) or `service` (another program).
+	Who will use the key: `human` (you or a program acting as you, the default) or `agent` (an AI agent: commands
+	marked for approval wait for a person to approve them). `service` is only for keys of service accounts
+	(`POST /api/v1/auth/service-accounts/{id}/api-keys`): sent here it gets 422 `auth.api_key_kind_reserved`.
 	"""
 	kind: String
 	"""
@@ -1861,6 +1862,67 @@ A new SCIM token.
 input CreateScimTokenRequestInput {
 	"""
 	1–100 characters, e.g. the identity provider it is for.
+	"""
+	name: String!
+}
+
+"""
+An API key to create for a service account.
+"""
+input CreateServiceAccountKeyRequestInput {
+	"""
+	IP addresses or ranges the key may be used from, at most 50. Omit for any address.
+	"""
+	allowed_ips: [String]
+	"""
+	YOUR current password (the person creating the key): a stolen access token alone must not create a key. Or
+	confirm with `totp_code`, a passkey (`passkey_ceremony_id` and `passkey_credential`) or a `reauth_token`
+	instead — exactly one of them.
+	"""
+	current_password: String
+	"""
+	When the key stops working (RFC 3339, in the future, at most `AUTOXIDE_AUTH_API_KEY_MAX_DAYS` days ahead —
+	365 by default). Omit for that longest lifetime: every key expires.
+	"""
+	expires_at: String
+	"""
+	What the key is for, 1 to 100 characters.
+	"""
+	name: String!
+	"""
+	Bind the key to an organization unit you work in: it then acts only on data of that unit and the units below
+	it. Omit for the whole tenant.
+	"""
+	org_id: ID
+	"""
+	One of your passkeys, instead of the password: see `POST /api/v1/auth/api-keys`.
+	"""
+	passkey_ceremony_id: ID
+	"""
+	The browser's `AuthenticationResponseJSON` for `passkey_ceremony_id`.
+	"""
+	passkey_credential: JSON
+	"""
+	Permissions the key may use: at least one, each held both by the service account (through its roles) and by
+	you. The key never has more than the service account has at the moment of the request.
+	"""
+	permissions: [String]!
+	"""
+	A confirmation token from `POST /api/v1/auth/me/reauth`, instead of the password.
+	"""
+	reauth_token: String
+	"""
+	A code from your authenticator app, instead of the password.
+	"""
+	totp_code: String
+}
+
+"""
+A service account to create.
+"""
+input CreateServiceAccountRequestInput {
+	"""
+	What the service account is for, 1 to 200 characters.
 	"""
 	name: String!
 }
@@ -4736,6 +4798,48 @@ type Mutation {
 		idempotency_key: String!,		input: CreateScimTokenRequestInput!
 	): JSON
 	"""
+	Create a service account.
+	
+	Requires `auth.service_accounts.manage`. It starts with no role: give it roles with
+	`PUT /api/v1/auth/users/{id}/memberships` (never `admin` or a role that requires two-step sign-in), then create an
+	API key with `POST /api/v1/auth/service-accounts/{id}/api-keys`. At most 50 per tenant.
+	
+	An AI agent's call waits for a person's approval (202, see `x-approval`).
+	
+	REST: `POST /api/v1/auth/service-accounts`. Permission: `auth.service_accounts.manage`.
+	"""
+	auth_create_service_account(
+		"""
+		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
+		"""
+		idempotency_key: String!,
+		"""
+		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
+		"""
+		approval: ID,		input: CreateServiceAccountRequestInput!
+	): ServiceAccountResponse
+	"""
+	Create an API key for a service account.
+	
+	Requires `auth.service_accounts.manage`, a signed-in session (an API key cannot create keys) that confirmed it is
+	you recently (step-up, `POST /api/v1/auth/me/reauth`), and every permission the service account has. Confirm with
+	YOUR password or second factor, as for your own keys. The key acts as the service account (`actor_kind` `service`
+	in the audit log), limited to the permissions listed, each held by both of you. The response carries the key
+	itself, shown only once.
+	
+	REST: `POST /api/v1/auth/service-accounts/{id}/api-keys`. Permission: `auth.service_accounts.manage`.
+	"""
+	auth_create_service_account_api_key(
+		"""
+		Id of the service account.
+		"""
+		id: ID!,
+		"""
+		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
+		"""
+		idempotency_key: String!,		input: CreateServiceAccountKeyRequestInput!
+	): JSON
+	"""
 	Create a user account.
 	
 	Requires `auth.users.manage`. The account has no role; give it roles with
@@ -4865,6 +4969,31 @@ type Mutation {
 	auth_delete_scim_group_mapping(
 		"""
 		Id of the rule.
+		"""
+		id: ID!,
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String,
+		"""
+		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
+		"""
+		approval: ID
+	): Boolean
+	"""
+	Delete a service account with its API keys and roles.
+	
+	Requires `auth.service_accounts.manage`, and every permission the service account has. Its keys stop working at
+	once; records it made stay, and modules that keep data about users delete theirs shortly after. This cannot be
+	undone; to only stop it, disable it with `PATCH /api/v1/auth/service-accounts/{id}`.
+	
+	An AI agent's call waits for a person's approval (202, see `x-approval`).
+	
+	REST: `DELETE /api/v1/auth/service-accounts/{id}`. Permission: `auth.service_accounts.manage`.
+	"""
+	auth_delete_service_account(
+		"""
+		Id of the service account.
 		"""
 		id: ID!,
 		"""
@@ -6140,6 +6269,34 @@ type Mutation {
 		"""
 		idempotency_key: String,		input: ProviderPatchInput!
 	): ProviderResponse
+	"""
+	Rename, disable or enable a service account.
+	
+	Requires `auth.service_accounts.manage`, and every permission the service account has. Disabling revokes all its
+	API keys at once (they stop working at the next request); enabling it again does not bring them back.
+	
+	An AI agent's call waits for a person's approval (202, see `x-approval`).
+	
+	REST: `PATCH /api/v1/auth/service-accounts/{id}`. Permission: `auth.service_accounts.manage`.
+	"""
+	auth_update_service_account(
+		"""
+		Id of the service account.
+		"""
+		id: ID!,
+		"""
+		The `ETag` you read. When given, the change is made only if nobody changed the record since; otherwise `412`.
+		"""
+		if_match: String,
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String,
+		"""
+		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
+		"""
+		approval: ID,		input: UpdateServiceAccountRequestInput!
+	): ServiceAccountResponse
 	"""
 	Rename, disable or enable a user account.
 	
@@ -8401,6 +8558,9 @@ type Mutation {
 	): PurposeResponse
 	"""
 	Create a webhook endpoint.
+	
+	The plan may cap the endpoints a tenant keeps (limit `webhooks.endpoints`, paused and turned-off ones count):
+	past it the answer is `403 webhooks.endpoint_limit_exceeded`. Delete one to free a slot.
 	
 	Requires `webhooks.manage` with a recent sign-in (step-up), and for each subscribed event its `stream_permission`
 	and, when its payload carries personal data, its `personal_permission` (`*`: all of them) — all at the endpoint's unit (`org_id`; the whole tenant for an
@@ -10785,7 +10945,7 @@ type Query {
 		module: String,
 		"""
 		Only changes made by these kinds of actor, comma-separated: `user` (a person), `agent`,
-		`service`, `support`, `app`, `scim`, `system` or `public` (see `actor_kind`).
+		`service` (a service account), `support`, `app`, `scim`, `system` or `public` (see `actor_kind`).
 		"""
 		actor_kind: String,
 		"""
@@ -11018,6 +11178,19 @@ type Query {
 		"""
 		id: ID!
 	): ActivationRuleResponse
+	"""
+	Get a service account.
+	
+	Requires `auth.service_accounts.read`. Its roles: `GET /api/v1/auth/users/{id}/memberships`.
+	
+	REST: `GET /api/v1/auth/service-accounts/{id}`. Permission: `auth.service_accounts.read`.
+	"""
+	auth_get_service_account(
+		"""
+		Id of the service account.
+		"""
+		id: ID!
+	): ServiceAccountResponse
 	"""
 	Show how platform staff may enter this tenant's data.
 	
@@ -11772,6 +11945,62 @@ type Query {
 		count: Boolean
 	): ScimTokenResponseConnection
 	"""
+	List the API keys of a service account.
+	
+	Requires `auth.service_accounts.read`. Newest first unless `order=asc`; secrets are never listed. Revoke one with
+	`DELETE /api/v1/auth/all-api-keys/{id}`.
+	
+	REST: `GET /api/v1/auth/service-accounts/{id}/api-keys`. Permission: `auth.service_accounts.read`.
+	"""
+	auth_list_service_account_api_keys(
+		"""
+		Id of the service account.
+		"""
+		id: ID!,
+		"""
+		How many items to return (the REST `limit`).
+		"""
+		first: Int,
+		"""
+		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
+		"""
+		after: String,
+		"""
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
+		"""
+		order: String,
+		"""
+		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
+		"""
+		count: Boolean
+	): ApiKeyResponseConnection
+	"""
+	List the service accounts.
+	
+	Requires `auth.service_accounts.read`. Newest first unless `order=asc`. Service accounts are not in
+	`GET /api/v1/auth/users`.
+	
+	REST: `GET /api/v1/auth/service-accounts`. Permission: `auth.service_accounts.read`.
+	"""
+	auth_list_service_accounts(
+		"""
+		How many items to return (the REST `limit`).
+		"""
+		first: Int,
+		"""
+		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
+		"""
+		after: String,
+		"""
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
+		"""
+		order: String,
+		"""
+		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
+		"""
+		count: Boolean
+	): ServiceAccountResponseConnection
+	"""
 	List your signed-in sessions.
 	
 	Signed in with a password session only (an API key cannot do this). One entry per
@@ -11925,7 +12154,8 @@ type Query {
 	
 	Requires `auth.users.read`. Newest first unless `order=asc`. Add `search` to find
 	users by words of their email or name (full-text, best matches first), `status` to keep active or disabled
-	ones, `include=roles` to get each user's roles in the same answer.
+	ones, `include=roles` to get each user's roles in the same answer. Service accounts are not listed here: see
+	`GET /api/v1/auth/service-accounts`.
 	
 	REST: `GET /api/v1/auth/users`. Permission: `auth.users.read`.
 	"""
@@ -15779,6 +16009,49 @@ type SecretResponse {
 }
 
 """
+A service account: an identity that is not a person. It never signs in and has no password, email or other
+personal data; it acts only through its API keys, with the roles it was given. Its id is a user id: give it roles
+with `PUT /api/v1/auth/users/{id}/memberships`.
+"""
+type ServiceAccountResponse {
+	created_at: String
+	"""
+	When it was disabled; `null` while it is active. Disabling revoked all its API keys.
+	"""
+	disabled_at: String
+	id: ID
+	"""
+	What the service account is for.
+	"""
+	name: String
+	updated_at: String
+}
+
+"""
+One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
+"""
+type ServiceAccountResponseConnection {
+	edges: [ServiceAccountResponseEdge!]!
+	nodes: [ServiceAccountResponse]!
+	pageInfo: PageInfo!
+	"""
+	Items matching the filters over all pages: only on the first page with `count: true`.
+	"""
+	totalCount: Int64
+}
+
+"""
+One item of a page, with where to continue after it.
+"""
+type ServiceAccountResponseEdge {
+	node: ServiceAccountResponse
+	"""
+	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
+	"""
+	cursor: String
+}
+
+"""
 A signed-in session: one device or client that stays signed in by refreshing its
 tokens.
 """
@@ -17573,6 +17846,21 @@ input UpdateRequestBodyInput {
 }
 
 """
+Changes to a service account. Omitted fields stay as they are.
+"""
+input UpdateServiceAccountRequestInput {
+	"""
+	`true` disables the service account and revokes all its API keys at once; `false` enables it (its old keys do
+	not come back: create new ones).
+	"""
+	disabled: Boolean
+	"""
+	New name, 1 to 200 characters.
+	"""
+	name: String
+}
+
+"""
 Changes to a unit; omitted fields stay as they are.
 """
 input UpdateUnitRequestInput {
@@ -17820,6 +18108,11 @@ type UserResponse {
 	"""
 	has_password: Boolean
 	id: ID
+	"""
+	`person`, or `service` for a service account: no password, email or sign-in; manage it at
+	`/api/v1/auth/service-accounts/{id}`.
+	"""
+	kind: String
 	"""
 	When the user last started a session (sign-in, password change); `null` if not since
 	this field exists.

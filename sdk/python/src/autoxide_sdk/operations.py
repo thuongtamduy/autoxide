@@ -675,6 +675,45 @@ class Operations:
             self._call('post', '/api/v1/auth/scim/tokens', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
+    def auth_create_service_account(
+        self,
+        *,
+        body: CreateServiceAccountRequest,
+        idempotency_key: str | None = None,
+    ) -> ServiceAccountResponse | dict[str, Any]:
+        """`POST /api/v1/auth/service-accounts`: Create a service account.
+
+        Requires `auth.service_accounts.manage`. It starts with no role: give it roles with
+        `PUT /api/v1/auth/users/{id}/memberships` (never `admin` or a role that requires two-step sign-in), then create an
+        API key with `POST /api/v1/auth/service-accounts/{id}/api-keys`. At most 50 per tenant.
+
+        An AI agent's call waits for a person's approval (202, see `x-approval`).
+        """
+        return cast(
+            'ServiceAccountResponse | dict[str, Any]',
+            self._call('post', '/api/v1/auth/service-accounts', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
+    def auth_create_service_account_api_key(
+        self,
+        id: str,
+        *,
+        body: CreateServiceAccountKeyRequest,
+        idempotency_key: str | None = None,
+    ) -> CreatedApiKeyResponse:
+        """`POST /api/v1/auth/service-accounts/{id}/api-keys`: Create an API key for a service account.
+
+        Requires `auth.service_accounts.manage`, a signed-in session (an API key cannot create keys) that confirmed it is
+        you recently (step-up, `POST /api/v1/auth/me/reauth`), and every permission the service account has. Confirm with
+        YOUR password or second factor, as for your own keys. The key acts as the service account (`actor_kind` `service`
+        in the audit log), limited to the permissions listed, each held by both of you. The response carries the key
+        itself, shown only once.
+        """
+        return cast(
+            'CreatedApiKeyResponse',
+            self._call('post', '/api/v1/auth/service-accounts/{id}/api-keys', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
     def auth_create_user(
         self,
         *,
@@ -796,6 +835,25 @@ class Operations:
         return cast(
             'dict[str, Any] | None',
             self._call('delete', '/api/v1/auth/scim/group-mappings/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
+        )
+
+    def auth_delete_service_account(
+        self,
+        id: str,
+        *,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any] | None:
+        """`DELETE /api/v1/auth/service-accounts/{id}`: Delete a service account with its API keys and roles.
+
+        Requires `auth.service_accounts.manage`, and every permission the service account has. Its keys stop working at
+        once; records it made stay, and modules that keep data about users delete theirs shortly after. This cannot be
+        undone; to only stop it, disable it with `PATCH /api/v1/auth/service-accounts/{id}`.
+
+        An AI agent's call waits for a person's approval (202, see `x-approval`).
+        """
+        return cast(
+            'dict[str, Any] | None',
+            self._call('delete', '/api/v1/auth/service-accounts/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
     def auth_delete_user(
@@ -1103,6 +1161,19 @@ class Operations:
         return cast(
             'ActivationRuleResponse',
             self._call('get', '/api/v1/auth/roles/{id}/activation', path_params={'id': id}),
+        )
+
+    def auth_get_service_account(
+        self,
+        id: str,
+    ) -> ServiceAccountResponse:
+        """`GET /api/v1/auth/service-accounts/{id}`: Get a service account.
+
+        Requires `auth.service_accounts.read`. Its roles: `GET /api/v1/auth/users/{id}/memberships`.
+        """
+        return cast(
+            'ServiceAccountResponse',
+            self._call('get', '/api/v1/auth/service-accounts/{id}', path_params={'id': id}),
         )
 
     def auth_get_support_access_mode(
@@ -1678,6 +1749,43 @@ class Operations:
             self._call('get', '/api/v1/auth/scim/tokens', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
+    def auth_list_service_account_api_keys(
+        self,
+        id: str,
+        *,
+        limit: int | None = None,
+        cursor: str | None = None,
+        order: Literal["asc", "desc"] | None = None,
+        count: bool | None = None,
+    ) -> Page_ApiKeyResponse:
+        """`GET /api/v1/auth/service-accounts/{id}/api-keys`: List the API keys of a service account.
+
+        Requires `auth.service_accounts.read`. Newest first unless `order=asc`; secrets are never listed. Revoke one with
+        `DELETE /api/v1/auth/all-api-keys/{id}`.
+        """
+        return cast(
+            'Page_ApiKeyResponse',
+            self._call('get', '/api/v1/auth/service-accounts/{id}/api-keys', path_params={'id': id}, query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+        )
+
+    def auth_list_service_accounts(
+        self,
+        *,
+        limit: int | None = None,
+        cursor: str | None = None,
+        order: Literal["asc", "desc"] | None = None,
+        count: bool | None = None,
+    ) -> Page_ServiceAccountResponse:
+        """`GET /api/v1/auth/service-accounts`: List the service accounts.
+
+        Requires `auth.service_accounts.read`. Newest first unless `order=asc`. Service accounts are not in
+        `GET /api/v1/auth/users`.
+        """
+        return cast(
+            'Page_ServiceAccountResponse',
+            self._call('get', '/api/v1/auth/service-accounts', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+        )
+
     def auth_list_sessions(
         self,
         *,
@@ -1790,7 +1898,8 @@ class Operations:
 
         Requires `auth.users.read`. Newest first unless `order=asc`. Add `search` to find
         users by words of their email or name (full-text, best matches first), `status` to keep active or disabled
-        ones, `include=roles` to get each user's roles in the same answer.
+        ones, `include=roles` to get each user's roles in the same answer. Service accounts are not listed here: see
+        `GET /api/v1/auth/service-accounts`.
         """
         return cast(
             'Page_UserResponse',
@@ -2991,6 +3100,26 @@ class Operations:
         return cast(
             'ProviderResponse',
             self._call('patch', '/api/v1/auth/oidc-providers/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
+    def auth_update_service_account(
+        self,
+        id: str,
+        *,
+        body: UpdateServiceAccountRequest,
+        if_match: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> ServiceAccountResponse | dict[str, Any]:
+        """`PATCH /api/v1/auth/service-accounts/{id}`: Rename, disable or enable a service account.
+
+        Requires `auth.service_accounts.manage`, and every permission the service account has. Disabling revokes all its
+        API keys at once (they stop working at the next request); enabling it again does not bring them back.
+
+        An AI agent's call waits for a person's approval (202, see `x-approval`).
+        """
+        return cast(
+            'ServiceAccountResponse | dict[str, Any]',
+            self._call('patch', '/api/v1/auth/service-accounts/{id}', path_params={'id': id}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def auth_update_user(
@@ -7159,6 +7288,9 @@ class Operations:
         idempotency_key: str | None = None,
     ) -> CreatedEndpointResponse:
         """`POST /api/v1/webhooks`: Create a webhook endpoint.
+
+        The plan may cap the endpoints a tenant keeps (limit `webhooks.endpoints`, paused and turned-off ones count):
+        past it the answer is `403 webhooks.endpoint_limit_exceeded`. Delete one to free a slot.
 
         Requires `webhooks.manage` with a recent sign-in (step-up), and for each subscribed event its `stream_permission`
         and, when its payload carries personal data, its `personal_permission` (`*`: all of them) — all at the endpoint's unit (`org_id`; the whole tenant for an

@@ -90,6 +90,7 @@ fn rows(tenant_id: TenantId, count: u64, hash: &str, now: Timestamp) -> Vec<User
                 locale: None,
                 time_zone: None,
                 realm: entity::realm_str(autoxide_kernel::access::Realm::Staff).to_owned(),
+                kind: entity::PERSON.to_owned(),
             }
         })
         .collect()

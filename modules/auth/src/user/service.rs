@@ -22,6 +22,7 @@ use autoxide_kernel::tenancy::TenantContext;
 
 mod create;
 mod credentials;
+mod delete;
 pub(crate) use credentials::wrong_password;
 mod lock_out;
 pub(crate) use create::PreparedUser;
@@ -115,6 +116,11 @@ impl UserService {
         UserService { passwords, outbox }
     }
 
+    /// Hộp thư event của module (cho service mượn `UserService`, vd tài khoản dịch vụ).
+    pub(crate) fn outbox(&self) -> &Outbox {
+        &self.outbox
+    }
+
     /// Người dùng có ID `id` của khách `tenant`.
     pub(crate) async fn get(
         &self,
@@ -188,6 +194,19 @@ impl UserService {
             principal.require_fresh(&crate::permissions::USERS_MANAGE)?;
         }
         Ok(())
+    }
+
+    /// `Ok` khi `id` không phải tài khoản dịch vụ (người thật, hay không có — bên gọi báo 404 như thường); tài khoản
+    /// dịch vụ: `auth.not_a_person`. Việc của người thật qua `/users` (đổi, khoá, mật khẩu, xoá) gọi TRƯỚC khi so quyền.
+    pub(crate) async fn require_person(
+        &self,
+        tenant: &TenantContext,
+        id: Uuid,
+    ) -> Result<(), Error> {
+        match self.get_latest(tenant, id).await? {
+            Some(user) if user.service_account => Err(not_a_person(id)),
+            _ => Ok(()),
+        }
     }
 
     pub(crate) async fn update(
@@ -303,6 +322,12 @@ impl UserService {
             revoke_pending_in(&transaction, tenant, id).await?;
             revoke_durable_grants_in(&transaction, tenant, &self.outbox, actor, id, "disabled")
                 .await?;
+            // Tài khoản dịch vụ chỉ vào được bằng API key: khoá là thu hồi mọi key, trong cùng transaction (mở khoá lại
+            // không làm key cũ sống lại).
+            if before.kind == entity::SERVICE {
+                crate::api_key::revoke_all_in(&transaction, tenant, &self.outbox, actor, id)
+                    .await?;
+            }
             if admins_before > 0 && crate::role::count_active_admins(&transaction).await? == 0 {
                 transaction.rollback().await?;
                 return Err(crate::role::last_admin());
@@ -314,57 +339,19 @@ impl UserService {
             .one()
             .await?
             .ok_or_else(|| user_not_found(id))?;
-        let event = events::UserUpdated(Change::updated(snapshot(&before), snapshot(&row)));
-        self.outbox.record(&transaction, tenant, actor, events::user_subject(id), &event).await?;
+        let subject = events::user_subject(id);
+        if before.kind == entity::SERVICE {
+            let change =
+                Change::updated(service_account_snapshot(&before), service_account_snapshot(&row));
+            let event = events::ServiceAccountUpdated(change);
+            self.outbox.record(&transaction, tenant, actor, subject, &event).await?;
+        } else {
+            let event = events::UserUpdated(Change::updated(snapshot(&before), snapshot(&row)));
+            self.outbox.record(&transaction, tenant, actor, subject, &event).await?;
+        }
         transaction.commit().await?;
         tracing::info!(user_id = %id, disabled = ?changes.disabled, "user changed");
         Ok(row.into())
-    }
-
-    /// Xoá hẳn tài khoản `id` cùng mọi dữ liệu của nó trong module `auth` (phiên, key,
-    /// passkey, MFA… xoá theo foreign key; token đặt lại mật khẩu và xác minh email trong
-    /// bảng `auth_tokens` của kernel thì xoá ở đây, cùng transaction). Phát event [`USER_DELETED`] trong cùng
-    /// transaction để các module khác xoá phần dữ liệu của người đó. Không xoá được
-    /// admin cuối cùng còn hoạt động.
-    ///
-    /// [`USER_DELETED`]: autoxide_kernel::privacy::USER_DELETED
-    pub(crate) async fn delete(
-        &self,
-        tenant: &TenantContext,
-        actor: Actor,
-        id: Uuid,
-    ) -> Result<(), Error> {
-        let transaction = tenant.db().begin_write().await?;
-        // Dòng người dùng trước, role toàn quyền sau (xem `update`).
-        lock_row(&transaction, id).await?;
-        let admins_before = crate::role::count_active_admins(&transaction).await?;
-        let deleted = transaction.delete::<UserRow>().filter(UserRow::ID.eq(id)).exec().await?;
-        if deleted == 0 {
-            transaction.rollback().await?;
-            return Err(user_not_found(id));
-        }
-        if admins_before > 0 && crate::role::count_active_admins(&transaction).await? == 0 {
-            transaction.rollback().await?;
-            return Err(crate::role::last_admin());
-        }
-        autoxide_kernel::unstable::tokens::OneTimeTokens::new("auth")
-            .forget(&transaction, tenant, &id.to_string())
-            .await?;
-        // Lần kích hoạt role: không có foreign key; kết thúc, rút yêu cầu duyệt còn chờ.
-        crate::role::activation::end_all_of_user(&transaction, tenant, &self.outbox, actor, id)
-            .await?;
-        // Liên kết đăng nhập ngoài: không có foreign key, xoá cùng transaction.
-        crate::oidc::identity::delete_for_user(&transaction, id).await?;
-        // Liên kết SCIM: không có foreign key, xoá cùng transaction.
-        crate::scim::forget_user(&transaction, id).await?;
-        // Token SCIM và vai người cấu hình nhà cung cấp đăng nhập: không để lại thứ mồ côi.
-        revoke_durable_grants_in(&transaction, tenant, &self.outbox, actor, id, "deleted").await?;
-        // Chỉ ghi id: audit log không giữ lại email hay tên của người đã xin xoá.
-        let event = events::UserDeleted { before: events::DeletedUser { id } };
-        self.outbox.record(&transaction, tenant, actor, events::user_subject(id), &event).await?;
-        transaction.commit().await?;
-        tracing::info!(user_id = %id, "user deleted");
-        Ok(())
     }
 
     /// Nhân sự có email `email` (so sánh sau khi chuẩn hoá).
@@ -456,8 +443,11 @@ impl UserService {
         page: &PageRequest,
     ) -> Result<Page<User>, Error> {
         let read = tenant.db().read();
-        let mut select =
-            read.find::<UserRow>().filter(UserRow::REALM.eq(entity::realm_str(realm).to_owned()));
+        // Tài khoản dịch vụ có danh sách riêng (`GET /service-accounts`): danh sách người dùng chỉ có người thật.
+        let mut select = read
+            .find::<UserRow>()
+            .filter(UserRow::REALM.eq(entity::realm_str(realm).to_owned()))
+            .filter(UserRow::KIND.eq(entity::PERSON.to_owned()));
         select = match status {
             Some(UserStatus::Active) => select.filter(UserRow::DISABLED_AT.is_null()),
             Some(UserStatus::Disabled) => select.filter(UserRow::DISABLED_AT.is_not_null()),
@@ -535,6 +525,7 @@ impl UserService {
                 UserRow::TIME_ZONE,
                 password_flag(),
                 pending,
+                UserRow::KIND,
             ))
             .all()
             .await?;
@@ -551,7 +542,8 @@ impl UserService {
             realm,
             locale,
             time_zone,
-        ) = (row.0, row.1, row.2, row.3, row.4, row.5, row.6, row.7, row.8);
+            kind,
+        ) = (row.0, row.1, row.2, row.3, row.4, row.5, row.6, row.7, row.8, row.11);
         let user = User {
             id,
             email,
@@ -563,6 +555,7 @@ impl UserService {
             realm: entity::realm_of(&realm),
             locale,
             time_zone,
+            service_account: kind == entity::SERVICE,
         };
         Ok(Some(OwnAccount { has_password: row.9.is_some(), mfa_pending: row.10.is_some(), user }))
     }
@@ -677,6 +670,11 @@ fn snapshot(row: &UserRow) -> events::UserSnapshot {
     }
 }
 
+/// Ảnh chụp một tài khoản dịch vụ cho audit (không có email: nó không có).
+pub(crate) fn service_account_snapshot(row: &UserRow) -> events::ServiceAccountSnapshot {
+    events::ServiceAccountSnapshot { name: row.name.clone(), disabled_at: row.disabled_at }
+}
+
 /// Ngôn ngữ ưa thích: mã BCP 47 mà máy chủ có bản dịch (`en`, `vi`), dạng chuẩn.
 fn check_locale(raw: &str) -> Result<String, FieldError> {
     autoxide_kernel::i18n::canonical_locale(raw.trim())
@@ -717,7 +715,7 @@ pub(crate) fn check_email_field(field: &str, email: &str) -> Option<FieldError> 
         .then(|| autoxide_kernel::unstable::email::invalid(field))
 }
 
-fn check_name(name: &str) -> Option<FieldError> {
+pub(crate) fn check_name(name: &str) -> Option<FieldError> {
     let length = name.chars().count();
     (!(1..=NAME_MAX_LENGTH).contains(&length)).then(|| {
         FieldError::new("name", "length", "must be between 1 and {name_max_length} characters long")
@@ -756,6 +754,16 @@ pub(crate) fn invalid_credentials() -> Error {
 /// Lỗi khi không có người dùng `id`.
 pub(crate) fn user_not_found(id: Uuid) -> Error {
     Error::not_found("auth.user_not_found", "User `{id}` does not exist.").with_param("id", id)
+}
+
+/// Lỗi khi việc chỉ dành cho người thật (mật khẩu, email, xoá qua `/users`, xem như) nhắm vào tài khoản dịch vụ `id`.
+pub(crate) fn not_a_person(id: Uuid) -> Error {
+    Error::conflict(
+        "auth.not_a_person",
+        "User `{id}` is a service account, not a person: it has no password or email and never signs in. \
+         Manage it with /api/v1/auth/service-accounts/{id}.",
+    )
+    .with_param("id", id)
 }
 
 #[cfg(test)]
