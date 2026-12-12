@@ -4430,11 +4430,17 @@ type Mutation {
 	"""
 	Check an address and fill in the names.
 	
-	No sign-in needed. The commune must be in force and belong to the province.
+	No sign-in needed. The commune must be in force on `as_of` (default: today in Vietnam) and belong to
+	the province.
 	
 	REST: `POST /api/v1/address/validate`.
 	"""
 	address_validate_address(
+		"""
+		Check the address against the units in force on this day (`YYYY-MM-DD`); defaults to today in
+		Vietnam.
+		"""
+		as_of: String,
 		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
@@ -10747,7 +10753,7 @@ type Query {
 	"""
 	Get an administrative unit by code.
 	
-	No sign-in needed.
+	No sign-in needed. The unit in force on `as_of` (default: today in Vietnam).
 	
 	REST: `GET /api/v1/address/units/{code}`.
 	"""
@@ -10759,7 +10765,11 @@ type Query {
 		"""
 		ISO country code; only `VN` for now. Defaults to `VN`.
 		"""
-		country: String
+		country: String,
+		"""
+		The unit in force on this day (`YYYY-MM-DD`); defaults to today in Vietnam.
+		"""
+		as_of: String
 	): JSON
 	"""
 	List the communes, wards and special zones of a province.
@@ -10836,7 +10846,8 @@ type Query {
 	"""
 	Search administrative units by name.
 	
-	No sign-in needed. Units in force today, in code order.
+	No sign-in needed. Units in force on `as_of` (default: today in Vietnam), in code order unless
+	`order=desc`; paged with `limit` / `cursor`.
 	
 	REST: `GET /api/v1/address/units`.
 	"""
@@ -10858,6 +10869,10 @@ type Query {
 		"""
 		level: Int,
 		"""
+		Search the units in force on this day (`YYYY-MM-DD`); defaults to today in Vietnam.
+		"""
+		as_of: String,
+		"""
 		How many items to return (the REST `limit`).
 		"""
 		first: Int,
@@ -10866,7 +10881,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
+		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""

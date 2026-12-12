@@ -32,14 +32,15 @@ class Operations:
         code: str,
         *,
         country: str | None = None,
+        as_of: str | None = None,
     ) -> AdministrativeUnitDetail:
         """`GET /api/v1/address/units/{code}`: Get an administrative unit by code.
 
-        No sign-in needed.
+        No sign-in needed. The unit in force on `as_of` (default: today in Vietnam).
         """
         return cast(
             'AdministrativeUnitDetail',
-            self._call('get', '/api/v1/address/units/{code}', path_params={'code': code}, query={'country': country}),
+            self._call('get', '/api/v1/address/units/{code}', path_params={'code': code}, query={'country': country, 'as_of': as_of}),
         )
 
     def address_list_communes(
@@ -90,6 +91,7 @@ class Operations:
         q: str | None = None,
         province: str | None = None,
         level: int | None = None,
+        as_of: str | None = None,
         limit: int | None = None,
         cursor: str | None = None,
         order: Literal["asc", "desc"] | None = None,
@@ -97,26 +99,29 @@ class Operations:
     ) -> Page_AdministrativeUnit:
         """`GET /api/v1/address/units`: Search administrative units by name.
 
-        No sign-in needed. Units in force today, in code order.
+        No sign-in needed. Units in force on `as_of` (default: today in Vietnam), in code order unless
+        `order=desc`; paged with `limit` / `cursor`.
         """
         return cast(
             'Page_AdministrativeUnit',
-            self._call('get', '/api/v1/address/units', query={'country': country, 'q': q, 'province': province, 'level': level, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+            self._call('get', '/api/v1/address/units', query={'country': country, 'q': q, 'province': province, 'level': level, 'as_of': as_of, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
     def address_validate_address(
         self,
         *,
         body: AddressInput,
+        as_of: str | None = None,
         idempotency_key: str | None = None,
     ) -> Address:
         """`POST /api/v1/address/validate`: Check an address and fill in the names.
 
-        No sign-in needed. The commune must be in force and belong to the province.
+        No sign-in needed. The commune must be in force on `as_of` (default: today in Vietnam) and belong to
+        the province.
         """
         return cast(
             'Address',
-            self._call('post', '/api/v1/address/validate', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+            self._call('post', '/api/v1/address/validate', query={'as_of': as_of}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def antispam_get_antispam_token(
