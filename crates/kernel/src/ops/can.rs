@@ -162,7 +162,7 @@ async fn check_my_permissions(
         // Permission trước hạn mức, như endpoint thật (handler kiểm quyền rồi mới giữ suất): người không có quyền
         // nhận `missing_permission`, không thấy lượng đang dùng của khách.
         let target =
-            OrgTarget::new(check.org_id.map_or(root_of(tenant.id()), OrgId::from_uuid), None);
+            OrgTarget::unowned(check.org_id.map_or(root_of(tenant.id()), OrgId::from_uuid));
         if principal.require_at(&crate::db::Raw::of(read), &permission, target).await.is_err() {
             answer.reason = Some("missing_permission".to_owned());
             answers.push(answer);

@@ -7,7 +7,7 @@ settings without notice. Every user-visible change is in [`CHANGELOG.md`](../CHA
 **Changed** or **Removed** with what to do instead.
 
 The rest of this page is the promise from the first stable major version (`1.x`) on. Its checks
-(`cargo xtask api-diff`, `cargo xtask semver`, `migration-safety`) already run on every change: with major version
+(`cargo xtask api-diff`, `cargo xtask semver`, the `migration-safety` check) already run on every change: with major version
 `0` they only report a break (log, CI job summary); from `1` on a break fails the gate.
 
 ## Semantic Versioning
@@ -175,7 +175,7 @@ default, environment variable), exit codes, and the output of `--json` options.
 ### Backup and export files
 
 The backup directory of `autoxide backup` (and the scheduled backup job), and a tenant's data export
-(`exports/<id>.jsonl`, via `/api/v1/tenant/exports`).
+(`exports/<id>.jsonl`, via `/api/v1/kernel/tenants/{id}/exports`).
 
 - **Every file states its format version:** `"format": N` in `backup.json`; an export starts with
   `{"format": "autoxide-tenant-export", "version": N, "tenant_id": …, "created_at": …}`.
@@ -213,9 +213,9 @@ what `examples/external-module` uses:
 | `autoxide_kernel::mcp` | declaring tools, prompts and resources (`Tool`, `Prompt…`, `McpResource`, `NoInput`, `PageInput`, `Deleted`) |
 | `autoxide_kernel::config` | `Setting`, `ConfigReader`, `Invalid`, `parse_in_range`, `parse_bool`, `DatabaseBackend` |
 | `autoxide_kernel::i18n` | declaring translations |
-| `autoxide_kernel::tenancy` | `TenantContext`, `TenantId`, `OrgId`, `OrgTree`, `root_of`, `TenantSeed`, `TenantSetting`, `TenantSettings`, `SettingValue`, `parsed_setting`, `migration` (upgrading a table to per-tenant keys) |
+| `autoxide_kernel::tenancy` | `TenantContext`, `TenantId`, `OrgId`, `OrgTree`, `root_of`, `CrossTenant`, `TenantSeed`, `TenantSetting`, `TenantSettings`, `SettingValue`, `parsed_setting` |
 | `autoxide_kernel::{privacy, version, time, currency, secret}` | `PersonalData`, `DataProcessors` (`Processor`); ETags (`IfMatch`); `Timestamp`, `Date`, `Duration`, `TimeZone`; `Currency`, `CURRENCIES`; `SecretKey` |
-| `autoxide_testkit` | `TestDatabase`, `TestApp`, the request builders, the fakes of stable contracts |
+| `autoxide_testkit` | `TestDatabase`, `TestApp`, the request builders, the fakes of stable contracts, the test-only handles `all_tenants` and `control_plane` |
 | `autoxide` | `Autoxide` |
 
 The table is the promise, whatever path an item has today. Everything else public in `autoxide-kernel` and
@@ -275,10 +275,9 @@ The unstable tier holds:
 - the non-stable parts of the data paths: hand-written SQL (`unstable::db::SqlQueries` gives every handle `sql(…)`;
   `Sql`, `FromRow`, `QUERY_TIMEOUT`), running migrations (`unstable::migration::Migrator` and its errors), event
   catalog, dispatcher and stream hub (`unstable::event`), job worker, `JobRecord`, `runs`, `backlog` (`unstable::job`).
-  Test-only handles: `autoxide_testkit::{all_tenants, control_plane}`.
 
-Other public items outside [`xtask/stable-surface.txt`](../xtask/stable-surface.txt) are moving to the unstable tier
-(remaining: `xtask/stable-surface-baseline.txt`, only shrinks). Promoting an item to stable is a recorded decision. A
+Public items outside [`xtask/stable-surface.txt`](../xtask/stable-surface.txt) carry no promise, including those still
+listed in `xtask/stable-surface-baseline.txt`. Promoting an item to stable is a recorded decision. A
 [`Manifest`](MODULE_GUIDE.md#declaring-a-module) declares experimental concepts through `Manifest::unstable`.
 
 Using it: turn the feature on for the kernel (and for the testkit, for fakes of experimental contracts such as
@@ -306,8 +305,7 @@ tiers.
 
 Stable public enums and structs expected to grow are `#[non_exhaustive]` (build structs with their constructor, add a
 `_ =>` arm); adding a variant or field to them is not a break. Done today for the module contract (`Stability`,
-`SelectionError`, `InactiveModule`, `DormantModule`; `Manifest` has no public fields) and some operations types; the
-rest of the stable tier is still to get it, with a check in `cargo xtask check`.
+`SelectionError`, `InactiveModule`, `DormantModule`; `Manifest` has no public fields) and some operations types.
 
 #### Tenant isolation in the Rust API
 
@@ -337,13 +335,12 @@ configuration (`DatabaseConfig::read`, `DatabaseUrl::expose`, `ConfigSource::loa
 (`DATABASE_URL`) still reads it: deliberate, and outside this promise. `cargo autoxide check` builds each module alone
 (`cargo check --lib`), so using such an item fails even if a workspace turns the feature on for tests.
 
-**Still open** (removed from this list when done): `unstable::tenancy::DatabaseRegistry` and
+**Known limits** (all in the unstable tier): `unstable::tenancy::DatabaseRegistry` and
 `DormantContext::tenancy()` hand out the whole tenant registry; `ControlPlane::all_tenants_in` and
 `JobContext::database` reach a raw database (`unstable::throttle::Throttle::purge` accepts one);
 `ControlPlane::all_tenants` and `JobContext::all_tenants` take a free-form reason, not a
 declared `CrossTenant` (their `sweep_all_tenants` already do); `unstable::tenancy::resolve_link_token` takes the whole
-registry (`TenantDirectory::resolve_link_token` takes a declared reason). New code uses `TenantDirectory`; the rest is
-leaving the module-facing API.
+registry (`TenantDirectory::resolve_link_token` takes a declared reason). New code uses `TenantDirectory`.
 
 **Not a sandbox.** These rules stop accidental cross-tenant access and make deliberate access visible (named call,
 declared reason, metric, list reviewed with every change). A module runs in the server process with its permissions,
@@ -442,7 +439,7 @@ Features are additive; a new feature never changes the default build.
 
 ### Reproducible builds
 
-A goal, not yet tested (nothing builds twice and compares), so do not rely on byte-for-byte identity. In place:
+Not verified (nothing builds twice and compares), so do not rely on byte-for-byte identity. In place:
 
 - `Cargo.lock` committed, release builds `--locked`; toolchain pinned (`rust-toolchain.toml`, Docker `RUST_VERSION`);
   base images pinned by digest.
@@ -468,4 +465,3 @@ A goal, not yet tested (nothing builds twice and compares), so do not rely on by
   from the latest `vX.Y.Z` tag, runs the full gate on both databases, and ships `X.Y.Z+1` with only that fix. A patch
   release never has new features, new required settings or contract changes, so it is safe on its own.
 - Database compatibility between versions (upgrade-from version, manual steps) is in each release's changelog.
-- Release process: [`docs/RELEASING.md`](RELEASING.md) (Vietnamese).

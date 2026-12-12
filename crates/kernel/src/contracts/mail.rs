@@ -7,6 +7,9 @@
 //! `5.2.x`: no mailbox …) the mail is not retried and the event [`DELIVERY_FAILED`] is emitted. Any other permanent error is a sender-side error: it is retried and then goes to the dead-letter
 //! queue.
 
+use uuid::Uuid;
+
+use crate::access::{Principal, PrincipalSnapshot};
 use crate::error::{Error, FieldError};
 use crate::i18n::{Language, Translations};
 use crate::tenancy::TenantContext;
@@ -25,11 +28,20 @@ pub(crate) const ALLOWED_HEADERS: [&str; 4] =
     ["List-Unsubscribe", "List-Unsubscribe-Post", "List-Id", "Auto-Submitted"];
 
 /// A mail to send. Built with [`Mail::new`] followed by the setters for each field.
+///
+/// Every recipient (`to`, `cc`, `bcc`) is checked, counted against the sending limits and matched against the
+/// suppression list. `bcc` addresses are never written into the sent message's headers. Attachments are files of the
+/// `files` module, named by id and read with the rights of [`on_behalf_of`](Self::on_behalf_of), when the mail is
+/// queued and again when it is sent.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub struct Mail {
     /// Recipient address (`ada@example.com` or `Ada <ada@example.com>`).
     pub to: String,
+    /// Copy recipients, shown to every recipient.
+    pub cc: Vec<String>,
+    /// Blind copy recipients: they receive the mail, but no recipient sees their addresses.
+    pub bcc: Vec<String>,
     pub subject: String,
     /// Plain-text body (always present: every mail app can read it).
     pub text: String,
@@ -42,6 +54,11 @@ pub struct Mail {
     /// Dedupe key: a later mail with the same key as one already queued is dropped (e.g. the ID of a
     /// mailing-list send, so a rerun does not send twice). Included in the [`DELIVERY_FAILED`] event.
     pub dedupe_key: Option<String>,
+    /// Ids of files of the `files` module to attach. Requires [`on_behalf_of`](Self::on_behalf_of).
+    pub attachments: Vec<Uuid>,
+    /// Whose rights the attachments are read with: a file the person may not view is an error as if it did not
+    /// exist, when the mail is queued and when it is sent (rights revoked meanwhile fail the mail).
+    pub on_behalf_of: Option<PrincipalSnapshot>,
 }
 
 impl Mail {
@@ -55,7 +72,42 @@ impl Mail {
             reply_to: None,
             headers: Vec::new(),
             dedupe_key: None,
+            cc: Vec::new(),
+            bcc: Vec::new(),
+            attachments: Vec::new(),
+            on_behalf_of: None,
         }
+    }
+
+    /// Adds a copy recipient.
+    pub fn cc(mut self, address: impl Into<String>) -> Self {
+        self.cc.push(address.into());
+        self
+    }
+
+    /// Adds a blind copy recipient.
+    pub fn bcc(mut self, address: impl Into<String>) -> Self {
+        self.bcc.push(address.into());
+        self
+    }
+
+    /// Attaches file `file` of the `files` module; set [`on_behalf_of`](Self::on_behalf_of) too.
+    pub fn attach(mut self, file: Uuid) -> Self {
+        self.attachments.push(file);
+        self
+    }
+
+    /// Reads the attachments with the rights of `principal` (the caller who asked for the mail).
+    pub fn on_behalf_of(mut self, principal: &Principal) -> Self {
+        self.on_behalf_of = Some(principal.snapshot());
+        self
+    }
+
+    /// Every recipient: `to`, then `cc`, then `bcc`.
+    pub fn recipients(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(self.to.as_str())
+            .chain(self.cc.iter().map(String::as_str))
+            .chain(self.bcc.iter().map(String::as_str))
     }
 
     /// Sets the HTML body.
@@ -113,8 +165,9 @@ impl Mail {
 #[async_trait::async_trait]
 pub trait Mailer: Send + Sync {
     /// Queues `mail` of tenant `tenant` for sending (the mail server is chosen by the tenant's configuration).
-    /// Errors when the recipient address is malformed (`validation_failed`, field `to`) or the
-    /// queue cannot be written.
+    /// Errors when a recipient address is malformed (`validation_failed`, field `to`, `cc[i]` or `bcc[i]`), when an
+    /// attachment cannot be read by [`Mail::on_behalf_of`], or when the queue cannot be written. A sender that cannot
+    /// deliver copies or attachments must refuse such a mail, never drop them silently.
     async fn send(&self, tenant: &TenantContext, mail: Mail) -> Result<(), Error>;
 }
 
@@ -202,6 +255,24 @@ mod tests {
         ];
         let problems: Vec<String> = mail.header_problems().into_iter().map(|p| p.field).collect();
         assert_eq!(problems, ["headers[1].name", "headers[2].value"]);
+    }
+
+    #[test]
+    fn nguoi_nhan_theo_thu_tu_to_cc_bcc() {
+        let file = Uuid::now_v7();
+        let mail = Mail::new("a@example.com", "s", "t")
+            .cc("b@example.com")
+            .bcc("c@example.com")
+            .attach(file);
+        let all: Vec<&str> = mail.recipients().collect();
+        assert_eq!(all, ["a@example.com", "b@example.com", "c@example.com"]);
+        assert_eq!(mail.attachments, [file]);
+        assert!(mail.on_behalf_of.is_none());
+        let caller = Principal::new(Uuid::from_u128(1), Vec::<String>::new());
+        assert_eq!(
+            mail.on_behalf_of(&caller).on_behalf_of.map(|s| s.user_id()),
+            Some(Uuid::from_u128(1))
+        );
     }
 
     const RESET: MailTemplate = MailTemplate::new(

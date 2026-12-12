@@ -32,7 +32,7 @@ struct Counter {
 }
 
 /// What the fake handler is asked to do.
-#[derive(Debug, Deserialize, Validate)]
+#[derive(Debug, Deserialize, Validate, autoxide_kernel::http::Schema)]
 struct Probe {
     text: String,
 }

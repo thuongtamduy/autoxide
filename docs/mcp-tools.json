@@ -6337,6 +6337,11 @@
                 "format": "int64",
                 "minimum": 0,
                 "type": "integer"
+              },
+              "updated_at": {
+                "description": "When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the\nfile is this version.",
+                "format": "date-time",
+                "type": "string"
               }
             },
             "required": [
@@ -6347,7 +6352,8 @@
               "sha256",
               "owner_id",
               "scan_status",
-              "created_at"
+              "created_at",
+              "updated_at"
             ],
             "type": "object"
           },
@@ -6859,6 +6865,11 @@
                 "format": "int64",
                 "minimum": 0,
                 "type": "integer"
+              },
+              "updated_at": {
+                "description": "When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the\nfile is this version.",
+                "format": "date-time",
+                "type": "string"
               }
             },
             "required": [
@@ -6869,7 +6880,8 @@
               "sha256",
               "owner_id",
               "scan_status",
-              "created_at"
+              "created_at",
+              "updated_at"
             ],
             "type": "object"
           }
@@ -6973,6 +6985,11 @@
                 "format": "int64",
                 "minimum": 0,
                 "type": "integer"
+              },
+              "updated_at": {
+                "description": "When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the\nfile is this version.",
+                "format": "date-time",
+                "type": "string"
               }
             },
             "required": [
@@ -6983,7 +7000,8 @@
               "sha256",
               "owner_id",
               "scan_status",
-              "created_at"
+              "created_at",
+              "updated_at"
             ],
             "type": "object"
           },
@@ -7330,15 +7348,38 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "List files, newest first; follow `pagination.next_cursor` for more. Your own files; with `files.manage`, every file of the tenant, and `owner_id` narrows them to one uploader (another user's id needs `files.manage`).",
+      "description": "List files, newest first (with `q`, best name matches first); follow `pagination.next_cursor` for more. Your own files; with `files.manage`, every file of the tenant, and `owner_id` narrows them to one uploader (another user's id needs `files.manage`). Narrow further by name (`q`), media type, creation time and scan state.",
       "input_schema": {
         "additionalProperties": false,
         "description": "Paging and filter of `list_files`.",
         "properties": {
+          "content_type": {
+            "description": "Only files of this media type: a full type (`application/pdf`) or a prefix ending in `/` or `/*` (`image/`).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
             "type": [
               "boolean",
+              "null"
+            ]
+          },
+          "created_from": {
+            "description": "Only files created at or after this time (RFC 3339).",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_to": {
+            "description": "Only files created at or before this time (RFC 3339).",
+            "format": "date-time",
+            "type": [
+              "string",
               "null"
             ]
           },
@@ -7369,6 +7410,20 @@
           "owner_id": {
             "description": "Only the files uploaded by this user. Anyone may pass their own id; another user's id needs `files.manage`.",
             "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "q": {
+            "description": "Search words: only files whose name has every word as the start of one of its words, ignoring case and\naccents. Best matches first, then by `order`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scan_status": {
+            "description": "Only files with this virus scan state: `unscanned`, `pending_scan`, `clean`, `infected` or `scan_failed`.",
             "type": [
               "string",
               "null"
@@ -7437,6 +7492,11 @@
                 "format": "int64",
                 "minimum": 0,
                 "type": "integer"
+              },
+              "updated_at": {
+                "description": "When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the\nfile is this version.",
+                "format": "date-time",
+                "type": "string"
               }
             },
             "required": [
@@ -7447,7 +7507,8 @@
               "sha256",
               "owner_id",
               "scan_status",
-              "created_at"
+              "created_at",
+              "updated_at"
             ],
             "type": "object"
           },
@@ -7621,6 +7682,11 @@
                 "format": "int64",
                 "minimum": 0,
                 "type": "integer"
+              },
+              "updated_at": {
+                "description": "When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the\nfile is this version.",
+                "format": "date-time",
+                "type": "string"
               }
             },
             "required": [
@@ -7631,7 +7697,8 @@
               "sha256",
               "owner_id",
               "scan_status",
-              "created_at"
+              "created_at",
+              "updated_at"
             ],
             "type": "object"
           },
@@ -8002,6 +8069,11 @@
                 "format": "int64",
                 "minimum": 0,
                 "type": "integer"
+              },
+              "updated_at": {
+                "description": "When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the\nfile is this version.",
+                "format": "date-time",
+                "type": "string"
               }
             },
             "required": [
@@ -8012,7 +8084,8 @@
               "sha256",
               "owner_id",
               "scan_status",
-              "created_at"
+              "created_at",
+              "updated_at"
             ],
             "type": "object"
           },
@@ -8458,6 +8531,11 @@
                 "format": "int64",
                 "minimum": 0,
                 "type": "integer"
+              },
+              "updated_at": {
+                "description": "When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the\nfile is this version.",
+                "format": "date-time",
+                "type": "string"
               }
             },
             "required": [
@@ -8468,7 +8546,8 @@
               "sha256",
               "owner_id",
               "scan_status",
-              "created_at"
+              "created_at",
+              "updated_at"
             ],
             "type": "object"
           }
@@ -8506,6 +8585,131 @@
       ],
       "stability": "official",
       "title": "Read file"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Rename a file (the content and its type do not change). The name is cleaned like at upload and becomes the name in `Content-Disposition` on download. Always overwrites the current name (there is no `If-Match`; use `PATCH /api/v1/files/{id}` to guard against a rename made meanwhile). Same access as `get_file`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A new name for a file.",
+        "properties": {
+          "id": {
+            "description": "Id of the file.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "description": "New file name, 1 to 255 characters, without `/`, `\\\\`, control or invisible formatting characters.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "name": "files.rename_file",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with\n`POST /api/v1/files/uploads`.",
+            "properties": {
+              "content_type": {
+                "description": "Media type, read from the content when the upload completed (the declared one when the content has no\nrecognizable signature, e.g. text).",
+                "example": "application/pdf",
+                "type": "string"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "name": {
+                "description": "File name given at upload.",
+                "example": "report.pdf",
+                "type": "string"
+              },
+              "owner_id": {
+                "description": "The user who uploaded the file.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "scan_status": {
+                "description": "Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`\n(not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or\n`scan_failed` (not downloadable; `files.manage` can scan it again).",
+                "example": "clean",
+                "type": "string"
+              },
+              "scan_threat": {
+                "description": "What the scanner found (`infected`), or why the scan failed (`scan_failed`).",
+                "example": "Eicar-Test-Signature",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "scanned_at": {
+                "description": "When the last scan ended.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "sha256": {
+                "description": "SHA-256 of the content, as 64 hex digits: check a download against it.",
+                "type": "string"
+              },
+              "size": {
+                "description": "Size in bytes.",
+                "example": 48213,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "updated_at": {
+                "description": "When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the\nfile is this version.",
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "content_type",
+              "size",
+              "sha256",
+              "owner_id",
+              "scan_status",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "files.upload",
+        "files.manage"
+      ],
+      "stability": "official",
+      "title": "Rename file"
     },
     {
       "annotations": {
@@ -8594,6 +8798,11 @@
                 "format": "int64",
                 "minimum": 0,
                 "type": "integer"
+              },
+              "updated_at": {
+                "description": "When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the\nfile is this version.",
+                "format": "date-time",
+                "type": "string"
               }
             },
             "required": [
@@ -8604,7 +8813,8 @@
               "sha256",
               "owner_id",
               "scan_status",
-              "created_at"
+              "created_at",
+              "updated_at"
             ],
             "type": "object"
           }
@@ -8771,6 +8981,11 @@
                 "format": "int64",
                 "minimum": 0,
                 "type": "integer"
+              },
+              "updated_at": {
+                "description": "When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the\nfile is this version.",
+                "format": "date-time",
+                "type": "string"
               }
             },
             "required": [
@@ -8781,7 +8996,8 @@
               "sha256",
               "owner_id",
               "scan_status",
-              "created_at"
+              "created_at",
+              "updated_at"
             ],
             "type": "object"
           }
@@ -8905,6 +9121,11 @@
                 "format": "int64",
                 "minimum": 0,
                 "type": "integer"
+              },
+              "updated_at": {
+                "description": "When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the\nfile is this version.",
+                "format": "date-time",
+                "type": "string"
               }
             },
             "required": [
@@ -8915,7 +9136,8 @@
               "sha256",
               "owner_id",
               "scan_status",
-              "created_at"
+              "created_at",
+              "updated_at"
             ],
             "type": "object"
           },
@@ -18591,12 +18813,24 @@
       "output_schema": {
         "properties": {
           "data": {
-            "description": "One outgoing mail of this tenant: who it went to (masked), what it was, and what happened to it. Its subject and\nbody are never kept.",
+            "description": "One recipient of an outgoing mail of this tenant: who it went to (masked), what it was, and what happened to it.\nIts subject and body are never kept.",
             "properties": {
+              "copy": {
+                "description": "Which recipient of the mail this row is: `to`, `cc` or `bcc`. A mail with copies has one row per recipient;\na `bcc` row is visible only to holders of `mail.messages.read`, never to the other recipients.",
+                "example": "to",
+                "type": "string"
+              },
               "created_at": {
                 "description": "When the mail was queued.",
                 "format": "date-time",
                 "type": "string"
+              },
+              "failure": {
+                "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it); `null` otherwise.",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "id": {
                 "description": "Id of the mail (also the id of the job that sends it).",
@@ -18647,6 +18881,7 @@
               "id",
               "recipient",
               "status",
+              "copy",
               "created_at",
               "updated_at"
             ],
@@ -18998,12 +19233,24 @@
       "output_schema": {
         "$defs": {
           "MailMessageResponse": {
-            "description": "One outgoing mail of this tenant: who it went to (masked), what it was, and what happened to it. Its subject and\nbody are never kept.",
+            "description": "One recipient of an outgoing mail of this tenant: who it went to (masked), what it was, and what happened to it.\nIts subject and body are never kept.",
             "properties": {
+              "copy": {
+                "description": "Which recipient of the mail this row is: `to`, `cc` or `bcc`. A mail with copies has one row per recipient;\na `bcc` row is visible only to holders of `mail.messages.read`, never to the other recipients.",
+                "example": "to",
+                "type": "string"
+              },
               "created_at": {
                 "description": "When the mail was queued.",
                 "format": "date-time",
                 "type": "string"
+              },
+              "failure": {
+                "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it); `null` otherwise.",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "id": {
                 "description": "Id of the mail (also the id of the job that sends it).",
@@ -19054,6 +19301,7 @@
               "id",
               "recipient",
               "status",
+              "copy",
               "created_at",
               "updated_at"
             ],
@@ -19919,12 +20167,27 @@
                   "null"
                 ]
               },
+              "attachments": {
+                "description": "Ids of the files attached to an email sent with `POST /messages/email`.",
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "type": "array"
+              },
               "attempts": {
                 "format": "int32",
                 "type": "integer"
               },
               "category": {
                 "type": "string"
+              },
+              "cc": {
+                "description": "Copy recipients of an email sent with `POST /messages/email`; emptied after the retention time. Blind copies\nare never shown.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
               },
               "channel": {
                 "type": "string"
@@ -20006,7 +20269,9 @@
               "skip_reason",
               "attempts",
               "dedupe_key",
-              "created_at"
+              "created_at",
+              "cc",
+              "attachments"
             ],
             "type": "object"
           },
@@ -20618,12 +20883,27 @@
                   "null"
                 ]
               },
+              "attachments": {
+                "description": "Ids of the files attached to an email sent with `POST /messages/email`.",
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "type": "array"
+              },
               "attempts": {
                 "format": "int32",
                 "type": "integer"
               },
               "category": {
                 "type": "string"
+              },
+              "cc": {
+                "description": "Copy recipients of an email sent with `POST /messages/email`; emptied after the retention time. Blind copies\nare never shown.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
               },
               "channel": {
                 "type": "string"
@@ -20705,7 +20985,9 @@
               "skip_reason",
               "attempts",
               "dedupe_key",
-              "created_at"
+              "created_at",
+              "cc",
+              "attachments"
             ],
             "type": "object"
           }
@@ -20874,6 +21156,171 @@
       ],
       "stability": "official",
       "title": "Send notification"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": false,
+        "open_world": true,
+        "read_only": false,
+        "requires_approval_for_agent": true,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Send a notification of a declared kind by email only, to one user or address, with `cc`, `bcc` and attached files (ids of the `files` module that you can view). Always pass a `dedupe_key`. An AI agent is refused here: ask for a person's approval with `POST /api/v1/notifications/messages/email`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A notification sent by email only, with copies and attachments (flat fields: give `user_id` or `email`).",
+        "properties": {
+          "attachments": {
+            "description": "Ids of files (module `files`) to attach; you must be able to view each of them.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "bcc": {
+            "description": "Blind copy recipients (email addresses), never shown to anyone.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "cc": {
+            "description": "Copy recipients (email addresses), shown to every recipient.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "dedupe_key": {
+            "description": "Required: retrying with the same key sends nothing new.",
+            "type": "string"
+          },
+          "email": {
+            "description": "An email address.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "description": "Key of a declared kind that has the `email` channel (see `list_kinds`).",
+            "type": "string"
+          },
+          "link": {
+            "description": "Page opened from the notification.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "locale": {
+            "description": "`en` or `vi`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "params": {
+            "description": "Values for the `{name}` places of the text.",
+            "type": "object"
+          },
+          "user_id": {
+            "description": "A user of the tenant.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "dedupe_key"
+        ],
+        "type": "object"
+      },
+      "name": "notifications.send_notification_email",
+      "output_schema": {
+        "$defs": {
+          "NotificationChannel": {
+            "description": "Where a notification goes.",
+            "enum": [
+              "email",
+              "sms",
+              "web_push",
+              "in_app",
+              "mobile_push"
+            ],
+            "type": "string"
+          },
+          "NotificationSkipReason": {
+            "description": "Why a channel was not used.",
+            "enum": [
+              "preference_off",
+              "no_address",
+              "channel_disabled",
+              "throttled"
+            ],
+            "type": "string"
+          },
+          "NotificationSkipped": {
+            "description": "A channel that was not used, and why.",
+            "properties": {
+              "channel": {
+                "$ref": "#/$defs/NotificationChannel"
+              },
+              "reason": {
+                "$ref": "#/$defs/NotificationSkipReason"
+              }
+            },
+            "required": [
+              "channel",
+              "reason"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "What `notify` did.",
+            "properties": {
+              "message_ids": {
+                "description": "Messages queued for delivery (or already queued with the same `dedupe_key`).",
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "skipped": {
+                "description": "Channels not used.",
+                "items": {
+                  "$ref": "#/$defs/NotificationSkipped"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "message_ids",
+              "skipped"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "notifications.send"
+      ],
+      "stability": "official",
+      "title": "Send notification email"
     },
     {
       "annotations": {
@@ -22585,7 +23032,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Rename an organization unit or change its internal code.",
+      "description": "Rename an organization unit, change its internal code or its unit type (the new type must exist; the unit then counts against the new type's limit).",
       "input_schema": {
         "additionalProperties": false,
         "description": "Changes to a unit; omitted fields stay as they are.",
@@ -22604,6 +23051,13 @@
           },
           "name": {
             "description": "New name, 1 to 200 characters.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "unit_type": {
+            "description": "New unit type (its code); not `tenant`, and not for the root. Counts against the new type's limit.",
             "type": [
               "string",
               "null"
@@ -22876,6 +23330,616 @@
     {
       "annotations": {
         "destructive": false,
+        "idempotent": false,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Start a processing register or impact assessment dossier as a draft; `prefill: true` drafts items from the declared purposes, the processors register and retention periods.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A new dossier.",
+        "properties": {
+          "content": {
+            "description": "Items by key: a text, or a list of text lines, as `GET /api/v1/privacy/rules` lists them for `kind` (`dossiers`).",
+            "type": "object"
+          },
+          "kind": {
+            "description": "`processing_activities` (register of processing activities), `processing_impact` (processing impact\nassessment) or `transfer_impact` (impact assessment of transferring personal data abroad).",
+            "example": "processing_impact",
+            "type": "string"
+          },
+          "prefill": {
+            "description": "`true`: fill the items that have a `prefill` source and are not in `content` from what the server already\nknows (declared purposes, the processors register, retention periods). Review before completing.",
+            "type": "boolean"
+          },
+          "title": {
+            "description": "1 to 200 characters, e.g. the processing activity it covers.",
+            "example": "Customer accounts and orders",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "title"
+        ],
+        "type": "object"
+      },
+      "name": "privacy.create_dossier",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "One version of a dossier.",
+            "properties": {
+              "content": {
+                "description": "Items by key (see `GET /api/v1/privacy/rules`, `dossiers`).",
+                "type": "object"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "created_by": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "finalized_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "rule_version": {
+                "description": "`effective_from` of the rules whose items this version follows: for a completed version, those in force when it\nwas completed; for a draft, those in force at its last change (a draft always moves to the rules in force when\nit is edited or completed).",
+                "type": "string"
+              },
+              "series_id": {
+                "description": "Id of version 1; shared by every version of the dossier.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "status": {
+                "description": "`draft` (editable), `final` (completed, no longer changes) or `submitted` (filed with the authority).",
+                "type": "string"
+              },
+              "submission_reference": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "submitted_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "superseded_by": {
+                "description": "The newer version that replaced this one, once that one is completed.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "title": {
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "version": {
+                "description": "Starts at 1; updating a completed dossier drafts the next version.",
+                "format": "int32",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "series_id",
+              "version",
+              "kind",
+              "title",
+              "status",
+              "content",
+              "rule_version",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "privacy.dossiers.manage"
+      ],
+      "stability": "official",
+      "title": "Create dossier"
+    },
+    {
+      "annotations": {
+        "destructive": true,
+        "idempotent": false,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": true,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Discard a draft dossier (a completed version is never deleted).",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "One dossier version.",
+        "properties": {
+          "id": {
+            "description": "Id of the dossier version.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "privacy.delete_dossier",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The result of a tool that deletes a record: the id of the record deleted.",
+            "properties": {
+              "deleted": {
+                "description": "Id of the deleted record.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "deleted"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "privacy.dossiers.manage"
+      ],
+      "stability": "official",
+      "title": "Delete dossier"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Export one dossier version item by item, with the legal name and basis of each item and the required items still missing.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "One dossier version.",
+        "properties": {
+          "id": {
+            "description": "Id of the dossier version.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "privacy.export_dossier",
+      "output_schema": {
+        "$defs": {
+          "ExportItem": {
+            "description": "One item of an exported dossier, in the order of the legal form.",
+            "properties": {
+              "basis": {
+                "description": "The legal basis (Vietnamese citation).",
+                "type": "string"
+              },
+              "key": {
+                "type": "string"
+              },
+              "label": {
+                "description": "The item as the legal text names it (Vietnamese).",
+                "type": "string"
+              },
+              "required": {
+                "type": "boolean"
+              },
+              "value": {
+                "description": "The text, or the list of lines; `null` when not filled in."
+              }
+            },
+            "required": [
+              "key",
+              "label",
+              "required",
+              "basis",
+              "value"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "A dossier version laid out for filing or archiving: every item in the order of the legal form, with its legal\nname and basis.",
+            "properties": {
+              "basis": {
+                "description": "The legal basis of the dossier (Vietnamese citation).",
+                "type": "string"
+              },
+              "exported_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "finalized_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "items": {
+                "items": {
+                  "$ref": "#/$defs/ExportItem"
+                },
+                "type": "array"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "missing": {
+                "description": "Keys of required items not filled in; empty once the dossier can be completed.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "name": {
+                "description": "The dossier as the legal text names it (Vietnamese).",
+                "type": "string"
+              },
+              "obligations": {
+                "description": "Who must make it, when it is updated and where it is filed (Vietnamese).",
+                "type": "string"
+              },
+              "rule_version": {
+                "description": "`effective_from` of the rules the items follow.",
+                "type": "string"
+              },
+              "series_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "sources": {
+                "description": "The legal texts of those rules.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "status": {
+                "type": "string"
+              },
+              "submission_reference": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "submitted_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "title": {
+                "type": "string"
+              },
+              "version": {
+                "format": "int32",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "series_id",
+              "version",
+              "kind",
+              "name",
+              "title",
+              "status",
+              "obligations",
+              "basis",
+              "rule_version",
+              "sources",
+              "items",
+              "missing",
+              "exported_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "privacy.dossiers.read"
+      ],
+      "stability": "official",
+      "title": "Export dossier"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": false,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": true,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Complete a draft dossier once every required item is filled in; it no longer changes afterwards.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "One dossier version.",
+        "properties": {
+          "id": {
+            "description": "Id of the dossier version.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "privacy.finalize_dossier",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "One version of a dossier.",
+            "properties": {
+              "content": {
+                "description": "Items by key (see `GET /api/v1/privacy/rules`, `dossiers`).",
+                "type": "object"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "created_by": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "finalized_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "rule_version": {
+                "description": "`effective_from` of the rules whose items this version follows: for a completed version, those in force when it\nwas completed; for a draft, those in force at its last change (a draft always moves to the rules in force when\nit is edited or completed).",
+                "type": "string"
+              },
+              "series_id": {
+                "description": "Id of version 1; shared by every version of the dossier.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "status": {
+                "description": "`draft` (editable), `final` (completed, no longer changes) or `submitted` (filed with the authority).",
+                "type": "string"
+              },
+              "submission_reference": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "submitted_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "superseded_by": {
+                "description": "The newer version that replaced this one, once that one is completed.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "title": {
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "version": {
+                "description": "Starts at 1; updating a completed dossier drafts the next version.",
+                "format": "int32",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "series_id",
+              "version",
+              "kind",
+              "title",
+              "status",
+              "content",
+              "rule_version",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "privacy.dossiers.manage"
+      ],
+      "stability": "official",
+      "title": "Finalize dossier"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Get the tenant's legal-entity profile for personal data protection (organisation name, tax code, address, representative, data protection contact) that `create_dossier` with `prefill: true` copies into new dossiers; `privacy.controller_not_set` when it was never set.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "An empty input, for a tool that takes no arguments.",
+        "type": "object"
+      },
+      "name": "privacy.get_controller_profile",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The tenant's legal-entity profile for personal data protection.",
+            "properties": {
+              "address": {
+                "type": "string"
+              },
+              "contact": {
+                "type": "string"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "protection_contact": {
+                "type": "string"
+              },
+              "protection_unit": {
+                "description": "Unit or staff in charge of personal data protection.",
+                "type": "string"
+              },
+              "representative": {
+                "type": "string"
+              },
+              "tax_code": {
+                "description": "Enterprise or tax code; empty when not given.",
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "updated_by": {
+                "description": "Who made the last change.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "tax_code",
+              "address",
+              "representative",
+              "contact",
+              "protection_unit",
+              "protection_contact",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "privacy.dossiers.read"
+      ],
+      "stability": "official",
+      "title": "Get controller profile"
+    },
+    {
+      "annotations": {
+        "destructive": false,
         "idempotent": true,
         "open_world": false,
         "read_only": true,
@@ -23140,6 +24204,232 @@
       ],
       "stability": "official",
       "title": "List breaches"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "List the processing register and impact assessment dossiers, every version, newest first.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which dossiers to list.",
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "Where to continue: the `next_cursor` of the previous page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "description": "`processing_activities`, `processing_impact` or `transfer_impact`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`desc` (newest first, the default) or `asc`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "series_id": {
+            "description": "Only the versions of this dossier (the id of its version 1).",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "description": "`draft`, `final` or `submitted`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "privacy.list_dossiers",
+      "output_schema": {
+        "$defs": {
+          "DossierResponse": {
+            "description": "One version of a dossier.",
+            "properties": {
+              "content": {
+                "description": "Items by key (see `GET /api/v1/privacy/rules`, `dossiers`).",
+                "type": "object"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "created_by": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "finalized_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "rule_version": {
+                "description": "`effective_from` of the rules whose items this version follows: for a completed version, those in force when it\nwas completed; for a draft, those in force at its last change (a draft always moves to the rules in force when\nit is edited or completed).",
+                "type": "string"
+              },
+              "series_id": {
+                "description": "Id of version 1; shared by every version of the dossier.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "status": {
+                "description": "`draft` (editable), `final` (completed, no longer changes) or `submitted` (filed with the authority).",
+                "type": "string"
+              },
+              "submission_reference": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "submitted_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "superseded_by": {
+                "description": "The newer version that replaced this one, once that one is completed.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "title": {
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "version": {
+                "description": "Starts at 1; updating a completed dossier drafts the next version.",
+                "format": "int32",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "series_id",
+              "version",
+              "kind",
+              "title",
+              "status",
+              "content",
+              "rule_version",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          },
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/DossierResponse"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "privacy.dossiers.read"
+      ],
+      "stability": "official",
+      "title": "List dossiers"
     },
     {
       "annotations": {
@@ -24475,6 +25765,419 @@
     {
       "annotations": {
         "destructive": false,
+        "idempotent": false,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": true,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Record that a completed dossier was filed with the personal data protection authority (the server never files it itself).",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "The filing of a completed dossier.",
+        "properties": {
+          "id": {
+            "description": "Id of the completed version.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "reference": {
+            "description": "The receipt or file number the authority gave, up to 200 characters.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "submitted_at": {
+            "description": "When it was filed; default now.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "privacy.record_dossier_submission",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "One version of a dossier.",
+            "properties": {
+              "content": {
+                "description": "Items by key (see `GET /api/v1/privacy/rules`, `dossiers`).",
+                "type": "object"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "created_by": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "finalized_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "rule_version": {
+                "description": "`effective_from` of the rules whose items this version follows: for a completed version, those in force when it\nwas completed; for a draft, those in force at its last change (a draft always moves to the rules in force when\nit is edited or completed).",
+                "type": "string"
+              },
+              "series_id": {
+                "description": "Id of version 1; shared by every version of the dossier.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "status": {
+                "description": "`draft` (editable), `final` (completed, no longer changes) or `submitted` (filed with the authority).",
+                "type": "string"
+              },
+              "submission_reference": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "submitted_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "superseded_by": {
+                "description": "The newer version that replaced this one, once that one is completed.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "title": {
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "version": {
+                "description": "Starts at 1; updating a completed dossier drafts the next version.",
+                "format": "int32",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "series_id",
+              "version",
+              "kind",
+              "title",
+              "status",
+              "content",
+              "rule_version",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "privacy.dossiers.manage"
+      ],
+      "stability": "official",
+      "title": "Record dossier submission"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": false,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Draft the next version of a completed dossier, copying its content, to update it.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "One dossier version.",
+        "properties": {
+          "id": {
+            "description": "Id of the dossier version.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "privacy.revise_dossier",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "One version of a dossier.",
+            "properties": {
+              "content": {
+                "description": "Items by key (see `GET /api/v1/privacy/rules`, `dossiers`).",
+                "type": "object"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "created_by": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "finalized_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "rule_version": {
+                "description": "`effective_from` of the rules whose items this version follows: for a completed version, those in force when it\nwas completed; for a draft, those in force at its last change (a draft always moves to the rules in force when\nit is edited or completed).",
+                "type": "string"
+              },
+              "series_id": {
+                "description": "Id of version 1; shared by every version of the dossier.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "status": {
+                "description": "`draft` (editable), `final` (completed, no longer changes) or `submitted` (filed with the authority).",
+                "type": "string"
+              },
+              "submission_reference": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "submitted_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "superseded_by": {
+                "description": "The newer version that replaced this one, once that one is completed.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "title": {
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "version": {
+                "description": "Starts at 1; updating a completed dossier drafts the next version.",
+                "format": "int32",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "series_id",
+              "version",
+              "kind",
+              "title",
+              "status",
+              "content",
+              "rule_version",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "privacy.dossiers.manage"
+      ],
+      "stability": "official",
+      "title": "Revise dossier"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": false,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Set or replace the tenant's legal-entity profile for personal data protection; an omitted text is cleared. Dossiers already started or completed keep the details they were made with.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "The tenant's legal-entity profile, as the personal data forms (Decree 356/2025/ND-CP, Forms 09 and 10) ask for the\ncontroller. It replaces the whole profile: an omitted text means \"not given\".",
+        "properties": {
+          "address": {
+            "description": "Address of the head office, up to 500 characters.",
+            "type": "string"
+          },
+          "contact": {
+            "description": "Contact details of the organisation (phone, email), up to 500 characters.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Name of the organisation, 1 to 200 characters.",
+            "example": "Example Trading Co., Ltd.",
+            "type": "string"
+          },
+          "protection_contact": {
+            "description": "Contact details of that unit or staff (phone, email), up to 500 characters.",
+            "type": "string"
+          },
+          "protection_unit": {
+            "description": "Unit or staff in charge of personal data protection (name, title), up to 500 characters.",
+            "type": "string"
+          },
+          "representative": {
+            "description": "Legal representative, up to 200 characters.",
+            "type": "string"
+          },
+          "tax_code": {
+            "description": "Enterprise or tax code, up to 50 characters.",
+            "example": "0101234567",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "name": "privacy.set_controller_profile",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The tenant's legal-entity profile for personal data protection.",
+            "properties": {
+              "address": {
+                "type": "string"
+              },
+              "contact": {
+                "type": "string"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "protection_contact": {
+                "type": "string"
+              },
+              "protection_unit": {
+                "description": "Unit or staff in charge of personal data protection.",
+                "type": "string"
+              },
+              "representative": {
+                "type": "string"
+              },
+              "tax_code": {
+                "description": "Enterprise or tax code; empty when not given.",
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "updated_by": {
+                "description": "Who made the last change.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "tax_code",
+              "address",
+              "representative",
+              "contact",
+              "protection_unit",
+              "protection_contact",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "privacy.dossiers.manage"
+      ],
+      "stability": "official",
+      "title": "Set controller profile"
+    },
+    {
+      "annotations": {
+        "destructive": false,
         "idempotent": true,
         "open_world": false,
         "read_only": false,
@@ -24740,6 +26443,155 @@
       "permissions": [],
       "stability": "official",
       "title": "Submit my request"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": false,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Edit the title or items of a draft dossier; `null` removes an item.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Changes to a draft dossier.",
+        "properties": {
+          "content": {
+            "description": "Items to change by key: a value replaces the item, `null` (or an empty text or list) removes it.",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Id of the draft.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": {
+            "description": "1 to 200 characters.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "privacy.update_dossier",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "One version of a dossier.",
+            "properties": {
+              "content": {
+                "description": "Items by key (see `GET /api/v1/privacy/rules`, `dossiers`).",
+                "type": "object"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "created_by": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "finalized_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "rule_version": {
+                "description": "`effective_from` of the rules whose items this version follows: for a completed version, those in force when it\nwas completed; for a draft, those in force at its last change (a draft always moves to the rules in force when\nit is edited or completed).",
+                "type": "string"
+              },
+              "series_id": {
+                "description": "Id of version 1; shared by every version of the dossier.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "status": {
+                "description": "`draft` (editable), `final` (completed, no longer changes) or `submitted` (filed with the authority).",
+                "type": "string"
+              },
+              "submission_reference": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "submitted_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "superseded_by": {
+                "description": "The newer version that replaced this one, once that one is completed.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "title": {
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "version": {
+                "description": "Starts at 1; updating a completed dossier drafts the next version.",
+                "format": "int32",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "series_id",
+              "version",
+              "kind",
+              "title",
+              "status",
+              "content",
+              "rule_version",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "privacy.dossiers.manage"
+      ],
+      "stability": "official",
+      "title": "Update dossier"
     },
     {
       "annotations": {

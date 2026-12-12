@@ -27,7 +27,7 @@ and its foundation modules; business modules live in their own repositories. Wri
 
 ## The module manifest (`autoxide-module.toml`)
 
-A proposed file that describes a module for people and tools. It is **declarative metadata**: the Rust code stays the
+An optional file that describes a module for people and tools. It is **declarative metadata**: the Rust code stays the
 source of truth. `cargo autoxide check` checks the module rules of the core against the code but does not read this
 file, so the file is read by humans and by the community list.
 
@@ -88,7 +88,7 @@ The list is not an endorsement.
 
 | Module | Summary | Autoxide versions | Repository |
 | ------ | ------- | ----------------- | ---------- |
-| _none yet_ | The reference example is [`examples/external-module`](../examples/external-module/README.md) | `0.19` | in this repository |
+| _none_ | The reference example is [`examples/external-module`](../examples/external-module/README.md) | the release of this repository | in this repository |
 
 ## Official and community modules
 

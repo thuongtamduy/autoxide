@@ -485,8 +485,11 @@ impl<'h, H: Handle, R: Record> Find<'h, H, R> {
         };
         let has_more = rows.len() > limit;
         rows.truncate(limit);
-        let next_cursor =
-            if has_more { rows.last().map(|row| key_of(row).to_string()) } else { None };
+        let next_cursor = if has_more {
+            rows.last().map(|row| crate::pagination::id_cursor(key_of(row), request.order()))
+        } else {
+            None
+        };
         Ok(Page {
             data: rows,
             pagination: Pagination::new(request.limit(), next_cursor).with_total(total),
@@ -590,6 +593,7 @@ impl<'h, H: Handle, R: Record> Find<'h, H, R> {
                 sort.name(),
                 sort_of(row).into_sort_value(),
                 key_of(row),
+                request.order(),
             )),
             _ => None,
         };
@@ -685,6 +689,7 @@ impl<'h, H: Handle, R: Record> Find<'h, H, R> {
                 TIER,
                 SortValue::Integer(i64::try_from(*tier).unwrap_or_default()),
                 row.id(),
+                request.order(),
             )),
             _ => None,
         };

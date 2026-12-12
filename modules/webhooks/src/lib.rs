@@ -98,7 +98,7 @@ impl Module for WebhooksModule {
         .navigation(
             Navigation::default().group(NavGroup::new("settings", "Settings", "gear", 110)).item(
                 NavItem::new("settings.webhooks", "settings", "Webhooks", 50)
-                    .permissions(&[crate::permissions::WEBHOOKS_MANAGE])
+                    .permissions(&[crate::permissions::WEBHOOKS_MANAGE.permission()])
                     .mobile(MobilePlacement::Hidden, 50),
             ),
         )

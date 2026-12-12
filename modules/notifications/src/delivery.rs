@@ -18,6 +18,7 @@ use uuid::Uuid;
 
 use crate::api::{Channel, NotificationKind, SkipReason};
 use crate::entity::{DeviceToken as DeviceRow, Inbox, Message, PushSubscription};
+use crate::mail_extras::EmailContent;
 use crate::service::{DEFAULT_COUNTRY_CODE, NotificationsService, now};
 use crate::templates::Rendered;
 
@@ -44,7 +45,7 @@ fn is_permanent(error: &Error) -> bool {
 }
 
 /// Kết quả gửi một tin.
-enum Sent {
+pub(crate) enum Sent {
     Done(Option<String>),
     Skipped(SkipReason),
     Failed(String),
@@ -118,16 +119,21 @@ impl NotificationsService {
         else {
             return self.finish(tenant, &row, Sent::Failed("kind_unknown".to_owned())).await;
         };
-        let rendered = self.render(tenant, &kind, &row).await?;
-        if rendered.fallback {
-            self.mark_fallback(tenant, row.id).await?;
-        }
-        let result = match channel {
-            Channel::Email => self.send_email(tenant, &row, &rendered).await,
-            Channel::Sms => self.send_sms(&row, &rendered, tenant).await,
-            Channel::WebPush => self.send_web_push(tenant, &row, &rendered).await,
-            Channel::MobilePush => self.send_mobile_push(tenant, &row, &rendered).await,
-            Channel::InApp => self.send_in_app(tenant, &kind, &row, &rendered).await,
+        // Email gửi tay: nội dung đã chụp lúc nhận yêu cầu, không dựng lại từ mẫu (`crate::manual_email`).
+        let result = if channel == Channel::Email && row.mail_extras.is_some() {
+            self.send_manual_email(tenant, &row).await
+        } else {
+            let rendered = self.render(tenant, &kind, &row).await?;
+            if rendered.fallback {
+                self.mark_fallback(tenant, row.id).await?;
+            }
+            match channel {
+                Channel::Email => self.send_email(tenant, &row, &rendered).await,
+                Channel::Sms => self.send_sms(&row, &rendered, tenant).await,
+                Channel::WebPush => self.send_web_push(tenant, &row, &rendered).await,
+                Channel::MobilePush => self.send_mobile_push(tenant, &row, &rendered).await,
+                Channel::InApp => self.send_in_app(tenant, &kind, &row, &rendered).await,
+            }
         };
         match result {
             Ok(sent) => self.finish(tenant, &row, sent).await,
@@ -155,6 +161,30 @@ impl NotificationsService {
         }
     }
 
+    /// Tiêu đề, chữ thuần (kèm link) và HTML (trong khung thương hiệu của khách) của email từ nội dung đã dựng.
+    pub(crate) async fn email_content(
+        &self,
+        tenant: &TenantContext,
+        rendered: &Rendered,
+        link: Option<&str>,
+    ) -> Result<EmailContent, Error> {
+        let subject = rendered.title.clone();
+        let mut text = rendered.body.clone();
+        // Phần HTML: của khách, hay sinh từ chữ thuần; link mở thành nút bấm.
+        let mut body_html =
+            rendered.html.clone().unwrap_or_else(|| crate::layout::text_to_html(&rendered.body));
+        if let Some(link) = link {
+            text = format!("{text}\n\n{link}");
+            if rendered.html.is_none() {
+                let link = crate::layout::escape(link);
+                body_html.push_str(&format!("\n<p><a href=\"{link}\">{link}</a></p>"));
+            }
+        }
+        let brand = self.brand(tenant).await?;
+        let html = crate::layout::mail_html(&brand, &subject, &body_html)?;
+        Ok(EmailContent { subject, text, html })
+    }
+
     async fn send_email(
         &self,
         tenant: &TenantContext,
@@ -167,22 +197,9 @@ impl NotificationsService {
         let Some(address) = &row.address else {
             return Ok(Sent::Skipped(SkipReason::NoAddress));
         };
-        let subject = rendered.title.clone();
-        let mut text = rendered.body.clone();
-        // Phần HTML: của khách, hay sinh từ chữ thuần; link mở thành nút bấm.
-        let mut body_html =
-            rendered.html.clone().unwrap_or_else(|| crate::layout::text_to_html(&rendered.body));
-        if let Some(link) = &row.link {
-            text = format!("{text}\n\n{link}");
-            if rendered.html.is_none() {
-                let link = crate::layout::escape(link);
-                body_html.push_str(&format!("\n<p><a href=\"{link}\">{link}</a></p>"));
-            }
-        }
-        let brand = self.brand(tenant).await?;
-        let html = crate::layout::mail_html(&brand, &subject, &body_html)?;
-        let mail = Mail::new(address.clone(), subject, text)
-            .html(html)
+        let content = self.email_content(tenant, rendered, row.link.as_deref()).await?;
+        let mail = Mail::new(address.clone(), content.subject, content.text)
+            .html(content.html)
             .dedupe_key(format!("notifications:{}", row.id));
         mailer.send(tenant, mail).await?;
         Ok(Sent::Done(None))

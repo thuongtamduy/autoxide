@@ -530,3 +530,29 @@
     index kernel_tenants_placement_idx (placement_id)
     index kernel_tenants_sandbox_expiry_idx (kind, sandbox_expires_at)
     index kernel_tenants_sandbox_of_idx (sandbox_of)
+
+## m0003_approval_pending_unique
+~ table kernel_approval_requests
+    column id uuid_text NOT NULL
+    column tenant_id uuid_text NOT NULL
+    column requested_by uuid_text NOT NULL
+    column api_key_id uuid_text NULL
+    column summary varchar(600) NOT NULL
+    column body_hash varchar(64) NOT NULL
+    column permissions text NOT NULL
+    column status varchar(16) NOT NULL
+    column decided_by uuid_text NULL
+    column decided_at timestamp_with_timezone_text NULL
+    column reason varchar(2000) NULL
+    column expires_at timestamp_with_timezone_text NOT NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column requester text NULL
+    column kind varchar(64) NULL
+    column reference varchar(128) NULL
+    column decider text NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index kernel_approval_requests_pending_command_idx (tenant_id, requested_by, api_key_id, body_hash)
+    UNIQUE index kernel_approval_requests_pending_keyless_idx (tenant_id, requested_by, body_hash)
+    index kernel_approval_requests_list_idx (tenant_id, id)
+    index kernel_approval_requests_reference_idx (tenant_id, kind, reference, status)
+    index kernel_approval_requests_status_page_idx (tenant_id, status, id)

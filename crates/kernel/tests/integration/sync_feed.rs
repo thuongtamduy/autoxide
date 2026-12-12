@@ -1,7 +1,7 @@
 //! Feed thay đổi của đồng bộ ngoại tuyến (`SyncLog`): đọc trên database chính, nên thay đổi vừa commit không bị bản
 //! sao đọc trễ giấu đi rồi bị con trỏ vượt qua mất — cả SQLite và Postgres.
 
-use autoxide_kernel::access::{OrgTarget, Permission, Principal};
+use autoxide_kernel::access::{OrgTarget, Permission, Principal, ScopedPermission};
 use autoxide_kernel::config::{ConfigReader, DatabaseBackend};
 use autoxide_kernel::database::Database;
 use autoxide_kernel::migration::ModuleMigrations;
@@ -59,7 +59,7 @@ async fn feed_doc_tren_database_chinh_khi_co_ban_sao_doc() {
         );
         let log = SyncLog::standalone("notes");
         let record = Uuid::now_v7();
-        let target = OrgTarget::new(OrgId::from_uuid(Uuid::from_u128(0xA)), None);
+        let target = OrgTarget::unowned(OrgId::from_uuid(Uuid::from_u128(0xA)));
         let tx = tenant.db().begin_write().await.unwrap();
         log.changed(&tx, &tenant, &NOTES, record, target).await.unwrap();
         tx.commit().await.unwrap();
@@ -91,7 +91,7 @@ async fn feed_doc_tren_database_chinh_khi_co_ban_sao_doc() {
 #[tokio::test]
 async fn ban_ghi_doi_nut_nguoi_o_nut_cu_nhan_dau_xoa() {
     use autoxide_kernel::access::{Grant, Scope};
-    const SCOPED: Permission = Permission::new("notes.read", "Read notes.").scoped();
+    const SCOPED: Permission = ScopedPermission::new("notes.read", "Read notes.").permission();
     const SCOPED_NOTES: SyncResource = SyncResource::new("notes", "", SCOPED, "Notes.");
     TestDatabase::run(async |test| {
         let database = connect(vec![("DATABASE_URL", test.url().to_owned())]).await;
@@ -134,17 +134,17 @@ async fn ban_ghi_doi_nut_nguoi_o_nut_cu_nhan_dau_xoa() {
         let (plain, moved) = (Uuid::now_v7(), Uuid::now_v7());
         let tx = tenant.db().begin_write().await.unwrap();
         for id in [plain, moved] {
-            log.changed(&tx, &tenant, &SCOPED_NOTES, id, OrgTarget::new(old, None)).await.unwrap();
+            log.changed(&tx, &tenant, &SCOPED_NOTES, id, OrgTarget::unowned(old)).await.unwrap();
         }
         // `plain` đổi nút bằng `changed` (cách cũ), `moved` bằng `moved`.
-        log.changed(&tx, &tenant, &SCOPED_NOTES, plain, OrgTarget::new(new, None)).await.unwrap();
+        log.changed(&tx, &tenant, &SCOPED_NOTES, plain, OrgTarget::unowned(new)).await.unwrap();
         log.moved(
             &tx,
             &tenant,
             &SCOPED_NOTES,
             moved,
-            OrgTarget::new(old, None),
-            OrgTarget::new(new, None),
+            OrgTarget::unowned(old),
+            OrgTarget::unowned(new),
         )
         .await
         .unwrap();

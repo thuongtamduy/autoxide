@@ -174,3 +174,62 @@ pub(crate) struct Breach {
     pub updated_at: Timestamp,
     pub closed_at: Option<Timestamp>,
 }
+
+/// Một PHIÊN BẢN của một hồ sơ theo luật (sổ hoạt động xử lý, đánh giá tác động xử lý, đánh giá tác động chuyển dữ
+/// liệu ra nước ngoài). Các phiên bản của một hồ sơ chung `series_id`.
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "privacy_dossier", scope = tenant)]
+pub(crate) struct Dossier {
+    #[record(primary_key)]
+    pub id: Uuid,
+    pub tenant_id: TenantKey,
+    /// ID của bản 1.
+    pub series_id: Uuid,
+    pub version: i32,
+    /// `processing_activities`, `processing_impact`, `transfer_impact`.
+    pub kind: String,
+    pub title: String,
+    /// `draft`, `final` (đã lập), `submitted` (đã nộp).
+    pub status: String,
+    /// JSON: khoá trường → chuỗi hay danh sách chuỗi.
+    pub content: String,
+    /// Ngày hiệu lực của bộ nội dung bắt buộc đã dùng (`rules/vn.json`).
+    pub rule_version: String,
+    /// Bản mới hơn thay bản này.
+    pub superseded_by: Option<Uuid>,
+    pub finalized_at: Option<Timestamp>,
+    pub submitted_at: Option<Timestamp>,
+    pub submission_reference: Option<String>,
+    pub created_by: Option<Uuid>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+/// Hồ sơ pháp nhân của khách cho mục đích bảo vệ dữ liệu cá nhân: MỘT dòng cho mỗi khách (chỉ mục duy nhất theo
+/// `tenant_id`). Chỉ các trường Mẫu số 09 / 10 của Nghị định 356/2025/NĐ-CP đòi cho "bên kiểm soát"; chuỗi rỗng là chưa
+/// khai.
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "privacy_controller", scope = tenant)]
+pub(crate) struct Controller {
+    #[record(primary_key)]
+    pub id: Uuid,
+    pub tenant_id: TenantKey,
+    /// Tên tổ chức.
+    pub name: String,
+    /// Mã số doanh nghiệp / mã số thuế.
+    pub tax_code: String,
+    /// Địa chỉ trụ sở.
+    pub address: String,
+    /// Người đại diện theo pháp luật.
+    pub representative: String,
+    /// Chi tiết liên lạc của bên kiểm soát (điện thoại, email).
+    pub contact: String,
+    /// Bộ phận / nhân sự phụ trách bảo vệ dữ liệu cá nhân (tên, chức danh).
+    pub protection_unit: String,
+    /// Chi tiết liên lạc của bộ phận / nhân sự đó.
+    pub protection_contact: String,
+    pub updated_by: Option<Uuid>,
+    pub created_at: Timestamp,
+    /// Cũng là phiên bản của dòng (`ETag`).
+    pub updated_at: Timestamp,
+}

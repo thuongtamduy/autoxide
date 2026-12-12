@@ -254,7 +254,7 @@ async fn list_event_types(
     language: autoxide_kernel::i18n::Language,
     Query(page): Query<NaturalOrderPageQuery>,
 ) -> Result<Page<EventTypeResponse>, Error> {
-    principal.require(&WEBHOOKS_MANAGE)?;
+    principal.may_attempt(&WEBHOOKS_MANAGE)?;
     let page = PageRequest::try_from(page)?;
     // Sổ event do các module khai trong code, không nằm trong database: `page_of` theo tên (duy nhất).
     // Event chỉ tới người nhận (`EventInfo::to_recipient`) không bao giờ đi webhook: không liệt kê.
@@ -320,7 +320,7 @@ fn event_example(
     principal: &Principal,
     name: String,
 ) -> Result<EventExampleResponse, Error> {
-    principal.require(&WEBHOOKS_MANAGE)?;
+    principal.may_attempt(&WEBHOOKS_MANAGE)?;
     match service.event_example(tenant, &name)? {
         Some(body) => Ok(EventExampleResponse { name, body }),
         None => Err(Error::not_found(
@@ -355,7 +355,7 @@ async fn list_endpoints(
     Query(filter): Query<EndpointFilter>,
     Query(query): Query<PageQuery>,
 ) -> Result<Page<EndpointResponse>, Error> {
-    principal.require(&WEBHOOKS_MANAGE)?;
+    principal.may_attempt(&WEBHOOKS_MANAGE)?;
     endpoint_page(&service, &tenant, &principal, filter.status, &PageRequest::try_from(query)?)
         .await
 }
@@ -403,7 +403,7 @@ async fn endpoint_page(
         (status = 201, description = "Created; store `secret` now.", body = Data<CreatedEndpointResponse>),
         (status = 401, description = "Not signed in, or the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry.", body = Problem),
         (status = 403, description = "Missing permission `webhooks.manage`, or the `stream_permission` or `personal_permission` of a subscribed event (see `GET /api/v1/kernel/modules`), code `permission_denied`; or held only at other units than `org_id`, code `org_out_of_scope`; or a unit's endpoint asked by someone who entered from another tenant, code `webhooks.owner_outside_tenant`; or the tenant's plan already allows no more endpoints (limit `webhooks.endpoints`; paused and turned-off ones count), code `webhooks.endpoint_limit_exceeded` with `used` and `max`.", body = Problem),
-        (status = 422, description = "A value is invalid — e.g. the address is not `https://`, an event name is unknown, or `org_id` is missing while you manage webhooks in several units; `errors` lists every problem.", body = Problem),
+        (status = 422, description = "A value is invalid — e.g. the address is not `https://`, an event name is unknown (`errors` lists every problem); or `org_id` is missing while you manage webhooks in several units (`org_required`).", body = Problem),
     )
 )]
 async fn create_endpoint(

@@ -2,39 +2,35 @@
 //! `subtree` ở một vùng chỉ thấy và sửa các nút trong vùng đó. Với nút, độ sâu `own` hiểu như
 //! `unit` (nút không có người sở hữu).
 
-use autoxide_kernel::access::Permission;
+use autoxide_kernel::access::{Permission, ScopedPermission};
 
-pub(crate) const UNITS_READ: Permission = Permission::new(
+pub(crate) const UNITS_READ: ScopedPermission = ScopedPermission::new(
     "organizations.units.read",
     "See the organization units in your scope and their unit types.",
-)
-.scoped();
+);
 
-pub(crate) const UNITS_WRITE: Permission = Permission::new(
+pub(crate) const UNITS_WRITE: ScopedPermission = ScopedPermission::new(
     "organizations.units.write",
-    "Create, rename and move organization units in your scope. A new unit waits for approval \
+    "Create, rename, retype and move organization units in your scope. A new unit waits for approval \
      unless you can also manage units there.",
-)
-.scoped();
+);
 
-pub(crate) const UNITS_MANAGE: Permission = Permission::new(
+pub(crate) const UNITS_MANAGE: ScopedPermission = ScopedPermission::new(
     "organizations.units.manage",
     "Approve, suspend, archive and reactivate organization units in your scope. A suspended or \
      archived unit and everything below it can no longer be written to.",
-)
-.scoped();
+);
 
 pub(crate) const TYPES_MANAGE: Permission = Permission::new(
     "organizations.types.manage",
     "Create, rename and delete the unit types of the tenant (store, warehouse, region…).",
 );
 
-pub(crate) const SETTINGS_WRITE: Permission = Permission::new(
+pub(crate) const SETTINGS_WRITE: ScopedPermission = ScopedPermission::new(
     "organizations.settings.write",
     "Set and clear the settings of the organization units in your scope (time zone, currency, \
      language…); units below inherit them unless they set their own.",
-)
-.scoped();
+);
 
 /// Nhóm nút cho báo cáo. Không `scoped`: chỉ cấp ở độ sâu `tenant`, vì nhóm vắt
 /// qua nhiều nhánh. Nhóm không cấp quyền gì.
@@ -45,5 +41,12 @@ pub(crate) const GROUPS_MANAGE: Permission = Permission::new(
 );
 
 pub(crate) fn all() -> Vec<Permission> {
-    vec![UNITS_READ, UNITS_WRITE, UNITS_MANAGE, TYPES_MANAGE, SETTINGS_WRITE, GROUPS_MANAGE]
+    vec![
+        UNITS_READ.permission(),
+        UNITS_WRITE.permission(),
+        UNITS_MANAGE.permission(),
+        TYPES_MANAGE,
+        SETTINGS_WRITE.permission(),
+        GROUPS_MANAGE,
+    ]
 }

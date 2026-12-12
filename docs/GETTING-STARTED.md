@@ -56,6 +56,25 @@ curl -sS "$API/api/v1/auth/roles" -H "Authorization: Bearer $TOKEN"
 Give the role to a user with `PUT /api/v1/auth/users/{id}/roles`. Every endpoint, its fields and its permission are
 in `/api/docs`; task guides are in [`guides/`](guides/README.md).
 
+### Your first organization tree
+
+Every tenant starts with one unit type, `tenant`, and one root unit of that type (named `Default`); both appear on the
+first request that touches the organization tree. Create your own types first (permission
+`organizations.types.manage`; the admin account has it), then units under the root (`organizations.units.write`):
+
+```bash
+H="Authorization: Bearer $TOKEN"
+ROOT=$(curl -sS "$API/api/v1/organizations/units?type=tenant" -H "$H" | jq -r '.data[0].id')
+
+curl -sS $API/api/v1/organizations/unit-types -H "$H" -H "Idempotency-Key: $(uuidgen)" \
+  --json '{"code": "region", "name": "Region"}'
+
+curl -sS $API/api/v1/organizations/units -H "$H" -H "Idempotency-Key: $(uuidgen)" \
+  --json "{\"parent_id\": \"$ROOT\", \"unit_type\": \"region\", \"name\": \"North\"}"
+```
+
+A unit whose `unit_type` does not exist answers `organizations.unit_type_not_found`: create the type first.
+
 ### Calling the API from a browser (CORS)
 
 List the web app's origins (exact scheme, host and port) in `AUTOXIDE_HTTP_CORS_ORIGINS`, comma-separated; `*` only
@@ -65,8 +84,8 @@ for trying things out:
 AUTOXIDE_HTTP_CORS_ORIGINS=http://localhost:5173,http://localhost:3000 ./autoxide demo
 ```
 
-The browser may send `Authorization`, `Content-Type`, `Accept-Language`, `If-Match`, `If-None-Match`,
-`Idempotency-Key`, `Autoxide-Tenant` and `X-Request-Id` with `GET`, `POST`, `PUT`, `PATCH`, `DELETE`. Readable answer
+The browser may send `Authorization`, `Accept`, `Content-Type`, `Accept-Language`, `If-Match`, `If-None-Match`,
+`If-Range`, `Range`, `Idempotency-Key`, `Autoxide-Tenant`, `X-Request-Id` and `Last-Event-ID` with `GET`, `POST`, `PUT`, `PATCH`, `DELETE`. Readable answer
 headers, tokens without cookies and a whole client: [Building a web app](guides/web-app.md).
 
 ## 2. The quickstart (a real single-server install)

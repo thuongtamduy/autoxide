@@ -252,7 +252,7 @@ async fn lam_o_nhieu_nut_thi_phai_chon_nut() {
         let (status, problem) =
             call(&app, "POST", "", "both", Some(json!({"title": "where?"}))).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
-        assert_eq!(problem["code"], "notes.org_required");
+        assert_eq!(problem["code"], "org_required");
         assert_eq!(problem["errors"][0]["field"], "org_id");
         let body = json!({"title": "here", "org_id": b.as_uuid()});
         let (status, created) = call(&app, "POST", "", "both", Some(body)).await;

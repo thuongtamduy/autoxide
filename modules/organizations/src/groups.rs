@@ -135,7 +135,7 @@ impl OrgService {
         q: Option<&str>,
         page: &PageRequest,
     ) -> Result<Page<GroupView>, Error> {
-        principal.require(&UNITS_READ)?;
+        principal.may_attempt(&UNITS_READ)?;
         let read = tenant.db().read();
         let page = GROUP_SEARCH.page(read.find::<Group>(), q, page).await?;
         let ids: Vec<Uuid> = page.data.iter().map(|row| row.id).collect();
@@ -188,7 +188,7 @@ impl OrgService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<GroupView, Error> {
-        principal.require(&UNITS_READ)?;
+        principal.may_attempt(&UNITS_READ)?;
         let row = find(&tenant.db().read(), id).await?;
         let (member_count, total) = self
             .member_counts(tenant, principal, &[id])
@@ -319,7 +319,7 @@ impl OrgService {
         id: Uuid,
         page: &PageRequest,
     ) -> Result<Page<GroupMember>, Error> {
-        principal.require(&UNITS_READ)?;
+        principal.may_attempt(&UNITS_READ)?;
         let read = tenant.db().read();
         find(&read, id).await?;
         let scope =

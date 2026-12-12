@@ -15,6 +15,7 @@ mod doctor;
 mod downloads;
 mod entity;
 mod events;
+mod filter;
 mod http;
 mod import_source;
 mod migration;
@@ -282,6 +283,9 @@ impl Module for FilesModule {
 
 #[cfg(test)]
 mod list_tests;
+
+#[cfg(test)]
+mod migration_tests;
 
 #[cfg(test)]
 mod tests;

@@ -89,7 +89,7 @@ impl OrgService {
         principal: &Principal,
         unit_id: Uuid,
     ) -> Result<Vec<EffectiveSetting>, Error> {
-        principal.require(&UNITS_READ)?;
+        principal.may_attempt(&UNITS_READ)?;
         self.get(tenant, principal, unit_id).await?;
         self.resolve_settings(tenant, OrgId::from_uuid(unit_id), None).await
     }
@@ -162,7 +162,7 @@ impl OrgService {
         key: &str,
         value: Option<Value>,
     ) -> Result<EffectiveSetting, Error> {
-        principal.require(&SETTINGS_WRITE)?;
+        principal.may_attempt(&SETTINGS_WRITE)?;
         let declared = self.catalog.get(key).copied().ok_or_else(|| setting_unknown(key))?;
         // Cài đặt nới một kiểm soát (vd bỏ "người thứ hai duyệt"): phiên vừa xác nhận lại (step-up), luật tự động không
         // đổi được.
@@ -183,11 +183,9 @@ impl OrgService {
         self.get(tenant, principal, unit_id).await?;
         let org = OrgId::from_uuid(unit_id);
         let transaction = tenant.db().begin_write().await?;
-        principal
-            .require_write_at(&transaction, &SETTINGS_WRITE, OrgTarget::new(org, None))
-            .await?;
+        principal.require_write_at(&transaction, &SETTINGS_WRITE, OrgTarget::unowned(org)).await?;
         if let Some(guard) = declared.guard() {
-            principal.require_write_at(&transaction, guard, OrgTarget::new(org, None)).await?;
+            principal.require_write_at(&transaction, guard, OrgTarget::unowned(org)).await?;
         }
         // Luật chéo của kernel (vd lý do cần ảnh ⊆ lý do được phép): khoá theo khách rồi đọc giá trị trong
         // transaction, nên hai lần lưu đồng thời không cùng lọt luật.

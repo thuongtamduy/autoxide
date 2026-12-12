@@ -902,6 +902,45 @@ export type ConsentStateResponse = {
   user_id: string;
 };
 
+/**
+ * The tenant's legal-entity profile, as the personal data forms (Decree 356/2025/ND-CP, Forms 09 and 10) ask for the
+ * controller. It replaces the whole profile: an omitted text means "not given".
+ */
+export type ControllerRequest = {
+  /** Address of the head office, up to 500 characters. */
+  address?: string;
+  /** Contact details of the organisation (phone, email), up to 500 characters. */
+  contact?: string;
+  /** Name of the organisation, 1 to 200 characters. */
+  name: string;
+  /** Contact details of that unit or staff (phone, email), up to 500 characters. */
+  protection_contact?: string;
+  /** Unit or staff in charge of personal data protection (name, title), up to 500 characters. */
+  protection_unit?: string;
+  /** Legal representative, up to 200 characters. */
+  representative?: string;
+  /** Enterprise or tax code, up to 50 characters. */
+  tax_code?: string;
+};
+
+/** The tenant's legal-entity profile for personal data protection. */
+export type ControllerResponse = {
+  address: string;
+  contact: string;
+  created_at: string;
+  id: string;
+  name: string;
+  protection_contact: string;
+  /** Unit or staff in charge of personal data protection. */
+  protection_unit: string;
+  representative: string;
+  /** Enterprise or tax code; empty when not given. */
+  tax_code: string;
+  updated_at: string;
+  /** Who made the last change. */
+  updated_by?: string | null;
+};
+
 /** A key to create. */
 export type CreateApiKeyRequest = {
   /**
@@ -1627,6 +1666,27 @@ export type Data_ConsentStateResponse = {
 };
 
 /** Envelope of a single result. */
+export type Data_ControllerResponse = {
+  /** The tenant's legal-entity profile for personal data protection. */
+  data: {
+    address: string;
+    contact: string;
+    created_at: string;
+    id: string;
+    name: string;
+    protection_contact: string;
+    /** Unit or staff in charge of personal data protection. */
+    protection_unit: string;
+    representative: string;
+    /** Enterprise or tax code; empty when not given. */
+    tax_code: string;
+    updated_at: string;
+    /** Who made the last change. */
+    updated_by?: string | null;
+  };
+};
+
+/** Envelope of a single result. */
 export type Data_CreatedApiKeyResponse = {
   /** A new API key, with its secret. The secret is shown only here. */
   data: ApiKeyResponse & {
@@ -1789,6 +1849,71 @@ export type Data_DeliveryResponse = {
 };
 
 /** Envelope of a single result. */
+export type Data_DossierExport = {
+  /**
+   * A dossier version laid out for filing or archiving: every item in the order of the legal form, with its legal
+   * name and basis.
+   */
+  data: {
+    /** The legal basis of the dossier (Vietnamese citation). */
+    basis: string;
+    exported_at: string;
+    finalized_at?: string | null;
+    id: string;
+    items: ExportItem[];
+    kind: string;
+    /** Keys of required items not filled in; empty once the dossier can be completed. */
+    missing: string[];
+    /** The dossier as the legal text names it (Vietnamese). */
+    name: string;
+    /** Who must make it, when it is updated and where it is filed (Vietnamese). */
+    obligations: string;
+    /** `effective_from` of the rules the items follow. */
+    rule_version: string;
+    series_id: string;
+    /** The legal texts of those rules. */
+    sources: string[];
+    status: string;
+    submission_reference?: string | null;
+    submitted_at?: string | null;
+    title: string;
+    version: number;
+  };
+};
+
+/** Envelope of a single result. */
+export type Data_DossierResponse = {
+  /** One version of a dossier. */
+  data: {
+    /** Items by key (see `GET /api/v1/privacy/rules`, `dossiers`). */
+    content: Record<string, unknown>;
+    created_at: string;
+    created_by?: string | null;
+    finalized_at?: string | null;
+    id: string;
+    kind: string;
+    /**
+     * `effective_from` of the rules whose items this version follows: for a completed version, those in force when it
+     * was completed; for a draft, those in force at its last change (a draft always moves to the rules in force when
+     * it is edited or completed).
+     */
+    rule_version: string;
+    /** Id of version 1; shared by every version of the dossier. */
+    series_id: string;
+    /** `draft` (editable), `final` (completed, no longer changes) or `submitted` (filed with the authority). */
+    status: string;
+    submission_reference?: string | null;
+    submitted_at?: string | null;
+    /** The newer version that replaced this one, once that one is completed. */
+    superseded_by?: string | null;
+    title: string;
+    updated_at: string;
+    /** Starts at 1; updating a completed dossier drafts the next version. */
+    version: number;
+  };
+};
+
+/** Envelope of a single result. */
 export type Data_DownloadUrlResponse = {
   /** An address to download a file from without signing in, for a short time. */
   data: {
@@ -1938,6 +2063,11 @@ export type Data_FileResponse = {
     sha256: string;
     /** Size in bytes. */
     size: number;
+    /**
+     * When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the
+     * file is this version.
+     */
+    updated_at: string;
   };
 };
 
@@ -2173,12 +2303,22 @@ export type Data_LoginLinkResponse = {
 /** Envelope of a single result. */
 export type Data_MailMessageResponse = {
   /**
-   * One outgoing mail of this tenant: who it went to (masked), what it was, and what happened to it. Its subject and
-   * body are never kept.
+   * One recipient of an outgoing mail of this tenant: who it went to (masked), what it was, and what happened to it.
+   * Its subject and body are never kept.
    */
   data: {
+    /**
+     * Which recipient of the mail this row is: `to`, `cc` or `bcc`. A mail with copies has one row per recipient;
+     * a `bcc` row is visible only to holders of `mail.messages.read`, never to the other recipients.
+     */
+    copy: string;
     /** When the mail was queued. */
     created_at: string;
+    /**
+     * Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or
+     * the sender may no longer view it); `null` otherwise.
+     */
+    failure?: string | null;
     /** Id of the mail (also the id of the job that sends it). */
     id: string;
     /** The status the receiving server or the mail provider gave, e.g. `550 5.1.1`; `null` when none was given. */
@@ -2482,8 +2622,15 @@ export type Data_NotificationMessage = {
   data: {
     /** Email or phone number; `null` for push and in-app, and after the retention time. */
     address?: string | null;
+    /** Ids of the files attached to an email sent with `POST /messages/email`. */
+    attachments: string[];
     attempts: number;
     category: string;
+    /**
+     * Copy recipients of an email sent with `POST /messages/email`; emptied after the retention time. Blind copies
+     * are never shown.
+     */
+    cc: string[];
     channel: string;
     created_at: string;
     dedupe_key: string;
@@ -3548,7 +3695,10 @@ export type Data_TokenResponse = {
      * token works once: always keep only the newest one. Store it securely.
      */
     refresh_token: string;
-    /** When `refresh_token` expires; after that, sign in again. */
+    /**
+     * When `refresh_token` expires; after that, sign in again. Never after the session's absolute lifetime
+     * (`AUTOXIDE_AUTH_SESSION_MAX_DAYS`), however often it is refreshed.
+     */
     refresh_token_expires_at: string;
     /**
      * The session these tokens belong to. It stays the same across refreshes; keep it
@@ -4016,6 +4166,131 @@ export type DeliveryResponse = {
   status: string;
 };
 
+/**
+ * A dossier version laid out for filing or archiving: every item in the order of the legal form, with its legal
+ * name and basis.
+ */
+export type DossierExport = {
+  /** The legal basis of the dossier (Vietnamese citation). */
+  basis: string;
+  exported_at: string;
+  finalized_at?: string | null;
+  id: string;
+  items: ExportItem[];
+  kind: string;
+  /** Keys of required items not filled in; empty once the dossier can be completed. */
+  missing: string[];
+  /** The dossier as the legal text names it (Vietnamese). */
+  name: string;
+  /** Who must make it, when it is updated and where it is filed (Vietnamese). */
+  obligations: string;
+  /** `effective_from` of the rules the items follow. */
+  rule_version: string;
+  series_id: string;
+  /** The legal texts of those rules. */
+  sources: string[];
+  status: string;
+  submission_reference?: string | null;
+  submitted_at?: string | null;
+  title: string;
+  version: number;
+};
+
+/** One item a dossier must (or may) contain. */
+export type DossierField = {
+  /** The legal basis (Vietnamese citation). */
+  basis: string;
+  /** What to write, in English. */
+  description: string;
+  /** Key of the item in `content`, e.g. `purposes`. */
+  key: string;
+  /** The item as the legal text names it (Vietnamese). */
+  label: string;
+  /** `true`: a list of lines; `false`: one text. */
+  list: boolean;
+  /**
+   * Where `prefill: true` takes a first draft of it from: `purposes` (the tenant's declared purposes),
+   * `data_kinds` (kinds of personal data in the purposes' notices and the processors register), `sensitive_data`,
+   * `recipients` (the processors register), `processors_abroad`, `destination_countries` (processors outside
+   * Vietnam), `retention` (the retention periods of every module), `controller_and_recipients` and
+   * `controller_and_processors_abroad` (the tenant's own line from its legal-entity profile, then `recipients` or
+   * `processors_abroad`), `protection_contacts` (the data protection unit or staff of that profile); `null`:
+   * written by hand.
+   */
+  prefill?: string | null;
+  /** `true`: the dossier cannot be completed (`final`) without it. */
+  required: boolean;
+};
+
+/** A new dossier. */
+export type DossierRequest = {
+  /** Items by key: a text, or a list of text lines, as `GET /api/v1/privacy/rules` lists them for `kind` (`dossiers`). */
+  content?: Record<string, unknown>;
+  /**
+   * `processing_activities` (register of processing activities), `processing_impact` (processing impact
+   * assessment) or `transfer_impact` (impact assessment of transferring personal data abroad).
+   */
+  kind: string;
+  /**
+   * `true`: fill the items that have a `prefill` source and are not in `content` from what the server already
+   * knows (declared purposes, the processors register, retention periods). Review before completing.
+   */
+  prefill?: boolean;
+  /** 1 to 200 characters, e.g. the processing activity it covers. */
+  title: string;
+};
+
+/** One version of a dossier. */
+export type DossierResponse = {
+  /** Items by key (see `GET /api/v1/privacy/rules`, `dossiers`). */
+  content: Record<string, unknown>;
+  created_at: string;
+  created_by?: string | null;
+  finalized_at?: string | null;
+  id: string;
+  kind: string;
+  /**
+   * `effective_from` of the rules whose items this version follows: for a completed version, those in force when it
+   * was completed; for a draft, those in force at its last change (a draft always moves to the rules in force when
+   * it is edited or completed).
+   */
+  rule_version: string;
+  /** Id of version 1; shared by every version of the dossier. */
+  series_id: string;
+  /** `draft` (editable), `final` (completed, no longer changes) or `submitted` (filed with the authority). */
+  status: string;
+  submission_reference?: string | null;
+  submitted_at?: string | null;
+  /** The newer version that replaced this one, once that one is completed. */
+  superseded_by?: string | null;
+  title: string;
+  updated_at: string;
+  /** Starts at 1; updating a completed dossier drafts the next version. */
+  version: number;
+};
+
+/** What one kind of dossier must contain and when it is made, updated and filed. */
+export type DossierRule = {
+  /** The legal basis (Vietnamese citation). */
+  basis: string;
+  /** The items, in the order of the legal form. */
+  fields: DossierField[];
+  /** The dossier as the legal text names it (Vietnamese). */
+  name: string;
+  /** Who must make it, when, when it is updated and where it is filed (Vietnamese, from the legal text). */
+  obligations: string;
+  /** Days, from the start of the processing or transfer, to file it with the authority; `null`: kept, not filed. */
+  submit_within_days?: number | null;
+};
+
+/** The filing of a completed dossier with the personal data protection authority. */
+export type DossierSubmissionRequest = {
+  /** The receipt or file number the authority gave, up to 200 characters. */
+  reference?: string | null;
+  /** When it was filed; default now. Not before the dossier was completed, not in the future. */
+  submitted_at?: string | null;
+};
+
 /** An address to download a file from without signing in, for a short time. */
 export type DownloadUrlResponse = {
   /** The URL stops working at this time; ask for a fresh one. */
@@ -4131,6 +4406,18 @@ export type EventTypeResponse = {
   payload_schema?: unknown;
 };
 
+/** One item of an exported dossier, in the order of the legal form. */
+export type ExportItem = {
+  /** The legal basis (Vietnamese citation). */
+  basis: string;
+  key: string;
+  /** The item as the legal text names it (Vietnamese). */
+  label: string;
+  required: boolean;
+  /** The text, or the list of lines; `null` when not filled in. */
+  value: unknown;
+};
+
 /** The one extension the law allows. */
 export type ExtendRequest = {
   /** Days to add, at most what the rules allow for this kind (`max_extension_days`). */
@@ -4214,6 +4501,11 @@ export type FileResponse = {
   sha256: string;
   /** Size in bytes. */
   size: number;
+  /**
+   * When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the
+   * file is this version.
+   */
+  updated_at: string;
 };
 
 /** Records found, by type. */
@@ -4688,12 +4980,22 @@ export type LoginRequest = {
 };
 
 /**
- * One outgoing mail of this tenant: who it went to (masked), what it was, and what happened to it. Its subject and
- * body are never kept.
+ * One recipient of an outgoing mail of this tenant: who it went to (masked), what it was, and what happened to it.
+ * Its subject and body are never kept.
  */
 export type MailMessageResponse = {
+  /**
+   * Which recipient of the mail this row is: `to`, `cc` or `bcc`. A mail with copies has one row per recipient;
+   * a `bcc` row is visible only to holders of `mail.messages.read`, never to the other recipients.
+   */
+  copy: string;
   /** When the mail was queued. */
   created_at: string;
+  /**
+   * Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or
+   * the sender may no longer view it); `null` otherwise.
+   */
+  failure?: string | null;
   /** Id of the mail (also the id of the job that sends it). */
   id: string;
   /** The status the receiving server or the mail provider gave, e.g. `550 5.1.1`; `null` when none was given. */
@@ -5402,6 +5704,28 @@ export type NotificationDeviceTokenRequest = {
 /** How often your transactional emails are bundled into one summary email. */
 export type NotificationDigest = "off" | "hourly" | "daily";
 
+/** A notification sent only by email, with copies and attachments. */
+export type NotificationEmailRequest = {
+  /** Ids of files (module `files`) to attach; you must be able to view each of them. */
+  attachments?: string[];
+  /** Blind copy recipients (email addresses). Never shown to other recipients, nor in any response or log. */
+  bcc?: string[];
+  /** Copy recipients (email addresses), shown to every recipient. */
+  cc?: string[];
+  /** Required: sending again with the same key sends nothing new. */
+  dedupe_key: string;
+  /** Key of a declared kind that has the `email` channel (`GET /kinds`). */
+  kind: string;
+  /** Page opened from the notification: an http(s) URL or a path. */
+  link?: string | null;
+  /** `en` or `vi`; default the language of the user, else English. */
+  locale?: string | null;
+  /** Values for the `{name}` places of the text (display text only). */
+  params?: Record<string, unknown>;
+  /** Exactly one of `user_id` or `email`. */
+  recipient: NotificationRecipient;
+};
+
 /** A notification in your in-app inbox. */
 export type NotificationInboxItem = {
   body: string;
@@ -5469,8 +5793,15 @@ export type NotificationKindSchema = {
 export type NotificationMessage = {
   /** Email or phone number; `null` for push and in-app, and after the retention time. */
   address?: string | null;
+  /** Ids of the files attached to an email sent with `POST /messages/email`. */
+  attachments: string[];
   attempts: number;
   category: string;
+  /**
+   * Copy recipients of an email sent with `POST /messages/email`; emptied after the retention time. Blind copies
+   * are never shown.
+   */
+  cc: string[];
   channel: string;
   created_at: string;
   dedupe_key: string;
@@ -6380,6 +6711,39 @@ export type Page_DeliveryResponse = {
 };
 
 /** One page of a list. */
+export type Page_DossierResponse = {
+  /** The items of this page, in the requested order. */
+  data: {
+    /** Items by key (see `GET /api/v1/privacy/rules`, `dossiers`). */
+    content: Record<string, unknown>;
+    created_at: string;
+    created_by?: string | null;
+    finalized_at?: string | null;
+    id: string;
+    kind: string;
+    /**
+     * `effective_from` of the rules whose items this version follows: for a completed version, those in force when it
+     * was completed; for a draft, those in force at its last change (a draft always moves to the rules in force when
+     * it is edited or completed).
+     */
+    rule_version: string;
+    /** Id of version 1; shared by every version of the dossier. */
+    series_id: string;
+    /** `draft` (editable), `final` (completed, no longer changes) or `submitted` (filed with the authority). */
+    status: string;
+    submission_reference?: string | null;
+    submitted_at?: string | null;
+    /** The newer version that replaced this one, once that one is completed. */
+    superseded_by?: string | null;
+    title: string;
+    updated_at: string;
+    /** Starts at 1; updating a completed dossier drafts the next version. */
+    version: number;
+  }[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
 export type Page_EmergencyAccountResponse = {
   /** The items of this page, in the requested order. */
   data: {
@@ -6511,6 +6875,11 @@ export type Page_FileResponse = {
     sha256: string;
     /** Size in bytes. */
     size: number;
+    /**
+     * When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the
+     * file is this version.
+     */
+    updated_at: string;
   }[];
   pagination: Pagination;
 };
@@ -6751,8 +7120,18 @@ export type Page_LoggedRequest = {
 export type Page_MailMessageResponse = {
   /** The items of this page, in the requested order. */
   data: {
+    /**
+     * Which recipient of the mail this row is: `to`, `cc` or `bcc`. A mail with copies has one row per recipient;
+     * a `bcc` row is visible only to holders of `mail.messages.read`, never to the other recipients.
+     */
+    copy: string;
     /** When the mail was queued. */
     created_at: string;
+    /**
+     * Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or
+     * the sender may no longer view it); `null` otherwise.
+     */
+    failure?: string | null;
     /** Id of the mail (also the id of the job that sends it). */
     id: string;
     /** The status the receiving server or the mail provider gave, e.g. `550 5.1.1`; `null` when none was given. */
@@ -7080,8 +7459,15 @@ export type Page_NotificationMessage = {
   data: {
     /** Email or phone number; `null` for push and in-app, and after the retention time. */
     address?: string | null;
+    /** Ids of the files attached to an email sent with `POST /messages/email`. */
+    attachments: string[];
     attempts: number;
     category: string;
+    /**
+     * Copy recipients of an email sent with `POST /messages/email`; emptied after the retention time. Blind copies
+     * are never shown.
+     */
+    cc: string[];
     channel: string;
     created_at: string;
     dedupe_key: string;
@@ -7450,6 +7836,10 @@ export type Page_RuleVersion = {
   /** The items of this page, in the requested order. */
   data: {
     breach: BreachRule;
+    /** What each dossier kind (`processing_activities`, `processing_impact`, `transfer_impact`) must contain. */
+    dossiers: {
+      [key: string]: DossierRule;
+    };
     /** First day (Vietnam time, `YYYY-MM-DD`) this version applies to. */
     effective_from: string;
     reminders: Reminders;
@@ -9008,6 +9398,10 @@ export type RotateSecretRequest = {
 /** One version of the rules, in force from `effective_from`. */
 export type RuleVersion = {
   breach: BreachRule;
+  /** What each dossier kind (`processing_activities`, `processing_impact`, `transfer_impact`) must contain. */
+  dossiers: {
+    [key: string]: DossierRule;
+  };
   /** First day (Vietnam time, `YYYY-MM-DD`) this version applies to. */
   effective_from: string;
   reminders: Reminders;
@@ -10008,7 +10402,10 @@ export type TokenResponse = {
    * token works once: always keep only the newest one. Store it securely.
    */
   refresh_token: string;
-  /** When `refresh_token` expires; after that, sign in again. */
+  /**
+   * When `refresh_token` expires; after that, sign in again. Never after the session's absolute lifetime
+   * (`AUTOXIDE_AUTH_SESSION_MAX_DAYS`), however often it is refreshed.
+   */
   refresh_token_expires_at: string;
   /**
    * The session these tokens belong to. It stays the same across refreshes; keep it
@@ -10112,6 +10509,16 @@ export type UpdateBreachBody = {
   title?: string | null;
 };
 
+/** Changes to a draft; omitted fields stay as they are. */
+export type UpdateDossierBody = {
+  /**
+   * Items to change by key: a value replaces the item, `null` (or an empty text or list) removes it; items not
+   * named stay. A draft follows the rules in force: its `rule_version` moves to them on each edit.
+   */
+  content?: Record<string, unknown> | null;
+  title?: string | null;
+};
+
 /** Changes to an end-user account. Omitted fields stay as they are. */
 export type UpdateEndUserRequest = {
   /** `true` disables the account and signs it out everywhere; `false` enables it. */
@@ -10134,6 +10541,16 @@ export type UpdateEndpointRequest = {
     [key: string]: string;
   } | null;
   url?: string | null;
+};
+
+/** Changes to a file. */
+export type UpdateFileRequest = {
+  /**
+   * New file name, 1 to 255 characters, without `/`, `\\`, control or invisible formatting characters (the same
+   * rule as at upload; surrounding spaces are removed). It becomes the name in `Content-Disposition` when the
+   * file is downloaded. The content and its type do not change.
+   */
+  name: string;
 };
 
 /** Changes to a unit group; omitted fields stay as they are. */
@@ -10190,6 +10607,11 @@ export type UpdateUnitRequest = {
   code?: string | null;
   /** New name, 1 to 200 characters. */
   name?: string | null;
+  /**
+   * New unit type (its code, see `GET /api/v1/organizations/unit-types`); not `tenant`, and not for the root.
+   * Counts against the new type's limit (`organizations.units.<type>`) and frees a slot of the old one.
+   */
+  unit_type?: string | null;
 };
 
 /** Changes to a unit type; omitted fields stay as they are. */
@@ -10861,8 +11283,10 @@ export interface paths {
         202: Record<string, unknown>;
         401: Problem;
         403: Problem;
+        409: Problem;
         422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -11018,8 +11442,10 @@ export interface paths {
         202: Record<string, unknown>;
         401: Problem;
         403: Problem;
+        409: Problem;
         422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -11032,7 +11458,9 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -11059,8 +11487,10 @@ export interface paths {
         202: Record<string, unknown>;
         401: Problem;
         403: Problem;
+        409: Problem;
         422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -11934,7 +12364,9 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -12142,6 +12574,7 @@ export interface paths {
         412: Problem;
         422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -12156,6 +12589,7 @@ export interface paths {
         404: Problem;
         409: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -12183,8 +12617,10 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -12197,7 +12633,9 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -12228,6 +12666,7 @@ export interface paths {
         409: Problem;
         422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -12244,6 +12683,7 @@ export interface paths {
         404: Problem;
         409: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -12276,6 +12716,7 @@ export interface paths {
         409: Problem;
         422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -12604,6 +13045,7 @@ export interface paths {
         409: Problem;
         422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -12775,6 +13217,7 @@ export interface paths {
         404: Problem;
         409: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -12806,6 +13249,7 @@ export interface paths {
         404: Problem;
         409: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -12818,7 +13262,9 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -12850,6 +13296,7 @@ export interface paths {
         409: Problem;
         422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -12864,7 +13311,9 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -12892,7 +13341,9 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -12907,7 +13358,9 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -12926,6 +13379,7 @@ export interface paths {
         409: Problem;
         422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -12957,6 +13411,7 @@ export interface paths {
         409: Problem;
         422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -13006,7 +13461,7 @@ export interface paths {
   "/api/v1/files": {
     /** List files. */
     get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { owner_id?: string; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      parameters: { header: { "Accept-Language"?: string }; query: { owner_id?: string; q?: string; content_type?: string; created_from?: string; created_to?: string; scan_status?: string; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
       responses: {
         200: Page_FileResponse;
         401: Problem;
@@ -13074,6 +13529,7 @@ export interface paths {
         404: Problem;
         409: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -13180,6 +13636,21 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Rename a file. */
+    patch: {
+      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      requestBody: UpdateFileRequest;
+      responses: {
+        200: Data_FileResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        412: Problem;
+        422: Problem;
         429: Problem;
         default: Problem;
       };
@@ -13519,7 +13990,9 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -13997,6 +14470,7 @@ export interface paths {
         404: Problem;
         409: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -14089,6 +14563,7 @@ export interface paths {
         404: Problem;
         409: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -14143,8 +14618,10 @@ export interface paths {
         204: void;
         401: Problem;
         403: Problem;
+        409: Problem;
         422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -14188,8 +14665,10 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -14525,7 +15004,9 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -14602,6 +15083,7 @@ export interface paths {
         409: Problem;
         422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -14695,7 +15177,9 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -14710,7 +15194,9 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -15110,6 +15596,24 @@ export interface paths {
       };
     };
   };
+  "/api/v1/notifications/messages/email": {
+    /** Send a notification by email with copies and attachments. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
+      requestBody: NotificationEmailRequest;
+      responses: {
+        200: Data_NotificationOutcome;
+        202: Record<string, unknown>;
+        401: Problem;
+        403: Problem;
+        409: Problem;
+        422: Problem;
+        429: Problem;
+        503: Problem;
+        default: Problem;
+      };
+    };
+  };
   "/api/v1/notifications/messages/{id}": {
     /** Get one message of the send log. */
     get: {
@@ -15202,8 +15706,10 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -15249,8 +15755,10 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -15379,7 +15887,9 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -15423,7 +15933,9 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -15495,6 +16007,7 @@ export interface paths {
         404: Problem;
         409: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -15541,7 +16054,7 @@ export interface paths {
         default: Problem;
       };
     };
-    /** Rename an organization unit or change its code. */
+    /** Rename an organization unit, change its code or its unit type. */
     patch: {
       parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       requestBody: UpdateUnitRequest;
@@ -15629,7 +16142,9 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -15720,6 +16235,171 @@ export interface paths {
         409: Problem;
         422: Problem;
         429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/privacy/controller": {
+    /** Get the legal-entity profile. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; };
+      responses: {
+        200: Data_ControllerResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Set the legal-entity profile. */
+    put: {
+      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; };
+      requestBody: ControllerRequest;
+      responses: {
+        200: Data_ControllerResponse;
+        401: Problem;
+        403: Problem;
+        412: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/privacy/dossiers": {
+    /** List the dossiers, every version. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean; kind?: string; status?: string; series_id?: string }; };
+      responses: {
+        200: Page_DossierResponse;
+        401: Problem;
+        403: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Start a dossier: the processing register or an impact assessment. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
+      requestBody: DossierRequest;
+      responses: {
+        201: Data_DossierResponse;
+        401: Problem;
+        403: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/privacy/dossiers/{id}": {
+    /** Get one dossier version. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      responses: {
+        200: Data_DossierResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Edit a draft dossier. */
+    patch: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      requestBody: UpdateDossierBody;
+      responses: {
+        200: Data_DossierResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Discard a draft dossier. */
+    delete: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      responses: {
+        202: Record<string, unknown>;
+        204: void;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        429: Problem;
+        503: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/privacy/dossiers/{id}/export": {
+    /** Export a dossier version for filing or archiving. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      responses: {
+        200: Data_DossierExport;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/privacy/dossiers/{id}/finalize": {
+    /** Complete a draft dossier. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
+      responses: {
+        200: Data_DossierResponse;
+        202: Record<string, unknown>;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        422: Problem;
+        429: Problem;
+        503: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/privacy/dossiers/{id}/revisions": {
+    /** Draft the next version of a completed dossier. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
+      responses: {
+        201: Data_DossierResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/privacy/dossiers/{id}/submission": {
+    /** Record that a completed dossier was filed with the authority. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
+      requestBody: DossierSubmissionRequest;
+      responses: {
+        200: Data_DossierResponse;
+        202: Record<string, unknown>;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        422: Problem;
+        429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -15968,6 +16648,7 @@ export interface paths {
         409: Problem;
         422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -15984,6 +16665,7 @@ export interface paths {
         404: Problem;
         409: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };

@@ -48,6 +48,14 @@ pub mod imports {
 /// Approval requests a module raises itself, e.g. activating an eligible role.
 /// The module records one with [`approvals::raise`] in its write transaction and acts on the event
 /// `kernel.approval_decided` ([`approvals::ApprovalDecided`]) of its own `kind`.
+pub mod pagination {
+    /// The `next_cursor` of a page of a list sorted by ID, going `order`: a module that builds a page by hand
+    /// (merging several reads) gives the client a cursor that remembers its order.
+    pub fn id_cursor(id: uuid::Uuid, order: crate::pagination::Order) -> String {
+        crate::pagination::id_cursor(id, order)
+    }
+}
+
 pub mod approvals {
     pub use crate::ops::approvals::{ApprovalDecided, NewApproval, decider, raise, withdraw};
 }

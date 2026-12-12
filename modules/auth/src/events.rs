@@ -40,6 +40,7 @@ events! {
     SIGNED_IN, SignedIn, about_tenant, "auth.signed_in", "A user signed in; `after.method` says how (`password`, `password_and_mfa`, `passkey`, `email_link`, `oidc`…).";
     SIGNED_OUT, SignedOut, about_tenant, "auth.signed_out", "A user signed out of one session; `after.session_id` names it when it was ended from the session list.";
     SESSIONS_REVOKED, SessionsRevoked, about_tenant, "auth.sessions_revoked", "Several sessions of a user were ended at once: by the user (`after.kept` is the session they kept) or by an administrator; `after.count` is how many.";
+    SESSION_EXPIRED, SessionExpired, about_tenant, "auth.session_expired", "A session reached its absolute lifetime (AUTOXIDE_AUTH_SESSION_MAX_DAYS or the tenant's `auth.session_max_days`) and was ended when it was next used; `after.session_id` names it.";
     REFRESH_TOKEN_REUSED, RefreshTokenReused, about_tenant, "auth.refresh_token_reused", "A used refresh token was sent again; the session was ended in case it was stolen.";
     ROLE_CREATED, RoleCreated, about_tenant, "auth.role_created", "A role was created.";
     ROLE_UPDATED, RoleUpdated, about_tenant, "auth.role_updated", "A role's name, description or permissions changed.";

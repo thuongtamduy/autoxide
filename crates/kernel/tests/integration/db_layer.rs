@@ -10,7 +10,7 @@ use autoxide_kernel::database::Database;
 use autoxide_kernel::db::{
     Bounds, Cond, Expr, Queries as _, Record, TenantKey, is_unique_violation, max, sum,
 };
-use autoxide_kernel::pagination::{Order, PageRequest};
+use autoxide_kernel::pagination::{Order, PageQuery, PageRequest};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::time::Date;
 use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
@@ -637,7 +637,19 @@ async fn sql_viet_tay_va_trang_keyset() {
         assert_eq!(first.data.iter().map(|line| line.id).collect::<Vec<_>>(), vec![id(0x1012), id(0x1011)]);
         assert_eq!(first.pagination.total, Some(3));
         let cursor = first.pagination.next_cursor.clone().unwrap();
-        let next = PageRequest::first(2, Order::Desc).after(cursor.parse().unwrap());
+        let follow = |order: &str| {
+            PageRequest::try_from(PageQuery::new(
+                Some("2".into()),
+                Some(cursor.clone()),
+                Some(order.into()),
+            ))
+        };
+        // Con trỏ gắn với `order` đã phát nó: đổi `order` giữa chừng là 422 `cursor`, không lật trang im lặng.
+        let flipped = follow("asc").unwrap_err();
+        assert_eq!(flipped.code(), "validation_failed");
+        assert_eq!(flipped.fields()[0].field, "cursor");
+        assert_eq!(flipped.fields()[0].code, "order_mismatch");
+        let next = follow("desc").unwrap();
         let second = read.find::<Line>().page(Line::ID, &next).await.unwrap();
         assert_eq!(second.data.iter().map(|line| line.id).collect::<Vec<_>>(), vec![id(0x1010)]);
         assert_eq!(second.pagination.next_cursor, None);
@@ -844,6 +856,28 @@ async fn trang_theo_cot_tu_nhien() {
             }
         };
         let ascending = vec![id(0x3002), id(0x3004), id(0x3001), id(0x3003), id(0x3005)];
+        // Con trỏ của trang `desc` dùng với `asc` là 422 `order_mismatch` (cả danh sách sắp theo cột).
+        let first_desc = PageRequest::try_from(NaturalOrderPageQuery::new(
+            Some("2".into()),
+            None,
+            Some("desc".into()),
+        ))
+        .unwrap();
+        let issued = read
+            .find::<Level>()
+            .page_by(Level::ON_HAND, |row| row.on_hand, Level::ID, &first_desc)
+            .await
+            .unwrap()
+            .pagination
+            .next_cursor
+            .unwrap();
+        let flipped = PageRequest::try_from(NaturalOrderPageQuery::new(
+            Some("2".into()),
+            Some(issued),
+            Some("asc".into()),
+        ))
+        .unwrap_err();
+        assert_eq!(flipped.fields()[0].code, "order_mismatch");
         assert_eq!(walk("asc").await, ascending);
         let mut descending = ascending.clone();
         descending.reverse();
@@ -880,7 +914,11 @@ async fn trang_theo_cot_tu_nhien() {
             .unwrap_err();
         assert_eq!(error.code(), "validation_failed");
         // Đúng tên cột nhưng giá trị là chữ (con trỏ bị sửa): 422, không tới database.
-        let tampered = autoxide_kernel::pagination::text_key_cursor("on_hand", "x");
+        let tampered = autoxide_kernel::pagination::text_key_cursor(
+            "on_hand",
+            "x",
+            autoxide_kernel::pagination::Order::Asc,
+        );
         let tampered =
             PageRequest::try_from(NaturalOrderPageQuery::new(None, Some(tampered), None)).unwrap();
         let error = read
@@ -985,8 +1023,12 @@ async fn trang_theo_tang_va_theo_khoa_khac() {
             keyed.data.iter().map(|row| row.id).collect::<Vec<_>>(),
             vec![id(0x4003), id(0x4002)]
         );
-        let next = PageRequest::first(2, Order::Desc)
-            .after(keyed.pagination.next_cursor.unwrap().parse().unwrap());
+        let next = PageRequest::try_from(PageQuery::new(
+            Some("2".into()),
+            keyed.pagination.next_cursor,
+            Some("desc".into()),
+        ))
+        .unwrap();
         let rest = read
             .find::<Level>()
             .filter(Level::CODE.contains("apple"))

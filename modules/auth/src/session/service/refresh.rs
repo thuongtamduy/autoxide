@@ -38,7 +38,22 @@ impl SessionService {
         if row.used_at.is_some() {
             return Err(self.reuse_detected(tenant, &row).await);
         }
-        if row.revoked_at.is_some() || row.expires_at <= now {
+        if row.revoked_at.is_some() {
+            return Err(invalid_refresh_token());
+        }
+        // Hạn tuyệt đối tính từ lần đăng nhập mở phiên: refresh không kéo dài phiên quá mốc này. Đọc hạn ở mỗi lượt
+        // nên khách vừa siết `auth.session_max_days` thì phiên đang mở theo ngay ở lần refresh kế. Kiểm TRƯỚC hạn của
+        // chính token: token cuối của phiên hết hạn đúng ở mốc, nên refresh sau mốc nhận mã riêng và họ bị thu hồi.
+        let (ttl, max) = self.session_limits(tenant).await?;
+        let started_at = session_started(&row);
+        let deadline = started_at + max;
+        if deadline <= now {
+            let transaction = tenant.db().begin_write().await?;
+            self.expire_family(&transaction, tenant, row.user_id, row.family_id).await?;
+            transaction.commit().await?;
+            return Err(session_expired());
+        }
+        if row.expires_at <= now {
             return Err(invalid_refresh_token());
         }
         let user = self.users.get(tenant, row.user_id).await?.ok_or_else(invalid_refresh_token)?;
@@ -47,9 +62,7 @@ impl SessionService {
             return Err(crate::user::user_disabled());
         }
 
-        let expires_at = now + self.refresh_token_ttl(tenant).await?;
-        // Token mới mang theo thông tin của phiên.
-        let started_at = row.session_started_at.unwrap_or(row.created_at);
+        let expires_at = (now + ttl).min(deadline);
         let authenticated_at = row.authenticated_at.unwrap_or(started_at);
         let multi_factor = row.authenticated_acr.as_deref()
             == Some(autoxide_kernel::unstable::access::ACR_MULTI_FACTOR);
@@ -89,7 +102,8 @@ impl SessionService {
         }
         transaction.insert(new_row).exec().await?;
         transaction.commit().await?;
-        let session = Stamp { id: row.family_id, authenticated_at, multi_factor };
+        let session =
+            Stamp { id: row.family_id, authenticated_at, multi_factor, ends_at: expires_at };
         self.tokens(tenant, user.id, session, &new_token, expires_at, now)
     }
 
@@ -105,7 +119,34 @@ impl SessionService {
         multi_factor: bool,
     ) -> Result<String, Error> {
         let now = now();
+        // Đọc cài đặt khách TRƯỚC transaction ghi: transaction ngắn.
+        let (_, max) = self.session_limits(tenant).await?;
         let transaction = tenant.db().begin_write().await?;
+        // Dòng refresh token còn dùng được của phiên (mỗi phiên đúng một dòng): lấy mốc của phiên để access token mới
+        // không sống quá nó. Phiên đã hết hạn thì cũng coi như đã kết thúc.
+        let live = transaction
+            .find::<RefreshTokenRow>()
+            .filter(RefreshTokenRow::FAMILY_ID.eq(session))
+            .filter(RefreshTokenRow::USER_ID.eq(user_id))
+            .filter(RefreshTokenRow::USED_AT.is_null())
+            .filter(RefreshTokenRow::REVOKED_AT.is_null())
+            .filter(RefreshTokenRow::EXPIRES_AT.gt(now))
+            .one()
+            .await?;
+        let Some(live) = live else {
+            transaction.rollback().await?;
+            // Phiên đã kết thúc (đăng xuất, thu hồi, hết hạn): không cấp token mới cho nó.
+            return Err(crate::token::invalid_token());
+        };
+        // Xác nhận lại không kéo dài phiên: quá mốc (khách vừa siết hạn) thì kết thúc phiên như lúc refresh.
+        let deadline = session_started(&live) + max;
+        if deadline <= now {
+            self.expire_family(&transaction, tenant, user_id, session).await?;
+            transaction.commit().await?;
+            return Err(session_expired());
+        }
+        // Cập nhật theo HỌ như trước (không theo id dòng vừa đọc): một lượt refresh commit chen giữa thì câu này vẫn
+        // gặp dòng mới của họ (Postgres xét lại theo ảnh chụp của câu), không báo nhầm là phiên đã kết thúc.
         let updated = transaction
             .update::<RefreshTokenRow>()
             .set(RefreshTokenRow::AUTHENTICATED_AT, Some(now))
@@ -118,11 +159,29 @@ impl SessionService {
             .await?;
         transaction.commit().await?;
         if updated == 0 {
-            // Phiên đã kết thúc (đăng xuất, thu hồi): không cấp token mới cho nó.
             return Err(crate::token::invalid_token());
         }
-        let stamp = Stamp { id: session, authenticated_at: now, multi_factor };
+        // Dòng mới của một lượt refresh chen giữa có hạn không trước hạn dòng đã đọc, và mọi dòng đều không quá mốc.
+        let ends_at = live.expires_at.min(deadline);
+        let stamp = Stamp { id: session, authenticated_at: now, multi_factor, ends_at };
         self.access_tokens.issue(tenant.id(), user_id, now, stamp)
+    }
+
+    /// Kết thúc họ `family_id` vì đã quá hạn tuyệt đối, trong `transaction` của bên gọi, kèm event `auth.session_expired`
+    /// (audit biết phiên kết thúc vì sao, cùng transaction với lần thu hồi).
+    async fn expire_family(
+        &self,
+        transaction: &TenantTx,
+        tenant: &TenantContext,
+        user_id: Uuid,
+        family_id: Uuid,
+    ) -> Result<(), Error> {
+        revoke_family_locked(transaction, user_id, family_id).await?;
+        tracing::info!(user_id = %user_id, family_id = %family_id, "session reached its absolute lifetime");
+        let event =
+            events::SessionExpired { after: events::EndedSession { session_id: family_id } };
+        let subject = events::user_subject(user_id);
+        self.outbox.record(transaction, tenant, Actor::system(), subject, &event).await
     }
 
     pub(super) async fn reuse_detected(
@@ -160,6 +219,20 @@ impl SessionService {
 
 pub(super) fn invalid_refresh_token() -> Error {
     Error::unauthenticated("auth.invalid_refresh_token", "Your session has ended. Sign in again.")
+}
+
+/// Lúc phiên của `row` bắt đầu. Dòng cũ chưa có `session_started_at` lấy lúc cấp chính dòng đó; refresh ghi mốc ấy vào
+/// token mới, nên phiên cũ cũng hết hạn sau tối đa một hạn phiên.
+fn session_started(row: &RefreshTokenRow) -> Timestamp {
+    row.session_started_at.unwrap_or(row.created_at)
+}
+
+/// Phiên đã sống hết hạn tuyệt đối (`AUTOXIDE_AUTH_SESSION_MAX_DAYS`, `auth.session_max_days`).
+pub(super) fn session_expired() -> Error {
+    Error::unauthenticated(
+        "auth.session_expired",
+        "This session has reached its maximum lifetime. Sign in again to continue.",
+    )
 }
 
 /// Thu hồi họ `family_id` của người dùng `user_id` trong một transaction riêng, sau khi khoá dòng người dùng (xem

@@ -37,6 +37,16 @@ Worth a panel without an alert: `database_write_retries_total`, `kernel_request_
 `entitlement_denials_total`, `mcp_tool_calls_total`, `jobs_retried_total`, `backup_size_bytes`,
 `backup_duration_seconds`.
 
+`kernel_placement_failures_total` (multi-database setups): the job worker and event dispatcher could not open, or got a
+database error from, a tenant placement's own database, and skipped that placement. It counts one per failed try; the
+placement is skipped and retried after 5 seconds, doubling per consecutive failure up to 5 minutes, so one broken
+placement cannot stall the others. Each try logs `placement database failed` (fields `placement`, `failures`, `error`);
+`placement database works again` follows recovery. Alert when `increase(kernel_placement_failures_total[15m]) > 0`
+persists: that placement's jobs and events are not running, and its tenants see delayed mail, webhooks and
+notifications. Fix: read the `error` in the log (wrong or rotated URL, database down, network, missing tables), repair
+the placement database or its URL, then run `autoxide migrate up --all` if tables are missing. No restart is needed.
+Errors of the control (`main`) database are not counted here; they stop the worker round as usual.
+
 ## Server errors
 
 - **Check:** search the logs for the `request_id`; `autoxide doctor` checks configuration, database, migrations,
@@ -130,9 +140,8 @@ Rotate at once; do not wait to be sure.
   Old keys (`AUTOXIDE_SECRET_KEY_PREVIOUS`, a key generated earlier in the database) still verify tokens and webhook
   URLs until removed. `secrets reseal` / `keys rotate-kek` also remove a generated key left in the database once nothing
   needs it (`autoxide doctor` warns while it stays). Older backups still open with the old key: delete them or guard them
-  like the key. If the database or a backup
-  leaked with it, treat the stored secrets as exposed: tenants rotate provider credentials and webhook secrets.
-  IP-based counters restart.
+  like the key. If the database or a backup leaked with it, treat the stored secrets as exposed: tenants rotate provider
+  credentials and webhook secrets. IP-based counters restart.
 - **Key store (`AUTOXIDE_KEY_STORE`)**: with the database and the master key it opens encrypted fields. Rotate the master
   key as above, `autoxide keys rotate-kek`, back up the key store, delete old key store backups.
 - **API key**: `DELETE /api/v1/auth/all-api-keys/{id}` (`auth.users.manage`) or `DELETE /api/v1/auth/api-keys/{id}` (own);
@@ -213,7 +222,7 @@ errors, database addresses included, are in the command's log.
 ## Personal data breaches
 
 In Vietnam the report to the authority is due **72 hours after detection**. The core keeps no breach register: record it
-in your own process at once (`incident.alert_emails` sends the reminders). Find what was reached with the audit log
+in your own process at once. Find what was reached with the audit log
 (`GET /api/v1/audit`), the request log (`GET /api/v1/kernel/devtools/requests`) and the server logs.
 
 ## After the incident

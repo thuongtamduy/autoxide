@@ -576,3 +576,31 @@ async fn nguoi_nhanh_khac_khong_lam_can_luot_gui_thu() {
     .await
     .unwrap();
 }
+
+/// Không nêu nút khi quản lý webhook ở nhiều nút: 422 `org_required` (trường `org_id`) như mọi module
+/// (`Principal::default_unit`); nêu một nút trong phạm vi thì tạo được ở đó.
+#[tokio::test]
+async fn nhieu_nut_khong_neu_org_id_thi_org_required() {
+    TestDatabase::run(async |test| {
+        let (setup, tree, directory) = tree_setup(test).await;
+        let service = &setup.service;
+        let both = Principal::with_grants(
+            Uuid::from_u128(0x60),
+            [tree.a, tree.b].map(|org| (MANAGE.to_owned(), Grant::new(org, Scope::Unit))),
+        );
+        directory.set(&both);
+        let error =
+            service.create(&setup.tenant, &both, new(None, &[DEMO_EVENT])).await.unwrap_err();
+        assert_eq!(error.code(), "org_required");
+        assert_eq!(error.kind().status(), 422);
+        assert_eq!(error.fields()[0].field, "org_id");
+        let created = service
+            .create(&setup.tenant, &both, new(Some(tree.b), &[DEMO_EVENT]))
+            .await
+            .unwrap()
+            .endpoint;
+        assert_eq!(created.org_id, Some(tree.b.as_uuid()));
+    })
+    .await
+    .unwrap();
+}

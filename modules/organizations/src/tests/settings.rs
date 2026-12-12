@@ -300,11 +300,11 @@ async fn cai_dat_noi_kiem_soat_doi_xac_nhan_lai() {
     .unwrap();
 }
 
-const GUARD: autoxide_kernel::access::Permission = autoxide_kernel::access::Permission::new(
+const GUARD: autoxide_kernel::access::Permission = autoxide_kernel::access::ScopedPermission::new(
     "guarded.approve",
     "A unit set or cleared a setting; units below that do not set it themselves follow.",
 )
-.scoped();
+.permission();
 
 /// Module giả khai một cài đặt module canh bằng permission riêng (như ngưỡng chênh lệch tiền két của `orders`).
 struct Guarded;

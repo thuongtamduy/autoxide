@@ -10,7 +10,7 @@ mod tenant;
 
 use crate::db::{MigrationDb, SqlQueries as _};
 use crate::error::Error;
-use crate::migration::{Alter, DataStep, HelperTable, Migration, Plan, schema};
+use crate::migration::{Alter, DataStep, HelperTable, Index, Migration, Plan, schema};
 use crate::tenancy::{DEFAULT_TENANT, MAIN_PLACEMENT};
 use crate::time::Timestamp;
 
@@ -73,6 +73,80 @@ impl Migration for AddTenantLease {
     }
 }
 
+/// One waiting approval request per command and credential: two parallel requests for the same command (an agent
+/// retrying) record one request, not two. Only rows of an agent's command (`kind IS NULL`) that still wait. Two
+/// indexes, one for a command sent with a credential (API key, OAuth grant) and one for a command sent without:
+/// both databases treat two NULLs as different in a unique index, so one index over `api_key_id` would let two
+/// parallel credential-less requests both wait.
+pub(crate) struct ApprovalPendingUnique;
+
+impl Migration for ApprovalPendingUnique {
+    fn name(&self) -> &'static str {
+        "m0003_approval_pending_unique"
+    }
+
+    fn up(&self, plan: &mut Plan) {
+        // Bản đã phát hành tạo yêu cầu mới mỗi lần gửi lại và để dòng quá hạn ở `pending`: dọn trước, không thì
+        // chỉ mục duy nhất hỏng khi nâng cấp.
+        plan.data(ExpireDuplicatePending);
+        // `NULLS NOT DISTINCT` chỉ Postgres có (SQLite không): tách hai chỉ mục từng phần, mỗi bên một nhánh của
+        // `api_key_id`, để không cột nào trong chỉ mục mang NULL.
+        plan.create_index(
+            Index::unique("kernel_approval_requests_pending_command_idx")
+                .on(
+                    "kernel_approval_requests",
+                    ["tenant_id", "requested_by", "api_key_id", "body_hash"],
+                )
+                .filter(
+                    "\"status\" = 'pending' AND \"kind\" IS NULL AND \"api_key_id\" IS NOT NULL",
+                ),
+        );
+        plan.create_index(
+            Index::unique("kernel_approval_requests_pending_keyless_idx")
+                .on("kernel_approval_requests", ["tenant_id", "requested_by", "body_hash"])
+                .filter("\"status\" = 'pending' AND \"kind\" IS NULL AND \"api_key_id\" IS NULL"),
+        );
+    }
+
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_index("kernel_approval_requests_pending_keyless_idx", "kernel_approval_requests");
+        plan.drop_index("kernel_approval_requests_pending_command_idx", "kernel_approval_requests");
+    }
+}
+
+/// Before the unique index: marks `expired` the waiting commands that ran out of time, then, of the waiting copies of
+/// one command (same tenant, person, credential or both without one, hash), all but the newest (UUIDv7: the largest
+/// id).
+struct ExpireDuplicatePending;
+
+#[async_trait::async_trait]
+impl DataStep for ExpireDuplicatePending {
+    async fn run(&self, db: &MigrationDb<'_>) -> Result<(), Error> {
+        db.sql(
+            "UPDATE kernel_approval_requests SET status = 'expired' \
+             WHERE status = 'pending' AND kind IS NULL AND expires_at <= :now",
+        )
+        .bind("now", Timestamp::now())
+        .execute()
+        .await?;
+        db.sql(
+            "UPDATE kernel_approval_requests SET status = 'expired' \
+             WHERE status = 'pending' AND kind IS NULL AND EXISTS ( \
+               SELECT 1 FROM kernel_approval_requests newer \
+               WHERE newer.status = 'pending' AND newer.kind IS NULL \
+                 AND newer.tenant_id = kernel_approval_requests.tenant_id \
+                 AND newer.requested_by = kernel_approval_requests.requested_by \
+                 AND (newer.api_key_id = kernel_approval_requests.api_key_id \
+                      OR (newer.api_key_id IS NULL AND kernel_approval_requests.api_key_id IS NULL)) \
+                 AND newer.body_hash = kernel_approval_requests.body_hash \
+                 AND newer.id > kernel_approval_requests.id)",
+        )
+        .execute()
+        .await?;
+        Ok(())
+    }
+}
+
 /// Seeds the placement `main` and the default tenant (fixed IDs).
 struct SeedMain;
 
@@ -104,5 +178,121 @@ impl DataStep for SeedMain {
         .execute()
         .await?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::{Config, ConfigReader, ConfigSource};
+    use crate::database::Database;
+    use crate::migration::{Migrator, ModuleMigrations};
+    use autoxide_testkit::TestDatabase;
+    use sea_orm::ConnectionTrait;
+    use sea_orm::sea_query::{Alias, Query};
+    use uuid::Uuid;
+
+    fn insert(
+        id: u128,
+        key: Option<u128>,
+        hash: &str,
+        expires_in_hours: i64,
+    ) -> sea_orm::sea_query::InsertStatement {
+        let now = Timestamp::now();
+        Query::insert()
+            .into_table(Alias::new("kernel_approval_requests"))
+            .columns(
+                [
+                    "id",
+                    "tenant_id",
+                    "requested_by",
+                    "api_key_id",
+                    "summary",
+                    "body_hash",
+                    "permissions",
+                    "status",
+                    "expires_at",
+                    "created_at",
+                ]
+                .map(Alias::new),
+            )
+            .values_panic([
+                Uuid::from_u128(id).into(),
+                Uuid::from_u128(0xA).into(),
+                Uuid::from_u128(0xB).into(),
+                key.map(Uuid::from_u128).into(),
+                "DELETE /x".into(),
+                hash.into(),
+                "[]".into(),
+                "pending".into(),
+                (now + jiff::SignedDuration::from_hours(expires_in_hours)).into(),
+                now.into(),
+            ])
+            .to_owned()
+    }
+
+    // Nâng cấp từ bản cũ: yêu cầu trùng và yêu cầu quá hạn còn `pending` được dọn để chỉ mục duy nhất tạo được.
+    #[tokio::test]
+    async fn nang_cap_don_yeu_cau_pending_trung_va_qua_han() {
+        TestDatabase::run(async |test| {
+            let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
+            let mut reader = ConfigReader::new(&source);
+            let config = Config::read(&mut reader);
+            let (config, _) = reader.finish(config).unwrap();
+            let database = Database::connect(&config.database).await.unwrap();
+            let migrator = Migrator::new(vec![ModuleMigrations::new(
+                "kernel",
+                crate::ops::builtin::migrations(),
+            )])
+            .unwrap();
+            migrator.up(&database).await.unwrap();
+            // Lùi về trước m0003 (bỏ chỉ mục), dựng dữ liệu của bản cũ.
+            migrator.down(&database, "kernel", 1).await.unwrap();
+            let write = database.write();
+            let backend = write.get_database_backend();
+            for statement in [
+                insert(1, Some(10), "h", 1),    // cũ, trùng với dòng 2
+                insert(2, Some(10), "h", 1),    // mới nhất: giữ
+                insert(3, Some(10), "old", -1), // quá hạn nhưng còn `pending`
+                insert(4, Some(11), "h", 1),    // credential khác: giữ
+                insert(6, None, "h", 1),        // không credential, cũ: trùng với dòng 7
+                insert(7, None, "h", 1),        // không credential, mới nhất: giữ
+            ] {
+                write.execute_raw(backend.build(&statement)).await.unwrap();
+            }
+            migrator.up(&database).await.unwrap();
+
+            let select = Query::select()
+                .columns(["id", "status"].map(Alias::new))
+                .from(Alias::new("kernel_approval_requests"))
+                .to_owned();
+            let rows = write.query_all_raw(backend.build(&select)).await.unwrap();
+            let mut status: Vec<(Uuid, String)> = rows
+                .iter()
+                .map(|row| (row.try_get("", "id").unwrap(), row.try_get("", "status").unwrap()))
+                .collect();
+            status.sort();
+            let expect = |n: u128, s: &str| (Uuid::from_u128(n), s.to_owned());
+            assert_eq!(
+                status,
+                [
+                    expect(1, "expired"),
+                    expect(2, "pending"),
+                    expect(3, "expired"),
+                    expect(4, "pending"),
+                    expect(6, "expired"),
+                    expect(7, "pending"),
+                ]
+            );
+            // Chỉ mục có hiệu lực: thêm bản trùng của dòng đang chờ bị từ chối, có hay không có credential.
+            let again = write.execute_raw(backend.build(&insert(5, Some(10), "h", 1))).await;
+            assert!(again.is_err());
+            let keyless = write.execute_raw(backend.build(&insert(8, None, "h", 1))).await;
+            assert!(keyless.is_err(), "hai dòng chờ không credential của cùng lệnh");
+            // Lệnh khác (hash khác) không credential vẫn ghi được.
+            write.execute_raw(backend.build(&insert(9, None, "other", 1))).await.unwrap();
+        })
+        .await
+        .unwrap();
     }
 }

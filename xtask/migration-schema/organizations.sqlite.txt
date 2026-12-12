@@ -116,3 +116,26 @@
     column created_at timestamp_with_timezone_text NOT NULL
     column updated_at timestamp_with_timezone_text NOT NULL
     UNIQUE index (auto) (tenant_id, code)
+
+## m0002_unit_quota_slots
+~ table organizations_unit
+    column id uuid_text NOT NULL
+    column tenant_id uuid_text NOT NULL
+    column parent_id uuid_text NULL
+    column unit_type varchar(32) NOT NULL
+    column name varchar(200) NOT NULL
+    column search_text varchar NOT NULL
+    column code varchar(64) NULL
+    column status varchar(16) NOT NULL
+    column status_reason varchar(500) NULL
+    column created_by uuid_text NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column updated_at timestamp_with_timezone_text NOT NULL
+    column quota_slot uuid_text NULL
+    column type_slot uuid_text NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index organizations_unit_code_unique (tenant_id, code)
+    index organizations_unit_list_idx (tenant_id, id)
+    index organizations_unit_parent_idx (tenant_id, parent_id, id)
+    index organizations_unit_status_idx (tenant_id, status, id)
+    index organizations_unit_type_idx (tenant_id, unit_type, id)

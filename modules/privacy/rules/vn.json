@@ -4,18 +4,66 @@
     {
       "effective_from": "2026-01-01",
       "sources": [
-        "Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15 (Công báo số 971+972 ngày 24/7/2025), hiệu lực 01/01/2026: Điều 4, 9, 10, 13, 14, 15, 23",
-        "Nghị định 356/2025/NĐ-CP ngày 31/12/2025 (Công báo số 18 ngày 18/01/2026), hiệu lực 01/01/2026, thay Nghị định 13/2023/NĐ-CP: Điều 5, 6, 28, 29"
+        "Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15 (Công báo số 971+972 ngày 24/7/2025), hiệu lực 01/01/2026: Điều 4, 9, 10, 13, 14, 15, 20, 21, 22, 23, 38",
+        "Nghị định 356/2025/NĐ-CP ngày 31/12/2025 (bản ký số đăng Cổng Thông tin điện tử Chính phủ ngày 05/01/2026), hiệu lực 01/01/2026, thay Nghị định 13/2023/NĐ-CP: Điều 5, 6, 8, 17–20, 28, 29, 41, Mẫu số 01a/01b, 02a/02b, 03a/03b, 08, 09, 10"
       ],
       "requests": {
-        "withdraw_consent": { "respond_working_days": 2, "complete_days": 15, "third_party_days": 20, "max_extension_days": 15, "basis": "Nghị định 356/2025/NĐ-CP Điều 5 khoản 2" },
-        "restrict": { "respond_working_days": 2, "complete_days": 15, "third_party_days": 20, "max_extension_days": 15, "basis": "Nghị định 356/2025/NĐ-CP Điều 5 khoản 2" },
-        "object": { "respond_working_days": 2, "complete_days": 15, "third_party_days": 20, "max_extension_days": 15, "basis": "Nghị định 356/2025/NĐ-CP Điều 5 khoản 2" },
-        "access": { "respond_working_days": 2, "complete_days": 10, "third_party_days": 10, "max_extension_days": 10, "basis": "Nghị định 356/2025/NĐ-CP Điều 5 khoản 3" },
-        "rectify": { "respond_working_days": 2, "complete_days": 10, "third_party_days": 15, "max_extension_days": 10, "basis": "Nghị định 356/2025/NĐ-CP Điều 5 khoản 3" },
-        "provide": { "respond_working_days": 2, "complete_days": 10, "third_party_days": 10, "max_extension_days": 10, "basis": "Nghị định 356/2025/NĐ-CP Điều 5 khoản 3 (khoản 3 chỉ cho thêm thời hạn khi cần bên thứ ba chỉnh sửa; khoản 4 nêu 30 ngày cho cung cấp qua bên thứ ba — chọn hạn chặt hơn)" },
-        "delete": { "respond_working_days": 2, "complete_days": 20, "third_party_days": 30, "max_extension_days": 20, "basis": "Nghị định 356/2025/NĐ-CP Điều 5 khoản 4" },
-        "protect": { "respond_working_days": 2, "complete_days": 15, "third_party_days": 15, "max_extension_days": 15, "basis": "Nghị định 356/2025/NĐ-CP Điều 5 khoản 5" }
+        "withdraw_consent": {
+          "respond_working_days": 2,
+          "complete_days": 15,
+          "third_party_days": 20,
+          "max_extension_days": 15,
+          "basis": "Nghị định 356/2025/NĐ-CP Điều 5 khoản 2"
+        },
+        "restrict": {
+          "respond_working_days": 2,
+          "complete_days": 15,
+          "third_party_days": 20,
+          "max_extension_days": 15,
+          "basis": "Nghị định 356/2025/NĐ-CP Điều 5 khoản 2"
+        },
+        "object": {
+          "respond_working_days": 2,
+          "complete_days": 15,
+          "third_party_days": 20,
+          "max_extension_days": 15,
+          "basis": "Nghị định 356/2025/NĐ-CP Điều 5 khoản 2"
+        },
+        "access": {
+          "respond_working_days": 2,
+          "complete_days": 10,
+          "third_party_days": 10,
+          "max_extension_days": 10,
+          "basis": "Nghị định 356/2025/NĐ-CP Điều 5 khoản 3"
+        },
+        "rectify": {
+          "respond_working_days": 2,
+          "complete_days": 10,
+          "third_party_days": 15,
+          "max_extension_days": 10,
+          "basis": "Nghị định 356/2025/NĐ-CP Điều 5 khoản 3"
+        },
+        "provide": {
+          "respond_working_days": 2,
+          "complete_days": 10,
+          "third_party_days": 10,
+          "max_extension_days": 10,
+          "basis": "Nghị định 356/2025/NĐ-CP Điều 5 khoản 3 (khoản 3 chỉ cho thêm thời hạn khi cần bên thứ ba chỉnh sửa; khoản 4 nêu 30 ngày cho cung cấp qua bên thứ ba — chọn hạn chặt hơn)"
+        },
+        "delete": {
+          "respond_working_days": 2,
+          "complete_days": 20,
+          "third_party_days": 30,
+          "max_extension_days": 20,
+          "basis": "Nghị định 356/2025/NĐ-CP Điều 5 khoản 4"
+        },
+        "protect": {
+          "respond_working_days": 2,
+          "complete_days": 15,
+          "third_party_days": 15,
+          "max_extension_days": 15,
+          "basis": "Nghị định 356/2025/NĐ-CP Điều 5 khoản 5"
+        }
       },
       "breach": {
         "authority_hours": 72,
@@ -23,7 +71,1038 @@
         "keep_years_after_closed": 5,
         "basis": "Luật 91/2025/QH15 Điều 23 khoản 1 (báo cơ quan chuyên trách chậm nhất 72 giờ); Nghị định 356/2025/NĐ-CP Điều 28 (nội dung thông báo, Mẫu số 08), Điều 29 (dữ liệu vị trí, sinh trắc học: báo chủ thể trong 72 giờ, giữ hồ sơ 5 năm)"
       },
-      "reminders": { "request_hours_before": 48, "breach_hours_before": 24 }
+      "reminders": {
+        "request_hours_before": 48,
+        "breach_hours_before": 24
+      },
+      "dossiers": {
+        "processing_activities": {
+          "name": "Sổ hoạt động xử lý dữ liệu cá nhân",
+          "obligations": "Luật 91/2025/QH15 và Nghị định 356/2025/NĐ-CP không đặt nghĩa vụ chung lập sổ riêng; sổ này gom các mục của Mẫu số 10 Phần A mục II để làm nguồn cho hồ sơ đánh giá tác động, không nộp. Riêng lĩnh vực tài chính, ngân hàng, thông tin tín dụng phải ghi nhật ký toàn bộ hoạt động xử lý (Nghị định 356/2025/NĐ-CP Điều 8 khoản 1).",
+          "submit_within_days": null,
+          "fields": [
+            {
+              "key": "role",
+              "label": "Vai trò trong hoạt động xử lý",
+              "description": "`bên kiểm soát`, `bên kiểm soát và xử lý`, `bên xử lý` or `bên thứ ba`.",
+              "required": true,
+              "list": false,
+              "prefill": null,
+              "basis": "Mẫu số 10 Phần A mục II.1"
+            },
+            {
+              "key": "data_subjects",
+              "label": "Đối tượng chủ thể dữ liệu và số lượng",
+              "description": "Whose data is processed and how many people.",
+              "required": true,
+              "list": false,
+              "prefill": null,
+              "basis": "Mẫu số 10 Phần A mục II.1"
+            },
+            {
+              "key": "purposes",
+              "label": "Mục đích xử lý",
+              "description": "Each purpose of the processing.",
+              "required": true,
+              "list": true,
+              "prefill": "purposes",
+              "basis": "Mẫu số 10 Phần A mục II.2"
+            },
+            {
+              "key": "data_kinds",
+              "label": "Loại dữ liệu cá nhân (cơ bản, nhạy cảm)",
+              "description": "Kinds of personal data processed.",
+              "required": true,
+              "list": true,
+              "prefill": "data_kinds",
+              "basis": "Mẫu số 10 Phần A mục II.3; Nghị định 356/2025/NĐ-CP Điều 3, Điều 4"
+            },
+            {
+              "key": "sensitive_data",
+              "label": "Dữ liệu cá nhân nhạy cảm",
+              "description": "Sensitive personal data processed; empty when none.",
+              "required": false,
+              "list": true,
+              "prefill": "sensitive_data",
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 4"
+            },
+            {
+              "key": "processing_activities",
+              "label": "Hoạt động xử lý",
+              "description": "What is done with the data.",
+              "required": false,
+              "list": false,
+              "prefill": null,
+              "basis": "Mẫu số 10 Phần A mục II.2"
+            },
+            {
+              "key": "consent",
+              "label": "Sự đồng ý của chủ thể dữ liệu",
+              "description": "How consent is asked, or the legal ground used.",
+              "required": false,
+              "list": false,
+              "prefill": null,
+              "basis": "Mẫu số 10 Phần A mục II.4"
+            },
+            {
+              "key": "recipients",
+              "label": "Bên nhận, bên xử lý dữ liệu",
+              "description": "Who receives the data or processes it on the tenant's behalf.",
+              "required": true,
+              "list": true,
+              "prefill": "recipients",
+              "basis": "Mẫu số 10 Phần A mục II.7, Phần B"
+            },
+            {
+              "key": "transfers_abroad",
+              "label": "Chuyển dữ liệu cá nhân xuyên biên giới",
+              "description": "Recipients outside Vietnam; `Không` when none.",
+              "required": true,
+              "list": true,
+              "prefill": "processors_abroad",
+              "basis": "Mẫu số 10 Phần A mục II.10"
+            },
+            {
+              "key": "retention_and_deletion",
+              "label": "Thời hạn lưu trữ, xóa, hủy",
+              "description": "How long each kind of data is kept and how it is deleted.",
+              "required": true,
+              "list": true,
+              "prefill": "retention",
+              "basis": "Mẫu số 10 Phần A mục II.5, II.6"
+            },
+            {
+              "key": "security_measures",
+              "label": "Biện pháp bảo vệ dữ liệu cá nhân",
+              "description": "Technical and organisational measures.",
+              "required": true,
+              "list": false,
+              "prefill": null,
+              "basis": "Mẫu số 10 Phần A mục II.11"
+            }
+          ],
+          "basis": "Nghị định 356/2025/NĐ-CP Mẫu số 10 Phần A mục II; Điều 8 khoản 1"
+        },
+        "processing_impact": {
+          "name": "Hồ sơ đánh giá tác động xử lý dữ liệu cá nhân",
+          "obligations": "Bên kiểm soát, bên kiểm soát và xử lý, bên xử lý lập và lưu giữ từ khi bắt đầu xử lý, luôn sẵn sàng cho kiểm tra; một bộ cho cả tổ chức, đánh giá một lần cho suốt thời gian hoạt động. Nộp hồ sơ đầy đủ kèm Mẫu số 02a/02b trực tuyến, trực tiếp hoặc qua bưu chính về cơ quan chuyên trách bảo vệ dữ liệu cá nhân (Bộ Công an) trong 60 ngày kể từ ngày tiến hành xử lý; cơ quan trả kết quả đạt / không đạt trong 15 ngày, hồ sơ chưa đầy đủ hoàn thiện trong 30 ngày. Cập nhật định kỳ 06 tháng kể từ lần nộp đầu khi có mục đích xử lý mới hay phát sinh / thay đổi bên kiểm soát, bên xử lý, bên thứ ba; cập nhật trong 10 ngày khi tổ chức lại, chấm dứt, giải thể, phá sản, đổi bên cung cấp dịch vụ bảo vệ dữ liệu, hay phát sinh / thay đổi ngành nghề liên quan (Mẫu số 03a/03b). Doanh nghiệp nhỏ, khởi nghiệp được chọn không làm trong 05 năm từ 01/01/2026; hộ kinh doanh, doanh nghiệp siêu nhỏ không phải làm — trừ khi kinh doanh dịch vụ xử lý dữ liệu, trực tiếp xử lý dữ liệu nhạy cảm, hay từ khi xử lý dữ liệu của từ 100.000 chủ thể trở lên, tính cộng dồn (Luật 91/2025/QH15 Điều 38 khoản 2, 3; Nghị định 356/2025/NĐ-CP Điều 41).",
+          "submit_within_days": 60,
+          "fields": [
+            {
+              "key": "parties",
+              "label": "Thông tin và chi tiết liên lạc của bên kiểm soát, bên kiểm soát và xử lý, bên xử lý, bên thứ ba",
+              "description": "One line per party: name, tax code, address, contact, role, and the agreement with it (number, date).",
+              "required": true,
+              "list": true,
+              "prefill": "controller_and_recipients",
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 19 khoản 3 điểm a; Mẫu số 10 Phần A mục I và Phần B"
+            },
+            {
+              "key": "protection_contacts",
+              "label": "Chi tiết liên lạc của bộ phận, nhân sự bảo vệ dữ liệu cá nhân; tổ chức, cá nhân cung cấp dịch vụ bảo vệ dữ liệu cá nhân (nếu có)",
+              "description": "Contact of the personal data protection unit or staff, and of the data protection service provider if any.",
+              "required": true,
+              "list": false,
+              "prefill": "protection_contacts",
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 19 khoản 3 điểm b; Mẫu số 10 Phần A mục I.8"
+            },
+            {
+              "key": "data_subjects",
+              "label": "Đối tượng chủ thể dữ liệu và số lượng",
+              "description": "Whose data is processed (customers, staff…) and how many people, as of filing.",
+              "required": true,
+              "list": false,
+              "prefill": null,
+              "basis": "Mẫu số 10 Phần A mục II.1, II.2"
+            },
+            {
+              "key": "purposes",
+              "label": "Mục đích xử lý dữ liệu cá nhân (mô tả và luận giải)",
+              "description": "Each purpose and why the processing is needed for it.",
+              "required": true,
+              "list": true,
+              "prefill": "purposes",
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 19 khoản 3 điểm c"
+            },
+            {
+              "key": "data_kinds",
+              "label": "Loại dữ liệu cá nhân xử lý",
+              "description": "Kinds of personal data processed, basic and sensitive (Decree 356/2025, Articles 3 and 4).",
+              "required": true,
+              "list": true,
+              "prefill": "data_kinds",
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 19 khoản 3 điểm c; Mẫu số 10 Phần A mục II.3"
+            },
+            {
+              "key": "sensitive_data",
+              "label": "Dữ liệu cá nhân nhạy cảm được xử lý",
+              "description": "Sensitive personal data processed and for which purpose; empty when none.",
+              "required": false,
+              "list": true,
+              "prefill": "sensitive_data",
+              "basis": "Mẫu số 10 Phần A mục II.3; Nghị định 356/2025/NĐ-CP Điều 4"
+            },
+            {
+              "key": "processing_activities",
+              "label": "Chi tiết các hoạt động xử lý dữ liệu cá nhân",
+              "description": "What is done with the data: collection, storage, use, sharing, deletion…",
+              "required": true,
+              "list": false,
+              "prefill": null,
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 19 khoản 3 điểm c; Mẫu số 10 Phần A mục II.2"
+            },
+            {
+              "key": "data_flow",
+              "label": "Sơ đồ luồng dữ liệu cá nhân",
+              "description": "The data flow: a description, or the name of the attached diagram.",
+              "required": true,
+              "list": false,
+              "prefill": null,
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 19 khoản 3 điểm c"
+            },
+            {
+              "key": "consent",
+              "label": "Mô tả và luận giải về việc xin sự đồng ý của chủ thể dữ liệu",
+              "description": "How and when consent is asked and recorded, or the legal ground used without consent.",
+              "required": true,
+              "list": false,
+              "prefill": null,
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 19 khoản 3 điểm d; Mẫu số 10 Phần A mục II.4"
+            },
+            {
+              "key": "retention_and_deletion",
+              "label": "Chính sách lưu trữ, xóa, hủy dữ liệu cá nhân",
+              "description": "How long each kind of data is kept and how it is deleted or destroyed.",
+              "required": true,
+              "list": true,
+              "prefill": "retention",
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 19 khoản 3 điểm d; Mẫu số 10 Phần A mục II.5, II.6"
+            },
+            {
+              "key": "disclosures",
+              "label": "Chuyển giao dữ liệu cá nhân (có / không, có thu phí hay không)",
+              "description": "Whether personal data is handed to others, to whom, and whether for a fee.",
+              "required": true,
+              "list": false,
+              "prefill": null,
+              "basis": "Mẫu số 10 Phần A mục II.7"
+            },
+            {
+              "key": "transfers_abroad",
+              "label": "Chuyển dữ liệu cá nhân xuyên biên giới (có / không)",
+              "description": "Parties abroad that receive the data, or `Không` when none; a transfer needs its own transfer impact assessment.",
+              "required": true,
+              "list": true,
+              "prefill": "processors_abroad",
+              "basis": "Mẫu số 10 Phần A mục II.10; Luật 91/2025/QH15 Điều 20"
+            },
+            {
+              "key": "security_measures",
+              "label": "Phương án bảo đảm an toàn dữ liệu cá nhân, các biện pháp bảo vệ dữ liệu cá nhân",
+              "description": "Technical and organisational measures, and the security testing done (what, how often).",
+              "required": true,
+              "list": false,
+              "prefill": null,
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 19 khoản 3 điểm đ; Mẫu số 10 Phần A mục II.11"
+            },
+            {
+              "key": "system_design",
+              "label": "Sơ đồ thiết kế hệ thống",
+              "description": "The system design: a description, or the name of the attached diagram.",
+              "required": true,
+              "list": false,
+              "prefill": null,
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 19 khoản 3 điểm đ"
+            },
+            {
+              "key": "standards",
+              "label": "Tiêu chuẩn bảo vệ dữ liệu cá nhân được áp dụng",
+              "description": "Standards applied, e.g. TCVN ISO/IEC 27001.",
+              "required": true,
+              "list": false,
+              "prefill": null,
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 19 khoản 3 điểm đ"
+            },
+            {
+              "key": "compliance_assessment",
+              "label": "Kết quả đánh giá tuân thủ quy định về bảo vệ dữ liệu cá nhân",
+              "description": "How compliance was assessed (internal or by a service), when, and the result.",
+              "required": true,
+              "list": false,
+              "prefill": null,
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 19 khoản 3 điểm e; Mẫu số 10 Phần A mục II.12"
+            },
+            {
+              "key": "risk_assessment",
+              "label": "Đánh giá mức độ ảnh hưởng, rủi ro; hậu quả, thiệt hại có thể xảy ra; biện pháp giảm thiểu, loại bỏ",
+              "description": "Impact on the data subjects and on the security of the systems: issues, objectives, measures, how effective, recommendations.",
+              "required": true,
+              "list": false,
+              "prefill": null,
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 19 khoản 3 điểm g; Mẫu số 10 Phần A mục III.1, III.2.1, III.2.2"
+            },
+            {
+              "key": "national_security_impact",
+              "label": "Tác động đến an ninh quốc gia",
+              "description": "Required by the form only when basic data of more than 100,000 people or sensitive data of more than 10,000 people is processed.",
+              "required": false,
+              "list": false,
+              "prefill": null,
+              "basis": "Mẫu số 10 Phần A mục III.2.3"
+            },
+            {
+              "key": "contracts",
+              "label": "Bản sao hợp đồng hoặc thỏa thuận về việc xử lý dữ liệu cá nhân",
+              "description": "The agreements attached (number, date, parties).",
+              "required": true,
+              "list": true,
+              "prefill": null,
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 19 khoản 2 điểm b"
+            },
+            {
+              "key": "policies",
+              "label": "Chính sách, quy trình, quy định, biểu mẫu và tài liệu khác về bảo vệ dữ liệu cá nhân",
+              "description": "The policies, procedures and forms attached.",
+              "required": true,
+              "list": true,
+              "prefill": null,
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 19 khoản 2 điểm c; Mẫu số 10 Phần A mục IV"
+            }
+          ],
+          "basis": "Luật 91/2025/QH15 Điều 21, Điều 22, Điều 38; Nghị định 356/2025/NĐ-CP Điều 19, Điều 20, Điều 41, Mẫu số 10"
+        },
+        "transfer_impact": {
+          "name": "Hồ sơ đánh giá tác động chuyển dữ liệu cá nhân xuyên biên giới",
+          "obligations": "Mọi bên chuyển dữ liệu cá nhân ra nước ngoài (lưu trên máy chủ, đám mây ở nước ngoài; chuyển cho bên nhận ở nước ngoài; dùng nền tảng ở nước ngoài) lập, luôn sẵn sàng cho kiểm tra; đánh giá một lần cho suốt thời gian hoạt động. Nộp hồ sơ đầy đủ kèm Mẫu số 01a/01b trực tuyến, trực tiếp hoặc qua bưu chính về cơ quan chuyên trách bảo vệ dữ liệu cá nhân (Bộ Công an) trong 60 ngày kể từ ngày tiến hành chuyển; cơ quan trả kết quả đạt / không đạt trong 15 ngày, hồ sơ chưa đầy đủ hoàn thiện trong 30 ngày. Cập nhật như hồ sơ đánh giá tác động xử lý (06 tháng / 10 ngày, Mẫu số 03a/03b). Không có miễn trừ cho doanh nghiệp nhỏ; miễn cho cơ quan nhà nước có thẩm quyền, dữ liệu người lao động của chính tổ chức lưu trên đám mây, chủ thể tự chuyển dữ liệu của mình và các trường hợp ở Nghị định 356/2025/NĐ-CP Điều 17 khoản 3.",
+          "submit_within_days": 60,
+          "fields": [
+            {
+              "key": "parties",
+              "label": "Thông tin và chi tiết liên lạc của bên chuyển, bên nhận, bên xử lý và các bên khác có liên quan",
+              "description": "One line per party: name, country, address, contact, role, and the agreement with it.",
+              "required": true,
+              "list": true,
+              "prefill": "controller_and_processors_abroad",
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 18 khoản 3 điểm a; Mẫu số 09 Phần B"
+            },
+            {
+              "key": "protection_contacts",
+              "label": "Chi tiết liên lạc của bộ phận, nhân sự bảo vệ dữ liệu cá nhân của bên chuyển và bên nhận",
+              "description": "Contact of the personal data protection unit or staff of the sender and of the recipient.",
+              "required": true,
+              "list": false,
+              "prefill": "protection_contacts",
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 18 khoản 3 điểm b"
+            },
+            {
+              "key": "destination_countries",
+              "label": "Nước, vùng lãnh thổ nhận dữ liệu",
+              "description": "Countries (ISO 3166-1 alpha-2) the data goes to.",
+              "required": true,
+              "list": true,
+              "prefill": "destination_countries",
+              "basis": "Mẫu số 09 Phần A mục II"
+            },
+            {
+              "key": "transfer_methods",
+              "label": "Hình thức chuyển dữ liệu cá nhân xuyên biên giới",
+              "description": "Which of: servers outside Vietnam, a foreign cloud service, a foreign platform, through a partner or agent.",
+              "required": true,
+              "list": false,
+              "prefill": null,
+              "basis": "Mẫu số 09 Phần A mục II.1; Luật 91/2025/QH15 Điều 20 khoản 1"
+            },
+            {
+              "key": "data_subjects",
+              "label": "Đối tượng chủ thể dữ liệu và số lượng",
+              "description": "Whose data is transferred and how many people.",
+              "required": true,
+              "list": false,
+              "prefill": null,
+              "basis": "Mẫu số 09 Phần A mục II"
+            },
+            {
+              "key": "purposes",
+              "label": "Mục đích chuyển dữ liệu cá nhân xuyên biên giới (mô tả và luận giải)",
+              "description": "Why the data is transferred abroad.",
+              "required": true,
+              "list": true,
+              "prefill": "purposes",
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 18 khoản 3 điểm c"
+            },
+            {
+              "key": "data_kinds",
+              "label": "Loại dữ liệu cá nhân chuyển xuyên biên giới",
+              "description": "Kinds of personal data transferred, basic and sensitive.",
+              "required": true,
+              "list": true,
+              "prefill": "data_kinds",
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 18 khoản 3 điểm c"
+            },
+            {
+              "key": "transfer_activities",
+              "label": "Chi tiết các hoạt động chuyển và xử lý dữ liệu cá nhân xuyên biên giới",
+              "description": "What is sent, how often, and what the recipient does with it.",
+              "required": true,
+              "list": false,
+              "prefill": null,
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 18 khoản 3 điểm c"
+            },
+            {
+              "key": "data_flow",
+              "label": "Sơ đồ luồng xử lý dữ liệu cá nhân",
+              "description": "The data flow: a description, or the name of the attached diagram.",
+              "required": true,
+              "list": false,
+              "prefill": null,
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 18 khoản 3 điểm c"
+            },
+            {
+              "key": "consent",
+              "label": "Mô tả và luận giải về việc xin sự đồng ý của chủ thể dữ liệu",
+              "description": "How consent to the transfer is asked and recorded, or the legal ground used.",
+              "required": true,
+              "list": false,
+              "prefill": null,
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 18 khoản 3 điểm d"
+            },
+            {
+              "key": "retention_and_deletion",
+              "label": "Chính sách lưu trữ, xóa, hủy dữ liệu cá nhân",
+              "description": "How long the data is kept and how it is deleted, here and at the recipient.",
+              "required": true,
+              "list": true,
+              "prefill": "retention",
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 18 khoản 3 điểm d"
+            },
+            {
+              "key": "security_after_transfer",
+              "label": "Phương án bảo đảm an toàn dữ liệu cá nhân sau khi chuyển, biện pháp và tiêu chuẩn bảo vệ được áp dụng",
+              "description": "Measures and standards protecting the data after it leaves Vietnam.",
+              "required": true,
+              "list": false,
+              "prefill": null,
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 18 khoản 3 điểm đ; Mẫu số 09 Phần A mục II.9.4"
+            },
+            {
+              "key": "receiving_system",
+              "label": "Sơ đồ hệ thống, tính năng của hệ thống lưu trữ, xử lý dữ liệu sau khi tiếp nhận",
+              "description": "The recipient's storage and processing system: a description, or the name of the attached diagram.",
+              "required": true,
+              "list": false,
+              "prefill": null,
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 18 khoản 3 điểm e"
+            },
+            {
+              "key": "onward_transfer",
+              "label": "Quy trình bên tiếp nhận chuyển giao, cung cấp dữ liệu cho bên thứ ba",
+              "description": "Whether and how the recipient passes the data on to third parties.",
+              "required": true,
+              "list": false,
+              "prefill": null,
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 18 khoản 3 điểm g"
+            },
+            {
+              "key": "compliance_assessment",
+              "label": "Kết quả tự đánh giá tuân thủ quy định về bảo vệ dữ liệu cá nhân",
+              "description": "The sender's self-assessment of compliance and its result.",
+              "required": true,
+              "list": false,
+              "prefill": null,
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 18 khoản 3 điểm h"
+            },
+            {
+              "key": "recipient_protection",
+              "label": "Đánh giá mức độ bảo vệ dữ liệu cá nhân của bên nhận",
+              "description": "How well the recipient processes, stores and protects the data.",
+              "required": true,
+              "list": false,
+              "prefill": null,
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 18 khoản 3 điểm i; Mẫu số 09 Phần A mục III.3"
+            },
+            {
+              "key": "risk_assessment",
+              "label": "Mức độ ảnh hưởng, rủi ro của việc chuyển và xử lý; hậu quả, thiệt hại có thể xảy ra; biện pháp giảm thiểu, loại bỏ",
+              "description": "Impact on the data subjects and the systems, possible harm and the measures against it.",
+              "required": true,
+              "list": false,
+              "prefill": null,
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 18 khoản 3 điểm i; Mẫu số 09 Phần A mục III"
+            },
+            {
+              "key": "contracts",
+              "label": "Bản sao hợp đồng hoặc văn bản chuyển giao dữ liệu cá nhân",
+              "description": "The agreements binding sender and recipient (number, date, parties).",
+              "required": true,
+              "list": true,
+              "prefill": null,
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 18 khoản 2 điểm b"
+            },
+            {
+              "key": "policies",
+              "label": "Chính sách, quy trình, quy định, biểu mẫu và tài liệu khác về bảo vệ dữ liệu cá nhân",
+              "description": "The policies, procedures and forms attached.",
+              "required": true,
+              "list": true,
+              "prefill": null,
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 18 khoản 2 điểm c"
+            }
+          ],
+          "basis": "Luật 91/2025/QH15 Điều 20, Điều 22; Nghị định 356/2025/NĐ-CP Điều 17, Điều 18, Điều 20, Mẫu số 09"
+        }
+      }
+    },
+    {
+      "effective_from": "2026-11-15",
+      "sources": [
+        "Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15 (Công báo số 971+972 ngày 24/7/2025), hiệu lực 01/01/2026: Điều 4, 9, 10, 13, 14, 15, 20, 21, 22, 23, 38",
+        "Nghị định 356/2025/NĐ-CP ngày 31/12/2025 (bản ký số đăng Cổng Thông tin điện tử Chính phủ ngày 05/01/2026), hiệu lực 01/01/2026, thay Nghị định 13/2023/NĐ-CP: Điều 5, 6, 8, 17–20, 28, 29, 41, Mẫu số 01a/01b, 02a/02b, 03a/03b, 08, 09, 10",
+        "Nghị định 392/2026/NĐ-CP ngày 20/10/2026 (Công báo số 566), hiệu lực 15/11/2026, Chương VII: Điều 42 bổ sung khoản 2a Điều 17 (Bộ Công an trao đổi với Bộ Quốc phòng; không đổi nghĩa vụ bên chuyển); Điều 43 khoản 1–3 sửa khoản 4–6 Điều 18 (hồ sơ chuyển xuyên biên giới vẫn nộp trực tuyến, trực tiếp hoặc bưu chính trong 60 ngày); Điều 44 khoản 1–3 sửa khoản 4–6 Điều 19 (hồ sơ đánh giá tác động xử lý nộp qua Cổng dịch vụ công quốc gia, trực tiếp hoặc bưu chính trong 60 ngày); cả hai: Bộ Công an chuyển Công an cấp tỉnh xử lý theo địa bàn, quy mô, lĩnh vực, trả kết quả trong 11 ngày làm việc (đạt / đạt cần bổ sung / không đạt; trước đó 15 ngày), hồ sơ chưa đạt hoàn thiện trong 30 ngày; Điều 45 sửa khoản 3 Điều 20 (cập nhật Mẫu số 03a/03b qua Cổng dịch vụ công quốc gia, trực tiếp hoặc bưu chính); Điều 49 khoản 3: hồ sơ đã được tiếp nhận trước 15/11/2026 xử lý theo Nghị định 356/2025/NĐ-CP. Điều 46, 47 (Giấy chứng nhận kinh doanh dịch vụ xử lý dữ liệu) ngoài phạm vi module. Không đổi thời hạn yêu cầu và sự cố."
+      ],
+      "requests": {
+        "withdraw_consent": {
+          "respond_working_days": 2,
+          "complete_days": 15,
+          "third_party_days": 20,
+          "max_extension_days": 15,
+          "basis": "Nghị định 356/2025/NĐ-CP Điều 5 khoản 2"
+        },
+        "restrict": {
+          "respond_working_days": 2,
+          "complete_days": 15,
+          "third_party_days": 20,
+          "max_extension_days": 15,
+          "basis": "Nghị định 356/2025/NĐ-CP Điều 5 khoản 2"
+        },
+        "object": {
+          "respond_working_days": 2,
+          "complete_days": 15,
+          "third_party_days": 20,
+          "max_extension_days": 15,
+          "basis": "Nghị định 356/2025/NĐ-CP Điều 5 khoản 2"
+        },
+        "access": {
+          "respond_working_days": 2,
+          "complete_days": 10,
+          "third_party_days": 10,
+          "max_extension_days": 10,
+          "basis": "Nghị định 356/2025/NĐ-CP Điều 5 khoản 3"
+        },
+        "rectify": {
+          "respond_working_days": 2,
+          "complete_days": 10,
+          "third_party_days": 15,
+          "max_extension_days": 10,
+          "basis": "Nghị định 356/2025/NĐ-CP Điều 5 khoản 3"
+        },
+        "provide": {
+          "respond_working_days": 2,
+          "complete_days": 10,
+          "third_party_days": 10,
+          "max_extension_days": 10,
+          "basis": "Nghị định 356/2025/NĐ-CP Điều 5 khoản 3 (khoản 3 chỉ cho thêm thời hạn khi cần bên thứ ba chỉnh sửa; khoản 4 nêu 30 ngày cho cung cấp qua bên thứ ba — chọn hạn chặt hơn)"
+        },
+        "delete": {
+          "respond_working_days": 2,
+          "complete_days": 20,
+          "third_party_days": 30,
+          "max_extension_days": 20,
+          "basis": "Nghị định 356/2025/NĐ-CP Điều 5 khoản 4"
+        },
+        "protect": {
+          "respond_working_days": 2,
+          "complete_days": 15,
+          "third_party_days": 15,
+          "max_extension_days": 15,
+          "basis": "Nghị định 356/2025/NĐ-CP Điều 5 khoản 5"
+        }
+      },
+      "breach": {
+        "authority_hours": 72,
+        "special_data_subjects_hours": 72,
+        "keep_years_after_closed": 5,
+        "basis": "Luật 91/2025/QH15 Điều 23 khoản 1 (báo cơ quan chuyên trách chậm nhất 72 giờ); Nghị định 356/2025/NĐ-CP Điều 28 (nội dung thông báo, Mẫu số 08), Điều 29 (dữ liệu vị trí, sinh trắc học: báo chủ thể trong 72 giờ, giữ hồ sơ 5 năm)"
+      },
+      "reminders": {
+        "request_hours_before": 48,
+        "breach_hours_before": 24
+      },
+      "dossiers": {
+        "processing_activities": {
+          "name": "Sổ hoạt động xử lý dữ liệu cá nhân",
+          "obligations": "Luật 91/2025/QH15 và Nghị định 356/2025/NĐ-CP không đặt nghĩa vụ chung lập sổ riêng; sổ này gom các mục của Mẫu số 10 Phần A mục II để làm nguồn cho hồ sơ đánh giá tác động, không nộp. Riêng lĩnh vực tài chính, ngân hàng, thông tin tín dụng phải ghi nhật ký toàn bộ hoạt động xử lý (Nghị định 356/2025/NĐ-CP Điều 8 khoản 1).",
+          "submit_within_days": null,
+          "fields": [
+            {
+              "key": "role",
+              "label": "Vai trò trong hoạt động xử lý",
+              "description": "`bên kiểm soát`, `bên kiểm soát và xử lý`, `bên xử lý` or `bên thứ ba`.",
+              "required": true,
+              "list": false,
+              "prefill": null,
+              "basis": "Mẫu số 10 Phần A mục II.1"
+            },
+            {
+              "key": "data_subjects",
+              "label": "Đối tượng chủ thể dữ liệu và số lượng",
+              "description": "Whose data is processed and how many people.",
+              "required": true,
+              "list": false,
+              "prefill": null,
+              "basis": "Mẫu số 10 Phần A mục II.1"
+            },
+            {
+              "key": "purposes",
+              "label": "Mục đích xử lý",
+              "description": "Each purpose of the processing.",
+              "required": true,
+              "list": true,
+              "prefill": "purposes",
+              "basis": "Mẫu số 10 Phần A mục II.2"
+            },
+            {
+              "key": "data_kinds",
+              "label": "Loại dữ liệu cá nhân (cơ bản, nhạy cảm)",
+              "description": "Kinds of personal data processed.",
+              "required": true,
+              "list": true,
+              "prefill": "data_kinds",
+              "basis": "Mẫu số 10 Phần A mục II.3; Nghị định 356/2025/NĐ-CP Điều 3, Điều 4"
+            },
+            {
+              "key": "sensitive_data",
+              "label": "Dữ liệu cá nhân nhạy cảm",
+              "description": "Sensitive personal data processed; empty when none.",
+              "required": false,
+              "list": true,
+              "prefill": "sensitive_data",
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 4"
+            },
+            {
+              "key": "processing_activities",
+              "label": "Hoạt động xử lý",
+              "description": "What is done with the data.",
+              "required": false,
+              "list": false,
+              "prefill": null,
+              "basis": "Mẫu số 10 Phần A mục II.2"
+            },
+            {
+              "key": "consent",
+              "label": "Sự đồng ý của chủ thể dữ liệu",
+              "description": "How consent is asked, or the legal ground used.",
+              "required": false,
+              "list": false,
+              "prefill": null,
+              "basis": "Mẫu số 10 Phần A mục II.4"
+            },
+            {
+              "key": "recipients",
+              "label": "Bên nhận, bên xử lý dữ liệu",
+              "description": "Who receives the data or processes it on the tenant's behalf.",
+              "required": true,
+              "list": true,
+              "prefill": "recipients",
+              "basis": "Mẫu số 10 Phần A mục II.7, Phần B"
+            },
+            {
+              "key": "transfers_abroad",
+              "label": "Chuyển dữ liệu cá nhân xuyên biên giới",
+              "description": "Recipients outside Vietnam; `Không` when none.",
+              "required": true,
+              "list": true,
+              "prefill": "processors_abroad",
+              "basis": "Mẫu số 10 Phần A mục II.10"
+            },
+            {
+              "key": "retention_and_deletion",
+              "label": "Thời hạn lưu trữ, xóa, hủy",
+              "description": "How long each kind of data is kept and how it is deleted.",
+              "required": true,
+              "list": true,
+              "prefill": "retention",
+              "basis": "Mẫu số 10 Phần A mục II.5, II.6"
+            },
+            {
+              "key": "security_measures",
+              "label": "Biện pháp bảo vệ dữ liệu cá nhân",
+              "description": "Technical and organisational measures.",
+              "required": true,
+              "list": false,
+              "prefill": null,
+              "basis": "Mẫu số 10 Phần A mục II.11"
+            }
+          ],
+          "basis": "Nghị định 356/2025/NĐ-CP Mẫu số 10 Phần A mục II; Điều 8 khoản 1"
+        },
+        "processing_impact": {
+          "name": "Hồ sơ đánh giá tác động xử lý dữ liệu cá nhân",
+          "obligations": "Bên kiểm soát, bên kiểm soát và xử lý, bên xử lý lập và lưu giữ từ khi bắt đầu xử lý, luôn sẵn sàng cho kiểm tra; một bộ cho cả tổ chức, đánh giá một lần cho suốt thời gian hoạt động. Nộp hồ sơ đầy đủ kèm Mẫu số 02a/02b qua Cổng dịch vụ công quốc gia, trực tiếp hoặc qua bưu chính về cơ quan chuyên trách bảo vệ dữ liệu cá nhân thuộc Bộ Công an (Bộ chuyển Công an cấp tỉnh xử lý theo địa bàn, quy mô, lĩnh vực; kết quả trong 11 ngày làm việc: đạt, đạt cần bổ sung hay không đạt; hồ sơ chưa đạt hoàn thiện trong 30 ngày) trong 60 ngày kể từ ngày tiến hành xử lý. Cập nhật định kỳ 06 tháng kể từ lần nộp đầu khi có mục đích xử lý mới hay phát sinh / thay đổi bên kiểm soát, bên xử lý, bên thứ ba; cập nhật trong 10 ngày khi tổ chức lại, chấm dứt, giải thể, phá sản, đổi bên cung cấp dịch vụ bảo vệ dữ liệu, hay phát sinh / thay đổi ngành nghề liên quan (Mẫu số 03a/03b, qua Cổng dịch vụ công quốc gia, trực tiếp hoặc bưu chính). Doanh nghiệp nhỏ, khởi nghiệp được chọn không làm trong 05 năm từ 01/01/2026; hộ kinh doanh, doanh nghiệp siêu nhỏ không phải làm — trừ khi kinh doanh dịch vụ xử lý dữ liệu, trực tiếp xử lý dữ liệu nhạy cảm, hay từ khi xử lý dữ liệu của từ 100.000 chủ thể trở lên, tính cộng dồn (Luật 91/2025/QH15 Điều 38 khoản 2, 3; Nghị định 356/2025/NĐ-CP Điều 41).",
+          "submit_within_days": 60,
+          "fields": [
+            {
+              "key": "parties",
+              "label": "Thông tin và chi tiết liên lạc của bên kiểm soát, bên kiểm soát và xử lý, bên xử lý, bên thứ ba",
+              "description": "One line per party: name, tax code, address, contact, role, and the agreement with it (number, date).",
+              "required": true,
+              "list": true,
+              "prefill": "controller_and_recipients",
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 19 khoản 3 điểm a; Mẫu số 10 Phần A mục I và Phần B"
+            },
+            {
+              "key": "protection_contacts",
+              "label": "Chi tiết liên lạc của bộ phận, nhân sự bảo vệ dữ liệu cá nhân; tổ chức, cá nhân cung cấp dịch vụ bảo vệ dữ liệu cá nhân (nếu có)",
+              "description": "Contact of the personal data protection unit or staff, and of the data protection service provider if any.",
+              "required": true,
+              "list": false,
+              "prefill": "protection_contacts",
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 19 khoản 3 điểm b; Mẫu số 10 Phần A mục I.8"
+            },
+            {
+              "key": "data_subjects",
+              "label": "Đối tượng chủ thể dữ liệu và số lượng",
+              "description": "Whose data is processed (customers, staff…) and how many people, as of filing.",
+              "required": true,
+              "list": false,
+              "prefill": null,
+              "basis": "Mẫu số 10 Phần A mục II.1, II.2"
+            },
+            {
+              "key": "purposes",
+              "label": "Mục đích xử lý dữ liệu cá nhân (mô tả và luận giải)",
+              "description": "Each purpose and why the processing is needed for it.",
+              "required": true,
+              "list": true,
+              "prefill": "purposes",
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 19 khoản 3 điểm c"
+            },
+            {
+              "key": "data_kinds",
+              "label": "Loại dữ liệu cá nhân xử lý",
+              "description": "Kinds of personal data processed, basic and sensitive (Decree 356/2025, Articles 3 and 4).",
+              "required": true,
+              "list": true,
+              "prefill": "data_kinds",
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 19 khoản 3 điểm c; Mẫu số 10 Phần A mục II.3"
+            },
+            {
+              "key": "sensitive_data",
+              "label": "Dữ liệu cá nhân nhạy cảm được xử lý",
+              "description": "Sensitive personal data processed and for which purpose; empty when none.",
+              "required": false,
+              "list": true,
+              "prefill": "sensitive_data",
+              "basis": "Mẫu số 10 Phần A mục II.3; Nghị định 356/2025/NĐ-CP Điều 4"
+            },
+            {
+              "key": "processing_activities",
+              "label": "Chi tiết các hoạt động xử lý dữ liệu cá nhân",
+              "description": "What is done with the data: collection, storage, use, sharing, deletion…",
+              "required": true,
+              "list": false,
+              "prefill": null,
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 19 khoản 3 điểm c; Mẫu số 10 Phần A mục II.2"
+            },
+            {
+              "key": "data_flow",
+              "label": "Sơ đồ luồng dữ liệu cá nhân",
+              "description": "The data flow: a description, or the name of the attached diagram.",
+              "required": true,
+              "list": false,
+              "prefill": null,
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 19 khoản 3 điểm c"
+            },
+            {
+              "key": "consent",
+              "label": "Mô tả và luận giải về việc xin sự đồng ý của chủ thể dữ liệu",
+              "description": "How and when consent is asked and recorded, or the legal ground used without consent.",
+              "required": true,
+              "list": false,
+              "prefill": null,
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 19 khoản 3 điểm d; Mẫu số 10 Phần A mục II.4"
+            },
+            {
+              "key": "retention_and_deletion",
+              "label": "Chính sách lưu trữ, xóa, hủy dữ liệu cá nhân",
+              "description": "How long each kind of data is kept and how it is deleted or destroyed.",
+              "required": true,
+              "list": true,
+              "prefill": "retention",
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 19 khoản 3 điểm d; Mẫu số 10 Phần A mục II.5, II.6"
+            },
+            {
+              "key": "disclosures",
+              "label": "Chuyển giao dữ liệu cá nhân (có / không, có thu phí hay không)",
+              "description": "Whether personal data is handed to others, to whom, and whether for a fee.",
+              "required": true,
+              "list": false,
+              "prefill": null,
+              "basis": "Mẫu số 10 Phần A mục II.7"
+            },
+            {
+              "key": "transfers_abroad",
+              "label": "Chuyển dữ liệu cá nhân xuyên biên giới (có / không)",
+              "description": "Parties abroad that receive the data, or `Không` when none; a transfer needs its own transfer impact assessment.",
+              "required": true,
+              "list": true,
+              "prefill": "processors_abroad",
+              "basis": "Mẫu số 10 Phần A mục II.10; Luật 91/2025/QH15 Điều 20"
+            },
+            {
+              "key": "security_measures",
+              "label": "Phương án bảo đảm an toàn dữ liệu cá nhân, các biện pháp bảo vệ dữ liệu cá nhân",
+              "description": "Technical and organisational measures, and the security testing done (what, how often).",
+              "required": true,
+              "list": false,
+              "prefill": null,
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 19 khoản 3 điểm đ; Mẫu số 10 Phần A mục II.11"
+            },
+            {
+              "key": "system_design",
+              "label": "Sơ đồ thiết kế hệ thống",
+              "description": "The system design: a description, or the name of the attached diagram.",
+              "required": true,
+              "list": false,
+              "prefill": null,
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 19 khoản 3 điểm đ"
+            },
+            {
+              "key": "standards",
+              "label": "Tiêu chuẩn bảo vệ dữ liệu cá nhân được áp dụng",
+              "description": "Standards applied, e.g. TCVN ISO/IEC 27001.",
+              "required": true,
+              "list": false,
+              "prefill": null,
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 19 khoản 3 điểm đ"
+            },
+            {
+              "key": "compliance_assessment",
+              "label": "Kết quả đánh giá tuân thủ quy định về bảo vệ dữ liệu cá nhân",
+              "description": "How compliance was assessed (internal or by a service), when, and the result.",
+              "required": true,
+              "list": false,
+              "prefill": null,
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 19 khoản 3 điểm e; Mẫu số 10 Phần A mục II.12"
+            },
+            {
+              "key": "risk_assessment",
+              "label": "Đánh giá mức độ ảnh hưởng, rủi ro; hậu quả, thiệt hại có thể xảy ra; biện pháp giảm thiểu, loại bỏ",
+              "description": "Impact on the data subjects and on the security of the systems: issues, objectives, measures, how effective, recommendations.",
+              "required": true,
+              "list": false,
+              "prefill": null,
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 19 khoản 3 điểm g; Mẫu số 10 Phần A mục III.1, III.2.1, III.2.2"
+            },
+            {
+              "key": "national_security_impact",
+              "label": "Tác động đến an ninh quốc gia",
+              "description": "Required by the form only when basic data of more than 100,000 people or sensitive data of more than 10,000 people is processed.",
+              "required": false,
+              "list": false,
+              "prefill": null,
+              "basis": "Mẫu số 10 Phần A mục III.2.3"
+            },
+            {
+              "key": "contracts",
+              "label": "Bản sao hợp đồng hoặc thỏa thuận về việc xử lý dữ liệu cá nhân",
+              "description": "The agreements attached (number, date, parties).",
+              "required": true,
+              "list": true,
+              "prefill": null,
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 19 khoản 2 điểm b"
+            },
+            {
+              "key": "policies",
+              "label": "Chính sách, quy trình, quy định, biểu mẫu và tài liệu khác về bảo vệ dữ liệu cá nhân",
+              "description": "The policies, procedures and forms attached.",
+              "required": true,
+              "list": true,
+              "prefill": null,
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 19 khoản 2 điểm c; Mẫu số 10 Phần A mục IV"
+            }
+          ],
+          "basis": "Luật 91/2025/QH15 Điều 21, Điều 22, Điều 38; Nghị định 356/2025/NĐ-CP Điều 19, Điều 20, Điều 41, Mẫu số 10"
+        },
+        "transfer_impact": {
+          "name": "Hồ sơ đánh giá tác động chuyển dữ liệu cá nhân xuyên biên giới",
+          "obligations": "Mọi bên chuyển dữ liệu cá nhân ra nước ngoài (lưu trên máy chủ, đám mây ở nước ngoài; chuyển cho bên nhận ở nước ngoài; dùng nền tảng ở nước ngoài) lập, luôn sẵn sàng cho kiểm tra; đánh giá một lần cho suốt thời gian hoạt động. Nộp hồ sơ đầy đủ kèm Mẫu số 01a/01b qua phương thức trực tuyến, trực tiếp hoặc qua bưu chính về cơ quan chuyên trách bảo vệ dữ liệu cá nhân thuộc Bộ Công an (Bộ chuyển Công an cấp tỉnh xử lý theo địa bàn, quy mô, lĩnh vực; kết quả trong 11 ngày làm việc: đạt, đạt cần bổ sung hay không đạt; hồ sơ chưa đạt hoàn thiện trong 30 ngày) trong 60 ngày kể từ ngày tiến hành chuyển. Cập nhật như hồ sơ đánh giá tác động xử lý (06 tháng / 10 ngày, Mẫu số 03a/03b, qua Cổng dịch vụ công quốc gia, trực tiếp hoặc bưu chính). Không có miễn trừ cho doanh nghiệp nhỏ; miễn cho cơ quan nhà nước có thẩm quyền, dữ liệu người lao động của chính tổ chức lưu trên đám mây, chủ thể tự chuyển dữ liệu của mình và các trường hợp ở Nghị định 356/2025/NĐ-CP Điều 17 khoản 3.",
+          "submit_within_days": 60,
+          "fields": [
+            {
+              "key": "parties",
+              "label": "Thông tin và chi tiết liên lạc của bên chuyển, bên nhận, bên xử lý và các bên khác có liên quan",
+              "description": "One line per party: name, country, address, contact, role, and the agreement with it.",
+              "required": true,
+              "list": true,
+              "prefill": "controller_and_processors_abroad",
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 18 khoản 3 điểm a; Mẫu số 09 Phần B"
+            },
+            {
+              "key": "protection_contacts",
+              "label": "Chi tiết liên lạc của bộ phận, nhân sự bảo vệ dữ liệu cá nhân của bên chuyển và bên nhận",
+              "description": "Contact of the personal data protection unit or staff of the sender and of the recipient.",
+              "required": true,
+              "list": false,
+              "prefill": "protection_contacts",
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 18 khoản 3 điểm b"
+            },
+            {
+              "key": "destination_countries",
+              "label": "Nước, vùng lãnh thổ nhận dữ liệu",
+              "description": "Countries (ISO 3166-1 alpha-2) the data goes to.",
+              "required": true,
+              "list": true,
+              "prefill": "destination_countries",
+              "basis": "Mẫu số 09 Phần A mục II"
+            },
+            {
+              "key": "transfer_methods",
+              "label": "Hình thức chuyển dữ liệu cá nhân xuyên biên giới",
+              "description": "Which of: servers outside Vietnam, a foreign cloud service, a foreign platform, through a partner or agent.",
+              "required": true,
+              "list": false,
+              "prefill": null,
+              "basis": "Mẫu số 09 Phần A mục II.1; Luật 91/2025/QH15 Điều 20 khoản 1"
+            },
+            {
+              "key": "data_subjects",
+              "label": "Đối tượng chủ thể dữ liệu và số lượng",
+              "description": "Whose data is transferred and how many people.",
+              "required": true,
+              "list": false,
+              "prefill": null,
+              "basis": "Mẫu số 09 Phần A mục II"
+            },
+            {
+              "key": "purposes",
+              "label": "Mục đích chuyển dữ liệu cá nhân xuyên biên giới (mô tả và luận giải)",
+              "description": "Why the data is transferred abroad.",
+              "required": true,
+              "list": true,
+              "prefill": "purposes",
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 18 khoản 3 điểm c"
+            },
+            {
+              "key": "data_kinds",
+              "label": "Loại dữ liệu cá nhân chuyển xuyên biên giới",
+              "description": "Kinds of personal data transferred, basic and sensitive.",
+              "required": true,
+              "list": true,
+              "prefill": "data_kinds",
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 18 khoản 3 điểm c"
+            },
+            {
+              "key": "transfer_activities",
+              "label": "Chi tiết các hoạt động chuyển và xử lý dữ liệu cá nhân xuyên biên giới",
+              "description": "What is sent, how often, and what the recipient does with it.",
+              "required": true,
+              "list": false,
+              "prefill": null,
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 18 khoản 3 điểm c"
+            },
+            {
+              "key": "data_flow",
+              "label": "Sơ đồ luồng xử lý dữ liệu cá nhân",
+              "description": "The data flow: a description, or the name of the attached diagram.",
+              "required": true,
+              "list": false,
+              "prefill": null,
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 18 khoản 3 điểm c"
+            },
+            {
+              "key": "consent",
+              "label": "Mô tả và luận giải về việc xin sự đồng ý của chủ thể dữ liệu",
+              "description": "How consent to the transfer is asked and recorded, or the legal ground used.",
+              "required": true,
+              "list": false,
+              "prefill": null,
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 18 khoản 3 điểm d"
+            },
+            {
+              "key": "retention_and_deletion",
+              "label": "Chính sách lưu trữ, xóa, hủy dữ liệu cá nhân",
+              "description": "How long the data is kept and how it is deleted, here and at the recipient.",
+              "required": true,
+              "list": true,
+              "prefill": "retention",
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 18 khoản 3 điểm d"
+            },
+            {
+              "key": "security_after_transfer",
+              "label": "Phương án bảo đảm an toàn dữ liệu cá nhân sau khi chuyển, biện pháp và tiêu chuẩn bảo vệ được áp dụng",
+              "description": "Measures and standards protecting the data after it leaves Vietnam.",
+              "required": true,
+              "list": false,
+              "prefill": null,
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 18 khoản 3 điểm đ; Mẫu số 09 Phần A mục II.9.4"
+            },
+            {
+              "key": "receiving_system",
+              "label": "Sơ đồ hệ thống, tính năng của hệ thống lưu trữ, xử lý dữ liệu sau khi tiếp nhận",
+              "description": "The recipient's storage and processing system: a description, or the name of the attached diagram.",
+              "required": true,
+              "list": false,
+              "prefill": null,
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 18 khoản 3 điểm e"
+            },
+            {
+              "key": "onward_transfer",
+              "label": "Quy trình bên tiếp nhận chuyển giao, cung cấp dữ liệu cho bên thứ ba",
+              "description": "Whether and how the recipient passes the data on to third parties.",
+              "required": true,
+              "list": false,
+              "prefill": null,
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 18 khoản 3 điểm g"
+            },
+            {
+              "key": "compliance_assessment",
+              "label": "Kết quả tự đánh giá tuân thủ quy định về bảo vệ dữ liệu cá nhân",
+              "description": "The sender's self-assessment of compliance and its result.",
+              "required": true,
+              "list": false,
+              "prefill": null,
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 18 khoản 3 điểm h"
+            },
+            {
+              "key": "recipient_protection",
+              "label": "Đánh giá mức độ bảo vệ dữ liệu cá nhân của bên nhận",
+              "description": "How well the recipient processes, stores and protects the data.",
+              "required": true,
+              "list": false,
+              "prefill": null,
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 18 khoản 3 điểm i; Mẫu số 09 Phần A mục III.3"
+            },
+            {
+              "key": "risk_assessment",
+              "label": "Mức độ ảnh hưởng, rủi ro của việc chuyển và xử lý; hậu quả, thiệt hại có thể xảy ra; biện pháp giảm thiểu, loại bỏ",
+              "description": "Impact on the data subjects and the systems, possible harm and the measures against it.",
+              "required": true,
+              "list": false,
+              "prefill": null,
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 18 khoản 3 điểm i; Mẫu số 09 Phần A mục III"
+            },
+            {
+              "key": "contracts",
+              "label": "Bản sao hợp đồng hoặc văn bản chuyển giao dữ liệu cá nhân",
+              "description": "The agreements binding sender and recipient (number, date, parties).",
+              "required": true,
+              "list": true,
+              "prefill": null,
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 18 khoản 2 điểm b"
+            },
+            {
+              "key": "policies",
+              "label": "Chính sách, quy trình, quy định, biểu mẫu và tài liệu khác về bảo vệ dữ liệu cá nhân",
+              "description": "The policies, procedures and forms attached.",
+              "required": true,
+              "list": true,
+              "prefill": null,
+              "basis": "Nghị định 356/2025/NĐ-CP Điều 18 khoản 2 điểm c"
+            }
+          ],
+          "basis": "Luật 91/2025/QH15 Điều 20, Điều 22; Nghị định 356/2025/NĐ-CP Điều 17, Điều 18, Điều 20, Mẫu số 09"
+        }
+      }
     }
   ]
 }

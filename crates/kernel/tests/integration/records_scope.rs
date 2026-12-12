@@ -1,4 +1,4 @@
-//! Hoạt động của bản ghi (`/kernel/records/…/activity`) không lọt qua phạm vi nhánh: permission `.scoped()` mà người
+//! Hoạt động của bản ghi (`/kernel/records/…/activity`) không lọt qua phạm vi nhánh: permission theo nút (`ScopedPermission`) mà người
 //! gọi chỉ giữ ở một nhánh thì không đọc được bản ghi của nhánh khác. Sổ tài nguyên không cho kernel biết nhánh của bản ghi, nên kernel đòi permission ở độ sâu
 //! cả khách; permission không `scoped` (luôn có hiệu lực cả khách) giữ nguyên.
 
@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use autoxide_kernel::access::{Grant, Permission, Principal, Scope};
+use autoxide_kernel::access::{Grant, Permission, Principal, Scope, ScopedPermission};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
@@ -16,8 +16,10 @@ use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
 use uuid::Uuid;
 
-const READ: Permission = Permission::new("probe.read", "Read probes in your scope.").scoped();
-const WRITE: Permission = Permission::new("probe.write", "Edit probes in your scope.").scoped();
+const READ: Permission =
+    ScopedPermission::new("probe.read", "Read probes in your scope.").permission();
+const WRITE: Permission =
+    ScopedPermission::new("probe.write", "Edit probes in your scope.").permission();
 
 /// Mọi id đều "có" — bản ghi của nhánh nào thì kernel không biết.
 struct Everything;

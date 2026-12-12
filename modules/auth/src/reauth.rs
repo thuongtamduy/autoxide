@@ -162,10 +162,13 @@ impl<'a> Confirm<'a> {
         reauth_token: Option<&'a str>,
     ) -> Result<Self, FieldError> {
         match reauth_token {
-            None => match FieldError::blank("current_password", current_password) {
-                Some(problem) => Err(problem),
-                None => Ok(Confirm::Password(current_password)),
-            },
+            None if current_password.trim().is_empty() => Err(FieldError::new(
+                "current_password",
+                "required",
+                "give the current password, or a `reauth_token` from `POST /api/v1/auth/me/reauth` \
+                 (that endpoint also accepts a `totp_code` or a passkey)",
+            )),
+            None => Ok(Confirm::Password(current_password)),
             Some(token) if current_password.trim().is_empty() => Ok(Confirm::Token(token)),
             Some(_) => Err(FieldError::new(
                 "current_password",
@@ -207,4 +210,19 @@ fn invalid() -> Error {
         "The confirmation token is unknown, expired, already used or not yours. Get a new one \
          with `POST /api/v1/auth/me/reauth`.",
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Thiếu cả mật khẩu lẫn token: lỗi ở `current_password` và chỉ cách thay (`reauth_token`, `totp_code`).
+    #[test]
+    fn thieu_mat_khau_goi_y_reauth_token() {
+        let error = Confirm::from_request("  ", None).unwrap_err();
+        assert_eq!((error.field.as_str(), error.code.as_str()), ("current_password", "required"));
+        assert!(error.message.contains("reauth_token") && error.message.contains("totp_code"));
+        assert!(matches!(Confirm::from_request("secret", None), Ok(Confirm::Password("secret"))));
+        assert!(matches!(Confirm::from_request("", Some("t")), Ok(Confirm::Token("t"))));
+    }
 }

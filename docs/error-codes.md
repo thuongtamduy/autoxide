@@ -94,9 +94,11 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="invalid_body"></a>`invalid_body` | [422](#status-422) | The request body is invalid: {detail} |
 | <a id="invalid_character"></a>`invalid_character` | [400](#status-400) | The request contains the NUL character (`\u0000` in JSON, `%00` in a URL), which no text field accepts. Remove it and send again. |
 | <a id="invalid_json"></a>`invalid_json` | [400](#status-400) | The request body is not valid JSON: {detail} |
+| <a id="invalid_path_parameter"></a>`invalid_path_parameter` | [400](#status-400) | Invalid URL: the path parameter `{name}` has the invalid value `{value}`: {reason} |
 | <a id="invalid_request"></a>`invalid_request` | [422](#status-422) | _Varies with the cause._ A value is wrong. |
 | <a id="job_module_not_found"></a>`job_module_not_found` | [404](#status-404) | Module `{module}` has no job queue. Modules with one: {modules}. |
 | <a id="job_not_found"></a>`job_not_found` | [404](#status-404) | Module `{module}` has no failed job with id `{id}`. List failed jobs with `autoxide jobs failed`. |
+| <a id="kernel.approval_busy"></a>`kernel.approval_busy` | [503](#status-503) | The approval request for this command is changing; send it again. |
 | <a id="kernel.approval_decided"></a>`kernel.approval_decided` | [409](#status-409) | Approval request `{id}` is not pending any more (it is `{status}`). |
 | <a id="kernel.approval_forbidden"></a>`kernel.approval_forbidden` | [403](#status-403) | Only a person holding one of the command's permissions decides: {permissions}. |
 | <a id="kernel.approval_invalid"></a>`kernel.approval_invalid` | [409](#status-409) | The `Autoxide-Approval` header names no approved request for exactly this command (same method, address and body) by you: it may be pending, rejected, expired, already used, or for another command. |
@@ -317,7 +319,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="auth.invalid_passkey_ceremony"></a>`auth.invalid_passkey_ceremony` | [400](#status-400) | This passkey ceremony is unknown, expired (after 5 minutes) or already used. Start a new one. |
 | <a id="auth.invalid_refresh_token"></a>`auth.invalid_refresh_token` | [401](#status-401) | Your session has ended. Sign in again. |
 | <a id="auth.invalid_reset_token"></a>`auth.invalid_reset_token` | [400](#status-400) | This password-reset link is unknown, expired or already used. Ask for a new one. |
-| <a id="auth.invalid_token"></a>`auth.invalid_token` | [401](#status-401) | Your sign-in is not valid. Sign in again. |
+| <a id="auth.invalid_token"></a>`auth.invalid_token` | [401](#status-401) | The access token or API key is not valid. Sign in again, or use a valid API key. |
 | <a id="auth.invalid_verification_token"></a>`auth.invalid_verification_token` | [400](#status-400) | This verification link is unknown, expired or already used. Ask for a new verification mail. |
 | <a id="auth.invitation_email_mismatch"></a>`auth.invitation_email_mismatch` | [403](#status-403) | This invitation was sent to another email than the account you are using. |
 | <a id="auth.invitation_invalid"></a>`auth.invitation_invalid` | [400](#status-400) | This invitation is wrong, already used, revoked or expired. Ask for a new one. |
@@ -386,6 +388,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="auth.scim_token_limit"></a>`auth.scim_token_limit` | [409](#status-409) | This tenant already has {limit} SCIM tokens. Revoke one you no longer use first. |
 | <a id="auth.scim_token_not_found"></a>`auth.scim_token_not_found` | [404](#status-404) | There is no SCIM token with id `{id}`. |
 | <a id="auth.session_ended"></a>`auth.session_ended` | [401](#status-401) | This session has been signed out (signed out, revoked, or the password was changed). Sign in again. |
+| <a id="auth.session_expired"></a>`auth.session_expired` | [401](#status-401) | This session has reached its maximum lifetime. Sign in again to continue. |
 | <a id="auth.session_not_found"></a>`auth.session_not_found` | [404](#status-404) | You have no active session `{id}`. |
 | <a id="auth.session_required"></a>`auth.session_required` | [403](#status-403) | This action needs you to be signed in with your password; an API key cannot do it. |
 | <a id="auth.support_access_disabled"></a>`auth.support_access_disabled` | [403](#status-403) | This tenant turned support access off; only a request of a competent authority can be granted. |
@@ -455,6 +458,8 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 
 | Code | HTTP | Message |
 | --- | --- | --- |
+| <a id="mail.attachment_not_found"></a>`mail.attachment_not_found` | [404](#status-404) | There is no file `{id}` to attach, or you may not view it. |
+| <a id="mail.attachments_unavailable"></a>`mail.attachments_unavailable` | [503](#status-503) | Attachments need the `files` module, which is not running on this server. |
 | <a id="mail.bounce_not_found"></a>`mail.bounce_not_found` | [404](#status-404) | There is no bounce record `{id}`. |
 | <a id="mail.message_not_found"></a>`mail.message_not_found` | [404](#status-404) | There is no mail `{id}` in the log. |
 | <a id="mail.smtp_unreachable"></a>`mail.smtp_unreachable` | [503](#status-503) | Cannot use the SMTP server: {reason}. |
@@ -465,13 +470,13 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | Code | HTTP | Message |
 | --- | --- | --- |
 | <a id="notes.note_not_found"></a>`notes.note_not_found` | [404](#status-404) | You have no note `{id}`. |
-| <a id="notes.org_required"></a>`notes.org_required` | [422](#status-422) | You work in several organization units: give `org_id` for the note. |
 | <a id="notes.title_taken"></a>`notes.title_taken` | [409](#status-409) | You already have a note titled `{title}`. Choose another title. |
 
 ## Module `notifications`
 
 | Code | HTTP | Message |
 | --- | --- | --- |
+| <a id="notifications.attachments_unavailable"></a>`notifications.attachments_unavailable` | [503](#status-503) | Attachments need the `files` module, which is not running on this server. |
 | <a id="notifications.device_token_not_found"></a>`notifications.device_token_not_found` | [404](#status-404) | There is no such device of yours. |
 | <a id="notifications.inbox_not_found"></a>`notifications.inbox_not_found` | [404](#status-404) | There is no such notification in your inbox. |
 | <a id="notifications.kind_unknown"></a>`notifications.kind_unknown` | [422](#status-422) | There is no notification kind `{kind}`; see `GET /api/v1/notifications/kinds`. |
@@ -502,6 +507,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="organizations.move_widens_access"></a>`organizations.move_widens_access` | [403](#status-403) | Moving this unit there would give you `{permission}` on it, which you do not have now. Ask someone who already has that permission on the unit, or on the whole tenant, to move it. |
 | <a id="organizations.setting_invalid"></a>`organizations.setting_invalid` | [422](#status-422) | The value of `{key}` is invalid: {reason} |
 | <a id="organizations.setting_unknown"></a>`organizations.setting_unknown` | [404](#status-404) | There is no setting `{key}`; see `GET /api/v1/organizations/settings`. |
+| <a id="organizations.unit_changed"></a>`organizations.unit_changed` | [409](#status-409) | The unit `{id}` changed while your request ran (another request archived, reactivated or retyped it). Get it again and retry. |
 | <a id="organizations.unit_code_taken"></a>`organizations.unit_code_taken` | [409](#status-409) | The code `{code}` is already used by another unit. Choose another code. |
 | <a id="organizations.unit_not_found"></a>`organizations.unit_not_found` | [404](#status-404) | There is no organization unit `{id}`. |
 | <a id="organizations.unit_type_in_use"></a>`organizations.unit_type_in_use` | [409](#status-409) | The unit type `{code}` is used by {count} units, so it cannot be deleted; a type that units use stays in place. |
@@ -518,6 +524,14 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="privacy.breach_not_found"></a>`privacy.breach_not_found` | [404](#status-404) | There is no breach record `{id}`. |
 | <a id="privacy.breach_notification_overdue"></a>`privacy.breach_notification_overdue` | [409](#status-409) | The subjects of breach `{id}` were due to be notified already; record that notification first. |
 | <a id="privacy.breach_notification_pending"></a>`privacy.breach_notification_pending` | [409](#status-409) | Breach `{id}` cannot be closed before the authority (and the subjects, when required) are notified. |
+| <a id="privacy.controller_not_set"></a>`privacy.controller_not_set` | [404](#status-404) | The tenant has not set its legal-entity profile yet (`PUT /privacy/controller`). |
+| <a id="privacy.dossier_already_submitted"></a>`privacy.dossier_already_submitted` | [409](#status-409) | The filing of dossier `{id}` is already recorded; it cannot be overwritten. |
+| <a id="privacy.dossier_draft_exists"></a>`privacy.dossier_draft_exists` | [409](#status-409) | Dossier `{id}` already has a draft (`{draft}`); edit or complete that one. |
+| <a id="privacy.dossier_not_draft"></a>`privacy.dossier_not_draft` | [409](#status-409) | Dossier `{id}` is completed and cannot change; start a new version (`POST /privacy/dossiers/{id}/revisions`). |
+| <a id="privacy.dossier_not_filed"></a>`privacy.dossier_not_filed` | [409](#status-409) | Dossier `{id}` is a kind that is kept, not filed with the authority (`submit_within_days` is `null`). |
+| <a id="privacy.dossier_not_final"></a>`privacy.dossier_not_final` | [409](#status-409) | Dossier `{id}` is a draft; complete it (`POST /privacy/dossiers/{id}/finalize`) before recording that it was filed. |
+| <a id="privacy.dossier_not_found"></a>`privacy.dossier_not_found` | [404](#status-404) | There is no dossier `{id}`. |
+| <a id="privacy.dossier_superseded"></a>`privacy.dossier_superseded` | [409](#status-409) | Dossier version `{id}` was replaced by a newer version; work on the latest one. |
 | <a id="privacy.notice_of_other_controller"></a>`privacy.notice_of_other_controller` | [409](#status-409) | The notice of `{key}` was published by another tenant that was merged into this one. Publish your own notice version before asking for consent. |
 | <a id="privacy.notice_outdated"></a>`privacy.notice_outdated` | [409](#status-409) | The notice of `{key}` is now version {version}. Show it to the person and send that version. |
 | <a id="privacy.notice_required"></a>`privacy.notice_required` | [409](#status-409) | The key of `{key}` changed after its notice was published. Publish a new notice version before asking for consent. |

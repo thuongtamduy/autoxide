@@ -99,7 +99,7 @@ pub(crate) struct CreateNoteRequest {
     #[serde(default)]
     body: String,
     /// The organization unit of the note; you need `notes.write` there. Omit when you work in
-    /// one unit only (or for the whole tenant); otherwise `notes.org_required`.
+    /// one unit only (or for the whole tenant); otherwise `org_required`.
     org_id: Option<Uuid>,
 }
 
@@ -140,7 +140,7 @@ async fn list_notes(
     principal: Principal,
     Query(query): Query<PageQuery>,
 ) -> Result<Page<NoteResponse>, Error> {
-    principal.require(&NOTES_READ)?;
+    principal.may_attempt(&NOTES_READ)?;
     let page = service.list(&tenant, &principal, &PageRequest::try_from(query)?).await?;
     Ok(page.map(NoteResponse::from))
 }
@@ -168,7 +168,7 @@ async fn list_note_changes(
     principal: Principal,
     Query(query): Query<ChangesQuery>,
 ) -> Result<Page<SyncChange<NoteResponse>>, Error> {
-    principal.require(&NOTES_READ)?;
+    principal.may_attempt(&NOTES_READ)?;
     let page = service.changes(&tenant, &principal, &query).await?;
     Ok(page.map(|change| change.map(NoteResponse::from)))
 }
@@ -186,7 +186,7 @@ async fn list_note_changes(
         (status = 201, description = "Created.", body = Data<NoteResponse>),
         (status = 403, description = "Missing permission `notes.write` (`permission_denied`), `org_id` is outside your scope (`org_out_of_scope`), or the unit is not active (`org_frozen`).", body = Problem),
         (status = 409, description = "You already have a note with this title; code `notes.title_taken`.", body = Problem),
-        (status = 422, description = "A value is invalid (see `errors`), or you work in several units and gave no `org_id` (`notes.org_required`).", body = Problem),
+        (status = 422, description = "A value is invalid (see `errors`), or you work in several units and gave no `org_id` (`org_required`).", body = Problem),
     )
 )]
 async fn create_note(
@@ -195,7 +195,7 @@ async fn create_note(
     principal: Principal,
     ValidJson(input): ValidJson<CreateNoteRequest>,
 ) -> Result<Created<NoteResponse>, Error> {
-    principal.require(&NOTES_WRITE)?;
+    principal.may_attempt(&NOTES_WRITE)?;
     let note = service.create(&tenant, &principal, input.into()).await?;
     Ok(Created::new(format!("/notes/{}", note.id), note.into()))
 }
@@ -219,7 +219,7 @@ async fn get_note(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Tagged<NoteResponse>, Error> {
-    principal.require(&NOTES_READ)?;
+    principal.may_attempt(&NOTES_READ)?;
     let note = service.get(&tenant, &principal, id).await?;
     Ok(Tagged { version: note.updated_at, data: note.into() })
 }
@@ -245,8 +245,11 @@ async fn get_note_stats(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<NoteStatsResponse>, Error> {
-    principal.require(&NOTES_READ)?;
-    let stats = service.stats(&tenant, &principal, id).await?;
+    principal.may_attempt(&NOTES_READ)?;
+    // `Box::pin`: future của `stats` lồng sâu (flag + truy vấn + phạm vi + quyền); không đóng hộp thì rustc 1.99 (MSRV)
+    // vượt giới hạn đệ quy khi tính layout của handler này. Đóng hộp cắt chuỗi layout, khỏi nâng `recursion_limit`
+    // (module người dùng tự viết gặp tương tự thì làm cùng cách).
+    let stats = Box::pin(service.stats(&tenant, &principal, id)).await?;
     Ok(Data { data: NoteStatsResponse { words: stats.words, characters: stats.characters } })
 }
 
@@ -287,7 +290,7 @@ async fn update_note(
     if_match: IfMatch,
     ValidJson(input): ValidJson<UpdateNoteRequest>,
 ) -> Result<Tagged<NoteResponse>, Error> {
-    principal.require(&NOTES_WRITE)?;
+    principal.may_attempt(&NOTES_WRITE)?;
     let changes = NoteChanges { title: input.title, body: input.body };
     let expected = if_match.expected()?;
     let note = service.update(&tenant, &principal, id, changes, expected).await?;
@@ -316,7 +319,7 @@ async fn delete_note(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<NoContent, Error> {
-    principal.require(&NOTES_WRITE)?;
+    principal.may_attempt(&NOTES_WRITE)?;
     service.delete(&tenant, &principal, id).await?;
     Ok(NoContent)
 }
@@ -342,7 +345,7 @@ async fn list_trashed_notes(
     principal: Principal,
     Query(query): Query<PageQuery>,
 ) -> Result<Page<TrashedNoteResponse>, Error> {
-    principal.require(&NOTES_READ)?;
+    principal.may_attempt(&NOTES_READ)?;
     let page = service.list_trash(&tenant, &principal, &PageRequest::try_from(query)?).await?;
     Ok(trashed_page(&service, page))
 }
@@ -369,7 +372,7 @@ async fn restore_note(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Tagged<NoteResponse>, Error> {
-    principal.require(&NOTES_WRITE)?;
+    principal.may_attempt(&NOTES_WRITE)?;
     let note = service.restore(&tenant, &principal, id).await?;
     Ok(Tagged { version: note.updated_at, data: note.into() })
 }
@@ -397,7 +400,7 @@ async fn purge_note(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<NoContent, Error> {
-    principal.require(&NOTES_WRITE)?;
+    principal.may_attempt(&NOTES_WRITE)?;
     service.purge(&tenant, &principal, id).await?;
     Ok(NoContent)
 }

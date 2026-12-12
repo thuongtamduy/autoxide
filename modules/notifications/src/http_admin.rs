@@ -20,14 +20,23 @@ use uuid::Uuid;
 
 use crate::api::{Notification, Outcome, Recipient};
 use crate::entity::Message;
+use crate::mail_extras::{MailExtras, MailExtrasRequest};
+use crate::manual_email::EmailRequest;
 use crate::messages::MessageFilter;
 use crate::permissions::SEND;
 use crate::platform::NewPlatformNotice;
 use crate::service::NotificationsService;
 
 pub(crate) fn routes(service: Arc<NotificationsService>) -> Routes {
-    routes![send_notification, list_messages, get_message, retry_message, send_platform_notice,]
-        .with_state(service)
+    routes![
+        send_notification,
+        send_notification_email,
+        list_messages,
+        get_message,
+        retry_message,
+        send_platform_notice,
+    ]
+    .with_state(service)
 }
 
 // ---- Gửi và nhật ký ------------------------------------------------------------------------------
@@ -50,6 +59,11 @@ pub(crate) struct RecipientRequest {
 
 impl RecipientRequest {
     pub(crate) fn into_recipient(self) -> Result<Recipient, Error> {
+        self.parse().map_err(|problem| Error::validation(vec![problem]))
+    }
+
+    /// Người nhận, hay lỗi của trường `recipient` (để bên gọi gom với lỗi khác).
+    pub(crate) fn parse(self) -> Result<Recipient, FieldError> {
         let mut found = Vec::new();
         if let Some(user) = self.user_id {
             found.push(Recipient::User(user));
@@ -64,12 +78,18 @@ impl RecipientRequest {
             found.push(Recipient::TenantAdmins);
         }
         match found.len() {
-            1 => found.pop().ok_or_else(|| Error::internal("a recipient vanished")),
-            _ => Err(Error::validation(vec![FieldError::new(
+            1 => found.pop().ok_or_else(|| {
+                FieldError::new(
+                    "recipient",
+                    "invalid",
+                    "give exactly one of `user_id`, `email`, `phone` or `tenant_admins`",
+                )
+            }),
+            _ => Err(FieldError::new(
                 "recipient",
                 "invalid",
                 "give exactly one of `user_id`, `email`, `phone` or `tenant_admins`",
-            )])),
+            )),
         }
     }
 }
@@ -134,6 +154,83 @@ async fn send_notification(
     Ok(Data { data: service.send_manual(&tenant, &principal, notification).await? })
 }
 
+/// A notification sent only by email, with copies and attachments.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+#[schema(as = NotificationEmailRequest)]
+pub(crate) struct SendEmailRequest {
+    /// Key of a declared kind that has the `email` channel (`GET /kinds`).
+    #[schema(example = "shop.invoice_issued")]
+    kind: String,
+    /// Exactly one of `user_id` or `email`.
+    recipient: RecipientRequest,
+    /// Copy recipients (email addresses), shown to every recipient.
+    #[serde(default)]
+    cc: Vec<String>,
+    /// Blind copy recipients (email addresses). Never shown to other recipients, nor in any response or log.
+    #[serde(default)]
+    bcc: Vec<String>,
+    /// Ids of files (module `files`) to attach; you must be able to view each of them.
+    #[serde(default)]
+    attachments: Vec<Uuid>,
+    /// Values for the `{name}` places of the text (display text only).
+    #[serde(default)]
+    #[schema(value_type = Object)]
+    params: Value,
+    /// Page opened from the notification: an http(s) URL or a path.
+    link: Option<String>,
+    /// `en` or `vi`; default the language of the user, else English.
+    locale: Option<String>,
+    /// Required: sending again with the same key sends nothing new.
+    #[schema(example = "invoice-123")]
+    dedupe_key: String,
+}
+
+/// Send a notification by email with copies and attachments.
+///
+/// Requires `notifications.send`. Sends only the `email` channel of the kind, to one user or address, with
+/// `cc`, `bcc` and attached files read with your rights. Every input problem is reported at once, including
+/// files you cannot view and the `mail` module's limits (`AUTOXIDE_MAIL_MAX_*`). The subject and text are
+/// built from the template when the request is accepted: later template changes do not change this email,
+/// even when it is retried. Files are read again when sent, with your rights at that time: a file you can
+/// no longer view, or one not yet cleared by the virus scan, fails the message. Copies go only with the
+/// recipient's email: when it is skipped (preference off, no address), nobody gets it. `dedupe_key` is
+/// shared with `POST /messages`: a key already used there or here returns the earlier result and sends
+/// nothing new. An AI agent's call waits for a person's approval (202, see `x-approval`).
+#[endpoint(
+    post,
+    path = "/messages/email",
+    permission = "notifications.send",
+    approval = "agent",
+    operation_id = "send_notification_email",
+    request_body = SendEmailRequest,
+    responses(
+        (status = 200, description = "What was queued and what was skipped.", body = Data<Outcome>),
+        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
+        (status = 403, description = "Missing `notifications.send`; code `permission_denied`.", body = Problem),
+        (status = 422, description = "Invalid values, every problem at once in `errors`: an unknown kind, one without `email` or sent by the server itself (`kind`), a recipient other than one `user_id` / `email` or an unknown user (`recipient…`), `dedupe_key`, `link`, `params`, a malformed address (`cc[i]`, `bcc[i]`), a file that does not exist or you may not view (`attachments[i]`, code `not_found`), too many recipients or files, or files too large together (`too_many`, `too_large`).", body = Problem),
+        (status = 503, description = "Attachments given but the `files` module is not running; code `notifications.attachments_unavailable`.", body = Problem),
+    )
+)]
+async fn send_notification_email(
+    State(service): State<Arc<NotificationsService>>,
+    tenant: TenantContext,
+    principal: Principal,
+    ValidJson(input): ValidJson<SendEmailRequest>,
+) -> Result<Data<Outcome>, Error> {
+    // Mọi kiểm tra (permission trước, rồi mọi lỗi đầu vào gom một lần) ở service, chung với tool MCP.
+    let request = EmailRequest {
+        kind: input.kind,
+        recipient: input.recipient,
+        extras: MailExtrasRequest { cc: input.cc, bcc: input.bcc, attachments: input.attachments },
+        params: input.params,
+        link: input.link,
+        locale: input.locale,
+        dedupe_key: input.dedupe_key,
+    };
+    Ok(Data { data: service.send_email_manual(&tenant, &principal, request).await? })
+}
+
 /// One message of the send log (one notification on one channel).
 #[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = NotificationMessage)]
@@ -163,10 +260,17 @@ pub(crate) struct MessageResponse {
     sent_at: Option<Timestamp>,
     /// Held back until then by the recipient's quiet hours; `null`: sent right away.
     deliver_after: Option<Timestamp>,
+    /// Copy recipients of an email sent with `POST /messages/email`; emptied after the retention time. Blind copies
+    /// are never shown.
+    cc: Vec<String>,
+    /// Ids of the files attached to an email sent with `POST /messages/email`.
+    attachments: Vec<Uuid>,
 }
 
 impl From<Message> for MessageResponse {
     fn from(row: Message) -> Self {
+        // Chỉ cc và ID file; bcc và bản chụp quyền người gọi không bao giờ ra ngoài.
+        let (cc, attachments) = MailExtras::visible(row.mail_extras.as_deref());
         MessageResponse {
             id: row.id,
             kind: row.kind,
@@ -185,6 +289,8 @@ impl From<Message> for MessageResponse {
             created_at: row.created_at,
             sent_at: row.sent_at,
             deliver_after: row.deliver_after,
+            cc,
+            attachments,
         }
     }
 }

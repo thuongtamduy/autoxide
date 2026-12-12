@@ -97,7 +97,7 @@ async fn con_tro_cua_khach_khac_khong_lo_du_lieu() {
             // của chính nó.
             let first = app.get("/api/v1/notes?limit=1").token(owner).send().await.unwrap();
             let cursor = first.json()["pagination"]["next_cursor"].as_str().unwrap().to_owned();
-            let uri = format!("/api/v1/notes?order=asc&cursor={cursor}");
+            let uri = format!("/api/v1/notes?order=desc&cursor={cursor}");
             let theirs = app.get(&uri).token(other).send().await.unwrap();
             assert_eq!(theirs.status_code(), StatusCode::OK);
             let rows = theirs.json()["data"].as_array().unwrap().clone();

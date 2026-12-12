@@ -543,7 +543,7 @@ impl Principal {
     /// Default node for a new record when the creator does not choose one: the root node if they
     /// have `permission` for the whole tenant (the fence node of an API key bound to a branch); the only node if all their grants are at one node; `None` when
     /// they work at several nodes (they must choose) or do not have `permission`.
-    pub fn home_org<P: AsRef<Permission> + ?Sized>(
+    pub(crate) fn home_org<P: AsRef<Permission> + ?Sized>(
         &self,
         tenant: TenantId,
         permission: &P,
@@ -594,8 +594,9 @@ impl Principal {
         OrgTree::is_within(db, self.tenant, org, &subtrees).await
     }
 
-    /// The grants of `permission`; empty when there are none. A permission that is not `scoped` becomes a
-    /// `tenant` grant wherever it has a grant (effective across the whole tenant).
+    /// The grants of `permission`, for the kernel's own filters (modules use [`check`](Self::check),
+    /// [`scope`](Self::scope), [`default_unit`](Self::default_unit)); empty when there are none. A permission that is
+    /// not a `ScopedPermission` becomes a `tenant` grant wherever it has a grant (effective across the whole tenant).
     ///
     /// For an API key "for selected records only" ([`has_record_fence`](Self::has_record_fence)) a permission of a
     /// shareable kind has NO grant here: a module that filters by these grants itself reaches none of those records
@@ -603,7 +604,7 @@ impl Principal {
     /// shared with the key. The unit fence of an API key ([`fence`](Self::fence)) is NOT applied: a module filtering
     /// by these grants intersects with it itself. Prefer [`check`](Self::check), [`scope`](Self::scope) and their
     /// `*_on` forms, which apply both fences.
-    pub fn grants<P: AsRef<Permission> + ?Sized>(&self, permission: &P) -> Vec<Grant> {
+    pub(crate) fn grants<P: AsRef<Permission> + ?Sized>(&self, permission: &P) -> Vec<Grant> {
         let permission = permission.as_ref();
         // Key chỉ-bản-ghi-đã-chọn: module tự lọc theo grant không phải tự nhớ xét rào bản ghi — kernel đóng sẵn.
         if self.fenced_out(permission) {

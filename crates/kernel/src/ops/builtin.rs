@@ -585,7 +585,11 @@ fn navigation() -> crate::module::navigation::Navigation {
 
 /// The kernel module's migrations, in order.
 pub(crate) fn migrations() -> Vec<Box<dyn crate::migration::Migration>> {
-    vec![Box::new(schema::CreateKernel), Box::new(schema::AddTenantLease)]
+    vec![
+        Box::new(schema::CreateKernel),
+        Box::new(schema::AddTenantLease),
+        Box::new(schema::ApprovalPendingUnique),
+    ]
 }
 
 /// Staff of the platform tenant enter another tenant with the `Autoxide-Tenant` header. Permissions

@@ -96,7 +96,7 @@ fn missing(field: &str) -> Error {
         (status = 200, description = "Confirmed; the token is in `reauth_token`.", body = Data<ReauthResponse>),
         (status = 202, description = "With `email_link`: the token is on its way to your address.", body = Data<ReauthResponse>),
         (status = 400, description = "The password is wrong; code `auth.wrong_password`.", body = Problem),
-        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
+        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes. Code `auth.session_expired`: this session reached its absolute lifetime `AUTOXIDE_AUTH_SESSION_MAX_DAYS` and was ended; sign in again.", body = Problem),
         (status = 403, description = "Called with an API key; code `auth.session_required`.", body = Problem),
         (status = 422, description = "A field the method needs is missing, or the code or passkey answer is wrong; see `errors`.", body = Problem),
         (status = 429, description = "Too many wrong passwords (code `auth.login_throttled`), or too many wrong codes for this account in a row (code `auth.mfa_locked`). Wait the number of seconds in the `Retry-After` header.", body = Problem),
