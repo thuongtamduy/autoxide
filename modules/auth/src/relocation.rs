@@ -5,6 +5,9 @@
 //!   TOTP, passkey) — khách nguồn vẫn giữ tài khoản đó; phiên đăng nhập không chép: người đó đăng
 //!   nhập lại ở khách mới.
 //! - Role là cấu hình của khách: khách mới bắt đầu bằng bản sao; gộp thì role cùng ID bỏ qua.
+//! - Tài khoản dịch vụ (`auth_user.kind = service`) đi như mọi tài khoản. Gộp hai khách có thể để khách nhận có hơn
+//!   `service_account::MAX_PER_TENANT` tài khoản dịch vụ: cố ý không chặn gộp vì trần này — trần chỉ chặn tạo thêm
+//!   (đếm cả số đang có), nên khách đó không tạo mới được tới khi xoá bớt.
 
 use autoxide_kernel::unstable::tenancy::Relocation;
 

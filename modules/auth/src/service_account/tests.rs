@@ -315,3 +315,92 @@ async fn khach_khac_khong_thay() {
     .await
     .unwrap();
 }
+
+/// Tool MCP gọi cùng service với REST: tạo, xem, liệt kê, đổi tên / khoá.
+#[tokio::test]
+async fn tool_mcp_tai_khoan_dich_vu() {
+    TestDatabase::run(async |test| {
+        use autoxide_testkit::tool;
+        let (app, services) = app(test).await;
+        root(&services).await;
+        let boss = bearer(&app, "root@example.com", PASSWORD).await;
+        let client = app.mcp(boss.trim_start_matches("Bearer ")).await.unwrap();
+        let ok = |answer: &autoxide_testkit::mcp::CallToolResult| {
+            assert_ne!(answer.is_error, Some(true), "{answer:?}");
+            answer.structured_content.clone().unwrap()
+        };
+        let made = client
+            .call_tool(tool("auth.create_service_account", json!({"name": "sync"})))
+            .await
+            .unwrap();
+        let made = ok(&made);
+        let id = made["data"]["id"].as_str().unwrap().to_owned();
+        let got =
+            client.call_tool(tool("auth.get_service_account", json!({"id": id}))).await.unwrap();
+        assert_eq!(ok(&got)["data"]["name"], "sync");
+        let listed = client.call_tool(tool("auth.list_service_accounts", json!({}))).await.unwrap();
+        assert_eq!(ok(&listed)["data"][0]["id"], json!(id));
+        let changed = json!({"id": id, "name": "sync 2", "disabled": true});
+        let changed = client.call_tool(tool("auth.update_service_account", changed)).await.unwrap();
+        let changed = ok(&changed);
+        assert_eq!(changed["data"]["name"], "sync 2");
+        assert!(changed["data"]["disabled_at"].is_string());
+        // Người dùng thường qua `update_user`: không đụng được tài khoản dịch vụ.
+        let refused = client
+            .call_tool(tool("auth.update_user", json!({"id": id, "name": "x"})))
+            .await
+            .unwrap();
+        assert_eq!(refused.is_error, Some(true));
+        assert_eq!(refused.structured_content.unwrap()["code"], "auth.not_a_person");
+    })
+    .await
+    .unwrap();
+}
+
+/// Role tài khoản dịch vụ đang giữ không bật được `requires_mfa` (nó mất quyền lặng lẽ); role không ai như vậy giữ thì
+/// được. Lỗi role cấm báo cùng các lỗi đầu vào khác.
+#[tokio::test]
+async fn role_dang_giu_khong_bat_duoc_mfa() {
+    TestDatabase::run(async |test| {
+        let (app, services) = app(test).await;
+        root(&services).await;
+        let boss = bearer(&app, "root@example.com", PASSWORD).await;
+        let id = create(&app, &boss, "sync").await;
+        let reader = role(&services, "reader", &["auth.users.read"], false).await;
+        let other = role(&services, "other", &["auth.users.read"], false).await;
+        let (status, answer) = give(&app, &services, &boss, &id, &[reader]).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+
+        let strict = |name: &str| json!({"name": name, "description": "", "permissions": ["auth.users.read"], "requires_mfa": true});
+        let (status, _, refused) =
+            call(&app, "PUT", &format!("/roles/{reader}"), Some(&boss), Some(strict("reader"))).await;
+        assert_eq!(
+            (status, refused["code"].as_str()),
+            (StatusCode::CONFLICT, Some("auth.role_held_by_service_account")),
+            "{refused}"
+        );
+        let (status, _, changed) =
+            call(&app, "PUT", &format!("/roles/{other}"), Some(&boss), Some(strict("other"))).await;
+        assert_eq!(status, StatusCode::OK, "{changed}");
+
+        // Role đòi MFA và nút không có trong cùng một lần gán: một lỗi đầu vào gồm cả hai.
+        let root_unit = services.tenant.id().as_uuid();
+        let body = json!({"memberships": [
+            {"org_id": root_unit, "role_ids": [other]},
+            {"org_id": Uuid::now_v7(), "role_ids": [reader]}
+        ]});
+        let path = format!("/users/{id}/memberships");
+        let (status, _, refused) = call(&app, "PUT", &path, Some(&boss), Some(body)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+        let fields: Vec<&str> = refused["errors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|error| error["field"].as_str().unwrap())
+            .collect();
+        assert!(fields.contains(&"memberships[0].role_ids"), "{refused}");
+        assert!(fields.iter().any(|field| field.starts_with("memberships[1].")), "{refused}");
+    })
+    .await
+    .unwrap();
+}

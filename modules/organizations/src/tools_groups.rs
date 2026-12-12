@@ -5,14 +5,16 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::{Schema, Validate};
-use autoxide_kernel::mcp::{PageInput, Tool};
+use autoxide_kernel::mcp::{Deleted, PageInput, Tool};
 use autoxide_kernel::pagination::Page;
 use autoxide_kernel::tenancy::TenantContext;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::groups::GroupView;
-use crate::http_groups::{AddMembersRequest, CreateGroupRequest, GroupResponse};
+use crate::http_groups::{
+    AddMembersRequest, CreateGroupRequest, GroupMemberResponse, GroupResponse, UpdateGroupRequest,
+};
 use crate::permissions::{GROUPS_MANAGE, UNITS_READ};
 use crate::service::OrgService;
 
@@ -29,6 +31,42 @@ pub(crate) struct ListGroupsInput {
     /// `desc` (newest first, the default) or `asc`.
     order: Option<String>,
     /// `true` to also get `pagination.total` (the number of matching items) on the first page.
+    count: Option<bool>,
+}
+
+/// A group to act on.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct GroupId {
+    /// Id of the group.
+    id: Uuid,
+}
+
+/// Changes to a unit group; omitted fields stay as they are.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct UpdateGroupInput {
+    /// Id of the group.
+    id: Uuid,
+    /// New name, 1 to 200 characters.
+    name: Option<String>,
+    /// New description, up to 1000 characters; an empty string removes it.
+    description: Option<String>,
+}
+
+/// A group and a page of its members.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ListMembersInput {
+    /// Id of the group.
+    id: Uuid,
+    /// Maximum number of items to return, 1 to 200. Defaults to 50.
+    limit: Option<u32>,
+    /// The `next_cursor` of the previous page.
+    cursor: Option<String>,
+    /// `desc` (newest first, the default) or `asc`.
+    order: Option<String>,
+    /// `true` to also get `pagination.total` on the first page.
     count: Option<bool>,
 }
 
@@ -71,7 +109,73 @@ pub(crate) struct RemovedOutput {
 pub(crate) fn all(service: &Arc<OrgService>) -> Vec<Tool> {
     let (list, create, add, remove) =
         (service.clone(), service.clone(), service.clone(), service.clone());
+    let (get, update, delete, members) =
+        (service.clone(), service.clone(), service.clone(), service.clone());
     vec![
+        Tool::new(
+            "get_group",
+            "Get one unit group; `member_count` counts only units in your scope and \
+             `excluded_org_count` those outside it.",
+            move |tenant: TenantContext, principal: Principal, input: GroupId| {
+                let service = get.clone();
+                async move {
+                    let view = service.get_group(&tenant, &principal, input.id).await?;
+                    Ok::<_, Error>(GroupResponse::from(view))
+                }
+            },
+        )
+        .requires(UNITS_READ)
+        .read_only(),
+        Tool::new(
+            "update_group",
+            "Rename a unit group or change its description.",
+            move |tenant: TenantContext, principal: Principal, input: UpdateGroupInput| {
+                let service = update.clone();
+                async move {
+                    let request =
+                        UpdateGroupRequest { name: input.name, description: input.description };
+                    service
+                        .update_group(&tenant, &principal, input.id, request.into(), None)
+                        .await?;
+                    let view = service.get_group(&tenant, &principal, input.id).await?;
+                    Ok::<_, Error>(GroupResponse::from(view))
+                }
+            },
+        )
+        .idempotent()
+        .requires(GROUPS_MANAGE),
+        Tool::new(
+            "delete_group",
+            "Delete a unit group. The units stay; only the group and its member list go.",
+            move |tenant: TenantContext, principal: Principal, input: GroupId| {
+                let service = delete.clone();
+                async move {
+                    service.delete_group(&tenant, &principal, input.id).await?;
+                    Ok::<_, Error>(Deleted::new(input.id))
+                }
+            },
+        )
+        .idempotent()
+        .requires(GROUPS_MANAGE)
+        .destructive()
+        .requires_approval_for_agent(),
+        Tool::new(
+            "list_group_members",
+            "List the units of a group that are within your scope (units outside it are never \
+             listed); follow `pagination.next_cursor`.",
+            move |tenant: TenantContext, principal: Principal, input: ListMembersInput| {
+                let service = members.clone();
+                async move {
+                    let page = PageInput::new(input.limit, input.cursor, input.order)
+                        .with_count(input.count.unwrap_or(false))
+                        .page()?;
+                    let found = service.list_members(&tenant, &principal, input.id, &page).await?;
+                    Ok::<Page<GroupMemberResponse>, Error>(found.map(GroupMemberResponse::from))
+                }
+            },
+        )
+        .requires(UNITS_READ)
+        .read_only(),
         Tool::new(
             "list_groups",
             "List the unit groups of the tenant (free sets of units such as \"stores in the north\", \
