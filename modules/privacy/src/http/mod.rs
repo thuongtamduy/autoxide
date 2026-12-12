@@ -248,6 +248,12 @@ pub(crate) struct RequestResponse {
     pub assignee_id: Option<Uuid>,
     pub resolution: Option<String>,
     pub closed_at: Option<Timestamp>,
+    /// Proof kept when a `delete` request closed; `null` otherwise. `{"account_deleted": {"event_id"}}`: closed by the
+    /// account deletion (the `auth.user_deleted` event). `{"confirmed": {"by", "checked_at", "remaining"}}`: closed as
+    /// `completed` by staff — who, when, and how many entries each module still held in the person's export then
+    /// (`privacy` itself excluded).
+    #[schema(value_type = Option<Object>)]
+    pub evidence: Option<serde_json::Value>,
     /// Effective date of the deadline rules used (`GET /api/v1/privacy/rules`).
     pub rule_version: String,
     pub updated_at: Timestamp,
@@ -273,6 +279,8 @@ impl From<Request> for RequestResponse {
             assignee_id: request.assignee_id,
             resolution: request.resolution,
             closed_at: request.closed_at,
+            // Chuỗi JSON do module tự ghi; hỏng (không xảy ra) thì coi như không có.
+            evidence: request.evidence.as_deref().and_then(|text| serde_json::from_str(text).ok()),
             rule_version: request.rule_version,
             updated_at: request.updated_at,
         }

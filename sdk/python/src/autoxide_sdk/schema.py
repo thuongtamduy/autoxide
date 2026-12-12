@@ -6587,6 +6587,12 @@ class RequestResponse(TypedDict):
     #: Deadline to carry out the request, extension included.
     due_at: str
 
+    #: Proof kept when a `delete` request closed; `null` otherwise. `{"account_deleted": {"event_id"}}`: closed by the
+    #: account deletion (the `auth.user_deleted` event). `{"confirmed": {"by", "checked_at", "remaining"}}`: closed as
+    #: `completed` by staff — who, when, and how many entries each module still held in the person's export then
+    #: (`privacy` itself excluded).
+    evidence: NotRequired[dict[str, Any] | None]
+
     #: Days added by the one extension (0: none).
     extension_days: int
 

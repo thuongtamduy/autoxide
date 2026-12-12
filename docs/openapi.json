@@ -8804,6 +8804,13 @@
                 "format": "date-time",
                 "type": "string"
               },
+              "evidence": {
+                "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded).",
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
               "extension_days": {
                 "description": "Days added by the one extension (0: none).",
                 "format": "int32",
@@ -22706,6 +22713,13 @@
                   "format": "date-time",
                   "type": "string"
                 },
+                "evidence": {
+                  "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded).",
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
                 "extension_days": {
                   "description": "Days added by the one extension (0: none).",
                   "format": "int32",
@@ -26877,6 +26891,13 @@
             "description": "Deadline to carry out the request, extension included.",
             "format": "date-time",
             "type": "string"
+          },
+          "evidence": {
+            "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded).",
+            "type": [
+              "object",
+              "null"
+            ]
           },
           "extension_days": {
             "description": "Days added by the one extension (0: none).",

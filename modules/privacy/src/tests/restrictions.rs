@@ -175,6 +175,19 @@ async fn yeu_cau_xoa_dong_kem_bang_chung() {
         assert!(confirmed["checked_at"].is_string());
         // Module `leftover` còn hai mục; phần của `privacy` không tính (sổ đồng ý là bằng chứng phải giữ).
         assert_eq!(confirmed["remaining"], json!({"leftover": 2}));
+        // Đọc được qua REST và MCP (cùng kiểu trả lời).
+        let (status, rest_view) =
+            rest(&app, "GET", &format!("/requests/{manual}"), "dpo", None).await;
+        assert_eq!(status, StatusCode::OK, "{rest_view}");
+        assert_eq!(rest_view["data"]["evidence"]["confirmed"]["remaining"], json!({"leftover": 2}));
+        let dpo = app.mcp("dpo").await.unwrap();
+        let got = dpo
+            .call_tool(autoxide_testkit::tool("privacy.get_privacy_request", json!({"id": manual})))
+            .await
+            .unwrap();
+        let got = got.structured_content.unwrap();
+        assert_eq!(got["data"]["evidence"], rest_view["data"]["evidence"], "{got}");
+        dpo.cancel().await.unwrap();
 
         let pending = submit(&app, json!({"kind": "delete"})).await;
         let service = crate::service::PrivacyService::new(
