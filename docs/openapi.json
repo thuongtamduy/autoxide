@@ -28427,6 +28427,7 @@
           "current_password": {
             "description": "Your current password: a stolen access token alone must not add a passkey.",
             "type": "string",
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "reauth_token": {
@@ -28435,6 +28436,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           }
         },
@@ -28497,6 +28499,7 @@
           "current_password": {
             "description": "Your current password.",
             "type": "string",
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "reauth_token": {
@@ -28505,6 +28508,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           }
         },
@@ -34443,7 +34447,7 @@
                 }
               }
             },
-            "description": "The child is not below this tenant, the role or unit does not exist, the expiry is past, or the reason is missing; see `errors`."
+            "description": "The child is not below this tenant, the role or unit does not exist, the expiry is past, the reason is missing, or this is the platform tenant (code `auth.delegation_from_platform`; platform staff use support access); see `errors`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -34612,7 +34616,7 @@
     },
     "/api/v1/auth/delegations/{id}": {
       "delete": {
-        "description": "Requires `auth.delegations.manage` in the parent tenant that granted it. The people it let\nin lose access at their next request. Revoking again changes nothing.",
+        "description": "Requires `auth.delegations.manage` in the parent tenant that granted it, or in the child tenant that received\nit. The people it let in lose access at their next request. Revoking again changes nothing.",
         "operationId": "auth_revoke_delegation",
         "parameters": [
           {
@@ -34690,7 +34694,7 @@
                 }
               }
             },
-            "description": "This tenant granted no delegation with this id; code `auth.delegation_not_found`."
+            "description": "This tenant neither granted nor received a delegation with this id; code `auth.delegation_not_found`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -35247,7 +35251,7 @@
         ]
       },
       "patch": {
-        "description": "Requires `auth.end_users.manage`. Disabling signs the end user out everywhere.",
+        "description": "Requires `auth.end_users.manage`. Disabling signs the end user out everywhere. Enabling a disabled account needs a\nrecent sign-in (step-up).",
         "operationId": "auth_update_end_user",
         "parameters": [
           {
@@ -35323,7 +35327,7 @@
                 }
               }
             },
-            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+            "description": "Not signed in (see `GET /api/v1/auth/me` for the codes), or enabling a disabled account with a sign-in that is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
           },
           "403": {
             "content": {
@@ -50380,7 +50384,7 @@
     },
     "/api/v1/auth/users/{id}": {
       "delete": {
-        "description": "Requires `auth.users.manage`, and every permission the user has. Data kept by other\nmodules is deleted shortly after. This cannot be undone; to only stop someone from\nsigning in, disable the account with `PATCH /api/v1/auth/users/{id}` instead.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
+        "description": "Requires `auth.users.manage`, every permission the user has, and a recent sign-in (step-up). Data kept by other\nmodules is deleted shortly after. This cannot be undone; to only stop someone from\nsigning in, disable the account with `PATCH /api/v1/auth/users/{id}` instead.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
         "operationId": "auth_delete_user",
         "parameters": [
           {
@@ -50441,7 +50445,7 @@
                 }
               }
             },
-            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+            "description": "Not signed in (see `GET /api/v1/auth/me` for the codes), or the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
           },
           "403": {
             "content": {
@@ -50617,7 +50621,7 @@
         ]
       },
       "patch": {
-        "description": "Requires `auth.users.manage`. Disabling signs the user out everywhere: their\naccess tokens stop working at once. The last active user with the `admin` role\ncannot be disabled.",
+        "description": "Requires `auth.users.manage`, and every permission the user has. Disabling signs the user out everywhere: their\naccess tokens stop working at once. The last active user with the `admin` role\ncannot be disabled. Enabling a disabled account needs a recent sign-in (step-up).",
         "operationId": "auth_update_user",
         "parameters": [
           {
@@ -50705,7 +50709,7 @@
                 }
               }
             },
-            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+            "description": "Not signed in (see `GET /api/v1/auth/me` for the codes), or enabling a disabled account with a sign-in that is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
           },
           "403": {
             "content": {

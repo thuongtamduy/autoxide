@@ -227,7 +227,7 @@ pub(crate) async fn child_tenants(
         (status = 201, description = "The delegation is in force.", body = Data<DelegationResponse>, headers(("Location" = String, description = "Address of the new delegation."))),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `auth.delegations.manage` (code `permission_denied`), or the role has permissions you do not have (code `auth.role_beyond_you`).", body = Problem),
-        (status = 422, description = "The child is not below this tenant, the role or unit does not exist, the expiry is past, or the reason is missing; see `errors`.", body = Problem),
+        (status = 422, description = "The child is not below this tenant, the role or unit does not exist, the expiry is past, the reason is missing, or this is the platform tenant (code `auth.delegation_from_platform`; platform staff use support access); see `errors`.", body = Problem),
     )
 )]
 async fn grant_delegation(
@@ -251,8 +251,8 @@ async fn grant_delegation(
 
 /// Revoke a delegation.
 ///
-/// Requires `auth.delegations.manage` in the parent tenant that granted it. The people it let
-/// in lose access at their next request. Revoking again changes nothing.
+/// Requires `auth.delegations.manage` in the parent tenant that granted it, or in the child tenant that received
+/// it. The people it let in lose access at their next request. Revoking again changes nothing.
 #[endpoint(
     delete,
     path = "/delegations/{id}",
@@ -263,7 +263,7 @@ async fn grant_delegation(
         (status = 200, description = "The delegation, revoked.", body = Data<DelegationResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `auth.delegations.manage`; code `permission_denied`.", body = Problem),
-        (status = 404, description = "This tenant granted no delegation with this id; code `auth.delegation_not_found`.", body = Problem),
+        (status = 404, description = "This tenant neither granted nor received a delegation with this id; code `auth.delegation_not_found`.", body = Problem),
     )
 )]
 async fn revoke_delegation(

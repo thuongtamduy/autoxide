@@ -116,13 +116,14 @@ pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
             "delete_user",
             "Delete a user account and everything it owns; data other modules keep is deleted shortly after. This \
              cannot be undone: to only stop someone signing in, use `update_user` with `disabled: true`. You need \
-             every permission the user has; the last active administrator cannot be deleted.",
+             every permission the user has, and a recent sign-in when calling with a session; the last active \
+             administrator cannot be deleted.",
             move |tenant: TenantContext, principal: Principal, input: IdInput| {
                 let state = delete.clone();
                 async move {
-                    state.users.require_person(&tenant, input.id).await?;
-                    state.roles.require_covers(&tenant, &principal, input.id).await?;
-                    state.users.delete(&tenant, Actor::from(&principal), input.id).await?;
+                    crate::http::users::user_admin(&state)
+                        .delete_staff(&tenant, &principal, input.id)
+                        .await?;
                     Ok::<_, Error>(Deleted::new(input.id))
                 }
             },
