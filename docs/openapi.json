@@ -16617,13 +16617,18 @@
           "locked": {
             "description": "`true` for security notifications: they cannot be turned off.",
             "type": "boolean"
+          },
+          "server_only": {
+            "description": "`true` when only the server sends this kind (every security kind, and kinds whose text speaks for the\nsystem): `POST /messages`, `POST /messages/email` and the MCP send tools refuse it (422, `automatic`).",
+            "type": "boolean"
           }
         },
         "required": [
           "key",
           "category",
           "channels",
-          "locked"
+          "locked",
+          "server_only"
         ],
         "type": "object"
       },
@@ -17028,7 +17033,7 @@
           },
           "kind": {
             "description": "Key of a declared kind (`GET /kinds`).",
-            "example": "notifications.platform_notice",
+            "example": "orders.order_shipped",
             "type": "string",
             "x-autoxide-untrusted": true
           },
@@ -22033,13 +22038,18 @@
                 "locked": {
                   "description": "`true` for security notifications: they cannot be turned off.",
                   "type": "boolean"
+                },
+                "server_only": {
+                  "description": "`true` when only the server sends this kind (every security kind, and kinds whose text speaks for the\nsystem): `POST /messages`, `POST /messages/email` and the MCP send tools refuse it (422, `automatic`).",
+                  "type": "boolean"
                 }
               },
               "required": [
                 "key",
                 "category",
                 "channels",
-                "locked"
+                "locked",
+                "server_only"
               ],
               "type": "object"
             },
@@ -32600,7 +32610,7 @@
     },
     "/api/v1/address/units": {
       "get": {
-        "description": "No sign-in needed. Units in force today, in code order.",
+        "description": "No sign-in needed. Units in force on `as_of` (default: today in Vietnam), in code order unless\n`order=desc`; paged with `limit` / `cursor`.",
         "operationId": "address_search_administrative_units",
         "parameters": [
           {
@@ -32644,6 +32654,16 @@
             }
           },
           {
+            "description": "Search the units in force on this day (`YYYY-MM-DD`); defaults to today in Vietnam.",
+            "example": "2025-07-01",
+            "in": "query",
+            "name": "as_of",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
             "example": 50,
             "in": "query",
@@ -32666,12 +32686,12 @@
             }
           },
           {
-            "description": "`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).",
+            "description": "`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).",
             "in": "query",
             "name": "order",
             "required": false,
             "schema": {
-              "default": "desc",
+              "default": "asc",
               "enum": [
                 "asc",
                 "desc"
@@ -32711,7 +32731,7 @@
                 }
               }
             },
-            "description": "One page of units."
+            "description": "One page of units in force, in code order."
           },
           "422": {
             "content": {
@@ -32721,7 +32741,7 @@
                 }
               }
             },
-            "description": "A parameter is invalid; see `errors`."
+            "description": "A parameter is invalid (`as_of` is not a date, a paging parameter is invalid); see `errors`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -32748,7 +32768,7 @@
     },
     "/api/v1/address/units/{code}": {
       "get": {
-        "description": "No sign-in needed.",
+        "description": "No sign-in needed. The unit in force on `as_of` (default: today in Vietnam).",
         "operationId": "address_get_administrative_unit",
         "parameters": [
           {
@@ -32765,6 +32785,16 @@
             "example": "VN",
             "in": "query",
             "name": "country",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The unit in force on this day (`YYYY-MM-DD`); defaults to today in Vietnam.",
+            "example": "2025-07-01",
+            "in": "query",
+            "name": "as_of",
             "required": false,
             "schema": {
               "type": "string"
@@ -32807,6 +32837,16 @@
             },
             "description": "No unit in force with this code; code `address.unit_not_found`."
           },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`as_of` is not a date, or no list for this country; see `errors`."
+          },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
           },
@@ -32832,9 +32872,19 @@
     },
     "/api/v1/address/validate": {
       "post": {
-        "description": "No sign-in needed. The commune must be in force and belong to the province.",
+        "description": "No sign-in needed. The commune must be in force on `as_of` (default: today in Vietnam) and belong to\nthe province.",
         "operationId": "address_validate_address",
         "parameters": [
+          {
+            "description": "Check the address against the units in force on this day (`YYYY-MM-DD`); defaults to today in\nVietnam.",
+            "example": "2025-07-01",
+            "in": "query",
+            "name": "as_of",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
           {
             "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
             "in": "header",
@@ -32890,7 +32940,7 @@
                 }
               }
             },
-            "description": "The country is not supported, a unit does not exist, or the commune is not in the province (`address.commune_not_in_province`); see `errors`."
+            "description": "The country is not supported, `as_of` is not a date, a unit does not exist, or the commune is not in the province (`address.commune_not_in_province`); see `errors`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -71792,6 +71842,16 @@
             },
             "description": "The message was sent, skipped or canceled (`notifications.message_not_retryable`), or its last attempt is still finishing (`notifications.message_busy`, try again)."
           },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A message sent by hand of a kind only the server sends (`automatic` on `kind`)."
+          },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
           },
@@ -72356,7 +72416,7 @@
                 }
               }
             },
-            "description": "Unknown kind (`notifications.kind_unknown`), a kind that always uses its default text — the opt-out confirmation and every `security` message (`notifications.template_locked`), a template too big (`template.limit_exceeded`), or invalid fields (`validation_failed`; each problem has code `template.syntax_error`, `template.unknown_variable`, `template.required_variable_missing` or a length rule)."
+            "description": "Unknown kind (`notifications.kind_unknown`), a kind that always uses its default text — the opt-out confirmation, every `security` message and `notifications.platform_notice` (`notifications.template_locked`), a template too big (`template.limit_exceeded`), or invalid fields (`validation_failed`; each problem has code `template.syntax_error`, `template.unknown_variable`, `template.required_variable_missing` or a length rule)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -72633,7 +72693,7 @@
                 }
               }
             },
-            "description": "Unknown kind, channel or language, or the draft no longer fits the variables of the kind."
+            "description": "Unknown kind, channel or language, a kind that always uses its default text (`notifications.template_locked`), or the draft no longer fits the variables of the kind."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -72933,7 +72993,7 @@
                 }
               }
             },
-            "description": "Unknown kind, channel or language."
+            "description": "Unknown kind, channel or language, or a kind that always uses its default text (`notifications.template_locked`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -81589,7 +81649,7 @@
         ]
       },
       "post": {
-        "description": "The plan may cap the endpoints a tenant keeps (limit `webhooks.endpoints`, paused and turned-off ones count):\npast it the answer is `403 webhooks.endpoint_limit_exceeded`. Delete one to free a slot.\n\nRequires `webhooks.manage` with a recent sign-in (step-up), and for each subscribed event its `stream_permission`\nand, when its payload carries personal data, its `personal_permission` (`*`: all of them) — all at the endpoint's unit (`org_id`; the whole tenant for an\nendpoint of the whole tenant). An endpoint of one unit receives only events of that unit and the units below it,\nand only while you can still see them: if you lose the permissions, your account or the credential you used, the\nserver turns it off (`paused_reason`, event `webhooks.endpoint_paused`). From now on, every event it subscribes to is sent to\n`url` as a signed `POST` (Standard Webhooks headers `webhook-id`,\n`webhook-timestamp`, `webhook-signature`); answer with any 2xx within 10 seconds\n(`AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS`).\nOther answers are retried with growing delays for about two hours. The response\ncarries the signing secret, shown only once.",
+        "description": "The plan may cap the endpoints a tenant keeps (limit `webhooks.endpoints`, paused and turned-off ones count):\npast it the answer is `403 webhooks.endpoint_limit_exceeded`. Delete one to free a slot.\n\nRequires `webhooks.manage` with a recent sign-in (step-up), and for each subscribed event its `stream_permission`\nand, when its payload carries personal data, its `personal_permission` (`*`: all of them) — all at the endpoint's unit (`org_id`; the whole tenant for an\nendpoint of the whole tenant). An endpoint of one unit receives only events of that unit and the units below it,\nand only while you can still see them: if you lose the permissions, your account or the credential you used, the\nserver turns it off (`paused_reason`, event `webhooks.endpoint_paused`). From now on, every event it subscribes to is sent to\n`url` as a signed `POST` (Standard Webhooks headers `webhook-id`,\n`webhook-timestamp`, `webhook-signature`); answer with any 2xx within 10 seconds\n(`AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS`).\nOther answers are retried with growing delays (capped at one hour) for about a day and a half (50 attempts). The response\ncarries the signing secret, shown only once.",
         "operationId": "webhooks_create_webhook_endpoint",
         "parameters": [
           {
@@ -81703,7 +81763,7 @@
     },
     "/api/v1/webhooks/deliveries": {
       "get": {
-        "description": "Requires `webhooks.manage`; only deliveries to endpoints you manage. Newest first unless `order=asc`. Kept for\n30 days.",
+        "description": "Requires `webhooks.manage`; only deliveries to endpoints you manage. Newest first unless `order=asc`. Filter by\n`status`, `endpoint_id`, `event_name` and the creation time (`from` inclusive, `to` exclusive). Kept for 30 days.",
         "operationId": "webhooks_list_all_webhook_deliveries",
         "parameters": [
           {
@@ -81773,6 +81833,36 @@
             }
           },
           {
+            "description": "Only deliveries of this event kind, e.g. `auth.user_created` (exact name, up to 200 characters).",
+            "example": "auth.user_created",
+            "in": "query",
+            "name": "event_name",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only deliveries created at or after this moment (UTC, RFC 3339).",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only deliveries created before this moment (UTC, RFC 3339); must be after `from`.",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
             "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
             "in": "header",
             "name": "Accept-Language",
@@ -81824,7 +81914,7 @@
                 }
               }
             },
-            "description": "`status` or a paging parameter is invalid; see `errors`."
+            "description": "A filter (`status`, `event_name`, `from` / `to`) or a paging parameter is invalid; see `errors`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -82449,7 +82539,7 @@
     },
     "/api/v1/webhooks/{id}": {
       "delete": {
-        "description": "Requires `webhooks.manage`. Pending retries are dropped.",
+        "description": "Requires `webhooks.manage`. Pending retries are dropped. When an AI agent calls it, a person must approve first.",
         "operationId": "webhooks_delete_webhook_endpoint",
         "parameters": [
           {
@@ -82489,6 +82579,16 @@
           }
         ],
         "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+          },
           "204": {
             "description": "Deleted."
           },
@@ -82522,8 +82622,38 @@
             },
             "description": "No endpoint you manage has this id; code `webhooks.endpoint_not_found`."
           },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
+          },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The approval request of this command is changing (`kernel.approval_busy`): send the same request again."
           },
           "default": {
             "$ref": "#/components/responses/Problem"
@@ -82541,6 +82671,7 @@
         "tags": [
           "webhooks"
         ],
+        "x-approval": "agent",
         "x-permissions": [
           "webhooks.manage"
         ]
@@ -83555,7 +83686,7 @@
   "webhooks": {
     "event": {
       "post": {
-        "description": "Autoxide POSTs each event an endpoint subscribed to, signed as Standard Webhooks. Answer any 2xx within `AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS` (10 by default) to acknowledge it; any other answer, or none, is retried with growing delays, 13 attempts over about two hours. The same event can arrive more than once: process `data.id` once. An endpoint where no delivery succeeds for 5 days (the tenant setting `webhooks.pause_after_days`) after one failed for good is turned off. A test sent by hand (`POST /api/v1/webhooks/{id}/test`) has `type` `webhooks.test`.",
+        "description": "Autoxide POSTs each event an endpoint subscribed to, signed as Standard Webhooks. Answer any 2xx within `AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS` (10 by default) to acknowledge it; any other answer, or none, is retried with growing delays, 50 attempts over about a day and a half. The same event can arrive more than once: process `data.id` once. An endpoint where no delivery succeeds for 5 days (the tenant setting `webhooks.pause_after_days`) after one failed for good is turned off. A test sent by hand (`POST /api/v1/webhooks/{id}/test`) has `type` `webhooks.test`.",
         "operationId": "webhook_event",
         "parameters": [
           {

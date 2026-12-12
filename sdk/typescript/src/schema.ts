@@ -5938,6 +5938,11 @@ export type NotificationKindInfo = {
   key: string;
   /** `true` for security notifications: they cannot be turned off. */
   locked: boolean;
+  /**
+   * `true` when only the server sends this kind (every security kind, and kinds whose text speaks for the
+   * system): `POST /messages`, `POST /messages/email` and the MCP send tools refuse it (422, `automatic`).
+   */
+  server_only: boolean;
 };
 
 /** Your choices for one kind (a kind setting wins over the category setting; no setting: on). */
@@ -7653,6 +7658,11 @@ export type Page_NotificationKindInfo = {
     key: string;
     /** `true` for security notifications: they cannot be turned off. */
     locked: boolean;
+    /**
+     * `true` when only the server sends this kind (every security kind, and kinds whose text speaks for the
+     * system): `POST /messages`, `POST /messages/email` and the MCP send tools refuse it (422, `automatic`).
+     */
+    server_only: boolean;
   }[];
   pagination: Pagination;
 };
@@ -11318,7 +11328,7 @@ export interface paths {
   "/api/v1/address/units": {
     /** Search administrative units by name. */
     get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { country?: string; q?: string; province?: string; level?: number; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      parameters: { header: { "Accept-Language"?: string }; query: { country?: string; q?: string; province?: string; level?: number; as_of?: string; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
       responses: {
         200: Page_AdministrativeUnit;
         422: Problem;
@@ -11330,11 +11340,12 @@ export interface paths {
   "/api/v1/address/units/{code}": {
     /** Get an administrative unit by code. */
     get: {
-      parameters: { header: { "Accept-Language"?: string }; path: { code: string }; query: { country?: string }; };
+      parameters: { header: { "Accept-Language"?: string }; path: { code: string }; query: { country?: string; as_of?: string }; };
       responses: {
         200: Data_AdministrativeUnitDetail;
         304: void;
         404: Problem;
+        422: Problem;
         429: Problem;
         default: Problem;
       };
@@ -11343,7 +11354,7 @@ export interface paths {
   "/api/v1/address/validate": {
     /** Check an address and fill in the names. */
     post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; query: { as_of?: string }; };
       requestBody: AddressInput;
       responses: {
         200: Data_Address;
@@ -16095,6 +16106,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
         default: Problem;
       };
@@ -17239,7 +17251,7 @@ export interface paths {
   "/api/v1/webhooks/deliveries": {
     /** List the deliveries of every endpoint, e.g. the failed ones. */
     get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean; status?: string; endpoint_id?: string }; };
+      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean; status?: string; endpoint_id?: string; event_name?: string; from?: string; to?: string }; };
       responses: {
         200: Page_DeliveryResponse;
         401: Problem;
@@ -17354,11 +17366,15 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
+        422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };

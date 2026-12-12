@@ -1,6 +1,6 @@
 //! Tra và kiểm đơn vị hành chính. Đọc ở database điều khiển (bảng mặt điều khiển).
 
-use autoxide_kernel::time::{Date, Timestamp};
+use autoxide_kernel::time::{Date, TimeZone, Timestamp};
 use std::collections::HashMap;
 
 use autoxide_kernel::db::{Cond, ControlPlane, Find, GlobalRead, Queries as _};
@@ -26,12 +26,14 @@ pub(crate) struct AddressService {
 }
 
 impl AddressService {
-    /// Bộ dữ liệu mới nhất của `country` (bản đang dùng), nếu đã nhập.
+    /// Bộ dữ liệu mới nhất của `country` (bản đang dùng), nếu đã nhập: ngày hiệu lực muộn nhất; cùng ngày
+    /// (bộ đính chính) thì bộ nhập sau.
     pub(crate) async fn latest(&self, country: &str) -> Result<Option<Dataset>, Error> {
         self.control
             .read()
             .find::<Dataset>()
             .filter(Dataset::COUNTRY.eq(country.to_owned()))
+            .order_desc(Dataset::EFFECTIVE_FROM)
             .order_desc(Dataset::IMPORTED_AT)
             .one()
             .await
@@ -130,19 +132,22 @@ impl AddressService {
         }
     }
 
-    /// Tìm đơn vị còn hiệu lực theo tên, không dấu ("ha noi" ra "Hà Nội").
+    /// Tìm đơn vị còn hiệu lực ngày `as_of` (không có: hôm nay) theo tên, không dấu ("ha noi" ra "Hà Nội");
+    /// trang theo mã như danh sách tỉnh / xã, index `address_unit_code_page_idx` (hoặc `address_unit_page_idx`
+    /// khi lọc `level`).
     pub(crate) async fn search(
         &self,
         country: &str,
         q: Option<&str>,
         province: Option<&str>,
         level: Option<i32>,
+        as_of: Option<&str>,
         page: &PageRequest,
     ) -> Result<Page<AdministrativeUnit>, Error> {
         let country = self.country(country)?;
-        let today = as_of_date(None)?;
+        let as_of = as_of_date(as_of)?;
         let read = self.control.read();
-        let mut select = read.find::<Unit>().filter(Unit::COUNTRY.eq(country)).filter(live(&today));
+        let mut select = read.find::<Unit>().filter(Unit::COUNTRY.eq(country)).filter(live(&as_of));
         if let Some(q) = q.map(str::trim).filter(|q| !q.is_empty()) {
             // Cột lưu dạng đã bỏ dấu: bỏ dấu cả chữ tìm để "ha noi" ra "Hà Nội".
             select = select
@@ -158,17 +163,18 @@ impl AddressService {
         if let Some(level) = level {
             select = select.filter(Unit::LEVEL.eq(level));
         }
-        Ok(select.page(Unit::ID, page).await?.map(describe))
+        Ok(by_code(select, page).await?.map(describe))
     }
 
-    /// Đơn vị `code` (còn hiệu lực hôm nay) kèm đơn vị cấp trên.
+    /// Đơn vị `code` (còn hiệu lực ngày `as_of`; không có: hôm nay) kèm đơn vị cấp trên.
     pub(crate) async fn get(
         &self,
         country: &str,
         code: &str,
+        as_of: Option<&str>,
     ) -> Result<(AdministrativeUnit, Option<AdministrativeUnit>), Error> {
         let country = self.country(country)?;
-        let today = as_of_date(None)?;
+        let today = as_of_date(as_of)?;
         let read = self.control.read();
         let found = read
             .find::<Unit>()
@@ -192,11 +198,13 @@ impl AddressService {
         Ok((describe(found), parent))
     }
 
-    /// Kiểm địa chỉ (xã còn hiệu lực, thuộc đúng tỉnh) và điền tên. Lỗi gắn tiền tố `field`.
+    /// Kiểm địa chỉ (xã còn hiệu lực ngày `as_of`, không có: hôm nay; thuộc đúng tỉnh) và điền tên. Lỗi gắn
+    /// tiền tố `field`; `as_of` sai là lỗi ở ô `as_of` (không có tiền tố).
     pub(crate) async fn check(
         &self,
         input: AddressInput,
         field: &str,
+        as_of: Option<&str>,
     ) -> Result<Address, Vec<FieldError>> {
         let name = |suffix: &str| format!("{field}{suffix}");
         let mut problems = Vec::new();
@@ -221,9 +229,16 @@ impl AddressService {
                 return Err(problems);
             }
         };
-        let today = match as_of_date(None) {
+        let today = match as_of_date(as_of) {
             Ok(today) => today,
-            Err(_) => return Err(problems),
+            Err(_) => {
+                problems.push(FieldError::new(
+                    "as_of",
+                    "invalid",
+                    "must be a date written YYYY-MM-DD",
+                ));
+                return Err(problems);
+            }
         };
         let codes = [input.province_code.trim().to_owned(), input.commune_code.trim().to_owned()];
         let found: HashMap<String, Unit> = match self
@@ -317,8 +332,13 @@ impl crate::api::AdministrativeUnits for AddressService {
         self.every_page(country, Some(province), as_of).await
     }
 
-    async fn validate(&self, input: AddressInput, field: &str) -> Result<Address, Vec<FieldError>> {
-        self.check(input, field).await
+    async fn validate(
+        &self,
+        input: AddressInput,
+        field: &str,
+        as_of: Option<&str>,
+    ) -> Result<Address, Vec<FieldError>> {
+        self.check(input, field, as_of).await
     }
 }
 
@@ -337,11 +357,21 @@ pub(crate) fn live(as_of: &str) -> Cond<Unit> {
     )
 }
 
-/// `as_of` đã kiểm (`YYYY-MM-DD`); không có thì hôm nay (giờ Việt Nam không khác ngày UTC quá
-/// một ngày; danh mục đổi theo ngày, lệch vài giờ quanh nửa đêm chấp nhận được).
+/// Hôm nay (`YYYY-MM-DD`) theo giờ Việt Nam. Danh mục là của Việt Nam và ngày hiệu lực là ngày ở Việt Nam
+/// (vd 2025-07-01 bắt đầu lúc 00:00 +07:00 = 17:00 UTC hôm trước); tính theo UTC thì 7 giờ đầu ngày hiệu lực
+/// vẫn còn đơn vị cũ. Việt Nam không có giờ mùa hè nên độ lệch cố định +07:00 là đủ, khỏi phụ thuộc
+/// cơ sở dữ liệu múi giờ của máy.
+pub(crate) fn today_in_vietnam(now: Timestamp) -> String {
+    match TimeZone::fixed(7 * 3600) {
+        Some(zone) => now.date_in(&zone).format("%Y-%m-%d"),
+        None => now.date_utc().format("%Y-%m-%d"),
+    }
+}
+
+/// `as_of` đã kiểm (`YYYY-MM-DD`); không có thì hôm nay theo giờ Việt Nam ([`today_in_vietnam`]).
 pub(crate) fn as_of_date(raw: Option<&str>) -> Result<String, Error> {
     match raw.map(str::trim).filter(|raw| !raw.is_empty()) {
-        None => Ok(Timestamp::now().date_utc().format("%Y-%m-%d").to_string()),
+        None => Ok(today_in_vietnam(Timestamp::now())),
         Some(raw) => Date::parse_from_str(raw, "%Y-%m-%d")
             .map(|date| date.format("%Y-%m-%d").to_string())
             .map_err(|_| {

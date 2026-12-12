@@ -63,6 +63,12 @@
               "updated_at": {
                 "format": "date-time",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of the note (it changes with every edit): the `ETag` of the REST responses. Send it back as `version`\nof the MCP tool `update_note` to change the note only if nobody changed it since you read it.",
+                "example": "1796112000000000",
+                "type": "string",
+                "x-autoxide-untrusted": true
               }
             },
             "required": [
@@ -71,7 +77,8 @@
               "title",
               "body",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           }
@@ -144,6 +151,12 @@
           "updated_at": {
             "format": "date-time",
             "type": "string"
+          },
+          "version": {
+            "description": "Version of the note (it changes with every edit): the `ETag` of the REST responses. Send it back as `version`\nof the MCP tool `update_note` to change the note only if nobody changed it since you read it.",
+            "example": "1796112000000000",
+            "type": "string",
+            "x-autoxide-untrusted": true
           }
         },
         "required": [
@@ -152,7 +165,8 @@
           "title",
           "body",
           "created_at",
-          "updated_at"
+          "updated_at",
+          "version"
         ],
         "type": "object"
       },
@@ -191,6 +205,12 @@
                 "updated_at": {
                   "format": "date-time",
                   "type": "string"
+                },
+                "version": {
+                  "description": "Version of the note (it changes with every edit): the `ETag` of the REST responses. Send it back as `version`\nof the MCP tool `update_note` to change the note only if nobody changed it since you read it.",
+                  "example": "1796112000000000",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
                 }
               },
               "required": [
@@ -199,7 +219,8 @@
                 "title",
                 "body",
                 "created_at",
-                "updated_at"
+                "updated_at",
+                "version"
               ],
               "type": "object"
             },
@@ -258,6 +279,12 @@
                     "updated_at": {
                       "format": "date-time",
                       "type": "string"
+                    },
+                    "version": {
+                      "description": "Version of the note (it changes with every edit): the `ETag` of the REST responses. Send it back as `version`\nof the MCP tool `update_note` to change the note only if nobody changed it since you read it.",
+                      "example": "1796112000000000",
+                      "type": "string",
+                      "x-autoxide-untrusted": true
                     }
                   },
                   "required": [
@@ -266,7 +293,8 @@
                     "title",
                     "body",
                     "created_at",
-                    "updated_at"
+                    "updated_at",
+                    "version"
                   ],
                   "type": "object"
                 },
@@ -521,9 +549,34 @@
   "paths": {
     "/api/v1/notes": {
       "get": {
-        "description": "Requires `notes.read`; its scope decides which notes you see (`own`: yours; `unit`, `subtree`:\nnotes of your unit, or of it and the units below; `tenant`: all). Newest first unless\n`order=asc`.",
+        "description": "Requires `notes.read`; its scope decides which notes you see (`own`: yours; `unit`, `subtree`:\nnotes of your unit, or of it and the units below; `tenant`: all). Sorted by `sort` (newest created first by\ndefault), narrowed by `q`.",
         "operationId": "notes_list_notes",
         "parameters": [
+          {
+            "description": "What to sort by; default `created`. `order` defaults to newest first for `created` and `updated`, A to Z for\n`title`.",
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "description": "Column to sort the list by.",
+              "enum": [
+                "created",
+                "updated",
+                "title"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only notes whose title contains this text, ignoring case (`%` and `_` match themselves); at most 200\ncharacters. Empty means no search.",
+            "example": "shopping",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
           {
             "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
             "example": 50,
@@ -547,12 +600,11 @@
             }
           },
           {
-            "description": "`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).",
+            "description": "`asc` or `desc`. Default: follows `sort` — `desc` (newest first) for a time, `asc` (A→Z, smallest first) for a name, position, code or size; the endpoint's `sort` says which. Text is ordered by the database's collation. Keep the same order and `sort` while following `next_cursor`: a cursor sent with another `order` or `sort` is refused (`422`, `cursor`).",
             "in": "query",
             "name": "order",
             "required": false,
             "schema": {
-              "default": "desc",
               "enum": [
                 "asc",
                 "desc"
@@ -622,7 +674,7 @@
                 }
               }
             },
-            "description": "A paging parameter is invalid; see `errors`."
+            "description": "A paging, `sort` or `q` parameter is invalid; see `errors`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"

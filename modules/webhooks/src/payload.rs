@@ -84,7 +84,7 @@ pub(crate) fn webhook() -> Webhook {
         "An event sent to a webhook endpoint.",
         "Autoxide POSTs each event an endpoint subscribed to, signed as Standard Webhooks. Answer any 2xx within \
          `AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS` (10 by default) to acknowledge it; any other answer, or none, is \
-         retried with growing delays, 13 attempts over about two hours. The same event can arrive more than once: \
+         retried with growing delays, 50 attempts over about a day and a half. The same event can arrive more than once: \
          process `data.id` once. An endpoint where no delivery succeeds for 5 days (the tenant setting `webhooks.pause_after_days`) after one failed for good is turned off. A test sent by hand \
          (`POST /api/v1/webhooks/{id}/test`) has `type` `webhooks.test`.",
     )

@@ -18,7 +18,16 @@ A **kind** (`notifications.platform_notice`, or in your module `notes.note_share
 - **channels** it may use: `email`, `sms`, `web_push`, `in_app`, `mobile_push`;
 - **default texts**: title, body, short text (SMS, push) in English with `{name}` places; Vietnamese in the declaring
   module's `locales/vi.json`;
-- optionally a **consent purpose** (`consent_purpose` in `GET /kinds`): see below.
+- optionally a **consent purpose** (`consent_purpose` in `GET /kinds`): see below;
+- whether it is **server-only** (`server_only` in `GET /kinds`): see below.
+
+### Server-only kinds
+
+Only the server sends a server-only kind (the declaring module calls `Notifier::notify` when the event happens). The
+manual send endpoints (`POST /messages`, `POST /messages/email`) and MCP tools refuse it (422, error `automatic` on
+`kind`), and `POST /messages/{id}/retry` refuses a message of it that was sent by hand. Every `security` kind is
+server-only; declare any other kind whose text speaks for the system with `.server_only()`, so a holder of
+`notifications.send` cannot send that text with their own link. Every kind of this module is server-only.
 
 ### Kinds that need consent
 
@@ -77,9 +86,44 @@ Skipped channels appear in the result (`skipped`) and the send log with a reason
   `names=notifications.*`: `notifications.inbox_received` (`id`, `kind`, `category`, `reason`; read the text via
   `GET /me/inbox`), `notifications.inbox_updated` (`id`, `read`, `done`, `saved`, from any device),
   `notifications.inbox_all_read` (`changed`). Only to you, no permission needed, not audited, not sent to webhooks.
-- **Preferences**: `PUT /me/preferences` `{"items": [{"target": "category:transactional", "channel": "email",
-  "enabled": false}]}`; target `kind:<key>` or `category:<name>`, a kind setting beats its category; turning off a
-  security kind → `notifications.preference_locked`.
+- **Preferences**: see [Preferences](#preferences) below.
+
+### Preferences
+
+`GET /me/preferences` lists every kind with each of its channels (`enabled`, `locked`), paged. `PUT /me/preferences`
+changes some of them and returns the full list after the change (`data`, not paged). Body: an object with `items`
+(1 to 200), each item exactly `target`, `channel`, `enabled` (other fields → 422):
+
+- `target`: `kind:<key>` (one kind, e.g. `kind:notifications.job_finished`) or `category:<name>` (`transactional` or
+  `security`). A kind setting beats its category setting; no setting → on.
+- `channel`: `email`, `sms`, `web_push`, `in_app` or `mobile_push`.
+- `enabled`: `true` or `false`. Turning off a `security` kind or category → `notifications.preference_locked`.
+
+```bash
+curl -X PUT "$BASE/api/v1/notifications/me/preferences" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{
+    "items": [
+      {"target": "category:transactional", "channel": "email", "enabled": false},
+      {"target": "kind:notifications.job_finished", "channel": "in_app", "enabled": true}
+    ]
+  }'
+```
+
+```json
+{
+  "data": [
+    {
+      "kind": "notifications.job_finished",
+      "category": "transactional",
+      "channels": [{"channel": "in_app", "enabled": true, "locked": false}]
+    }
+  ]
+}
+```
+
+(`data` holds every kind; one shown.) Not valid: a bare array, a map such as `{"email": false}`, or `kind` /
+`category` as separate fields — the target is one string with its prefix.
 
 ### Quiet hours and email digest
 
@@ -95,7 +139,7 @@ Skipped channels appear in the result (`skipped`) and the send log with a reason
 
 ## For admins
 
-`POST /messages` (`notifications.send`), send log `GET /messages[/{id}]` (`notifications.messages.read`),
+`POST /messages` and `POST /messages/email` (`notifications.send`; not for [server-only](#server-only-kinds) kinds), send log `GET /messages[/{id}]` (`notifications.messages.read`),
 `POST /messages/{id}/retry` (`notifications.send`). `POST /platform-notices` (`notifications.platform_notices.send`,
 platform staff): to the inbox and email of every active admin of every tenant, in the background 50 tenants at a time,
 never twice; `category` `transactional` (admins may turn it off) or `security`.
@@ -122,9 +166,9 @@ Sent on events of the official modules, in the event's tenant only; an event del
   email address, file name or content. Repeats in the same window are folded into the first notice, which says so. The password mail carries no token or password.
 - "Every admin" = active users holding the `admin` role; a person holding only the `privacy.*` or
   `auth.support_access.approve` permissions without being admin does not get them.
-- These kinds, `notifications.digest` and `notifications.platform_security_notice` are server-only: `POST /messages`
-  and the MCP tool refuse them (422, error `automatic` on `kind`), so nobody can fake a "password changed" email with
-  their own link.
+- These kinds, `notifications.digest`, `notifications.platform_notice` and `notifications.platform_security_notice`
+  are [server-only](#server-only-kinds): nobody can fake a "password changed" email or a platform notice with their
+  own link.
 
 ## Templates written by the tenant
 
@@ -132,6 +176,8 @@ Per kind, channel and language (`/templates/{kind}/{channel}/{locale}`: draft, p
 test-send; `/branding`), in the shared template engine's syntax (`{{ code }}`, `{% if %}`, `{% for %}`, filters
 `money`, `number`, `date`).
 
+- Not every kind takes a template: `security` kinds and `notifications.platform_notice` (written by platform staff)
+  always use the default text (`notifications.template_locked`).
 - Templates are untrusted: no files, no network, limits on size, steps and output (`template.limit_exceeded`), every
   value in HTML escaped.
 - Fields: `subject` (email subject, push and inbox title), `body_text` (email text part, inbox), `body_html` (email

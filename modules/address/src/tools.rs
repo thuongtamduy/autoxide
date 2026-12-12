@@ -5,12 +5,13 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::{Schema, Validate};
-use autoxide_kernel::mcp::{PageInput, Tool};
+use autoxide_kernel::mcp::Tool;
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
 use serde::Deserialize;
 
 use crate::api::AddressInput;
+use crate::http::AdministrativeUnitDetail;
 use crate::service::AddressService;
 
 fn vn() -> String {
@@ -84,10 +85,14 @@ pub(crate) struct SearchInput {
     province: Option<String>,
     /// `1`: provinces; `2`: communes.
     level: Option<i32>,
+    /// Search the units in force on this day (`YYYY-MM-DD`); defaults to today in Vietnam.
+    as_of: Option<String>,
     /// Maximum number of items to return, 1 to 200. Defaults to 50.
     limit: Option<u32>,
     /// The `next_cursor` of the previous page.
     cursor: Option<String>,
+    /// `asc` (code order, the default) or `desc`.
+    order: Option<String>,
     /// `true` to also get `pagination.total` (the number of matching items) on the first page.
     count: Option<bool>,
 }
@@ -105,11 +110,26 @@ pub(crate) struct ValidateInput {
     commune_code: String,
     /// House number, street, village…
     line: String,
+    /// Check against the units in force on this day (`YYYY-MM-DD`); defaults to today in Vietnam.
+    as_of: Option<String>,
+}
+
+/// One administrative unit.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct GetInput {
+    #[serde(default = "vn")]
+    /// ISO 3166-1 alpha-2 country code, e.g. `VN`.
+    country: String,
+    /// Code of the unit, e.g. `01` (province) or `00004` (commune).
+    code: String,
+    /// The unit in force on this day (`YYYY-MM-DD`); defaults to today in Vietnam.
+    as_of: Option<String>,
 }
 
 pub(crate) fn all(service: &Arc<AddressService>) -> Vec<Tool> {
-    let (provinces, communes, search, validate) =
-        (service.clone(), service.clone(), service.clone(), service.clone());
+    let (provinces, communes, search, get, validate) =
+        (service.clone(), service.clone(), service.clone(), service.clone(), service.clone());
     vec![
         Tool::new(
             "list_provinces",
@@ -143,14 +163,36 @@ pub(crate) fn all(service: &Arc<AddressService>) -> Vec<Tool> {
         .read_only(),
         Tool::new(
             "search_units",
-            "Search administrative units by name, with or without accents (`ha noi` also finds the accented name).",
+            "Search administrative units by name, with or without accents (`ha noi` also finds the accented \
+             name), in code order. Follow `pagination.next_cursor` for more.",
             move |_: TenantContext, _: Principal, input: SearchInput| {
                 let service = search.clone();
                 async move {
-                    let page = PageInput::new(input.limit, input.cursor, None).with_count(input.count.unwrap_or(false)).page()?;
+                    let page = natural_page(input.limit, input.cursor, input.order, input.count)?;
                     service
-                        .search(&input.country, input.q.as_deref(), input.province.as_deref(), input.level, &page)
+                        .search(
+                            &input.country,
+                            input.q.as_deref(),
+                            input.province.as_deref(),
+                            input.level,
+                            input.as_of.as_deref(),
+                            &page,
+                        )
                         .await
+                }
+            },
+        )
+        .for_any_signed_in()
+        .read_only(),
+        Tool::new(
+            "get_unit",
+            "Get an administrative unit by code, with the province above it for a commune.",
+            move |_: TenantContext, _: Principal, input: GetInput| {
+                let service = get.clone();
+                async move {
+                    let (unit, parent) =
+                        service.get(&input.country, &input.code, input.as_of.as_deref()).await?;
+                    Ok(AdministrativeUnitDetail { unit, parent })
                 }
             },
         )
@@ -163,9 +205,10 @@ pub(crate) fn all(service: &Arc<AddressService>) -> Vec<Tool> {
             move |_: TenantContext, _: Principal, input: ValidateInput| {
                 let service = validate.clone();
                 async move {
+                    let as_of = input.as_of;
                     let input = AddressInput::new(input.country, input.province_code, input.commune_code, input.line);
                     // Trả thẳng `Address` (cùng kiểu REST trả trong `Data<Address>`); tool tự bọc `data` một lớp.
-                    service.check(input, "").await.map_err(Error::validation)
+                    service.check(input, "", as_of.as_deref()).await.map_err(Error::validation)
                 }
             },
         )

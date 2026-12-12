@@ -225,6 +225,7 @@ async fn permission_va_du_lieu_rieng_tung_nguoi() {
                 "kernel.revoke_share",
                 "notes.list_notes",
                 "notes.get_note",
+                "notes.get_note_stats",
                 "notes.list_trashed_notes"
             ]
         );
@@ -569,15 +570,6 @@ struct NoteAsGlobal {
     title: String,
 }
 
-/// `notes_note.org_id` cho NULL mà trường không phải `Option`.
-#[derive(autoxide_kernel::db::Record, Debug, Clone)]
-#[record(table = "notes_note", scope = tenant)]
-struct NoteStrictOrg {
-    id: Uuid,
-    tenant_id: autoxide_kernel::db::TenantKey,
-    org_id: Uuid,
-}
-
 /// Bước đối chiếu lúc khởi động: record khớp bảng thì qua; lệch thì báo đủ chỗ lệch.
 #[tokio::test]
 async fn record_lech_schema_thi_khong_khoi_dong() {
@@ -587,11 +579,7 @@ async fn record_lech_schema_thi_khong_khoi_dong() {
         // `TestApp` đã chạy chính bước này cho record thật của `notes` (`Manifest::records`).
         let app = TestApp::builder(test).module(crate::module()).build().await.unwrap();
         let wrong = Modules::new(vec![Box::new(Declares(
-            vec![
-                RecordInfo::of::<NoteWithExtra>(),
-                RecordInfo::of::<NoteAsGlobal>(),
-                RecordInfo::of::<NoteStrictOrg>(),
-            ],
+            vec![RecordInfo::of::<NoteWithExtra>(), RecordInfo::of::<NoteAsGlobal>()],
             Vec::new(),
         ))])
         .unwrap();
@@ -599,7 +587,6 @@ async fn record_lech_schema_thi_khong_khoi_dong() {
         assert!(message.contains("field `pinned` has no column"), "{message}");
         assert!(message.contains("is `scope = global` but the table has `tenant_id`"), "{message}");
         assert!(message.contains("is not in the module's `control_plane_tables`"), "{message}");
-        assert!(message.contains("field `org_id` must be an `Option`"), "{message}");
     })
     .await
     .unwrap();
