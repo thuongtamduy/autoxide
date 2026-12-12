@@ -5,7 +5,7 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{FromRequest, OptionalFromRequest, Request};
 use serde::de::DeserializeOwned;
 
-use super::Validate;
+use super::{Schema, Validate};
 use crate::error::{Error, ErrorKind, FieldError};
 
 /// The JSON body of the request, read as `T` AND having passed [`Validate::check`].
@@ -15,15 +15,18 @@ use crate::error::{Error, ErrorKind, FieldError};
 ///
 /// - not JSON, or malformed JSON: 400 `invalid_json`;
 /// - missing `content-type: application/json`: 415 `unsupported_media_type`;
-/// - missing field, wrong type: 422 `invalid_body`;
+/// - missing field, wrong type or format, unknown field: 422 `invalid_body`, one entry in `errors` for EVERY such
+///   field (checked against the JSON Schema of `T`, the one OpenAPI publishes);
 /// - a value that fails validation: 422 `validation_failed` with the error for each field.
+///
+/// The two lists come in turn: value rules run only once the body has the right shape.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ValidJson<T>(pub T);
 
 impl<S, T> FromRequest<S> for ValidJson<T>
 where
     S: Send + Sync,
-    T: DeserializeOwned + Validate,
+    T: DeserializeOwned + Validate + Schema,
 {
     type Rejection = Error;
 
@@ -43,7 +46,7 @@ where
 impl<S, T> OptionalFromRequest<S> for ValidJson<T>
 where
     S: Send + Sync,
-    T: DeserializeOwned + Validate,
+    T: DeserializeOwned + Validate + Schema,
 {
     type Rejection = Error;
 
@@ -56,7 +59,7 @@ where
 async fn read<S, T>(request: Request, state: &S, allow_empty: bool) -> Result<Option<T>, Error>
 where
     S: Send + Sync,
-    T: DeserializeOwned + Validate,
+    T: DeserializeOwned + Validate + Schema,
 {
     // Đọc thân một lần để từ chối ký tự NUL trước khi đọc thành `T`; rồi để `Json`
     // của axum làm phần còn lại như cũ (kiểm `content-type`, lỗi cú pháp, lỗi dữ liệu).
@@ -78,32 +81,21 @@ where
     if contains_nul_escape(&bytes) {
         return Err(nul_refused());
     }
-    let request = Request::from_parts(parts, axum::body::Body::from(bytes));
-    let Json(value) =
-        <Json<T> as FromRequest<S>>::from_request(request, state).await.map_err(from_rejection)?;
+    // `Bytes` đếm tham chiếu: giữ một bản (không chép dữ liệu) để chỉ khi serde từ chối mới đọc lại tìm đủ lỗi.
+    let request = Request::from_parts(parts, axum::body::Body::from(bytes.clone()));
+    let Json(value) = <Json<T> as FromRequest<S>>::from_request(request, state)
+        .await
+        .map_err(|rejection| from_rejection::<T>(rejection, &bytes))?;
     value.check()?;
     Ok(Some(value))
 }
 
 /// Turns axum's JSON read error into the common error, keeping its description (e.g. "missing field `name`
-/// at line 1 column 2") so the client knows what to fix.
-fn from_rejection(rejection: JsonRejection) -> Error {
+/// at line 1 column 2") so the client knows what to fix. A data error lists every wrong field of `body`.
+fn from_rejection<T: Schema>(rejection: JsonRejection, body: &[u8]) -> Error {
     let detail = rejection.body_text();
-    // Lỗi dữ liệu (thiếu trường, sai kiểu, trường lạ): giữ `code` `invalid_body`, chỉ viết lại câu của serde
-    // cho người đọc API — nêu tên trường, bỏ câu "Failed to deserialize the JSON body into the target type".
     if matches!(rejection, JsonRejection::JsonDataError(_)) {
-        let error = Error::new(
-            ErrorKind::Validation,
-            "invalid_body",
-            "The request body is invalid: {detail}",
-        )
-        .with_param("detail", readable_data_error(&detail));
-        // Serde dừng ở lỗi kiểu đầu tiên nên chỉ có tối đa MỘT trường; vẫn đưa vào `errors` để agent đọc
-        // cùng một chỗ với lỗi `validation_failed`.
-        return match data_error_field(&detail) {
-            Some(field) => error.with_field(field),
-            None => error,
-        };
+        return data_error::<T>(&detail, body);
     }
     let (kind, code) = match rejection {
         JsonRejection::JsonSyntaxError(_) => (ErrorKind::BadRequest, "invalid_json"),
@@ -117,6 +109,36 @@ fn from_rejection(rejection: JsonRejection) -> Error {
         _ => (ErrorKind::BadRequest, "bad_request"),
     };
     Error::new(kind, code, "{detail}").with_param("detail", detail)
+}
+
+/// `invalid_body` for a body serde refused (`raw`: its description): every field of the wrong shape in `errors`,
+/// found by comparing the body with the schema of `T`, plus the field serde named if the schema missed it.
+fn data_error<T: Schema>(raw: &str, body: &[u8]) -> Error {
+    // Serde dừng ở lỗi đầu tiên; đối chiếu thân với schema (chỉ trên đường lỗi) để báo đủ mọi trường một lần.
+    let mut fields = serde_json::from_slice::<serde_json::Value>(body)
+        .map(|value| super::body_shape::problems::<T::__Described>(&value))
+        .unwrap_or_default();
+    // Lỗi serde nêu mà schema không thấy (luật schema không nói hết, vd số quá lớn cho `u16`): vẫn báo.
+    if let Some(field) = data_error_field(raw)
+        && !fields.iter().any(|found| found.field == field.field)
+    {
+        fields.push(field);
+    }
+    // `detail` nêu mọi trường (câu tiếng Anh, như câu của serde trước đây); không trường nào thì giữ câu của serde.
+    let detail = if fields.is_empty() {
+        readable_data_error(raw)
+    } else {
+        let parts: Vec<String> =
+            fields.iter().map(|field| format!("`{}` {}", field.field, field.message)).collect();
+        format!("{}.", parts.join("; "))
+    };
+    let mut error =
+        Error::new(ErrorKind::Validation, "invalid_body", "The request body is invalid: {detail}")
+            .with_param("detail", detail);
+    for field in fields {
+        error = error.with_field(field);
+    }
+    error
 }
 
 /// The sentence axum puts before serde's own description of a data error.
@@ -139,9 +161,8 @@ fn readable_data_error(raw: &str) -> String {
 }
 
 /// The field a data error is about, when serde names one: `parent_id: UUID parsing failed…` (wrong type or
-/// format, path from `serde_path_to_error`) or `missing field `name``. Serde stops at the FIRST such error, so
-/// a body with several mistyped fields reports one per request; value rules (`validation_failed`) are
-/// collected all at once once the body parses.
+/// format, path from `serde_path_to_error`) or `missing field `name``. Serde stops at the FIRST such error; the
+/// others come from the schema check ([`data_error`]).
 fn data_error_field(raw: &str) -> Option<FieldError> {
     let text = raw.strip_prefix(DATA_ERROR_PREFIX).unwrap_or(raw);
     // Bỏ phần vị trí "at line N column M" của serde_json.
@@ -258,10 +279,63 @@ mod tests {
         assert!(!value_contains_nul(&serde_json::json!({"a": ["x"], "b": 2})));
     }
 
-    #[derive(Debug, serde::Deserialize, PartialEq)]
+    #[derive(Debug, serde::Deserialize, PartialEq, utoipa::ToSchema)]
     #[serde(deny_unknown_fields)]
     struct Publish {
         at: Option<String>,
+    }
+
+    #[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
+    #[serde(deny_unknown_fields)]
+    #[allow(dead_code)]
+    struct Create {
+        name: String,
+        parent_id: Option<uuid::Uuid>,
+        size: u32,
+    }
+
+    impl Validate for Create {
+        fn check(&self) -> Result<(), Error> {
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn loi_kieu_cua_moi_truong_bao_mot_lan() {
+        let body = r#"{"name": 5, "parent_id": "x", "size": -1, "extra": 1}"#;
+        let error = <ValidJson<Create> as FromRequest<()>>::from_request(request(body, true), &())
+            .await
+            .unwrap_err();
+        assert_eq!(error.code(), "invalid_body");
+        let fields: Vec<(&str, &str)> = error
+            .fields()
+            .iter()
+            .map(|field| (field.field.as_str(), field.code.as_str()))
+            .collect();
+        assert_eq!(
+            fields,
+            [
+                ("extra", "invalid"),
+                ("name", "invalid"),
+                ("parent_id", "invalid"),
+                ("size", "invalid")
+            ]
+        );
+        // Thiếu trường bắt buộc cùng lúc với sai kiểu.
+        let error = <ValidJson<Create> as FromRequest<()>>::from_request(
+            request(r#"{"parent_id": 7}"#, true),
+            &(),
+        )
+        .await
+        .unwrap_err();
+        let fields: Vec<(&str, &str)> = error
+            .fields()
+            .iter()
+            .map(|field| (field.field.as_str(), field.code.as_str()))
+            .collect();
+        assert_eq!(fields, [("name", "required"), ("parent_id", "invalid"), ("size", "required")]);
+        let detail = error.message();
+        assert!(detail.contains("`name` is required"), "{detail}");
     }
 
     impl Validate for Publish {

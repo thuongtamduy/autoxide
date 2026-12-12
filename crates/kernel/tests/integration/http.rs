@@ -323,7 +323,7 @@ async fn valid_json_tu_choi_dau_vao_sai_voi_ma_loi_rieng() {
     assert!(missing.detail.contains("title"), "{missing:?}");
     // Không lộ câu thô của serde/axum.
     assert!(!missing.detail.contains("Failed to deserialize"), "{missing:?}");
-    assert!(missing.detail.contains("required field `title` is missing"), "{missing:?}");
+    assert!(missing.detail.contains("`title` is required"), "{missing:?}");
     // Lỗi dữ liệu cũng ra mảng `errors` có `field`, như `validation_failed`.
     assert_eq!(
         missing.errors.iter().map(|e| (e.field.as_str(), e.code.as_str())).collect::<Vec<_>>(),

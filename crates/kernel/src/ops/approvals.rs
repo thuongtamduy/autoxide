@@ -338,7 +338,8 @@ async fn checked(
                     tracing::info!(approval_id = %id, "command of an agent waits for approval");
                     id
                 }
-                // Hai request song song cùng lệnh: chỉ mục duy nhất (một dòng `pending` cho mỗi lệnh và credential)
+                // Hai request song song cùng lệnh: chỉ mục duy nhất (một dòng `pending` cho mỗi lệnh và credential,
+                // kể cả khi không có credential: chỉ mục riêng cho nhánh NULL, xem migration m0003)
                 // để một bên thắng; bên thua nhận lại yêu cầu của bên thắng. Bên thắng quá hạn đúng giữa chừng
                 // (không đọc lại được): đánh `expired` rồi thử thêm một lần.
                 Err(error)
