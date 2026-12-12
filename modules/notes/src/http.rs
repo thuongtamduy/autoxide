@@ -9,9 +9,9 @@ use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::trash::Trashed;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::{
-    NoContent, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
+    NoContent, Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
 };
-use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
+use autoxide_kernel::pagination::{Page, PageQuery, PageRequest, SortChoicePageQuery};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
@@ -20,8 +20,9 @@ use autoxide_kernel::version::{IfMatch, Tagged};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::listing::{NoteListing, NoteSort};
 use crate::permissions::{NOTES_READ, NOTES_WRITE};
-use crate::service::{NewNote, Note, NoteChanges, NoteService};
+use crate::service::{NewNote, Note, NoteChanges, NoteService, NoteStats};
 
 pub(crate) fn routes(service: Arc<NoteService>) -> Routes {
     routes![
@@ -73,17 +74,22 @@ pub(crate) struct NoteResponse {
     body: String,
     created_at: Timestamp,
     updated_at: Timestamp,
+    /// Version of the note (it changes with every edit): the `ETag` of the REST responses. Send it back as `version`
+    /// of the MCP tool `update_note` to change the note only if nobody changed it since you read it.
+    #[schema(example = "1796112000000000")]
+    version: String,
 }
 
 impl From<Note> for NoteResponse {
     fn from(note: Note) -> Self {
         NoteResponse {
             id: note.id,
-            org_id: note.org_id.unwrap_or(note.tenant_id.as_uuid()),
+            org_id: note.org_id,
             title: note.title,
             body: note.body,
             created_at: note.created_at,
             updated_at: note.updated_at,
+            version: autoxide_kernel::version::etag(note.updated_at).trim_matches('"').to_owned(),
         }
     }
 }
@@ -119,29 +125,45 @@ pub(crate) struct UpdateNoteRequest {
     body: Option<String>,
 }
 
+/// Sort and search of the list of notes.
+#[derive(Debug, Deserialize, Params)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct NoteListQuery {
+    /// What to sort by; default `created`. `order` defaults to newest first for `created` and `updated`, A to Z for
+    /// `title`.
+    #[param(inline)]
+    sort: Option<NoteSort>,
+    /// Only notes whose title contains this text, ignoring case (`%` and `_` match themselves); at most 200
+    /// characters. Empty means no search.
+    #[param(example = "shopping")]
+    q: Option<String>,
+}
+
 /// List the notes in your scope.
 ///
 /// Requires `notes.read`; its scope decides which notes you see (`own`: yours; `unit`, `subtree`:
-/// notes of your unit, or of it and the units below; `tenant`: all). Newest first unless
-/// `order=asc`.
+/// notes of your unit, or of it and the units below; `tenant`: all). Sorted by `sort` (newest created first by
+/// default), narrowed by `q`.
 #[endpoint(
     get,
     path = "/",
     permission = "notes.read",
-    params(PageQuery),
+    params(NoteListQuery, SortChoicePageQuery),
     responses(
         (status = 200, description = "One page of the notes in your scope.", body = Page<NoteResponse>),
-        (status = 422, description = "A paging parameter is invalid; see `errors`.", body = Problem),
+        (status = 422, description = "A paging, `sort` or `q` parameter is invalid; see `errors`.", body = Problem),
     )
 )]
 async fn list_notes(
     State(service): State<Arc<NoteService>>,
     tenant: TenantContext,
     principal: Principal,
-    Query(query): Query<PageQuery>,
+    Query(list): Query<NoteListQuery>,
+    Query(page): Query<SortChoicePageQuery>,
 ) -> Result<Page<NoteResponse>, Error> {
     principal.may_attempt(&NOTES_READ)?;
-    let page = service.list(&tenant, &principal, &PageRequest::try_from(query)?).await?;
+    let (listing, request) = NoteListing::parse(list.sort, list.q, page)?;
+    let page = service.list(&tenant, &principal, &listing, &request).await?;
     Ok(page.map(NoteResponse::from))
 }
 
@@ -250,7 +272,7 @@ async fn get_note_stats(
     // vượt giới hạn đệ quy khi tính layout của handler này. Đóng hộp cắt chuỗi layout, khỏi nâng `recursion_limit`
     // (module người dùng tự viết gặp tương tự thì làm cùng cách).
     let stats = Box::pin(service.stats(&tenant, &principal, id)).await?;
-    Ok(Data { data: NoteStatsResponse { words: stats.words, characters: stats.characters } })
+    Ok(Data { data: stats.into() })
 }
 
 /// Counts of a note's title and text together.
@@ -262,6 +284,12 @@ pub(crate) struct NoteStatsResponse {
     /// Characters (Unicode scalar values).
     #[schema(example = 31)]
     characters: u64,
+}
+
+impl From<NoteStats> for NoteStatsResponse {
+    fn from(stats: NoteStats) -> Self {
+        NoteStatsResponse { words: stats.words, characters: stats.characters }
+    }
 }
 
 /// Change the title or text of a note.

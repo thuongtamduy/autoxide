@@ -79,7 +79,7 @@ pub(crate) fn backoff(failures: i32) -> Option<Duration> {
 }
 
 /// Khoảng thời gian một lần gửi được thử trước khi thành `failed`: tổng các lần chờ của job queue giữa
-/// [`MAX_ATTEMPTS`](crate::delivery::MAX_ATTEMPTS) lần thử (2, 4, 8… giây, tối đa một giờ) — khoảng hai giờ.
+/// [`MAX_ATTEMPTS`](crate::delivery::MAX_ATTEMPTS) lần thử (2, 4, 8… giây, tối đa một giờ) — khoảng một ngày rưỡi.
 pub(crate) const fn retry_window() -> Duration {
     let mut seconds = 0i64;
     let mut attempt = 1;
@@ -278,9 +278,9 @@ mod tests {
     }
 
     #[test]
-    fn cua_so_thu_khoang_hai_gio() {
+    fn cua_so_thu_khoang_mot_ngay_ruoi() {
         let window = retry_window().as_secs();
-        assert!((7200..3 * 3600).contains(&window), "{window} seconds");
+        assert!((36 * 3600..48 * 3600).contains(&window), "{window} seconds");
         assert!(!window_over(retry_window()));
         assert!(window_over(retry_window() + WINDOW_MARGIN + Duration::from_secs(1)));
     }

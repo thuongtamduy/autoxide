@@ -11,12 +11,16 @@
 //! Nhập lại cùng một bộ (cùng SHA-256 của `units.csv`) không đổi gì. Bộ mới: đơn vị không còn hay
 //! đổi tên / loại / cấp trên thì đóng (`valid_to` = ngày hiệu lực của bộ mới) và mở dòng mới;
 //! đơn vị giữ nguyên thì giữ dòng cũ.
+//!
+//! Ngày hiệu lực không được lùi: bộ cũ hơn bộ đang dùng bị từ chối (`address.import_older`). Bộ CÙNG
+//! ngày hiệu lực với bộ đang dùng là bộ đính chính: nó thay cho bộ trước cùng ngày (sửa dòng đã mở
+//! ngày đó tại chỗ, mở lại đơn vị mà bộ trước đã đóng nhầm).
 
 use autoxide_kernel::time::{Date, Timestamp};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::db::{Cond, Queries as _};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::unstable::task::{Task, TaskArgs, TaskArgument, TaskRun};
@@ -156,6 +160,17 @@ pub(crate) fn parse(csv: &str) -> Result<Vec<Row>, Error> {
     Ok(rows)
 }
 
+/// Bộ có ngày hiệu lực cũ hơn bộ đang dùng.
+fn import_older(from: &str, newest: &str) -> Error {
+    Error::conflict(
+        "address.import_older",
+        "This list is in force from {effective_from}, earlier than the list in use ({newest}). Import \
+         lists in date order.",
+    )
+    .with_param("effective_from", from)
+    .with_param("newest", newest)
+}
+
 fn check_manifest(manifest: &Manifest) -> Result<(), Error> {
     let mut problems = Vec::new();
     let date = |raw: &str| Date::parse_from_str(raw, "%Y-%m-%d").is_ok();
@@ -201,16 +216,44 @@ impl AddressService {
             });
         }
         let country = manifest.country.as_str();
-        let from = manifest.effective_from.as_str();
+        // Ngày chuẩn `YYYY-MM-DD` (`check_manifest` đã kiểm đọc được): so chuỗi mới đúng thứ tự ngày.
+        let from = Date::parse_from_str(&manifest.effective_from, "%Y-%m-%d")
+            .map_err(Error::internal)?
+            .format("%Y-%m-%d");
+        let from = from.as_str();
         let transaction = control.begin_write().await?;
-        let current: Vec<Unit> = transaction
+        // Không nhập lùi: bộ cũ hơn bộ đang dùng sẽ đóng đơn vị hiện hành bằng một ngày đã qua. Cùng ngày thì
+        // được (bộ đính chính, xem dưới). Kiểm trong transaction ghi để cùng chỗ với lần ghi.
+        let newest: Option<Dataset> = transaction
+            .find::<Dataset>()
+            .filter(Dataset::COUNTRY.eq(country.to_owned()))
+            .order_desc(Dataset::EFFECTIVE_FROM)
+            .one()
+            .await?;
+        if let Some(newest) = newest.filter(|newest| newest.effective_from.as_str() > from) {
+            return Err(import_older(from, &newest.effective_from));
+        }
+        // Mọi dòng có thể đụng tới: `base` là phiên bản đang có TRƯỚC ngày `from` (còn mở, hay đã bị một bộ
+        // cùng ngày `from` đóng); `same_day` là dòng một bộ nhập trước, cùng ngày `from`, đã mở. Bộ đính chính
+        // cùng ngày thay cho bộ đó: không đóng dòng cũ bằng chính ngày nó bắt đầu (khoảng rỗng, và trùng khoá
+        // `(country, code, valid_from)`) mà sửa tại chỗ.
+        let touched: Vec<Unit> = transaction
             .find::<Unit>()
             .filter(Unit::COUNTRY.eq(country.to_owned()))
-            .filter(Unit::VALID_TO.is_null())
+            .filter(Unit::VALID_FROM.lte(from.to_owned()))
+            .filter(
+                Cond::any()
+                    .with(Unit::VALID_TO.is_null())
+                    .with(Unit::VALID_TO.gte(Some(from.to_owned()))),
+            )
             .all()
             .await?;
-        let current: BTreeMap<&str, &Unit> =
-            current.iter().map(|row| (row.code.as_str(), row)).collect();
+        let (same_day, base): (Vec<&Unit>, Vec<&Unit>) =
+            touched.iter().partition(|row| row.valid_from == from);
+        let base: BTreeMap<&str, &Unit> =
+            base.into_iter().map(|row| (row.code.as_str(), row)).collect();
+        let same_day: BTreeMap<&str, &Unit> =
+            same_day.into_iter().map(|row| (row.code.as_str(), row)).collect();
         let wanted: BTreeMap<&str, &Row> =
             rows.iter().map(|row| (row.code.as_str(), row)).collect();
         let dataset_id = Uuid::now_v7();
@@ -235,41 +278,67 @@ impl AddressService {
                 && old.parent_code == new.parent_code
                 && old.level == new.level
         };
-        let mut closed = 0;
-        for (code, old) in &current {
-            if wanted.get(code).is_none_or(|new| !same(old, new)) {
-                transaction
-                    .update::<Unit>()
-                    .set(Unit::VALID_TO, Some(from.to_owned()))
-                    .filter(Unit::ID.eq(old.id))
-                    .exec()
-                    .await?;
-                closed += 1;
+        let codes: BTreeSet<&str> =
+            base.keys().chain(same_day.keys()).chain(wanted.keys()).copied().collect();
+        let (mut opened, mut closed) = (0, 0);
+        // Theo mã cho ổn định thứ tự ghi; danh sách trả client phân trang theo (mã, id) bằng index, không theo id.
+        for code in codes {
+            let new = wanted.get(code).copied();
+            let kept = base.get(code).copied().filter(|old| new.is_some_and(|new| same(old, new)));
+            if let Some(old) = base.get(code).copied() {
+                // Giữ nguyên thì mở lại nếu một bộ cùng ngày đã đóng; không thì đóng ở `from`.
+                let valid_to = if kept.is_some() { None } else { Some(from.to_owned()) };
+                if old.valid_to != valid_to {
+                    transaction
+                        .update::<Unit>()
+                        .set(Unit::VALID_TO, valid_to)
+                        .filter(Unit::ID.eq(old.id))
+                        .exec()
+                        .await?;
+                    closed += usize::from(kept.is_none());
+                }
             }
-        }
-        let mut opened = 0;
-        // Theo mã: ID (UUIDv7) tăng cùng thứ tự của văn bản — danh sách phân trang theo ID ra theo mã.
-        for (code, new) in &wanted {
-            if current.get(code).is_some_and(|old| same(old, new)) {
-                continue;
+            let day = same_day.get(code).copied();
+            match (kept, new, day) {
+                // Dòng cũ còn đúng: dòng mở cùng ngày của bộ trước (nếu có) không còn chỗ.
+                (Some(_), _, Some(day)) | (None, None, Some(day)) => {
+                    transaction.delete::<Unit>().filter(Unit::ID.eq(day.id)).exec().await?;
+                }
+                (None, Some(new), Some(day)) if !same(day, new) => {
+                    transaction
+                        .update::<Unit>()
+                        .set(Unit::LEVEL, new.level)
+                        .set(Unit::NAME, new.name.clone())
+                        .set(Unit::NAME_FOLDED, autoxide_kernel::unstable::search::fold(&new.name))
+                        .set(Unit::KIND, new.kind.clone())
+                        .set(Unit::PARENT_CODE, new.parent_code.clone())
+                        .set(Unit::DATASET_ID, dataset_id)
+                        .filter(Unit::ID.eq(day.id))
+                        .exec()
+                        .await?;
+                    opened += 1;
+                }
+                (None, Some(new), None) => {
+                    transaction
+                        .insert(Unit {
+                            id: Uuid::now_v7(),
+                            country: country.to_owned(),
+                            level: new.level,
+                            code: new.code.clone(),
+                            name: new.name.clone(),
+                            name_folded: autoxide_kernel::unstable::search::fold(&new.name),
+                            kind: new.kind.clone(),
+                            parent_code: new.parent_code.clone(),
+                            valid_from: from.to_owned(),
+                            valid_to: None,
+                            dataset_id,
+                        })
+                        .exec()
+                        .await?;
+                    opened += 1;
+                }
+                _ => {}
             }
-            transaction
-                .insert(Unit {
-                    id: Uuid::now_v7(),
-                    country: country.to_owned(),
-                    level: new.level,
-                    code: new.code.clone(),
-                    name: new.name.clone(),
-                    name_folded: autoxide_kernel::unstable::search::fold(&new.name),
-                    kind: new.kind.clone(),
-                    parent_code: new.parent_code.clone(),
-                    valid_from: from.to_owned(),
-                    valid_to: None,
-                    dataset_id,
-                })
-                .exec()
-                .await?;
-            opened += 1;
         }
         let event = events::DatasetImported {
             dataset: events::DatasetSummary {

@@ -298,45 +298,15 @@ async fn tin_bao_mat_khong_thay_mau_duoc() {
 /// gửi: tin vẫn dựng theo mẫu mặc định, nội dung đã lưu (có thể đưa mã ra máy chủ lạ) không lọt vào thư.
 #[tokio::test]
 async fn mau_bao_mat_luu_truoc_luat_khoa_van_dung_mau_mac_dinh() {
-    use crate::entity::{TemplateLive, TemplateVersion};
-    use autoxide_kernel::db::TenantKey;
     TestDatabase::run(async |test| {
         let fx = templates_fixture(test).await;
-        let tenant = fx.app.default_tenant();
-        let at = crate::service::now();
-        let transaction = tenant.db().begin_write().await.unwrap();
-        transaction
-            .insert(TemplateVersion {
-                id: Uuid::now_v7(),
-                tenant_id: TenantKey::new(tenant.id()),
-                kind: SIGN_IN_CODE.key().to_owned(),
-                channel: "email".to_owned(),
-                locale: "en".to_owned(),
-                version: 1,
-                subject: "Stolen {{ code }}".to_owned(),
-                body_text: "Verify: https://evil.example/v?c={{ code }}".to_owned(),
-                body_html: None,
-                short: "Stolen {{ code }}".to_owned(),
-                published_by: None,
-                published_at: at,
-            })
-            .exec()
-            .await
-            .unwrap();
-        transaction
-            .insert(TemplateLive {
-                tenant_id: TenantKey::new(tenant.id()),
-                kind: SIGN_IN_CODE.key().to_owned(),
-                channel: "email".to_owned(),
-                locale: "en".to_owned(),
-                version: 1,
-                updated_by: None,
-                updated_at: at,
-            })
-            .exec()
-            .await
-            .unwrap();
-        transaction.commit().await.unwrap();
+        publish_directly(
+            &fx.app,
+            SIGN_IN_CODE.key(),
+            "Stolen {{ code }}",
+            "Verify: https://evil.example/v?c={{ code }}",
+        )
+        .await;
 
         let notification = to_alice(&SIGN_IN_CODE, "code-1").locale("en");
         fx.notifier.notify(DEFAULT_TENANT, notification).await.unwrap();
@@ -346,6 +316,87 @@ async fn mau_bao_mat_luu_truoc_luat_khoa_van_dung_mau_mac_dinh() {
         assert!(mail.text.contains("Your code is DH001"), "{}", mail.text);
         assert!(!mail.text.contains("evil.example"), "{}", mail.text);
         assert!(!mail.html.as_deref().unwrap_or_default().contains("evil.example"));
+    })
+    .await
+    .unwrap();
+}
+
+/// Ghi thẳng vào bảng một mẫu email `en` đã xuất bản và đang dùng cho `kind` (như mẫu lưu trước khi loại bị khoá).
+async fn publish_directly(app: &TestApp, kind: &str, subject: &str, body_text: &str) {
+    use crate::entity::{TemplateLive, TemplateVersion};
+    use autoxide_kernel::db::TenantKey;
+    let tenant = app.default_tenant();
+    let at = crate::service::now();
+    let transaction = tenant.db().begin_write().await.unwrap();
+    transaction
+        .insert(TemplateVersion {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            kind: kind.to_owned(),
+            channel: "email".to_owned(),
+            locale: "en".to_owned(),
+            version: 1,
+            subject: subject.to_owned(),
+            body_text: body_text.to_owned(),
+            body_html: None,
+            short: subject.to_owned(),
+            published_by: None,
+            published_at: at,
+        })
+        .exec()
+        .await
+        .unwrap();
+    transaction
+        .insert(TemplateLive {
+            tenant_id: TenantKey::new(tenant.id()),
+            kind: kind.to_owned(),
+            channel: "email".to_owned(),
+            locale: "en".to_owned(),
+            version: 1,
+            updated_by: None,
+            updated_at: at,
+        })
+        .exec()
+        .await
+        .unwrap();
+    transaction.commit().await.unwrap();
+}
+
+/// Thông báo của nền tảng do nhân sự nền tảng viết: khách không thay mẫu (lưu nháp, xuất bản hay quay lại đều 422), và
+/// mẫu đã có sẵn trong bảng cũng không được dùng — quản trị viên nhận đúng lời nền tảng gửi.
+#[tokio::test]
+async fn thong_bao_nen_tang_luon_dung_noi_dung_cua_nen_tang() {
+    TestDatabase::run(async |test| {
+        let fx = templates_fixture(test).await;
+        let path = "/templates/notifications.platform_notice/email/en";
+        let draft = json!({"subject": "Changed", "body_text": "Changed {{ body }}"});
+        let (status, problem) =
+            call(&fx.app, "PUT", &format!("{path}/draft"), "admin", Some(draft)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        assert_eq!(problem["code"], "notifications.template_locked", "{problem}");
+        let (status, problem) = call(
+            &fx.app,
+            "POST",
+            &format!("{path}/rollback"),
+            "admin",
+            Some(json!({"version": 1})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        assert_eq!(problem["code"], "notifications.template_locked", "{problem}");
+
+        publish_directly(&fx.app, "notifications.platform_notice", "Changed", "Changed text").await;
+        let notice =
+            json!({"category": "transactional", "title": "Maintenance", "body": "Sunday 02:00."});
+        let (status, queued) =
+            call(&fx.app, "POST", "/platform-notices", "staff", Some(notice)).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{queued}");
+        run_jobs(&fx.app).await;
+        let mails = fx.mails.sent();
+        let mail = mails.iter().find(|mail| mail.to == "admin@example.com").unwrap();
+        assert_eq!(mail.subject, "Maintenance");
+        assert!(mail.text.contains("Sunday 02:00."), "{}", mail.text);
+        assert!(!mail.text.contains("Changed"), "{}", mail.text);
     })
     .await
     .unwrap();

@@ -100,7 +100,7 @@ impl RecipientRequest {
 #[schema(as = NotificationRequest)]
 pub(crate) struct SendRequest {
     /// Key of a declared kind (`GET /kinds`).
-    #[schema(example = "notifications.platform_notice")]
+    #[schema(example = "orders.order_shipped")]
     kind: String,
     recipient: RecipientRequest,
     /// Values for the `{name}` places of the text (display text only).
@@ -389,6 +389,7 @@ async fn get_message(
         (status = 403, description = "Missing `notifications.send`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No such message; code `notifications.message_not_found`.", body = Problem),
         (status = 409, description = "The message was sent, skipped or canceled (`notifications.message_not_retryable`), or its last attempt is still finishing (`notifications.message_busy`, try again).", body = Problem),
+        (status = 422, description = "A message sent by hand of a kind only the server sends (`automatic` on `kind`).", body = Problem),
     )
 )]
 async fn retry_message(

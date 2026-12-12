@@ -223,7 +223,7 @@ async fn get_draft(
         (status = 200, description = "The saved draft.", body = Data<DraftResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing `notifications.templates.manage`; code `permission_denied`.", body = Problem),
-        (status = 422, description = "Unknown kind (`notifications.kind_unknown`), a kind that always uses its default text — the opt-out confirmation and every `security` message (`notifications.template_locked`), a template too big (`template.limit_exceeded`), or invalid fields (`validation_failed`; each problem has code `template.syntax_error`, `template.unknown_variable`, `template.required_variable_missing` or a length rule).", body = Problem),
+        (status = 422, description = "Unknown kind (`notifications.kind_unknown`), a kind that always uses its default text — the opt-out confirmation, every `security` message and `notifications.platform_notice` (`notifications.template_locked`), a template too big (`template.limit_exceeded`), or invalid fields (`validation_failed`; each problem has code `template.syntax_error`, `template.unknown_variable`, `template.required_variable_missing` or a length rule).", body = Problem),
     )
 )]
 async fn put_draft(
@@ -364,7 +364,7 @@ async fn list_versions(
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing `notifications.templates.manage`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No draft; code `notifications.template_draft_not_found`.", body = Problem),
-        (status = 422, description = "Unknown kind, channel or language, or the draft no longer fits the variables of the kind.", body = Problem),
+        (status = 422, description = "Unknown kind, channel or language, a kind that always uses its default text (`notifications.template_locked`), or the draft no longer fits the variables of the kind.", body = Problem),
     )
 )]
 async fn publish(
@@ -407,7 +407,7 @@ pub(crate) struct RollbackRequest {
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing `notifications.templates.manage`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No such version; code `notifications.template_version_not_found`.", body = Problem),
-        (status = 422, description = "Unknown kind, channel or language.", body = Problem),
+        (status = 422, description = "Unknown kind, channel or language, or a kind that always uses its default text (`notifications.template_locked`).", body = Problem),
     )
 )]
 async fn rollback(

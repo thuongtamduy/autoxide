@@ -3,6 +3,8 @@
   "field:is given twice (header names do not depend on case)": "bị nêu hai lần (tên header không phân biệt hoa thường)",
   "field:is not an event of this system; see `GET /api/v1/webhooks/events`": "không phải event của hệ thống này; xem `GET /api/v1/webhooks/events`",
   "field:is set by the server (signature, content, tracing) and cannot be replaced": "do máy chủ tự đặt (chữ ký, nội dung, trace) nên không thay được",
+  "field:must be 1 to 200 characters": "phải dài 1 đến 200 ký tự",
+  "field:must be after `from`": "phải sau `from`",
   "field:must be 1 to {max} visible ASCII characters (no line breaks)": "phải gồm 1 tới {max} ký tự ASCII nhìn thấy được (không xuống dòng)",
   "field:must be `pending`, `succeeded`, `failed` or `sandboxed`": "phải là `pending`, `succeeded`, `failed` hoặc `sandboxed`",
   "field:must be a whole number from 1 to 90": "phải là số nguyên từ 1 tới 90",

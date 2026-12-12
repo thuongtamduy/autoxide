@@ -89,7 +89,7 @@
   "notifications.support_access_requested.short": "Hỗ trợ xin quyền truy cập",
   "notifications.support_access_requested.title": "Bộ phận hỗ trợ của nền tảng xin vào không gian làm việc của bạn",
   "notifications.template_draft_not_found": "Mẫu này chưa có bản nháp; lưu bản nháp bằng `PUT …/draft` trước.",
-  "notifications.template_locked": "Tin này luôn dùng nội dung mặc định, không thay bằng mẫu riêng được: tin bảo mật mang mã hay link bí mật.",
+  "notifications.template_locked": "Tin này luôn dùng nội dung mặc định, không thay bằng mẫu riêng được: đây là tin bảo mật (mang mã hay link bí mật) hay thông báo do nền tảng viết.",
   "notifications.template_not_published": "Mẫu này chưa có bản đã xuất bản đang dùng; câu chữ mặc định đang áp dụng.",
   "notifications.template_version_not_found": "Không có phiên bản đã xuất bản này của mẫu (chỉ giữ 20 bản gần nhất).",
   "notifications.test_address_unverified": "Email của bạn chưa được xác minh; mail thử chỉ gửi tới địa chỉ đã xác minh của chính bạn.",

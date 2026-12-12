@@ -255,7 +255,17 @@ async fn list_event_types(
     Query(page): Query<NaturalOrderPageQuery>,
 ) -> Result<Page<EventTypeResponse>, Error> {
     principal.may_attempt(&WEBHOOKS_MANAGE)?;
-    let page = PageRequest::try_from(page)?;
+    event_type_page(&service, &principal, language, &PageRequest::try_from(page)?)
+}
+
+/// Một trang kiểu event — dùng chung cho REST và tool MCP.
+fn event_type_page(
+    service: &WebhookService,
+    principal: &Principal,
+    language: autoxide_kernel::i18n::Language,
+    page: &PageRequest,
+) -> Result<Page<EventTypeResponse>, Error> {
+    principal.may_attempt(&WEBHOOKS_MANAGE)?;
     // Sổ event do các module khai trong code, không nằm trong database: `page_of` theo tên (duy nhất).
     // Event chỉ tới người nhận (`EventInfo::to_recipient`) không bao giờ đi webhook: không liệt kê.
     let events = service
@@ -272,7 +282,7 @@ async fn list_event_types(
             payload_schema: event.payload_schema(),
         })
         .collect();
-    page_of(events, |event: &EventTypeResponse| event.name.clone(), &page)
+    page_of(events, |event: &EventTypeResponse| event.name.clone(), page)
 }
 
 /// An example of the body sent for one kind of event.
@@ -391,7 +401,7 @@ async fn endpoint_page(
 /// `url` as a signed `POST` (Standard Webhooks headers `webhook-id`,
 /// `webhook-timestamp`, `webhook-signature`); answer with any 2xx within 10 seconds
 /// (`AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS`).
-/// Other answers are retried with growing delays for about two hours. The response
+/// Other answers are retried with growing delays (capped at one hour) for about a day and a half (50 attempts). The response
 /// carries the signing secret, shown only once.
 #[endpoint(
     post,
@@ -412,6 +422,18 @@ async fn create_endpoint(
     principal: Principal,
     ValidJson(input): ValidJson<CreateEndpointRequest>,
 ) -> Result<NoStore<Created<CreatedEndpointResponse>>, Error> {
+    let (path, data) = create_endpoint_for(&service, &tenant, &principal, input).await?;
+    // Secret chỉ trả một lần: `Cache-Control: no-store` — proxy không giữ, lớp idempotency không lưu.
+    Ok(NoStore(Created::new(path, data)))
+}
+
+/// Tạo endpoint và dựng câu trả lời (kèm secret) — dùng chung cho REST và tool MCP. Trả đường dẫn của endpoint mới.
+async fn create_endpoint_for(
+    service: &WebhookService,
+    tenant: &TenantContext,
+    principal: &Principal,
+    input: CreateEndpointRequest,
+) -> Result<(String, CreatedEndpointResponse), Error> {
     // Điểm nhận mới là một chương trình nhận dữ liệu cá nhân: phiên vừa xác nhận lại (step-up).
     principal.require_fresh(&WEBHOOKS_MANAGE)?;
     let input = NewEndpoint {
@@ -421,12 +443,11 @@ async fn create_endpoint(
         org_id: input.org_id,
         headers: input.headers,
     };
-    let created = service.create(&tenant, &principal, input).await?;
+    let created = service.create(tenant, principal, input).await?;
     let path = format!("/webhooks/{}", created.endpoint.id);
     let data =
         CreatedEndpointResponse { secret: created.secret, endpoint: created.endpoint.into() };
-    // Secret chỉ trả một lần: `Cache-Control: no-store` — proxy không giữ, lớp idempotency không lưu.
-    Ok(NoStore(Created::new(path, data)))
+    Ok((path, data))
 }
 
 /// Get a webhook endpoint.
@@ -451,9 +472,19 @@ async fn get_endpoint(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Tagged<EndpointResponse>, Error> {
-    let endpoint = service.get(&tenant, &principal, id).await?;
+    endpoint_detail(&service, &tenant, &principal, id).await
+}
+
+/// Một endpoint kèm lần gửi mới nhất (và phiên bản cho `ETag`) — dùng chung cho REST và tool MCP.
+async fn endpoint_detail(
+    service: &WebhookService,
+    tenant: &TenantContext,
+    principal: &Principal,
+    id: Uuid,
+) -> Result<Tagged<EndpointResponse>, Error> {
+    let endpoint = service.get(tenant, principal, id).await?;
     let delivery =
-        service.last_deliveries(&tenant, &[id]).await?.remove(&id).map(LastDelivery::from);
+        service.last_deliveries(tenant, &[id]).await?.remove(&id).map(LastDelivery::from);
     let version = endpoint.updated_at;
     let data =
         EndpointResponse { last_delivery: Some(delivery), ..EndpointResponse::from(endpoint) };
@@ -490,6 +521,20 @@ async fn update_endpoint(
     if_match: IfMatch,
     ValidJson(input): ValidJson<UpdateEndpointRequest>,
 ) -> Result<Tagged<EndpointResponse>, Error> {
+    let endpoint =
+        update_endpoint_for(&service, &tenant, &principal, id, input, if_match.expected()?).await?;
+    Ok(Tagged { version: endpoint.updated_at, data: endpoint.into() })
+}
+
+/// Đổi endpoint — dùng chung cho REST và tool MCP.
+async fn update_endpoint_for(
+    service: &WebhookService,
+    tenant: &TenantContext,
+    principal: &Principal,
+    id: Uuid,
+    input: UpdateEndpointRequest,
+    expected: Option<Timestamp>,
+) -> Result<Endpoint, Error> {
     // Đổi nơi nhận, đổi event nhận hay bật lại điểm nhận: như tạo mới, phiên vừa xác nhận lại. Đổi mô tả, tắt thì không.
     if input.url.is_some() || input.events.is_some() || input.disabled == Some(false) {
         principal.require_fresh(&WEBHOOKS_MANAGE)?;
@@ -501,19 +546,18 @@ async fn update_endpoint(
         disabled: input.disabled,
         headers: input.headers,
     };
-    let expected = if_match.expected()?;
-    let endpoint = service.update(&tenant, &principal, id, changes, expected).await?;
-    Ok(Tagged { version: endpoint.updated_at, data: endpoint.into() })
+    service.update(tenant, principal, id, changes, expected).await
 }
 
 /// Delete a webhook endpoint and its delivery history.
 ///
-/// Requires `webhooks.manage`. Pending retries are dropped.
+/// Requires `webhooks.manage`. Pending retries are dropped. When an AI agent calls it, a person must approve first.
 #[endpoint(
     delete,
     path = "/{id}",
     permission = "webhooks.manage",
     operation_id = "delete_webhook_endpoint",
+    approval = "agent",
     params(("id" = Uuid, Path, description = "Id of the endpoint.")),
     responses(
         (status = 204, description = "Deleted."),
@@ -572,10 +616,22 @@ async fn rotate_secret(
     Path(id): Path<Uuid>,
     input: Option<ValidJson<RotateSecretRequest>>,
 ) -> Result<NoStore<Data<SecretResponse>>, Error> {
+    let keep = input.map(|ValidJson(input)| input.keep_previous_hours).unwrap_or_default();
+    let secret = rotate_secret_for(&service, &tenant, &principal, id, keep).await?;
+    Ok(NoStore(Data { data: secret }))
+}
+
+/// Xoay secret — dùng chung cho REST và tool MCP.
+async fn rotate_secret_for(
+    service: &WebhookService,
+    tenant: &TenantContext,
+    principal: &Principal,
+    id: Uuid,
+    keep_previous_hours: u32,
+) -> Result<SecretResponse, Error> {
     // Như tạo endpoint: secret mới trả cho người gọi (và secret cũ thôi dùng, ngay hay sau thời gian chồng) — một
     // phiên cũ bị chiếm không được làm.
     principal.require_fresh(&WEBHOOKS_MANAGE)?;
-    let keep = input.map(|ValidJson(input)| input.keep_previous_hours).unwrap_or_default();
-    let secret = service.rotate_secret(&tenant, &principal, id, keep).await?;
-    Ok(NoStore(Data { data: SecretResponse { secret } }))
+    let secret = service.rotate_secret(tenant, principal, id, keep_previous_hours).await?;
+    Ok(SecretResponse { secret })
 }

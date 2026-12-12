@@ -1,10 +1,29 @@
 //! Phần nền tảng dùng được qua API (cả SQLite và Postgres): thông báo (mẫu nháp, nhật ký gửi, push
 //! trình duyệt); webhook gửi lại.
 
+use autoxide_notifications::api::{
+    Category, Channel, NotificationKind, NotificationTemplate, Notifier,
+};
 use autoxide_testkit::{FakeProviderServer, TestDatabase};
 use serde_json::{Value, json};
 
 use super::kit::{ADMIN, DRAIN_CONCURRENCY, app_with, call_tool, drain, expect, get, id};
+
+// Loại của module "khác" (mọi loại `notifications` tự khai đều chỉ máy chủ gửi hay khoá mẫu). Bọc
+// `NotificationTemplate::new` trong `const fn` để `cargo xtask check` không đòi bản dịch cho loại chỉ có trong test.
+const fn template(
+    key: &'static str,
+    title: &'static str,
+    body: &'static str,
+) -> NotificationTemplate {
+    NotificationTemplate::new(key, title, body, title)
+}
+
+const WELCOME: NotificationKind = NotificationKind::new(
+    Category::Transactional,
+    &[Channel::InApp, Channel::Email],
+    template("e2e.welcome", "Welcome", "Welcome aboard."),
+);
 
 #[tokio::test]
 async fn thong_bao_mau_nhap_nhat_ky_gui_va_push() {
@@ -13,9 +32,10 @@ async fn thong_bao_mau_nhap_nhat_ky_gui_va_push() {
         get(&app, "/api/v1/notifications/branding").await;
         call_tool(&app, ADMIN, "notifications.list_kinds", json!({})).await;
 
+        app.api::<dyn Notifier>().unwrap().declare(WELCOME).unwrap();
         let kinds = get(&app, "/api/v1/notifications/kinds").await;
-        // Loại có kênh email mà khách được thay mẫu (tin bảo mật luôn dùng câu mặc định).
-        let kind = "notifications.platform_notice";
+        // Loại có kênh email mà khách được thay mẫu và gửi tay được.
+        let kind = WELCOME.key();
         assert!(kinds.to_string().contains(kind), "{kinds}");
         let draft = format!("/api/v1/notifications/templates/{kind}/email/en/draft");
         let body = json!({"subject": "Hello", "body_text": "Hello there"});

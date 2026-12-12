@@ -32,14 +32,15 @@ class Operations:
         code: str,
         *,
         country: str | None = None,
+        as_of: str | None = None,
     ) -> AdministrativeUnitDetail:
         """`GET /api/v1/address/units/{code}`: Get an administrative unit by code.
 
-        No sign-in needed.
+        No sign-in needed. The unit in force on `as_of` (default: today in Vietnam).
         """
         return cast(
             'AdministrativeUnitDetail',
-            self._call('get', '/api/v1/address/units/{code}', path_params={'code': code}, query={'country': country}),
+            self._call('get', '/api/v1/address/units/{code}', path_params={'code': code}, query={'country': country, 'as_of': as_of}),
         )
 
     def address_list_communes(
@@ -90,6 +91,7 @@ class Operations:
         q: str | None = None,
         province: str | None = None,
         level: int | None = None,
+        as_of: str | None = None,
         limit: int | None = None,
         cursor: str | None = None,
         order: Literal["asc", "desc"] | None = None,
@@ -97,26 +99,29 @@ class Operations:
     ) -> Page_AdministrativeUnit:
         """`GET /api/v1/address/units`: Search administrative units by name.
 
-        No sign-in needed. Units in force today, in code order.
+        No sign-in needed. Units in force on `as_of` (default: today in Vietnam), in code order unless
+        `order=desc`; paged with `limit` / `cursor`.
         """
         return cast(
             'Page_AdministrativeUnit',
-            self._call('get', '/api/v1/address/units', query={'country': country, 'q': q, 'province': province, 'level': level, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+            self._call('get', '/api/v1/address/units', query={'country': country, 'q': q, 'province': province, 'level': level, 'as_of': as_of, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
     def address_validate_address(
         self,
         *,
         body: AddressInput,
+        as_of: str | None = None,
         idempotency_key: str | None = None,
     ) -> Address:
         """`POST /api/v1/address/validate`: Check an address and fill in the names.
 
-        No sign-in needed. The commune must be in force and belong to the province.
+        No sign-in needed. The commune must be in force on `as_of` (default: today in Vietnam) and belong to
+        the province.
         """
         return cast(
             'Address',
-            self._call('post', '/api/v1/address/validate', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+            self._call('post', '/api/v1/address/validate', query={'as_of': as_of}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def antispam_get_antispam_token(
@@ -6732,7 +6737,8 @@ class Operations:
 
         The same export the person gets from `GET /api/v1/auth/me/export`, one entry per module, to send to them.
         Recorded in the audit log. Requires `privacy.requests.export` for the whole tenant; the request must be open.
-        An AI agent's call waits for a person's approval (202).
+        The answer is not kept for replay: repeating the call with the same `Idempotency-Key` gets
+        `409 idempotency_result_not_kept`. An AI agent's call waits for a person's approval (202).
         """
         return cast(
             'SubjectDataResponse | dict[str, Any]',
@@ -7311,7 +7317,7 @@ class Operations:
         `url` as a signed `POST` (Standard Webhooks headers `webhook-id`,
         `webhook-timestamp`, `webhook-signature`); answer with any 2xx within 10 seconds
         (`AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS`).
-        Other answers are retried with growing delays for about two hours. The response
+        Other answers are retried with growing delays (capped at one hour) for about a day and a half (50 attempts). The response
         carries the signing secret, shown only once.
         """
         return cast(
@@ -7324,13 +7330,13 @@ class Operations:
         id: str,
         *,
         idempotency_key: str | None = None,
-    ) -> None:
+    ) -> dict[str, Any] | None:
         """`DELETE /api/v1/webhooks/{id}`: Delete a webhook endpoint and its delivery history.
 
-        Requires `webhooks.manage`. Pending retries are dropped.
+        Requires `webhooks.manage`. Pending retries are dropped. When an AI agent calls it, a person must approve first.
         """
         return cast(
-            'None',
+            'dict[str, Any] | None',
             self._call('delete', '/api/v1/webhooks/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
@@ -7384,15 +7390,18 @@ class Operations:
         count: bool | None = None,
         status: str | None = None,
         endpoint_id: str | None = None,
+        event_name: str | None = None,
+        from_: str | None = None,
+        to: str | None = None,
     ) -> Page_DeliveryResponse:
         """`GET /api/v1/webhooks/deliveries`: List the deliveries of every endpoint, e.g. the failed ones.
 
-        Requires `webhooks.manage`; only deliveries to endpoints you manage. Newest first unless `order=asc`. Kept for
-        30 days.
+        Requires `webhooks.manage`; only deliveries to endpoints you manage. Newest first unless `order=asc`. Filter by
+        `status`, `endpoint_id`, `event_name` and the creation time (`from` inclusive, `to` exclusive). Kept for 30 days.
         """
         return cast(
             'Page_DeliveryResponse',
-            self._call('get', '/api/v1/webhooks/deliveries', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count, 'status': status, 'endpoint_id': endpoint_id}),
+            self._call('get', '/api/v1/webhooks/deliveries', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count, 'status': status, 'endpoint_id': endpoint_id, 'event_name': event_name, 'from': from_, 'to': to}),
         )
 
     def webhooks_list_webhook_deliveries(
