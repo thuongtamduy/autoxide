@@ -181,7 +181,8 @@ pub(crate) const SCIM_MANAGE: Permission = Permission::new(
 pub(crate) const OAUTH_GRANTS_READ: Permission = Permission::new(
     "auth.oauth_grants.read",
     "See every approval people gave to MCP / OAuth clients (Claude, ChatGPT, IDEs) to act for them.",
-);
+)
+.with_risk(Risk::SensitiveData);
 
 pub(crate) const OAUTH_GRANTS_MANAGE: Permission = Permission::new(
     "auth.oauth_grants.manage",

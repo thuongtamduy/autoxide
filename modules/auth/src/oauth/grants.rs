@@ -107,9 +107,10 @@ impl OAuthService {
         own: bool,
     ) -> Result<GrantView, Error> {
         require_person(principal)?;
+        // Đọc dẫn tới một lần ghi (và trả trạng thái sau khi ghi): bản vừa commit, không phải bản sao có thể trễ.
         let row = tenant
             .db()
-            .read()
+            .read_latest()
             .find::<GrantRow>()
             .filter(GrantRow::ID.eq(id))
             .one()
@@ -131,7 +132,7 @@ impl OAuthService {
         transaction.commit().await?;
         let row = tenant
             .db()
-            .read()
+            .read_latest()
             .find::<GrantRow>()
             .filter(GrantRow::ID.eq(id))
             .one()

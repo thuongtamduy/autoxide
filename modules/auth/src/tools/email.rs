@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
+use autoxide_kernel::event::Actor;
 use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::i18n::Language;
 use autoxide_kernel::mcp::Tool;
@@ -17,7 +18,8 @@ use crate::permissions::USERS_MANAGE;
 
 /// Ngôn ngữ của mail do tool gửi. REST đọc header `Accept-Language`; tool MCP không thấy header của request nên nhận
 /// trường `language` (cùng cú pháp, vd `vi` hay `vi, en;q=0.5`). Không nêu thì theo ngôn ngữ ưa thích của tài khoản
-/// người gọi (`locale`), không có nữa thì tiếng Anh — như REST khi thiếu header.
+/// người gọi (`locale`), không có nữa thì tiếng Anh. Khác REST: REST thiếu header thì luôn tiếng Anh, không xem `locale`
+/// của người gọi.
 pub(super) async fn mail_language(
     state: &HttpState,
     tenant: &TenantContext,
@@ -87,9 +89,13 @@ pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
             move |tenant: TenantContext, principal: Principal, input: UserMailInput| {
                 let state = other.clone();
                 async move {
+                    // Quyền và người nhận trước, rồi mới đọc ngôn ngữ của người gọi.
+                    crate::http::email::may_resend_for_user(&state, &tenant, &principal, input.id).await?;
                     let language =
                         mail_language(&state, &tenant, &principal, input.language.as_deref()).await?;
-                    crate::http::email::resend_for_user(&state, &tenant, &principal, input.id, language)
+                    state
+                        .verifications
+                        .send_current_by(&tenant, Actor::from(&principal), input.id, language)
                         .await?;
                     Ok::<_, Error>(MailQueued { queued: true })
                 }

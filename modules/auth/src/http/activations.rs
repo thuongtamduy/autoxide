@@ -138,6 +138,17 @@ pub(crate) struct ActivateRequest {
     minutes: i32,
 }
 
+impl From<ActivateRequest> for ActivationInput {
+    fn from(input: ActivateRequest) -> Self {
+        ActivationInput {
+            role_id: input.role_id,
+            org_id: input.org_id,
+            reason: input.reason,
+            minutes: input.minutes,
+        }
+    }
+}
+
 /// An account marked as an emergency (break-glass) account.
 #[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct EmergencyAccountResponse {
@@ -290,13 +301,7 @@ async fn activate_role(
     principal: Principal,
     ValidJson(input): ValidJson<ActivateRequest>,
 ) -> Result<Created<ActivationResponse>, Error> {
-    let input = ActivationInput {
-        role_id: input.role_id,
-        org_id: input.org_id,
-        reason: input.reason,
-        minutes: input.minutes,
-    };
-    let row = state.roles.activate(&tenant, &principal, input).await?;
+    let row = state.roles.activate(&tenant, &principal, input.into()).await?;
     Ok(Created::new(format!("/auth/me/role-activations/{}", row.id), row.into()))
 }
 

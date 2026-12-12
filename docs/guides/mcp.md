@@ -82,7 +82,7 @@ Needs the person's own signed-in session; an API key or OAuth token gets `403 au
 
 ### Revoking
 
-- The person: `GET` / `DELETE /api/v1/auth/me/oauth-grants[/{id}]`. Administrators (`auth.oauth_grants.manage`): `/api/v1/auth/oauth-grants`. Both need a signed-in session in the person's own tenant. The client: `POST /api/v1/auth/oauth/revoke`.
+- The person: `GET` / `DELETE /api/v1/auth/me/oauth-grants[/{id}]`. Administrators: `GET /api/v1/auth/oauth-grants` with `auth.oauth_grants.read` or `auth.oauth_grants.manage`, `DELETE /api/v1/auth/oauth-grants/{id}` with `auth.oauth_grants.manage` (MCP: `auth.list_oauth_grants`, `auth.revoke_oauth_grant`). Both need a signed-in session in the person's own tenant. The client: `POST /api/v1/auth/oauth/revoke`.
 - Automatic: locking, disabling or deleting the account, account recovery, a password change that ends other sessions, "sign out everywhere". Automation rules created through a client pause.
 - Audit events `auth.oauth_granted`, `auth.oauth_revoked`; every change through a client records which client acted for whom.
 
@@ -98,7 +98,7 @@ Needs the person's own signed-in session; an API key or OAuth token gets `403 au
 
 ## What the agent can do
 
-- Tools: [`docs/mcp-tools.json`](../mcp-tools.json) (input schemas, permission, kind) or `/llms-full.txt` on the server. `tools/list` shows only what the credential allows; a hidden tool answers `Unknown tool`, like one that does not exist. `auth.create_api_key` and `auth.rotate_api_key` need a password session and are hidden from API keys.
+- Tools: [`docs/mcp-tools.json`](../mcp-tools.json) (input schemas, permission, kind) or `/llms-full.txt` on the server. `tools/list` shows only what the credential allows; a hidden tool answers `Unknown tool`, like one that does not exist. Tools that need a password session are hidden from API keys and OAuth tokens: `auth.create_api_key`, `auth.rotate_api_key`, `auth.activate_role`, `auth.end_my_role_activation`, `auth.mark_emergency_account`, `auth.unmark_emergency_account`, `auth.revoke_oauth_grant`, `auth.resend_email_verification`. Tools that send mail (`auth.create_invitation`, `auth.resend_invitation`, `auth.resend_user_email_verification`, `auth.resend_email_verification`) take `language` (`en`, `vi` or an `Accept-Language` value); without it the mail uses the caller's account language, else English. REST reads `Accept-Language` instead and, without it, sends English.
 - Results have the REST shape (`{"data": …}` or a page with `pagination`); errors carry the REST `code`. Deprecated tools say so in their description and in `_meta.autoxide/deprecation`.
 - A record with `version`: send it as returned (quoted or not); a stale one answers `precondition_failed`.
 - An unknown filter value (e.g. `audit.list_entries` `module`) is an error listing accepted values, not an empty list.

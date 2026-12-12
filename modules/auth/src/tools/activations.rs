@@ -16,23 +16,8 @@ use uuid::Uuid;
 
 use super::IdInput;
 use crate::http::HttpState;
-use crate::http::activations::ActivationResponse;
+use crate::http::activations::{ActivateRequest, ActivationResponse};
 use crate::permissions::{USERS_MANAGE, USERS_READ};
-use crate::role::activation::ActivationInput;
-
-/// An eligible role to activate.
-#[derive(Debug, Deserialize, Validate, Schema)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct ActivateRoleInput {
-    /// A role you are eligible for (`eligible_role_ids` of your memberships).
-    role_id: Uuid,
-    /// The unit of that eligible membership.
-    org_id: Uuid,
-    /// Why you need it now, 10 to 500 characters (kept for audit).
-    reason: String,
-    /// For how long, in minutes, at most the role's `max_minutes`.
-    minutes: i32,
-}
 
 /// Which role activations of the tenant to list; paging as for every list.
 #[derive(Debug, Default, Deserialize, Validate, Schema)]
@@ -69,16 +54,11 @@ pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
             "Activate a role you are eligible for, for `minutes`, with a reason. Needs a password session and a \
              recent confirmation of who you are. When the role requires approval, the activation waits (`pending`) \
              until another person approves `approval_id`.",
-            move |tenant: TenantContext, principal: Principal, input: ActivateRoleInput| {
+            move |tenant: TenantContext, principal: Principal, input: ActivateRequest| {
                 let state = activate.clone();
                 async move {
-                    let input = ActivationInput {
-                        role_id: input.role_id,
-                        org_id: input.org_id,
-                        reason: input.reason,
-                        minutes: input.minutes,
-                    };
-                    let row = state.roles.activate(&tenant, &principal, input).await?;
+                    // Cùng kiểu đầu vào với REST (`POST /api/v1/auth/me/role-activations`).
+                    let row = state.roles.activate(&tenant, &principal, input.into()).await?;
                     Ok::<ActivationResponse, Error>(row.into())
                 }
             },

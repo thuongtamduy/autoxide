@@ -120,3 +120,85 @@ async fn tool_grant_oauth_khong_cham_khach_khac() {
     .await
     .unwrap();
 }
+
+/// Thu hồi qua tool khi bản đọc bị đóng băng như bản sao trễ: grant đọc từ bản vừa commit, kết quả mang `revoked_at`.
+#[tokio::test]
+async fn tool_thu_hoi_grant_du_ban_doc_tre() {
+    TestDatabase::run(async |test| {
+        let (app, session, _) = oauth_setup(test).await;
+        let (client_id, code) = approved_code(&app, &session, &["notes.write"]).await;
+        let (_, tokens) = exchange(&app, &client_id, &code, pkce_verifier()).await;
+        let access = tokens["access_token"].as_str().unwrap().to_owned();
+        let (_, _, grants) = call(&app, "GET", "/oauth-grants", Some(&session), None).await;
+        let grant = grants["data"][0]["id"].as_str().unwrap().to_owned();
+        let admin = app.mcp(session.trim_start_matches("Bearer ")).await.unwrap();
+
+        test.freeze_reads(app.database()).await.unwrap();
+        let answer =
+            admin.call_tool(tool("auth.revoke_oauth_grant", json!({"id": grant}))).await.unwrap();
+        assert_ne!(answer.is_error, Some(true), "{answer:?}");
+        let revoked = answer.structured_content.unwrap();
+        assert!(revoked["data"]["revoked_at"].is_string(), "{revoked}");
+        assert_eq!(mcp_status(&app, &access).await, StatusCode::UNAUTHORIZED);
+    })
+    .await
+    .unwrap();
+}
+
+/// Token OAuth của client không thấy tool cần phiên đăng nhập bằng mật khẩu (như API key); tool cho mọi người đăng
+/// nhập vẫn thấy.
+#[tokio::test]
+async fn token_oauth_khong_thay_tool_can_phien() {
+    TestDatabase::run(async |test| {
+        let (app, session, _) = oauth_setup(test).await;
+        let (client_id, code) = approved_code(&app, &session, &["auth.roles.read"]).await;
+        let (_, tokens) = exchange(&app, &client_id, &code, pkce_verifier()).await;
+        let client = app.mcp(tokens["access_token"].as_str().unwrap()).await.unwrap();
+        let names: Vec<String> = client
+            .list_all_tools()
+            .await
+            .unwrap()
+            .iter()
+            .map(|tool| tool.name.to_string())
+            .collect();
+        assert!(names.contains(&"auth.list_my_role_activations".to_owned()), "{names:?}");
+        for hidden in [
+            "auth.activate_role",
+            "auth.end_my_role_activation",
+            "auth.resend_email_verification",
+            "auth.mark_emergency_account",
+            "auth.revoke_oauth_grant",
+        ] {
+            assert!(!names.contains(&hidden.to_owned()), "{hidden}: {names:?}");
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// `auth.oauth_grants.read` là dữ liệu nhạy cảm (ai dùng client nào, lần dùng cuối): trao cho client cần xác nhận
+/// lại danh tính, như mọi permission `sensitive_data`.
+#[tokio::test]
+async fn trao_quyen_doc_grant_cho_client_can_xac_nhan_lai() {
+    TestDatabase::run(async |test| {
+        let (app, session) = oauth_app(test).await;
+        let registration = json!({"redirect_uris": [REDIRECT], "client_name": "Test client"});
+        let (_, _, client) = call(&app, "POST", "/oauth/register", None, Some(registration)).await;
+        let client_id = client["client_id"].as_str().unwrap().to_owned();
+        let token = request_token(&app, &client_id, REDIRECT).await;
+        let (status, _, request) =
+            call(&app, "GET", &format!("/oauth/requests/{token}"), Some(&session), None).await;
+        assert_eq!(status, StatusCode::OK, "{request}");
+        let approve = format!("/oauth/requests/{token}/approve");
+        let decision = json!({"permissions": ["auth.oauth_grants.read"]});
+        let (status, _, problem) =
+            call(&app, "POST", &approve, Some(&session), Some(decision)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        assert!(
+            problem["errors"].as_array().unwrap().iter().any(|error| error["code"] == "required"),
+            "{problem}"
+        );
+    })
+    .await
+    .unwrap();
+}
