@@ -68764,7 +68764,7 @@
     },
     "/api/v1/notifications/messages/email": {
       "post": {
-        "description": "Requires `notifications.send`. Sends only the `email` channel of the kind, to one user or address,\nwith `cc`, `bcc` and attached files read with your rights (when queued and again when sent: a file\nyou can no longer view fails the message). Copies go only with the recipient's email: when it is\nskipped (preference off, no address), nobody gets it. Limits on recipients and attachments are the\n`mail` module's (`AUTOXIDE_MAIL_MAX_*`): a message over them fails with `validation_failed`.\n`dedupe_key` is shared with `POST /messages`: a key already used there sends nothing new.\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
+        "description": "Requires `notifications.send`. Sends only the `email` channel of the kind, to one user or address, with\n`cc`, `bcc` and attached files read with your rights. Every input problem is reported at once, including\nfiles you cannot view and the `mail` module's limits (`AUTOXIDE_MAIL_MAX_*`). The subject and text are\nbuilt from the template when the request is accepted: later template changes do not change this email,\neven when it is retried. Files are read again when sent, with your rights at that time: a file you can\nno longer view, or one not yet cleared by the virus scan, fails the message. Copies go only with the\nrecipient's email: when it is skipped (preference off, no address), nobody gets it. `dedupe_key` is\nshared with `POST /messages`: a key already used there or here returns the earlier result and sends\nnothing new. An AI agent's call waits for a person's approval (202, see `x-approval`).",
         "operationId": "notifications_send_notification_email",
         "parameters": [
           {
@@ -68862,7 +68862,7 @@
                 }
               }
             },
-            "description": "Unknown kind (`notifications.kind_unknown`), unknown user (`notifications.recipient_unknown`), or invalid values, every problem in `errors`: a kind without `email` or sent by the server itself (`kind`), a recipient other than `user_id` / `email`, a malformed address (`cc[i]`, `bcc[i]`), a file that does not exist or you may not view (`attachments[i]`, code `not_found`)."
+            "description": "Invalid values, every problem at once in `errors`: an unknown kind, one without `email` or sent by the server itself (`kind`), a recipient other than one `user_id` / `email` or an unknown user (`recipient…`), `dedupe_key`, `link`, `params`, a malformed address (`cc[i]`, `bcc[i]`), a file that does not exist or you may not view (`attachments[i]`, code `not_found`), too many recipients or files, or files too large together (`too_many`, `too_large`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"

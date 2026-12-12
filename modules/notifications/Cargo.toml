@@ -18,6 +18,7 @@ testing = []
 [dependencies]
 autoxide-auth.workspace = true
 autoxide-files.workspace = true
+autoxide-mail.workspace = true
 autoxide-kernel = { workspace = true, features = ["unstable"] }
 mrml.workspace = true
 serde.workspace = true

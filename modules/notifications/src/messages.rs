@@ -8,9 +8,8 @@ use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
 use uuid::Uuid;
 
-use crate::api::{Channel, Notification, Outcome, Reason, Recipient};
+use crate::api::{Channel, Notification, Outcome, Reason};
 use crate::entity::Message;
-use crate::mail_extras::{MailExtras, MailExtrasRequest};
 use crate::permissions::{MESSAGES_READ, SEND};
 use crate::service::{DELIVER_ATTEMPTS, Deliver, NotificationsService, kind_unknown};
 
@@ -61,44 +60,6 @@ impl NotificationsService {
             )]));
         }
         self.notify(tenant, notification).await
-    }
-
-    /// Gửi tay chỉ qua email, kèm cc / bcc / đính kèm (`crate::mail_extras`). Permission kiểm TRƯỚC mọi bước tra cứu;
-    /// file đính kèm kiểm bằng quyền người gọi, không xem được thì như không tồn tại. Mọi lỗi đầu vào báo một lần.
-    pub(crate) async fn send_email_manual(
-        &self,
-        tenant: &TenantContext,
-        principal: &Principal,
-        mut notification: Notification,
-        request: MailExtrasRequest,
-    ) -> Result<Outcome, Error> {
-        principal.require(&SEND)?;
-        notification.reason = Some(Reason::Manual);
-        let kind =
-            self.kinds.get(&notification.kind).ok_or_else(|| kind_unknown(&notification.kind))?;
-        let mut problems = Vec::new();
-        if crate::registry::is_automatic(&notification.kind) {
-            problems.push(FieldError::new(
-                "kind",
-                "automatic",
-                "is sent by the server itself when the event happens; it cannot be sent by hand",
-            ));
-        } else if !kind.channels.contains(&Channel::Email) {
-            problems.push(FieldError::new("kind", "no_email", "has no `email` channel"));
-        }
-        if !matches!(notification.recipient, Recipient::User(_) | Recipient::Email(_)) {
-            problems.push(FieldError::new(
-                "recipient",
-                "invalid",
-                "give exactly one of `user_id` or `email`",
-            ));
-        }
-        let extras = MailExtras::from_request(request, principal, &mut problems);
-        if !problems.is_empty() {
-            return Err(Error::validation(problems));
-        }
-        extras.check_files(self.files.as_deref(), tenant, principal).await?;
-        self.notify_email(tenant, notification, &extras).await
     }
 
     pub(crate) async fn list_messages(
