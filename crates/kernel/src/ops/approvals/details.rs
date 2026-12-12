@@ -8,7 +8,7 @@
 //!
 //! A secret is masked (`"•••"`) at any depth: a field the request schema marks `writeOnly` or `format: password`, or a
 //! field the schema declares under a name like a password, token, API key or card (`mcp::sensitive_name`, a safety
-//! net). Keys of a free-form object (a map the schema does not list, e.g. template parameters) are never masked by
+//! net); a secret object keeps its keys, every value masked (`{"Authorization": "•••"}`). Keys of a free-form object (a map the schema does not list, e.g. template parameters) are never masked by
 //! name: what goes out in a message must stay visible, or an agent could hide a link under a key named `otp`. A
 //! masked value is what the person cannot check. Nothing is cut either: a command with more than [`MAX_FIELDS`]
 //! fields, or whose details exceed [`MAX_BYTES`], is refused (422) — the agent splits it.
@@ -19,6 +19,8 @@
 // Vì sao hiện MỌI trường (không cho endpoint chọn trường): trường không hiện vẫn chạy mà người duyệt không thấy — tên
 // khai sai, `alias`, struct không `deny_unknown_fields` đều thành chỗ giấu. Vì sao từ chối thay vì cắt: phần bị cắt là
 // phần người duyệt không thấy mà lệnh vẫn chạy (agent nhồi trường rác, danh sách bcc dài hơn chỗ cắt).
+
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -51,6 +53,11 @@ pub(crate) struct ApprovalField {
     /// `"•••"`.
     #[schema(example = "[\"audit@example.com\"]")]
     pub value: String,
+    /// Readable names of the record IDs in `value` (e.g. the unit behind `org_id`), by ID: only records the reader
+    /// may see, read when shown (never stored). Absent when there are none.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[schema(example = json!({"0190a1b2-0000-7000-8000-000000000001": "Hanoi store"}))]
+    pub labels: BTreeMap<String, String>,
 }
 
 /// What the request schema of a command says about its body: the fields it marks secret, and the field names it
@@ -125,6 +132,7 @@ pub(super) fn build(
             .map(|(name, value)| ApprovalField {
                 name: visible(&name),
                 value: visible(&value.to_string()),
+                labels: BTreeMap::new(),
             })
             .collect(),
     };
@@ -160,6 +168,16 @@ fn visible(text: &str) -> String {
 /// `value` of the field `name`, with every secret masked (`null` / `true` / `false` kept: a yes/no is not a secret).
 fn masked(schema: &BodySchema, name: &str, value: Value) -> Value {
     if schema.secret(name) && !matches!(value, Value::Null | Value::Bool(_)) {
+        // Map bí mật (header thêm của webhook: `{"Authorization": "Bearer …"}`): giữ tên khoá cho người duyệt thấy
+        // header nào sẽ đi, che mọi giá trị.
+        if let Value::Object(object) = value {
+            return Value::Object(
+                object
+                    .into_iter()
+                    .map(|(key, _)| (key, Value::String(crate::privacy::MASK.to_owned())))
+                    .collect(),
+            );
+        }
         return Value::String(crate::privacy::MASK.to_owned());
     }
     match value {
@@ -204,8 +222,12 @@ fn collect(
         for (name, property) in properties {
             declared.push(name.clone());
             let Some(property) = resolve(property) else { continue };
+            // `#[schema(write_only)]` trên một map (`BTreeMap<String, String>`): utoipa ghi `writeOnly` vào
+            // `additionalProperties` — giá trị là bí mật, tên khoá thì không (xem `masked`).
             let secret = property.get("writeOnly").and_then(Value::as_bool) == Some(true)
-                || property.get("format").and_then(Value::as_str) == Some("password");
+                || property.get("format").and_then(Value::as_str) == Some("password")
+                || property.pointer("/additionalProperties/writeOnly").and_then(Value::as_bool)
+                    == Some(true);
             if secret {
                 secrets.push(name.clone());
             }
@@ -288,6 +310,22 @@ mod tests {
         assert!(pairs(&details).contains(&("password", MASKED)));
         assert!(pairs(&details).contains(&("value", MASKED)));
         assert!(pairs(&details).contains(&("has_password", "true")));
+    }
+
+    #[test]
+    fn map_write_only_giu_ten_khoa_che_gia_tri() {
+        // `#[schema(write_only)]` trên `BTreeMap<String, String>` (header thêm của webhook).
+        let document = json!({"components": {"schemas": {"Body": {"type": "object", "properties": {
+            "headers": {"type": "object", "additionalProperties": {"type": "string", "writeOnly": true}},
+            "url": {"type": "string"},
+        }}}}});
+        let body =
+            json!({"headers": {"Authorization": "Bearer t0k"}, "url": "https://hooks.example/a"});
+        let details = of(&schema(&document), None, &body);
+        assert_eq!(
+            pairs(&details),
+            [("headers", "{\"Authorization\":\"•••\"}"), ("url", "\"https://hooks.example/a\"")]
+        );
     }
 
     #[test]

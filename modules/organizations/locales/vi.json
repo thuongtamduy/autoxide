@@ -39,5 +39,6 @@
   "text:Organization tree": "Cây tổ chức",
   "text:See the organization units in your scope and their unit types.": "Xem các nút tổ chức trong phạm vi của bạn và loại nút của chúng.",
   "text:Set and clear the settings of the organization units in your scope (time zone, currency, language…); units below inherit them unless they set their own.": "Đặt và bỏ cài đặt của các nút tổ chức trong phạm vi của bạn (múi giờ, tiền tệ, ngôn ngữ…); các nút bên dưới kế thừa, trừ khi tự đặt.",
-  "text:Units were added to or removed from a unit group (`added`, `removed`).": "Có nút được thêm vào hay bỏ khỏi một nhóm nút (`added`, `removed`)."
+  "text:Units were added to or removed from a unit group (`added`, `removed`).": "Có nút được thêm vào hay bỏ khỏi một nhóm nút (`added`, `removed`).",
+  "text:Run the probe.": "Chạy thử."
 }
