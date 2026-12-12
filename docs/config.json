@@ -1054,6 +1054,24 @@
       "tier": "stable"
     },
     {
+      "default": "300",
+      "description": "Account mails one tenant may send per hour, 0 to 1000000 (`0`: no limit per hour); their own budget, apart from AUTOXIDE_MAIL_TENANT_PER_HOUR. More wait in the queue.",
+      "name": "AUTOXIDE_MAIL_ACCOUNT_PER_HOUR",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "30",
+      "description": "Account mails (email verification, password reset, sign-in link, invitation) one tenant may send per minute, 0 to 1000000 (`0`: no limit per minute). They use this budget instead of AUTOXIDE_MAIL_TENANT_PER_MINUTE, so a burst of other mail does not hold them back past the expiry of their link; more wait in the queue.",
+      "name": "AUTOXIDE_MAIL_ACCOUNT_PER_MINUTE",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
       "default": "false",
       "description": "Allow a tenant's own SMTP server (tenant setting `mail.connection.smtp.url`) in private or local networks (`localhost`, `10.x`, `192.168.x`, …). Off by default: tenants could otherwise make this server connect to internal services. Turn it on only when every tenant is trusted. AUTOXIDE_MAIL_SMTP_URL (set by the operator) is never restricted.",
       "name": "AUTOXIDE_MAIL_ALLOW_PRIVATE_NETWORKS",

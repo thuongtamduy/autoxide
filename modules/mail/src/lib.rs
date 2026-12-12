@@ -195,6 +195,7 @@ impl Module for MailModule {
         let rate = rate::SendRate::new(
             config.tenant_per_minute,
             config.tenant_per_hour,
+            (config.account_per_minute, config.account_per_hour),
             context.kernel()?,
             settings.clone(),
         );

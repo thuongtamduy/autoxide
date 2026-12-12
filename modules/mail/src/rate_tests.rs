@@ -255,3 +255,37 @@ async fn khach_het_luot_khong_chan_khach_khac_va_tu_ha_muc_duoc() {
     .await
     .unwrap();
 }
+
+/// Thư tài khoản có ngân sách riêng: thư thường dùng hết lượt thì thư tài khoản vẫn đi; thư tài khoản cũng có trần.
+#[tokio::test]
+async fn thu_tai_khoan_co_ngan_sach_rieng() {
+    TestDatabase::run(async |test| {
+        let outbox = Outbox::new();
+        let directory = outbox.0.to_string_lossy().into_owned();
+        let config = [
+            ("AUTOXIDE_MAIL_FILE_DIR", directory.as_str()),
+            ("AUTOXIDE_MAIL_TENANT_PER_MINUTE", "2"),
+            ("AUTOXIDE_MAIL_TENANT_PER_HOUR", "0"),
+            ("AUTOXIDE_MAIL_ACCOUNT_PER_MINUTE", "3"),
+            ("AUTOXIDE_MAIL_ACCOUNT_PER_HOUR", "0"),
+        ];
+        let (modules, database) = start(test, &config).await;
+        let mailer = modules.api::<dyn Mailer>().unwrap();
+        let tenant = autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone())
+            .default_tenant();
+        queue(&mailer, &tenant, "news", 6).await;
+        assert_eq!(run_workers(&modules).await, 6);
+        assert_eq!(outbox.sent_to("news-"), 2);
+
+        for index in 0..5 {
+            let mail =
+                Mail::new(format!("reset-{index}@example.com"), "Reset", "Your link.").account();
+            mailer.send(&tenant, mail).await.unwrap();
+        }
+        assert_eq!(run_workers(&modules).await, 5);
+        assert_eq!(outbox.sent_to("reset-"), 3);
+        assert_eq!(outbox.sent_to("news-"), 2);
+    })
+    .await
+    .unwrap();
+}

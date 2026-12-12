@@ -529,6 +529,9 @@ impl EmailVerifications {
         let subject = user.id.to_string();
         let since = now - Duration::from_secs(COOLDOWN_SECONDS);
         let transaction = tenant.db().begin_write().await?;
+        // Thư của tài khoản tự đăng ký chưa xác minh đi bằng ngân sách thư THƯỜNG: ai cũng tạo được hàng loạt tài khoản như
+        // vậy, không được lấn ngân sách riêng của thư tài khoản (đặt lại mật khẩu, link đăng nhập của người đang dùng).
+        let account = !is_pending_in(&transaction, user.id).await?;
         let recent = tokens().recent(&transaction, tenant, PURPOSE, &subject, since).await?;
         if recent.iter().any(|token| token.data.as_deref() == Some(email)) {
             transaction.commit().await?;
@@ -570,6 +573,7 @@ impl EmailVerifications {
                 VERIFY_CODE.mail(email, &self.translations, language, &params)
             }
         };
+        let mail = if account { mail.account() } else { mail };
         self.mailer.send(tenant, mail).await
     }
 }

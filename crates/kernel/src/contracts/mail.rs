@@ -59,6 +59,21 @@ pub struct Mail {
     /// Whose rights the attachments are read with: a file the person may not view is an error as if it did not
     /// exist, when the mail is queued and when it is sent (rights revoked meanwhile fail the mail).
     pub on_behalf_of: Option<PrincipalSnapshot>,
+    /// Which sending budget of the tenant the mail uses. Set by module code only ([`account`](Self::account)); an
+    /// endpoint that sends mail for a caller never copies it from the request.
+    pub priority: MailPriority,
+}
+
+/// Which sending budget of the tenant a mail uses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum MailPriority {
+    /// Ordinary mail (notifications, newsletters, mail an API caller asked for).
+    #[default]
+    Normal,
+    /// Mail a person needs to get into their account (verification, password reset, sign-in link, invitation): a
+    /// budget of its own, so a burst of ordinary mail does not delay it past the expiry of the link it carries.
+    Account,
 }
 
 impl Mail {
@@ -76,7 +91,14 @@ impl Mail {
             bcc: Vec::new(),
             attachments: Vec::new(),
             on_behalf_of: None,
+            priority: MailPriority::Normal,
         }
+    }
+
+    /// Marks the mail as an account mail ([`MailPriority::Account`]).
+    pub fn account(mut self) -> Self {
+        self.priority = MailPriority::Account;
+        self
     }
 
     /// Adds a copy recipient.

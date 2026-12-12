@@ -160,7 +160,8 @@ impl EmailVerifications {
                 CHANGED_CODE.mail(&job.old_email, &self.translations, language, &params)
             }
         };
-        self.mailer.send(tenant, mail).await
+        // Thư tài khoản: ngân sách gửi riêng, thư thường không làm nó chờ quá hạn của link.
+        self.mailer.send(tenant, mail.account()).await
     }
 
     /// Chủ tài khoản báo "không phải tôi" bằng `token` trong mail gửi tới địa chỉ cũ.

@@ -75,11 +75,12 @@ fn check_level(raw: &str) -> Result<(), FieldError> {
 }
 
 /// Một cửa sổ đếm: độ dài, khoá đếm trong `mail_throttle`, hạn mức gói, cấu hình của khách, mức mặc định của máy chủ.
+/// Cửa sổ của thư tài khoản không có gói hay cấu hình của khách (`None`): chỉ mức của máy chủ.
 struct Window {
     length: Duration,
     key: &'static str,
-    plan: &'static Limit,
-    setting: &'static TenantSetting,
+    plan: Option<&'static Limit>,
+    setting: Option<&'static TenantSetting>,
     server: u32,
 }
 
@@ -103,6 +104,8 @@ pub(crate) fn level(planned: Option<Option<i64>>, server: u32, own: Option<u32>)
 /// Bộ đếm hạn mức gửi thư của mọi khách.
 pub(crate) struct SendRate {
     windows: [Window; 2],
+    /// Ngân sách riêng của thư tài khoản (`MailPriority::Account`): thư thường dùng hết `windows` không làm chúng chờ.
+    account: [Window; 2],
     entitlements: EntitlementsHandle,
     settings: Arc<dyn TenantSettings>,
     /// Khách đang hết lượt ở một cửa sổ (theo khoá cửa sổ), trong bộ nhớ của tiến trình này.
@@ -135,10 +138,11 @@ fn turn(reopens: Timestamp, queued: u32, length: Duration, limit: u32) -> Timest
 }
 
 impl SendRate {
-    /// `per_minute`, `per_hour`: mức mặc định của máy chủ (`0`: tắt).
+    /// `per_minute`, `per_hour`: mức mặc định của máy chủ (`0`: tắt); `account`: mức phút, giờ của thư tài khoản.
     pub(crate) fn new(
         per_minute: u32,
         per_hour: u32,
+        account: (u32, u32),
         entitlements: EntitlementsHandle,
         settings: Arc<dyn TenantSettings>,
     ) -> Self {
@@ -148,16 +152,32 @@ impl SendRate {
                 Window {
                     length: Duration::from_secs(60),
                     key: "send:minute",
-                    plan: &PLAN_PER_MINUTE,
-                    setting: &TENANT_PER_MINUTE,
+                    plan: Some(&PLAN_PER_MINUTE),
+                    setting: Some(&TENANT_PER_MINUTE),
                     server: per_minute,
                 },
                 Window {
                     length: Duration::from_secs(3600),
                     key: "send:hour",
-                    plan: &PLAN_PER_HOUR,
-                    setting: &TENANT_PER_HOUR,
+                    plan: Some(&PLAN_PER_HOUR),
+                    setting: Some(&TENANT_PER_HOUR),
                     server: per_hour,
+                },
+            ],
+            account: [
+                Window {
+                    length: Duration::from_secs(60),
+                    key: "account:minute",
+                    plan: None,
+                    setting: None,
+                    server: account.0,
+                },
+                Window {
+                    length: Duration::from_secs(3600),
+                    key: "account:hour",
+                    plan: None,
+                    setting: None,
+                    server: account.1,
                 },
             ],
             entitlements,
@@ -198,21 +218,30 @@ impl SendRate {
 
     /// Lấy một lượt gửi cho `tenant` ở mọi cửa sổ. Hết lượt ở một cửa sổ thì trả `Deferred` tới lúc cửa sổ đó mở lại:
     /// job gửi thư trả nó cho worker, thư chờ trong hàng đợi.
-    pub(crate) async fn take(&self, tenant: &TenantContext) -> Result<(), Error> {
+    ///
+    /// `account`: thư tài khoản — lấy lượt ở ngân sách riêng của nó (chỉ mức máy chủ), không ở ngân sách thường.
+    pub(crate) async fn take(&self, tenant: &TenantContext, account: bool) -> Result<(), Error> {
+        let windows = if account { &self.account } else { &self.windows };
         // Gói của khách: kernel giữ bản chụp trong bộ nhớ đệm, không tốn một câu truy vấn mỗi thư.
         let snapshot = if self.entitlements.is_enforced() {
             Some(self.entitlements.snapshot(tenant.id()).await?)
         } else {
             None
         };
-        let mut limits = Vec::with_capacity(self.windows.len());
-        for window in &self.windows {
-            let planned = snapshot
-                .as_ref()
-                .filter(|snapshot| !snapshot.unrestricted)
-                .and_then(|snapshot| snapshot.limits.get(window.plan.key()).copied());
-            let own = match self.settings.get(tenant, window.setting).await? {
-                Some(value) => parse_level(value.as_str()),
+        let mut limits = Vec::with_capacity(windows.len());
+        for window in windows {
+            let planned = match window.plan {
+                Some(plan) => snapshot
+                    .as_ref()
+                    .filter(|snapshot| !snapshot.unrestricted)
+                    .and_then(|snapshot| snapshot.limits.get(plan.key()).copied()),
+                None => None,
+            };
+            let own = match window.setting {
+                Some(setting) => match self.settings.get(tenant, setting).await? {
+                    Some(value) => parse_level(value.as_str()),
+                    None => None,
+                },
                 None => None,
             };
             let Some(limit) = level(planned, window.server, own) else { continue };

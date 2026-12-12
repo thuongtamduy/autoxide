@@ -216,7 +216,8 @@ impl LoginLinks {
                 CODE_MAIL.mail(&user.email, &self.translations, language, &params)
             }
         };
-        self.mailer.send(tenant, mail).await
+        // Thư tài khoản: ngân sách gửi riêng, thư thường không làm nó chờ quá hạn của link.
+        self.mailer.send(tenant, mail.account()).await
     }
 
     /// Đăng nhập bằng `token` lấy từ mail. Khách lấy từ token (`request`: khách của request nếu

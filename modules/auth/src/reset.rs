@@ -171,7 +171,8 @@ impl PasswordResets {
                 RESET_CODE.mail(&user.email, &self.translations, language, &params)
             }
         };
-        self.mailer.send(tenant, mail).await
+        // Thư tài khoản: ngân sách gửi riêng, thư thường không làm nó chờ quá hạn của link.
+        self.mailer.send(tenant, mail.account()).await
     }
 
     /// Đặt mật khẩu mới bằng `token` lấy từ mail. Khách lấy từ token (`request`: khách của
@@ -334,7 +335,18 @@ mod tests {
             let refused = services.mfa.start_totp(&tenant, eve.id, "eve@example.com").await;
             assert_eq!(refused.unwrap_err().code(), "auth.email_verification_required");
 
+            // Thư xác minh của tài khoản tự đăng ký chưa xác minh: ngân sách thường; thư đặt lại: ngân sách thư tài khoản.
+            services.verifications.send_current(&tenant, eve.id, Language::En).await.unwrap();
+            let priority = |services: &Services| services.mails.sent().last().unwrap().priority;
+            assert_eq!(priority(&services), autoxide_kernel::unstable::mail::MailPriority::Normal);
+            crate::testing::set_token_times(
+                &services.database,
+                Timestamp::now() - Duration::from_mins(2),
+                None,
+            )
+            .await;
             crate::testing::request_reset(&services, "eve@example.com", Language::En).await;
+            assert_eq!(priority(&services), autoxide_kernel::unstable::mail::MailPriority::Account);
             let token = last_token(&services);
             services.resets.confirm(Some(&tenant), &token, NEW.to_owned()).await.unwrap();
 
