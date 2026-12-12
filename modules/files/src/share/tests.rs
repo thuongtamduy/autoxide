@@ -531,3 +531,25 @@ async fn khach_chi_doc_get_va_head_nhu_nhau() {
     .await
     .unwrap();
 }
+
+/// Tool MCP `files.upload_file` đi qua cả app (xác thực, permission, idempotency) và tạo file đọc lại được bằng REST.
+#[tokio::test]
+async fn upload_file_qua_mcp() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let mcp = app.mcp("ada").await.unwrap();
+        let arguments =
+            json!({"name": "mcp.txt", "content_type": "text/plain", "content_base64": "aGVsbG8="});
+        let result =
+            mcp.call_tool(autoxide_testkit::tool("files.upload_file", arguments)).await.unwrap();
+        assert_ne!(result.is_error, Some(true), "{result:?}");
+        let body = result.structured_content.unwrap_or_default();
+        assert_eq!(body["data"]["status"], "completed", "{body}");
+        let id = body["data"]["file"]["id"].as_str().unwrap().to_owned();
+        let content =
+            app.get(&format!("/api/v1/files/{id}/content")).token("ada").send().await.unwrap();
+        assert_eq!(content.body(), b"hello");
+    })
+    .await
+    .unwrap();
+}
