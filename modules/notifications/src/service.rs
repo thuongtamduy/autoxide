@@ -30,7 +30,7 @@ use crate::api::{
 };
 use crate::config::NotificationsConfig;
 use crate::entity::{DeviceToken, Message, Preference, PushSubscription};
-use crate::mail_extras::MailExtras;
+use crate::manual_email::ManualEmail;
 use crate::registry::Kinds;
 
 /// Mã nước mặc định khi chuẩn hoá số điện thoại không có `+`.
@@ -96,6 +96,8 @@ pub(crate) struct NotificationsService {
     pub mobile_push: Option<Arc<dyn MobilePushSender>>,
     /// File của module `files` (đính kèm email gửi tay); không có thì email gửi tay không đính kèm được.
     pub files: Option<Arc<dyn autoxide_files::api::Files>>,
+    /// Kiểm trước một thư theo luật của module `mail` (giới hạn, file) lúc nhận yêu cầu email gửi tay.
+    pub mail_check: Option<Arc<dyn autoxide_mail::api::MailCheck>>,
     /// Bộ dựng mẫu của kernel (mẫu khách tự soạn).
     pub templates: autoxide_kernel::unstable::template::TemplateEngine,
     /// Giới hạn gửi thử mẫu mỗi người mỗi giờ.
@@ -127,6 +129,12 @@ pub(crate) fn message_not_found() -> Error {
 
 /// Thông báo có giá trị hợp lệ: khoá chống trùng, link, tham số.
 fn check_notification(notification: &Notification) -> Result<(), Error> {
+    let problems = notification_problems(notification);
+    if problems.is_empty() { Ok(()) } else { Err(Error::validation(problems)) }
+}
+
+/// Lỗi giá trị của thông báo (khoá chống trùng, link, tham số), để bên gọi gom với lỗi khác.
+pub(crate) fn notification_problems(notification: &Notification) -> Vec<FieldError> {
     let mut problems = Vec::new();
     if notification.dedupe_key.trim().is_empty() || notification.dedupe_key.len() > 160 {
         problems.push(FieldError::new("dedupe_key", "length", "must be 1 to 160 characters"));
@@ -149,7 +157,7 @@ fn check_notification(notification: &Notification) -> Result<(), Error> {
             "must be an object of at most 10000 bytes",
         ));
     }
-    if problems.is_empty() { Ok(()) } else { Err(Error::validation(problems)) }
+    problems
 }
 
 pub(crate) fn valid_link(link: &str) -> bool {
@@ -194,9 +202,9 @@ async fn messages_of(transaction: &TenantTx, dedupe_key: &str) -> Result<Vec<Mes
 }
 
 /// Người nhận đã tra: người dùng (nếu có), email, số, ngôn ngữ ưa thích.
-struct Resolved {
+pub(crate) struct Resolved {
     user_id: Option<Uuid>,
-    email: Option<String>,
+    pub(crate) email: Option<String>,
     phone: Option<String>,
     locale: Option<String>,
     /// Múi giờ của tài khoản (giờ yên lặng, gom tin hằng ngày).
@@ -261,7 +269,7 @@ impl NotificationsService {
         Ok(outcome)
     }
 
-    async fn resolve(
+    pub(crate) async fn resolve(
         &self,
         tenant: &TenantContext,
         recipient: &Recipient,
@@ -386,29 +394,44 @@ impl NotificationsService {
         }
     }
 
-    /// Chỉ kênh `email`, kèm cc / bcc / đính kèm `extras` (`crate::mail_extras`): người nhận là một người dùng hay
-    /// một địa chỉ, loại tin phải có kênh `email`. Gọi sau khi đã kiểm permission và file đính kèm.
+    /// Kết quả của thông báo mang khoá `dedupe_key` đã ghi trước đó, nếu có (`read_latest`: thấy cả tin vừa ghi bởi
+    /// lần gọi trước, không giữ write lock).
+    pub(crate) async fn existing_outcome(
+        &self,
+        tenant: &TenantContext,
+        dedupe_key: &str,
+    ) -> Result<Option<Outcome>, Error> {
+        let rows = tenant
+            .db()
+            .read_latest()
+            .find::<Message>()
+            .filter(Message::DEDUPE_KEY.eq(dedupe_key.to_owned()))
+            .all()
+            .await?;
+        Ok((!rows.is_empty()).then(|| outcome_of(&rows)))
+    }
+
+    /// Email gửi tay `manual` (`crate::manual_email`): chỉ kênh `email`. Gọi sau khi đã kiểm permission và đầu vào.
     pub(crate) async fn notify_email(
         &self,
         tenant: &TenantContext,
+        kind: &NotificationKind,
         notification: Notification,
-        extras: &MailExtras,
+        manual: &ManualEmail,
     ) -> Result<Outcome, Error> {
-        let kind =
-            self.kinds.get(&notification.kind).ok_or_else(|| kind_unknown(&notification.kind))?;
-        check_notification(&notification)?;
-        self.notify_one(tenant, &kind, notification, Some(extras)).await
+        self.notify_one(tenant, kind, notification, Some(manual)).await
     }
 
-    /// Một người nhận. `extras`: email gửi tay có bản sao / đính kèm — chỉ kênh `email`, không gom vào mail tổng hợp
-    /// (mail tổng hợp không mang bản sao hay file của từng tin).
+    /// Một người nhận. `manual`: email gửi tay có bản sao / đính kèm — chỉ kênh `email`, không gom vào mail tổng hợp
+    /// (mail tổng hợp không mang bản sao hay file của từng tin), nội dung dựng ngay (chụp lại, không dựng lại lúc gửi).
     async fn notify_one(
         &self,
         tenant: &TenantContext,
         kind: &NotificationKind,
         notification: Notification,
-        extras: Option<&MailExtras>,
+        manual: Option<&ManualEmail>,
     ) -> Result<Outcome, Error> {
+        let extras = manual.map(|manual| &manual.extras);
         // Đọc trên kết nối ghi (transaction ngắn): thấy cả tin vừa ghi bởi lần gọi trước.
         let existing = {
             let transaction = tenant.db().begin_write().await?;
@@ -434,7 +457,6 @@ impl NotificationsService {
             _ => HashMap::new(),
         };
         let mut plans = Vec::new();
-        let stored_extras = extras.map(MailExtras::stored).transpose()?.flatten();
         for channel in
             kind.channels.iter().copied().filter(|c| extras.is_none() || *c == Channel::Email)
         {
@@ -493,6 +515,20 @@ impl NotificationsService {
         } else {
             notification.params.to_string()
         };
+        // Email gửi tay: dựng nội dung một lần, NGOÀI transaction (đọc mẫu, thương hiệu), lưu cùng phần thêm.
+        let mut snapshot: Option<(String, bool)> = None;
+        if let Some(manual) = manual
+            && plans.iter().any(|plan| plan.channel == Channel::Email && plan.skip.is_none())
+        {
+            let (content, fallback) = self
+                .manual_content(tenant, kind, locale, &params, notification.link.as_deref())
+                .await?;
+            let mut extras = manual.extras.clone();
+            extras.content = Some(content);
+            if let Some(stored) = extras.stored()? {
+                snapshot = Some((stored, fallback));
+            }
+        }
         let transaction = tenant.db().begin_write().await?;
         // Tin gom: giữ khoá gom của người nhận (job gom giữ cùng khoá khi đọc tin `batched`) rồi tính lượt gom.
         if let (Some(user), Some(schedule)) = (who.user_id, &schedule)
@@ -529,13 +565,20 @@ impl NotificationsService {
                     skip_reason: plan.skip.map_or("", SkipReason::as_str).to_owned(),
                     attempts: 0,
                     provider_reference: None,
-                    error_code: None,
+                    // Mẫu của khách không dựng được lúc chụp nội dung: đã dùng mẫu mặc định.
+                    error_code: match (&snapshot, plan.skip) {
+                        (Some((_, true)), None) => Some("template_fallback".to_owned()),
+                        _ => None,
+                    },
                     dedupe_key: notification.dedupe_key.clone(),
                     created_at: at,
                     sent_at: None,
                     deliver_after: plan.after,
                     // Tin bị bỏ qua không bao giờ gửi: không giữ bcc / bản chụp quyền của nó.
-                    mail_extras: if plan.skip.is_some() { None } else { stored_extras.clone() },
+                    mail_extras: match (&snapshot, plan.skip) {
+                        (Some((stored, _)), None) => Some(stored.clone()),
+                        _ => None,
+                    },
                 })
                 .on_conflict_do_nothing([
                     Message::TENANT_ID.key(),
@@ -544,6 +587,12 @@ impl NotificationsService {
                 ])
                 .exec()
                 .await?;
+            // Email gửi tay: ghi event audit cùng transaction (người gọi, loại, SỐ người nhận, ID file — không địa chỉ).
+            if let Some(manual) = manual
+                && inserted > 0
+            {
+                manual.record(&self.outbox, &transaction, tenant, kind, id, plan.skip).await?;
+            }
             if inserted == 0 || plan.skip.is_some() {
                 continue;
             }

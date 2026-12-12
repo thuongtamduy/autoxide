@@ -20,6 +20,7 @@ use crate::http_templates::{
     DraftRequest, DraftResponse, PreviewResponse, SchemaResponse, describe_schema, parse_source,
 };
 use crate::mail_extras::MailExtrasRequest;
+use crate::manual_email::EmailRequest;
 use crate::messages::MessageFilter;
 use crate::permissions::{MESSAGES_READ, SEND, TEMPLATES_MANAGE, TEMPLATES_READ};
 use crate::service::NotificationsService;
@@ -309,28 +310,24 @@ pub(crate) fn all(service: &Arc<NotificationsService>) -> Vec<Tool> {
             move |tenant: TenantContext, principal: Principal, input: SendEmailInput| {
                 let service = email.clone();
                 async move {
-                    principal.require(&SEND)?;
-                    let recipient = RecipientRequest {
-                        user_id: input.user_id,
-                        email: input.email,
-                        ..RecipientRequest::default()
-                    }
-                    .into_recipient()?;
-                    let notification = Notification {
+                    let request = EmailRequest {
                         kind: input.kind,
-                        recipient,
+                        recipient: RecipientRequest {
+                            user_id: input.user_id,
+                            email: input.email,
+                            ..RecipientRequest::default()
+                        },
+                        extras: MailExtrasRequest {
+                            cc: input.cc,
+                            bcc: input.bcc,
+                            attachments: input.attachments,
+                        },
                         params: input.params,
                         link: input.link,
                         locale: input.locale,
                         dedupe_key: input.dedupe_key,
-                        reason: None,
                     };
-                    let extras = MailExtrasRequest {
-                        cc: input.cc,
-                        bcc: input.bcc,
-                        attachments: input.attachments,
-                    };
-                    service.send_email_manual(&tenant, &principal, notification, extras).await
+                    service.send_email_manual(&tenant, &principal, request).await
                 }
             },
         )

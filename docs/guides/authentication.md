@@ -73,7 +73,9 @@ token included.
 A session also has an absolute lifetime counted from the sign-in that started it: `AUTOXIDE_AUTH_SESSION_MAX_DAYS`
 (default 30, per NIST SP 800-63B-4 AAL1), which a tenant can only shorten with `auth.session_max_days`. Refreshing never
 moves it: `refresh_token_expires_at` and the access token's `expires_in` stop at it, and a refresh after it answers
-`401 auth.session_expired` and ends the session. Sign in again.
+`401 auth.session_expired` and ends the session. Sign in again. When a tenant shortens the lifetime, open sessions
+follow it at their next refresh or reauthentication; access tokens already issued (and view-as sessions, at most 30
+minutes) keep working until they expire.
 
 <!-- example: refresh -->
 ```bash

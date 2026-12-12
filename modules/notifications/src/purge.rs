@@ -55,17 +55,11 @@ async fn purge(
             .set(Message::ADDRESS, None)
             .set(Message::PARAMS, "{}".to_owned())
             .set(Message::LINK, None)
+            // Đủ cho `mail_extras`: cột chỉ có ở tin email không bị bỏ qua, mà tin đó luôn có địa chỉ; nơi xoá địa chỉ
+            // khác (xoá tài khoản) xoá cả cột trong cùng câu lệnh.
             .set(Message::MAIL_EXTRAS, None)
             .filter(Message::CREATED_AT.lt(at - Duration::from_days(config.retention_days)))
             .filter(Message::ADDRESS.is_not_null())
-            .exec()
-            .await?;
-        // Phần thêm của email (cc, bcc, bản chụp quyền người gọi) cũng xoá ở dòng không có địa chỉ.
-        transaction
-            .update::<Message>()
-            .set(Message::MAIL_EXTRAS, None)
-            .filter(Message::CREATED_AT.lt(at - Duration::from_days(config.retention_days)))
-            .filter(Message::MAIL_EXTRAS.is_not_null())
             .exec()
             .await?;
         let expired = transaction

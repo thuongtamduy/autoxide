@@ -48,7 +48,9 @@ impl SessionService {
         let started_at = session_started(&row);
         let deadline = started_at + max;
         if deadline <= now {
-            end_family(tenant, row.user_id, row.family_id).await?;
+            let transaction = tenant.db().begin_write().await?;
+            self.expire_family(&transaction, tenant, row.user_id, row.family_id).await?;
+            transaction.commit().await?;
             return Err(session_expired());
         }
         if row.expires_at <= now {
@@ -139,7 +141,7 @@ impl SessionService {
         // Xác nhận lại không kéo dài phiên: quá mốc (khách vừa siết hạn) thì kết thúc phiên như lúc refresh.
         let deadline = session_started(&live) + max;
         if deadline <= now {
-            revoke_family_locked(&transaction, user_id, session).await?;
+            self.expire_family(&transaction, tenant, user_id, session).await?;
             transaction.commit().await?;
             return Err(session_expired());
         }
@@ -163,6 +165,23 @@ impl SessionService {
         let ends_at = live.expires_at.min(deadline);
         let stamp = Stamp { id: session, authenticated_at: now, multi_factor, ends_at };
         self.access_tokens.issue(tenant.id(), user_id, now, stamp)
+    }
+
+    /// Kết thúc họ `family_id` vì đã quá hạn tuyệt đối, trong `transaction` của bên gọi, kèm event `auth.session_expired`
+    /// (audit biết phiên kết thúc vì sao, cùng transaction với lần thu hồi).
+    async fn expire_family(
+        &self,
+        transaction: &TenantTx,
+        tenant: &TenantContext,
+        user_id: Uuid,
+        family_id: Uuid,
+    ) -> Result<(), Error> {
+        revoke_family_locked(transaction, user_id, family_id).await?;
+        tracing::info!(user_id = %user_id, family_id = %family_id, "session reached its absolute lifetime");
+        let event =
+            events::SessionExpired { after: events::EndedSession { session_id: family_id } };
+        let subject = events::user_subject(user_id);
+        self.outbox.record(transaction, tenant, Actor::system(), subject, &event).await
     }
 
     pub(super) async fn reuse_detected(

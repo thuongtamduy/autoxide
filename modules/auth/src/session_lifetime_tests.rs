@@ -289,6 +289,16 @@ async fn het_moc_tu_nhien_bao_session_expired_va_access_token_dung_theo() {
             .await
             .unwrap();
         assert!(rows.iter().all(|row| row.revoked_at.is_some()), "{rows:?}");
+        // Audit biết vì sao phiên kết thúc.
+        use autoxide_kernel::unstable::db::SqlQueries as _;
+        let names = tenant
+            .db()
+            .read_latest()
+            .sql("SELECT name FROM auth_events WHERE tenant_id = :tenant ORDER BY id")
+            .all::<(String,)>()
+            .await
+            .unwrap();
+        assert!(names.iter().any(|(name,)| name == "auth.session_expired"), "{names:?}");
     })
     .await
     .unwrap();

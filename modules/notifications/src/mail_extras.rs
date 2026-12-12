@@ -2,14 +2,22 @@
 //!
 //! Bất biến:
 //! - Chỉ kênh `email`, người nhận là một người dùng hay một địa chỉ email; cc / bcc nhận bản sao CỦA email gửi người
-//!   nhận đó — email bị bỏ (tuỳ chọn tắt, không địa chỉ, giới hạn giờ) thì không ai nhận.
-//! - `bcc` chỉ nằm trong cột `mail_extras` (đọc lúc gửi) và trong `Mail` trao cho module `mail`; không bao giờ vào
-//!   response, nhật ký, event hay bản xuất dữ liệu cá nhân. Dọn theo hạn và xoá tài khoản xoá cả cột.
+//!   nhận đó — email bị bỏ (tuỳ chọn tắt, không địa chỉ, giới hạn giờ) thì không ai nhận, và dòng bị bỏ không giữ cột
+//!   `mail_extras`.
+//! - Nội dung (tiêu đề, chữ, HTML) dựng MỘT lần lúc nhận yêu cầu và lưu cùng `mail_extras` ([`EmailContent`]): gửi,
+//!   job tự thử lại hay `retry_message` đều gửi đúng nội dung đã được duyệt, sửa mẫu sau đó không đổi được thư.
+//! - Địa chỉ bcc của module `notifications` chỉ nằm trong cột `mail_extras` (đọc lúc gửi) và trong `Mail` trao cho
+//!   module `mail`: không vào response, nhật ký gửi của `notifications`, event (`notifications.email_requested` chỉ
+//!   mang SỐ người nhận) hay bản xuất dữ liệu cá nhân. Sau khi trao cho module `mail`, địa chỉ nằm trong payload job
+//!   gửi của `mail`, và nhật ký thư của `mail` có một dòng `copy: "bcc"` với địa chỉ đã che và mã băm (luật của module
+//!   `mail`); không thư nào mang header `Bcc`.
 //! - Đính kèm là file của module `files`, chỉ giữ ID; lúc nhận yêu cầu kiểm bằng quyền của người gọi qua
-//!   `autoxide_files::api::Files` (không xem được → như không tồn tại). Lúc gửi module `mail` kiểm lại bằng bản chụp
-//!   quyền người gọi (`Mail::on_behalf_of`): quyền bị thu hồi giữa chừng thì tin `failed`, không gửi.
-//! - Không đặt giới hạn số người nhận / số file / dung lượng ở đây: module `mail` kiểm theo cấu hình của nó
-//!   (`AUTOXIDE_MAIL_MAX_*`) lúc tin được trao cho nó; vượt giới hạn thì tin `failed` với mã lỗi `validation_failed`.
+//!   `autoxide_files::api::Files` (không xem được → như không tồn tại) và qua `autoxide_mail::api::MailCheck`
+//!   (giới hạn số người nhận / số file / tổng dung lượng theo cấu hình của `mail`). Lúc gửi (kể cả `retry_message`)
+//!   module `mail` đọc file bằng quyền HIỆN TẠI của người gọi GỐC, giới hạn bởi bản chụp lúc yêu cầu
+//!   (`Mail::on_behalf_of`): quyền bị thu hồi giữa chừng thì tin `failed`, không gửi.
+//! - Dọn theo hạn xoá cột cùng địa chỉ. Xoá tài khoản chỉ xoá cột ở tin mà người đó là người NHẬN; bản chụp quyền của
+//!   một người GỬI bị xoá nằm lại tới hạn lưu (lúc gửi `mail` thấy người đó không còn nên tin `failed`).
 
 use autoxide_files::api::Files;
 use autoxide_kernel::access::{Principal, PrincipalSnapshot};
@@ -39,6 +47,17 @@ pub(crate) struct MailExtras {
     /// Người gọi lúc yêu cầu; chỉ có khi có đính kèm (file đọc bằng quyền của người này).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on_behalf_of: Option<PrincipalSnapshot>,
+    /// Nội dung dựng lúc nhận yêu cầu (theo ngôn ngữ người nhận); gửi đúng bản này.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content: Option<EmailContent>,
+}
+
+/// Tiêu đề, chữ thuần (đã kèm link) và HTML (đã đặt trong khung thương hiệu) của một email.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct EmailContent {
+    pub subject: String,
+    pub text: String,
+    pub html: String,
 }
 
 fn attachments_unavailable() -> Error {
@@ -61,7 +80,7 @@ impl MailExtras {
             let mut out: Vec<String> = Vec::new();
             for (index, raw) in list.into_iter().enumerate() {
                 let address = raw.trim().to_lowercase();
-                if address.len() > 320 || !autoxide_kernel::unstable::email::is_valid(&address) {
+                if !autoxide_kernel::unstable::email::is_valid(&address) {
                     problems.push(FieldError::new(
                         format!("{field}[{index}]"),
                         "invalid",
@@ -82,19 +101,19 @@ impl MailExtras {
             }
         }
         let on_behalf_of = (!unique.is_empty()).then(|| principal.snapshot());
-        MailExtras { cc, bcc, attachments: unique, on_behalf_of }
+        MailExtras { cc, bcc, attachments: unique, on_behalf_of, content: None }
     }
 
-    /// Mọi file đính kèm tồn tại và người gọi xem được; file không xem được báo như không tồn tại (`files` trả cùng
-    /// một lỗi cho cả hai). Gom mọi file lỗi vào một lần báo.
-    pub(crate) async fn check_files(
+    /// Lỗi của các file đính kèm không có hay người gọi không xem được (báo như nhau: `files` trả cùng một lỗi cho cả
+    /// hai), để bên gọi gom với lỗi khác.
+    pub(crate) async fn file_problems(
         &self,
         files: Option<&dyn Files>,
         tenant: &TenantContext,
         principal: &Principal,
-    ) -> Result<(), Error> {
+    ) -> Result<Vec<FieldError>, Error> {
         if self.attachments.is_empty() {
-            return Ok(());
+            return Ok(Vec::new());
         }
         let files = files.ok_or_else(attachments_unavailable)?;
         let mut problems = Vec::new();
@@ -114,7 +133,7 @@ impl MailExtras {
                 Err(error) => return Err(error),
             }
         }
-        if problems.is_empty() { Ok(()) } else { Err(Error::validation(problems)) }
+        Ok(problems)
     }
 
     /// JSON để lưu; `None` khi không có gì thêm.
@@ -136,7 +155,7 @@ impl MailExtras {
         }
     }
 
-    /// Đặt vào `mail`.
+    /// Đặt bản sao, đính kèm và người gọi vào `mail` (nội dung đặt riêng).
     pub(crate) fn apply(self, mut mail: Mail) -> Mail {
         for address in self.cc {
             mail = mail.cc(address);
