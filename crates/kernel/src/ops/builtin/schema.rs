@@ -73,8 +73,9 @@ impl Migration for AddTenantLease {
     }
 }
 
-/// One waiting approval request per command and credential: two parallel requests for the same command (an agent
-/// retrying) record one request, not two. Only rows of an agent's command (`kind IS NULL`) that still wait. Two
+/// What an agent's command asks (`details`, shown to the people who decide; cleared after the retention period, see
+/// `ops::approvals`), and one waiting approval request per command and credential: two parallel requests for the
+/// same command (an agent retrying) record one request, not two. Only rows of an agent's command (`kind IS NULL`) that still wait. Two
 /// indexes, one for a command sent with a credential (API key, OAuth grant) and one for a command sent without:
 /// both databases treat two NULLs as different in a unique index, so one index over `api_key_id` would let two
 /// parallel credential-less requests both wait.
@@ -89,6 +90,15 @@ impl Migration for ApprovalPendingUnique {
         // Bản đã phát hành tạo yêu cầu mới mỗi lần gửi lại và để dòng quá hạn ở `pending`: dọn trước, không thì
         // chỉ mục duy nhất hỏng khi nâng cấp.
         plan.data(ExpireDuplicatePending);
+        plan.alter_table(
+            Alter::table("kernel_approval_requests").add_column(schema::text_null("details")),
+        );
+        // Job dọn của khách tìm `details` đã quá hạn lưu: chỉ mục từng phần, chỉ dòng còn `details`.
+        plan.create_index(
+            Index::new("kernel_approval_requests_details_idx")
+                .on("kernel_approval_requests", ["tenant_id", "expires_at"])
+                .filter("\"details\" IS NOT NULL"),
+        );
         // `NULLS NOT DISTINCT` chỉ Postgres có (SQLite không): tách hai chỉ mục từng phần, mỗi bên một nhánh của
         // `api_key_id`, để không cột nào trong chỉ mục mang NULL.
         plan.create_index(
@@ -111,6 +121,8 @@ impl Migration for ApprovalPendingUnique {
     fn down(&self, plan: &mut Plan) {
         plan.drop_index("kernel_approval_requests_pending_keyless_idx", "kernel_approval_requests");
         plan.drop_index("kernel_approval_requests_pending_command_idx", "kernel_approval_requests");
+        plan.drop_index("kernel_approval_requests_details_idx", "kernel_approval_requests");
+        plan.alter_table(Alter::table("kernel_approval_requests").drop_column("details"));
     }
 }
 

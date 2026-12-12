@@ -168,7 +168,8 @@ pub(crate) struct SendEmailRequest {
     /// Copy recipients (email addresses), shown to every recipient.
     #[serde(default)]
     cc: Vec<String>,
-    /// Blind copy recipients (email addresses). Never shown to other recipients, nor in any response or log.
+    /// Blind copy recipients (email addresses). Never shown to other recipients, nor in any response or log; only an
+    /// AI agent's approval request shows them, to the people who may decide it.
     #[serde(default)]
     bcc: Vec<String>,
     /// Ids of files (module `files`) to attach; you must be able to view each of them.

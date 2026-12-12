@@ -598,6 +598,21 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   lời gọi của cùng người gom thành MỘT nhóm, cả khi chặn trùng lẫn khi dùng bản đã duyệt (NULL chỉ khớp NULL). Cả hai
   database coi hai NULL là khác nhau trong chỉ mục duy nhất, nên nhóm này có chỉ mục từng phần riêng
   (`api_key_id IS NULL`), không dùng `NULLS NOT DISTINCT` (SQLite không có).
+- **Người duyệt thấy nội dung lệnh (`details`):** lớp duyệt dựng từ CHÍNH byte query + thân đã băm, hiện MỌI trường (không
+  cho endpoint chọn trường); không cắt — quá 50 trường hay 32 KiB thì từ chối 422.
+  Vì: lệnh chỉ chạy lại được với đúng byte đó nên tóm tắt không lệch lệnh; trường không hiện / bị cắt vẫn chạy mà
+  người duyệt không thấy (tên khai sai, `alias`, nhồi trường rác, bcc dài).
+  Che `•••` mọi độ sâu: trường schema thân đánh `writeOnly` / `format: password` (module đánh `#[schema(write_only)]`), và
+  lưới an toàn theo tên (`mcp::sensitive_name`) chỉ cho tên schema có khai — key trong object tự do (tham số mẫu thư)
+  không che theo tên, vì thứ gửi ra ngoài phải thấy được (agent giấu link dưới key `otp`). Giá trị bị che là phần
+  người duyệt không kiểm được. Giá trị hiện dạng JSON, ký tự ẩn / đổi chiều viết `\uXXXX`.
+  `body_hash` là HMAC với khoá máy chủ (`SecretKey::derive`), không SHA-256 trần: thân có thể là mật khẩu.
+  Chỉ đúng credential đã xin (hay chủ trong phiên) và người quyết được, phủ phạm vi agent, thấy `details`; chỉ khi xem
+  MỘT yêu cầu (GET, MCP `get_approval`, 202, câu trả lời khi quyết), danh sách không mang (khỏi xét phạm vi từng dòng,
+  khỏi response vài MB). Dọn: job `kernel.clean_approvals` của từng khách (xếp khi có yêu cầu đầu, tự hoãn mỗi ngày) xoá
+  `details` 30 ngày sau hạn (`RetentionPolicy` `kernel.approval_details`); có trong bản xuất của người xin
+  (`approval_requests`); tài khoản người xin bị xoá thì xoá `details` và cho lệnh đang chờ hết hạn.
+  Giới hạn: ID (role, file…) chưa được tra ra tên cho người duyệt.
 - **Agent không tự duyệt;** lệnh không cần permission do chính chủ agent duyệt.
 - **Người duyệt phải với tới ít nhất bằng agent lúc xin:** giữ MỌI permission của lệnh mà agent giữ, mỗi cái phủ mọi
   grant của agent (`access::covered`, `ops/approvals/who.rs`); thiếu → 403 `kernel.approval_out_of_scope`.

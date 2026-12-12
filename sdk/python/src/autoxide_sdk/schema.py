@@ -386,6 +386,25 @@ class AppliedGuardrailsResponse(TypedDict):
     max_permissions: NotRequired[list[str] | None]
 
 
+class ApprovalDetails(TypedDict):
+    """What the command would do, for the person who decides."""
+
+    #: `@path` when the summary had to cut the path, every query parameter, then every body field, complete (never
+    #: cut).
+    fields: list[ApprovalField]
+
+
+class ApprovalField(TypedDict):
+    """One field of the command."""
+
+    #: `@path`, a query parameter (`?force`), or a body field (`cc`).
+    name: str
+
+    #: The value as JSON (a text in quotes); invisible and direction-changing characters as `\uXXXX`. A secret reads
+    #: `"•••"`.
+    value: str
+
+
 class ApprovalRequest(TypedDict):
     """A command an AI agent asked to run, or a request a module raised (`kind`), waiting for a person."""
 
@@ -396,6 +415,8 @@ class ApprovalRequest(TypedDict):
     decided_at: NotRequired[str | None]
 
     decided_by: NotRequired[str | None]
+
+    details: NotRequired[ApprovalDetails | None]
 
     expires_at: str
 
@@ -4663,7 +4684,8 @@ class NotificationEmailRequest(TypedDict):
     #: Ids of files (module `files`) to attach; you must be able to view each of them.
     attachments: NotRequired[list[str]]
 
-    #: Blind copy recipients (email addresses). Never shown to other recipients, nor in any response or log.
+    #: Blind copy recipients (email addresses). Never shown to other recipients, nor in any response or log; only an
+    #: AI agent's approval request shows them, to the people who may decide it.
     bcc: NotRequired[list[str]]
 
     #: Copy recipients (email addresses), shown to every recipient.

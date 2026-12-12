@@ -334,6 +334,8 @@ impl Module for KernelModule {
         // `AUTOXIDE_IMPORT_RETENTION_DAYS` ngày (job dọn theo từng khách, tự hoãn mỗi ngày).
         .body_limits(self.imports.body_limits())
         .retention(self.imports.retention_policies())
+        // Nội dung lệnh của agent chờ duyệt (người nhận, bcc…): job dọn của từng khách, tự hoãn mỗi ngày.
+        .retention([crate::ops::approvals::retention_policy()])
         // Lịch phụ thuộc tên miền riêng và kho file: manifest được đọc lại sau `start`.
         .schedules(self.schedules())
     }
@@ -418,7 +420,10 @@ impl Module for KernelModule {
             crate::ops::approvals::ApprovalsWork,
         ))?;
         let flags = Arc::new(UserFlags::new(self.max_flags));
-        context.contribute::<dyn crate::privacy::PersonalData>(flags.clone())?;
+        // Phần xuất dữ liệu cá nhân của kernel: cờ giao diện, và yêu cầu duyệt do agent của người đó xin.
+        context.contribute::<dyn crate::privacy::PersonalData>(Arc::new(
+            crate::ops::approvals::WithApprovals(flags.clone()),
+        ))?;
         self.flags.fill(flags);
         // Feature flag: danh mục đã dựng từ manifest của mọi module; dịch vụ gắn vào handle mà module khác nhận.
         let feature_flags = Arc::new(crate::ops::flags::FlagService::new(

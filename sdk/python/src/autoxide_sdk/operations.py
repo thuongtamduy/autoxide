@@ -4078,7 +4078,9 @@ class Operations:
     ) -> ApprovalRequest:
         """`GET /api/v1/kernel/approvals/{id}`: Get an approval request.
 
-        Your own agent's request, or one you may decide.
+        Your own agent's request, or one you may decide. `details` (every field of the command) is shown to the
+        credential that asked (or its owner in a session) and to people who may decide it, reaching at least as far as
+        the agent; `null` for others.
         """
         return cast(
             'ApprovalRequest',
@@ -4349,7 +4351,8 @@ class Operations:
         one of the command's permissions). Newest first unless `order=asc`; paged with `limit` /
         `cursor`. The rows read per request are bounded: a page may hold fewer than `limit` items (even
         none) while `pagination.next_cursor` is set — keep following it until it is `null`. With
-        `count=true`, `total` is left out when the list is too long to count in one request.
+        `count=true`, `total` is left out when the list is too long to count in one request. Items leave
+        `details` out (`null`): read one request with `GET /approvals/{id}`.
         """
         return cast(
             'Page_ApprovalRequest',

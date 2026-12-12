@@ -210,6 +210,7 @@ async fn permission_va_du_lieu_rieng_tung_nguoi() {
                 "kernel.cancel_import",
                 "kernel.list_import_errors",
                 "kernel.list_approvals",
+                "kernel.get_approval",
                 "kernel.decide_approval",
                 "kernel.list_share_kinds",
                 "kernel.list_shares",

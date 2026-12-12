@@ -288,12 +288,33 @@ export type AppliedGuardrailsResponse = {
   max_permissions?: string[] | null;
 };
 
+/** What the command would do, for the person who decides. */
+export type ApprovalDetails = {
+  /**
+   * `@path` when the summary had to cut the path, every query parameter, then every body field, complete (never
+   * cut).
+   */
+  fields: ApprovalField[];
+};
+
+/** One field of the command. */
+export type ApprovalField = {
+  /** `@path`, a query parameter (`?force`), or a body field (`cc`). */
+  name: string;
+  /**
+   * The value as JSON (a text in quotes); invisible and direction-changing characters as `\uXXXX`. A secret reads
+   * `"•••"`.
+   */
+  value: string;
+};
+
 /** A command an AI agent asked to run, or a request a module raised (`kind`), waiting for a person. */
 export type ApprovalRequest = {
   api_key_id?: string | null;
   created_at: string;
   decided_at?: string | null;
   decided_by?: string | null;
+  details?: ApprovalDetails | null;
   expires_at: string;
   id: string;
   /** What a module asks approval for, e.g. `auth.role_activation`; `null`: a command an AI agent asked to run. */
@@ -1439,6 +1460,7 @@ export type Data_ApprovalRequest = {
     created_at: string;
     decided_at?: string | null;
     decided_by?: string | null;
+    details?: ApprovalDetails | null;
     expires_at: string;
     id: string;
     /** What a module asks approval for, e.g. `auth.role_activation`; `null`: a command an AI agent asked to run. */
@@ -5775,7 +5797,10 @@ export type NotificationDigest = "off" | "hourly" | "daily";
 export type NotificationEmailRequest = {
   /** Ids of files (module `files`) to attach; you must be able to view each of them. */
   attachments?: string[];
-  /** Blind copy recipients (email addresses). Never shown to other recipients, nor in any response or log. */
+  /**
+   * Blind copy recipients (email addresses). Never shown to other recipients, nor in any response or log; only an
+   * AI agent's approval request shows them, to the people who may decide it.
+   */
   bcc?: string[];
   /** Copy recipients (email addresses), shown to every recipient. */
   cc?: string[];
@@ -6457,6 +6482,7 @@ export type Page_ApprovalRequest = {
     created_at: string;
     decided_at?: string | null;
     decided_by?: string | null;
+    details?: ApprovalDetails | null;
     expires_at: string;
     id: string;
     /** What a module asks approval for, e.g. `auth.role_activation`; `null`: a command an AI agent asked to run. */
@@ -11590,6 +11616,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -12496,6 +12523,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -12719,6 +12747,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -12765,6 +12794,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -12813,6 +12843,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -13168,6 +13199,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -13455,6 +13487,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -13487,6 +13520,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -13502,6 +13536,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -13551,6 +13586,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -13581,6 +13617,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -13598,6 +13635,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -13767,6 +13805,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -14230,6 +14269,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -14708,6 +14748,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -14801,6 +14842,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -15244,6 +15286,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -15417,6 +15460,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -15434,6 +15478,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -16127,6 +16172,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -16173,6 +16219,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -16245,6 +16292,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -16382,6 +16430,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -16571,6 +16620,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -16903,6 +16953,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
         503: Problem;
         default: Problem;

@@ -13625,6 +13625,44 @@
       },
       "name": "kernel.decide_approval",
       "output_schema": {
+        "$defs": {
+          "ApprovalDetails": {
+            "description": "What the command would do, for the person who decides.",
+            "properties": {
+              "fields": {
+                "description": "`@path` when the summary had to cut the path, every query parameter, then every body field, complete (never\ncut).",
+                "items": {
+                  "$ref": "#/$defs/ApprovalField"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "fields"
+            ],
+            "type": "object"
+          },
+          "ApprovalField": {
+            "description": "One field of the command.",
+            "properties": {
+              "name": {
+                "description": "`@path`, a query parameter (`?force`), or a body field (`cc`).",
+                "example": "bcc",
+                "type": "string"
+              },
+              "value": {
+                "description": "The value as JSON (a text in quotes); invisible and direction-changing characters as `\\uXXXX`. A secret reads\n`\"•••\"`.",
+                "example": "[\"audit@example.com\"]",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "value"
+            ],
+            "type": "object"
+          }
+        },
         "properties": {
           "data": {
             "description": "A command an AI agent asked to run, or a request a module raised (`kind`), waiting for a person.",
@@ -13652,6 +13690,17 @@
                 "type": [
                   "string",
                   "null"
+                ]
+              },
+              "details": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/ApprovalDetails",
+                    "description": "What an AI agent's command would do: every query parameter and body field, read from exactly the bytes it\nmust send again, secrets masked, never cut. Only in a single request (`GET /approvals/{id}`, MCP `get_approval`,\nthe `202` and the decision's answer), and only to the credential that asked (or its owner in a session) and to\npeople who may decide it, reaching as far as the agent; lists leave it out. `null` otherwise, for a module's\nrequest, or once cleared (30 days after the request expired, or when the account that asked was deleted)."
+                  },
+                  {
+                    "type": "null"
+                  }
                 ]
               },
               "expires_at": {
@@ -14088,6 +14137,191 @@
       ],
       "stability": "official",
       "title": "Extend sandbox"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Read one approval request with `details`: every field of the command the AI agent asked to run (secrets masked), shown to the agent's credential and to people who may decide it.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which approval request to read.",
+        "properties": {
+          "id": {
+            "description": "Id of the request.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "kernel.get_approval",
+      "output_schema": {
+        "$defs": {
+          "ApprovalDetails": {
+            "description": "What the command would do, for the person who decides.",
+            "properties": {
+              "fields": {
+                "description": "`@path` when the summary had to cut the path, every query parameter, then every body field, complete (never\ncut).",
+                "items": {
+                  "$ref": "#/$defs/ApprovalField"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "fields"
+            ],
+            "type": "object"
+          },
+          "ApprovalField": {
+            "description": "One field of the command.",
+            "properties": {
+              "name": {
+                "description": "`@path`, a query parameter (`?force`), or a body field (`cc`).",
+                "example": "bcc",
+                "type": "string"
+              },
+              "value": {
+                "description": "The value as JSON (a text in quotes); invisible and direction-changing characters as `\\uXXXX`. A secret reads\n`\"•••\"`.",
+                "example": "[\"audit@example.com\"]",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "value"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "A command an AI agent asked to run, or a request a module raised (`kind`), waiting for a person.",
+            "properties": {
+              "api_key_id": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "decided_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "decided_by": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "details": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/ApprovalDetails",
+                    "description": "What an AI agent's command would do: every query parameter and body field, read from exactly the bytes it\nmust send again, secrets masked, never cut. Only in a single request (`GET /approvals/{id}`, MCP `get_approval`,\nthe `202` and the decision's answer), and only to the credential that asked (or its owner in a session) and to\npeople who may decide it, reaching as far as the agent; lists leave it out. `null` otherwise, for a module's\nrequest, or once cleared (30 days after the request expired, or when the account that asked was deleted)."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "expires_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "description": "What a module asks approval for, e.g. `auth.role_activation`; `null`: a command an AI agent asked to run.",
+                "example": null,
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "permissions": {
+                "description": "Any of these permissions may approve it.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "reason": {
+                "description": "Why it was rejected.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "reference": {
+                "description": "The module's record the request is about (e.g. the id of the role activation), with `kind`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "requested_by": {
+                "description": "The user whose agent key asked.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "status": {
+                "description": "`pending`, `approved`, `rejected`, `expired` or `used` (approved, then run).",
+                "example": "pending",
+                "type": "string"
+              },
+              "summary": {
+                "description": "The command, e.g. `DELETE /api/v1/auth/roles/0190…`, or what a module asks.",
+                "type": "string"
+              },
+              "url": {
+                "description": "Where to look at it and decide.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "summary",
+              "requested_by",
+              "status",
+              "permissions",
+              "expires_at",
+              "created_at",
+              "url"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "Get approval"
     },
     {
       "annotations": {
@@ -15859,7 +16093,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "List approval requests: those of your own AI agents, and those you may decide. An agent sees here whether a person approved its command yet. A page may hold fewer items than `limit`, even none, and still have `pagination.next_cursor`: keep following it until it is null.",
+      "description": "List approval requests: those of your own AI agents, and those you may decide. An agent sees here whether a person approved its command yet. Items leave `details` out: read one with `get_approval`. A page may hold fewer items than `limit`, even none, and still have `pagination.next_cursor`: keep following it until it is null.",
       "input_schema": {
         "additionalProperties": false,
         "description": "Which approval requests to list.",
@@ -15907,6 +16141,42 @@
       "name": "kernel.list_approvals",
       "output_schema": {
         "$defs": {
+          "ApprovalDetails": {
+            "description": "What the command would do, for the person who decides.",
+            "properties": {
+              "fields": {
+                "description": "`@path` when the summary had to cut the path, every query parameter, then every body field, complete (never\ncut).",
+                "items": {
+                  "$ref": "#/$defs/ApprovalField"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "fields"
+            ],
+            "type": "object"
+          },
+          "ApprovalField": {
+            "description": "One field of the command.",
+            "properties": {
+              "name": {
+                "description": "`@path`, a query parameter (`?force`), or a body field (`cc`).",
+                "example": "bcc",
+                "type": "string"
+              },
+              "value": {
+                "description": "The value as JSON (a text in quotes); invisible and direction-changing characters as `\\uXXXX`. A secret reads\n`\"•••\"`.",
+                "example": "[\"audit@example.com\"]",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "value"
+            ],
+            "type": "object"
+          },
           "ApprovalRequest": {
             "description": "A command an AI agent asked to run, or a request a module raised (`kind`), waiting for a person.",
             "properties": {
@@ -15933,6 +16203,17 @@
                 "type": [
                   "string",
                   "null"
+                ]
+              },
+              "details": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/ApprovalDetails",
+                    "description": "What an AI agent's command would do: every query parameter and body field, read from exactly the bytes it\nmust send again, secrets masked, never cut. Only in a single request (`GET /approvals/{id}`, MCP `get_approval`,\nthe `202` and the decision's answer), and only to the credential that asked (or its owner in a session) and to\npeople who may decide it, reaching as far as the agent; lists leave it out. `null` otherwise, for a module's\nrequest, or once cleared (30 days after the request expired, or when the account that asked was deleted)."
+                  },
+                  {
+                    "type": "null"
+                  }
                 ]
               },
               "expires_at": {
