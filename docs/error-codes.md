@@ -538,6 +538,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="webhooks.delivery_in_progress"></a>`webhooks.delivery_in_progress` | [409](#status-409) | Delivery `{id}` is still being sent or retried; wait until it succeeds or fails. |
 | <a id="webhooks.delivery_not_found"></a>`webhooks.delivery_not_found` | [404](#status-404) | No webhook delivery `{id}`. |
 | <a id="webhooks.endpoint_disabled"></a>`webhooks.endpoint_disabled` | [409](#status-409) | Webhook `{id}` is turned off; turn it on (`PATCH` with `disabled: false`) first. |
+| <a id="webhooks.endpoint_limit_exceeded"></a>`webhooks.endpoint_limit_exceeded` | [403](#status-403) | The tenant already keeps {max} webhook endpoints, the most its plan allows. Delete one (paused and turned-off endpoints count too) or move to a bigger plan. |
 | <a id="webhooks.endpoint_not_found"></a>`webhooks.endpoint_not_found` | [404](#status-404) | There is no webhook `{id}`. |
 | <a id="webhooks.event_not_found"></a>`webhooks.event_not_found` | [404](#status-404) | No event is named `{name}`; see `GET /api/v1/webhooks/events`. |
 | <a id="webhooks.owner_outside_tenant"></a>`webhooks.owner_outside_tenant` | [403](#status-403) | A unit's webhook answers to one person of this tenant, and you entered from another tenant. Ask a person of this tenant who manages webhooks in that unit to create or change it, or use a tenant-wide webhook. |
