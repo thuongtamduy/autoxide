@@ -11,3 +11,5 @@
 - Module `audit`: every export of the audit log is recorded as event `audit.log_exported` (who, filters, format, number
   of entries), and so lands in the audit log itself; MCP tool `list_activity`, the same answer as
   `GET /api/v1/audit/activity`.
+- Module `mail`: the personal data export includes the person's current address, its bounce / suppression record and
+  the log of mail sent to it (masked recipient, template, status — never subject or body).
