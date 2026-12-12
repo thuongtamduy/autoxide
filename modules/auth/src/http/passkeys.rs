@@ -121,7 +121,7 @@ pub(crate) struct AddPasskeyRequest {
     #[schema(example = "Ada's phone")]
     name: String,
     /// The created credential as JSON (`credential.toJSON()` in the browser).
-    #[schema(value_type = Object, write_only)]
+    #[schema(value_type = Object)]
     credential: Value,
 }
 
@@ -132,7 +132,7 @@ pub(crate) struct PasskeyLoginRequest {
     /// The `ceremony_id` from `POST /api/v1/auth/login/passkey/options`.
     ceremony_id: Uuid,
     /// The assertion as JSON (`credential.toJSON()` in the browser).
-    #[schema(value_type = Object, write_only)]
+    #[schema(value_type = Object)]
     credential: Value,
 }
 

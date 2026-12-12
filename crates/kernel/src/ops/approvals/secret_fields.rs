@@ -17,6 +17,9 @@ const ALLOWED: &[(&str, &str)] = &[
     ("OAuthClientRegistration.token_endpoint_auth_method", "tên phương thức xác thực"),
     ("OAuthTokenRequest.requested_token_type", "URI kiểu token"),
     ("OAuthTokenRequest.subject_token_type", "URI kiểu token"),
+    // Câu trả lời WebAuthn của authenticator: ký trên thử thách dùng một lần của chính lần đó, không dùng lại được.
+    ("AddPasskeyRequest.credential", "câu trả lời WebAuthn ký một lần"),
+    ("PasskeyLoginRequest.credential", "câu trả lời WebAuthn ký một lần"),
 ];
 
 // Trường của module `auth` chưa khai `write_only` (phiên khác đang sửa module đó; lưới tên trong `details` vẫn che
