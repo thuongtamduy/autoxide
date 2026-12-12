@@ -4,3 +4,4 @@
   purposes, the processors register and retention periods. Required items are dated data in the rules
   (`GET /api/v1/privacy/rules`, `dossiers`), now also with the version in force from 15 November 2026 (Decree
   392/2026/ND-CP). New permissions `privacy.dossiers.read` and `privacy.dossiers.manage`.
+  Creating and submitting a dossier waits for a person's approval when an AI agent calls it (REST, GraphQL and MCP).
