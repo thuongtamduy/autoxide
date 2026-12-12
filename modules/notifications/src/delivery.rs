@@ -119,6 +119,12 @@ impl NotificationsService {
         else {
             return self.finish(tenant, &row, Sent::Failed("kind_unknown".to_owned())).await;
         };
+        // Đồng ý có thể bị rút trong lúc tin chờ (và giữa các lần thử lại): hỏi lại ngay trước mỗi lần gửi
+        // (`crate::consent`). Cũng chặn tin cũ đã lưu trước luật về bản sao.
+        if !self.message_allows(tenant, &kind, &row).await? {
+            tracing::info!(message_id = %row.id, kind = row.kind.as_str(), "notification skipped at sending: the recipient's consent does not count");
+            return self.finish(tenant, &row, Sent::Skipped(SkipReason::NoConsent)).await;
+        }
         // Email gửi tay: nội dung đã chụp lúc nhận yêu cầu, không dựng lại từ mẫu (`crate::manual_email`).
         let result = if channel == Channel::Email && row.mail_extras.is_some() {
             self.send_manual_email(tenant, &row).await

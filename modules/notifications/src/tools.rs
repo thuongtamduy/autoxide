@@ -48,7 +48,7 @@ pub(crate) struct SendInput {
     link: Option<String>,
     /// `en` or `vi`.
     locale: Option<String>,
-    /// Required: retrying with the same key sends nothing new.
+    /// Required, unique within the kind: retrying with the same kind and key sends nothing new.
     dedupe_key: String,
 }
 
@@ -79,7 +79,7 @@ pub(crate) struct SendEmailInput {
     link: Option<String>,
     /// `en` or `vi`.
     locale: Option<String>,
-    /// Required: retrying with the same key sends nothing new.
+    /// Required, unique within the kind: retrying with the same kind and key sends nothing new.
     dedupe_key: String,
 }
 
@@ -274,7 +274,7 @@ pub(crate) fn all(service: &Arc<NotificationsService>) -> Vec<Tool> {
         Tool::new(
             "send_notification",
             "Send a notification of a declared kind to one recipient (user, email, phone or every \
-             admin). Always pass a `dedupe_key`: retrying with it sends nothing new.",
+             admin). Always pass a `dedupe_key`: retrying with it (same kind) sends nothing new.",
             move |tenant: TenantContext, principal: Principal, input: SendInput| {
                 let service = send.clone();
                 async move {
@@ -305,7 +305,8 @@ pub(crate) fn all(service: &Arc<NotificationsService>) -> Vec<Tool> {
             "send_notification_email",
             "Send a notification of a declared kind by email only, to one user or address, with `cc`, \
              `bcc` and attached files (ids of the `files` module that you can view). Always pass a \
-             `dedupe_key`. An AI agent is refused here: ask for a person's approval with \
+             `dedupe_key` (unique within the kind). A kind that needs the recipient's consent takes no `cc` or `bcc` \
+             (error `consent_required` on those fields). An AI agent is refused here: ask for a person's approval with \
              `POST /api/v1/notifications/messages/email`.",
             move |tenant: TenantContext, principal: Principal, input: SendEmailInput| {
                 let service = email.clone();

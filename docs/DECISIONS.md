@@ -1271,7 +1271,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 
 ### notifications
 - **Chỉ tin bảo mật và giao dịch**, không tin quảng cáo. Gửi quảng cáo là việc của module ở repo riêng, tự chịu luật
-  quảng cáo (chủ dự án, 09/12/2026).
+  quảng cáo (chủ dự án, 09/12/2026). Loại tin giao dịch vẫn có thể đòi đồng ý (mục dưới).
 - **Kênh qua trait kernel** (`Mailer`, `SmsSender`, `WebPushSender`, `MobilePushSender`) + hộp thư; bộ nối nhà cung cấp
   thật do người dùng viết ở repo riêng. `notifications` được dùng `autoxide_auth::api`.
 - **Event hộp thư realtime chỉ mang ID và trạng thái**, vì bảng event giữ 7 ngày còn nội dung tin để REST trả (xoá tài
@@ -1285,6 +1285,42 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   sang người giữ `privacy.*` / `auth.support_access.approve`.
 - **Loại máy chủ tự gửi không gửi tay được**, vì câu chữ nói như hệ thống: gửi tay được thì người giữ
   `notifications.send` giả được tin bảo mật kèm link lừa đảo.
+- **Loại tin cần đồng ý** (`NotificationKind::requires_consent(<mục đích privacy>)`, chỉ cho loại `transactional`): gửi
+  khi `privacy::api::Consents::has_consent` trả `true`, hỏi lúc ghi tin VÀ ngay trước khi gửi từng tin / dựng mail tổng
+  hợp (đồng ý có thể bị rút trong lúc tin chờ). Không đồng ý → mọi kênh `skipped`, lý do `no_consent` (không lỗi), ghi
+  log. Mặc định an toàn cũng là `no_consent`: người nhận là email / số điện thoại thô (không tài khoản giữ sổ đồng ý, không
+  kiểm chứng được ai đồng ý), khách chưa khai mục đích (`privacy.purpose_not_found`), máy chủ không chạy `privacy` (lấy
+  bằng `StartContext::later` vì `privacy` đăng ký sau). Lỗi tạm thời của `privacy` → job thử lại, không đoán. Email gửi
+  tay của loại cần đồng ý không nhận cc / bcc (lỗi `consent_required`; lúc gửi cũng chặn tin cũ có bản sao), vì địa chỉ
+  bản sao không có tài khoản để kiểm đồng ý. Mail tổng hợp lưu các mục đích cần đồng ý của tin nó tóm tắt và hỏi lại
+  trước mỗi lần gửi / thử lại; một mục đích không còn tính thì cả mail không gửi (an toàn hơn gửi thiếu). Giới hạn có
+  sẵn: thư đã trao cho module `mail` (hàng đợi của nó) thì rút đồng ý không chặn được thư đó nữa; cửa sổ là vài giây
+  tới lúc `mail` gửi xong hay hết lượt thử của nó. Dừng ngay lúc rút, chặt hơn hạn 15 ngày của NĐ 356. Không biến
+  `notifications` thành kênh quảng cáo: vẫn không nhãn quảng cáo hay link từ chối (Luật 91 Điều 28 khoản 3–5).
+  Căn cứ (do AI rà 2026-12-12; đã đọc Luật 91/2025/QH15 bản Công báo số 971+972 —
+  congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/6/45578/57730-1-2025971-97291-2025-qh15.pdf, hiệu lực 01/01/2026 theo
+  Điều 38 khoản 1; NĐ 356/2025/NĐ-CP bản ký số — datafiles.chinhphu.vn/cpp/files/vbpq/2026/01/356-nd.signed.pdf, hiệu
+  lực 01/01/2026 theo Điều 42 khoản 1): Luật 91 Điều 9 khoản 2–4 (đồng ý tự nguyện, theo từng mục đích, kiểm chứng
+  được; im lặng không là đồng ý), Điều 10 khoản 1–4 (rút đồng ý; bên kiểm soát phải thực hiện; không áp ngược cho xử lý
+  trước đó), Điều 28 khoản 3–5, 7 (xử lý dữ liệu khách để quảng cáo phải được đồng ý, có cách từ chối, dừng khi được
+  yêu cầu, chứng minh được); NĐ 356 Điều 6 khoản 1–3 (đồng ý kiểm chứng được ai / lúc nào / nội dung gì, lưu lại, cấm
+  mặc định đồng ý), Điều 5 khoản 2 (rút đồng ý: phản hồi 02 ngày làm việc, dừng xử lý trong 15 ngày). NĐ 356 không có
+  điều riêng về quảng cáo. NĐ 392/2026/NĐ-CP (hiệu lực 15/11/2026) không sửa Điều 5, 6 — đọc qua bản sao
+  lawplayer.com, chưa mở được bản ký số gốc (datafiles trả 404).
+- Email thông báo có cc/bcc/đính kèm đi qua endpoint riêng `POST /notifications/messages/email` (approval cho agent), vì
+  approval của kernel gắn theo endpoint. Nội dung dựng một lần lúc nhận yêu cầu và gửi đúng bản đó (kể cả thử lại), để
+  sửa mẫu sau khi duyệt không đổi được thư. Giới hạn và quyền đọc file kiểm qua `autoxide_mail::api::MailCheck` (một chỗ
+  giữ luật, ở module mail) lúc nhận yêu cầu, và mail kiểm lại lúc gửi.
+- **Khoá chống trùng duy nhất theo loại tin** (`(tenant_id, kind, dedupe_key, channel)`, migration
+  `m0003_dedupe_per_kind`): khoá do bên gọi đặt, nên chung một không gian cho mọi loại thì tin loại này giữ trước khoá
+  của loại khác (kể cả loại máy tự gửi) làm tin đó bị coi là đã gửi.
+- **Báo sự cố tới quản trị khách** (`webhooks.endpoint_paused`, `files.file_infected`, `mail.address_suppressed` →
+  `TenantAdmins`), vì không ai khác thấy chúng. File nhiễm là `security` (không tắt được); webhook tắt và địa chỉ bị chặn là
+  `transactional`. Gom bằng `dedupe_key` theo sự cố và khoảng thời gian tính từ `occurred_at` của event (không phải lúc
+  nhận, nên giao lại không gửi trùng): một tin mỗi endpoint mỗi ngày UTC; file nhiễm và địa chỉ bị chặn một tin mỗi khách
+  mỗi giờ UTC (đợt tải lên hàng loạt hay gửi tới danh sách hỏng không thành hàng trăm tin; câu chữ nói rõ sự cố cùng giờ
+  không báo lại). Tin chỉ mang ID, mã lý do, `scheme://host` của webhook, tên mối đe doạ (lọc ký tự) — không địa chỉ
+  email, tên hay nội dung file. Chặn tay (`manual`) không báo: chính quản trị làm.
 
 ### address
 - **Danh mục hành chính VN sau sáp nhập** (34 tỉnh, 3.321 xã, không cấp huyện) dùng chung mọi khách; mọi module cần địa
@@ -1297,8 +1333,14 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Căn cứ chung của chương.** Nơi lưu và log: core không tự đặt `data_residency`; người vận hành tự đặt hạn giữ log
   đăng nhập / request.
   Căn cứ (do AI rà 08/12/2026): Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 (hiệu lực 01/01/2026; đã đọc bản ký Điều
-  19–24) và NĐ 356/2025/NĐ-CP (hiệu lực 01/01/2026, thay NĐ 13/2023), NĐ 356 sửa Điều 17–20 bởi NĐ 392/2026/NĐ-CP
-  (hiệu lực 15/11/2026). Lưu tại Việt Nam: Luật An ninh mạng 116/2025/QH15 (hiệu lực 01/7/2026) Điều 25 và NĐ
+  19–24) và NĐ 356/2025/NĐ-CP (hiệu lực 01/01/2026, thay NĐ 13/2023). NĐ 392/2026/NĐ-CP (hiệu lực 15/11/2026, Điều
+  48) sửa NĐ 356: Điều 17 (thêm khoản 2a, NĐ 392 Điều 42), Điều 18 khoản 4–6 và Điều 19 khoản 4–6 (hồ sơ đánh giá tác
+  động, Điều 43–44), Điều 20 khoản 3 (Điều 45), Điều 25 khoản 1, 3 (hồ sơ cấp giấy chứng nhận kinh doanh dịch vụ xử lý
+  dữ liệu cá nhân: bỏ bản sao đăng ký doanh nghiệp, nộp qua Cổng dịch vụ công, thẩm định 08 ngày làm việc, bổ sung 11
+  ngày làm việc; Điều 46) và thay cả Điều 26 (cấp lại / cấp đổi gộp một thủ tục, 05 ngày làm việc; Điều 47); không sửa
+  Điều 5, 6. Phần Điều 25–26 (do AI rà 12/12/2026): chỉ đọc bản sao bên thứ ba lawplayer.com/vn/act/vn-congbao-470847
+  (diễn giải, chưa đối chiếu nguyên văn), chưa mở được bản ký số; Điều 25–26 cũ đọc từ bản ký số NĐ 356. Điều 25–26 là
+  thủ tục hành chính của doanh nghiệp kinh doanh dịch vụ xử lý dữ liệu cá nhân, core không làm phần nào. Lưu tại Việt Nam: Luật An ninh mạng 116/2025/QH15 (hiệu lực 01/7/2026) Điều 25 và NĐ
   333/2026/NĐ-CP (hiệu lực 19/8/2026, Công báo số 499) Điều 19–20: doanh nghiệp trong nước lưu tại Việt Nam thông tin
   cá nhân của người dùng tại Việt Nam, doanh nghiệp nước ngoài chỉ khi Bộ trưởng Bộ Công an quyết định; nhật ký hệ
   thống giữ tối thiểu 12 tháng.

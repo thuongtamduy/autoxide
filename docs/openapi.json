@@ -7438,7 +7438,7 @@
             "description": "What `notify` did.",
             "properties": {
               "message_ids": {
-                "description": "Messages queued for delivery (or already queued with the same `dedupe_key`).",
+                "description": "Messages queued for delivery (or already queued with the same kind and `dedupe_key`).",
                 "items": {
                   "format": "uuid",
                   "type": "string"
@@ -16146,7 +16146,7 @@
             "type": "array"
           },
           "dedupe_key": {
-            "description": "Required: sending again with the same key sends nothing new.",
+            "description": "Required, unique within the kind: sending the same kind again with the same key sends nothing new.",
             "example": "invoice-123",
             "type": "string",
             "x-autoxide-untrusted": true
@@ -16306,6 +16306,14 @@
               "$ref": "#/components/schemas/NotificationChannel"
             },
             "type": "array"
+          },
+          "consent_purpose": {
+            "description": "Key of the `privacy` purpose the recipient must consent to; absent when no consent is needed. Without a\nconsent that counts at sending time, every channel is skipped with `no_consent`.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
           },
           "key": {
             "description": "`<module>.<name>`, e.g. `orders.order_shipped`.",
@@ -16508,7 +16516,7 @@
         "description": "What `notify` did.",
         "properties": {
           "message_ids": {
-            "description": "Messages queued for delivery (or already queued with the same `dedupe_key`).",
+            "description": "Messages queued for delivery (or already queued with the same kind and `dedupe_key`).",
             "items": {
               "format": "uuid",
               "type": "string"
@@ -16718,7 +16726,7 @@
         "description": "A notification to send.",
         "properties": {
           "dedupe_key": {
-            "description": "Required: sending again with the same key sends nothing new.",
+            "description": "Required, unique within the kind: sending the same kind again with the same key sends nothing new; the same\nkey with another kind is a new notification.",
             "example": "order-123-shipped",
             "type": "string",
             "x-autoxide-untrusted": true
@@ -16766,7 +16774,8 @@
           "preference_off",
           "no_address",
           "channel_disabled",
-          "throttled"
+          "throttled",
+          "no_consent"
         ],
         "type": "string"
       },
@@ -21553,6 +21562,14 @@
                     "$ref": "#/components/schemas/NotificationChannel"
                   },
                   "type": "array"
+                },
+                "consent_purpose": {
+                  "description": "Key of the `privacy` purpose the recipient must consent to; absent when no consent is needed. Without a\nconsent that counts at sending time, every channel is skipped with `no_consent`.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
                 },
                 "key": {
                   "description": "`<module>.<name>`, e.g. `orders.order_shipped`.",
@@ -70249,7 +70266,7 @@
     },
     "/api/v1/notifications/messages/email": {
       "post": {
-        "description": "Requires `notifications.send`. Sends only the `email` channel of the kind, to one user or address, with\n`cc`, `bcc` and attached files read with your rights. Every input problem is reported at once, including\nfiles you cannot view and the `mail` module's limits (`AUTOXIDE_MAIL_MAX_*`). The subject and text are\nbuilt from the template when the request is accepted: later template changes do not change this email,\neven when it is retried. Files are read again when sent, with your rights at that time: a file you can\nno longer view, or one not yet cleared by the virus scan, fails the message. Copies go only with the\nrecipient's email: when it is skipped (preference off, no address), nobody gets it. `dedupe_key` is\nshared with `POST /messages`: a key already used there or here returns the earlier result and sends\nnothing new. An AI agent's call waits for a person's approval (202, see `x-approval`).",
+        "description": "Requires `notifications.send`. Sends only the `email` channel of the kind, to one user or address, with\n`cc`, `bcc` and attached files read with your rights. Every input problem is reported at once, including\nfiles you cannot view and the `mail` module's limits (`AUTOXIDE_MAIL_MAX_*`). The subject and text are\nbuilt from the template when the request is accepted: later template changes do not change this email,\neven when it is retried. Files are read again when sent, with your rights at that time: a file you can\nno longer view, or one not yet cleared by the virus scan, fails the message. Copies go only with the\nrecipient's email: when it is skipped (preference off, no address), nobody gets it. `dedupe_key` is\nunique within the kind, shared with `POST /messages`: the same kind and key used there or here returns the\nearlier result and sends nothing new; the same key with another kind is a new notification. A kind that\nneeds the recipient's consent takes no `cc` or `bcc`. An AI agent's call waits for a person's approval (202, see `x-approval`).",
         "operationId": "notifications_send_notification_email",
         "parameters": [
           {
@@ -70347,7 +70364,7 @@
                 }
               }
             },
-            "description": "Invalid values, every problem at once in `errors`: an unknown kind, one without `email` or sent by the server itself (`kind`), a recipient other than one `user_id` / `email` or an unknown user (`recipient…`), `dedupe_key`, `link`, `params`, a malformed address (`cc[i]`, `bcc[i]`), a file that does not exist or you may not view (`attachments[i]`, code `not_found`), too many recipients or files, or files too large together (`too_many`, `too_large`)."
+            "description": "Invalid values, every problem at once in `errors`: an unknown kind, one without `email` or sent by the server itself (`kind`), a recipient other than one `user_id` / `email` or an unknown user (`recipient…`), `dedupe_key`, `link`, `params`, a malformed address (`cc[i]`, `bcc[i]`), copies for a kind that needs the recipient's consent (`cc`, `bcc`, code `consent_required`), a file that does not exist or you may not view (`attachments[i]`, code `not_found`), too many recipients or files, or files too large together (`too_many`, `too_large`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
