@@ -15,6 +15,9 @@ use super::*;
 ///   tenant without entering it gives 403 `kernel.export_needs_tenant_access`; there is no shortcut where
 ///   "`kernel.tenants.operate` exports every tenant" (a tenant's personal data leaves only with grounds and
 ///   leaves a trace).
+///
+/// The tenant must be serving (`tenant_suspended`, `tenant_maintenance` otherwise), except that platform staff who
+/// entered a suspended tenant can still export it, so its data can be handed back before deletion.
 async fn allowed(
     exports: &TenantExports,
     principal: &Principal,
@@ -31,8 +34,16 @@ async fn allowed(
     };
     if principal.tenant_id() == tenant.id() {
         // Route này nhận `Principal`, không nhận `TenantContext`, nên không qua lớp chặn khách tạm khoá / bảo trì của
-        // request: tự kiểm, sau khi biết người gọi được phép (không lộ trạng thái của khách khác).
-        super::super::ensure_serving(&tenant)?;
+        // request: tự kiểm, sau khi biết người gọi được phép (không lộ trạng thái của khách khác). Ngoại lệ: nhân sự nền
+        // tảng đã vào khách (qua lần cấp quyền hỗ trợ) vẫn xuất được khách tạm khoá — khách tạm khoá chỉ chờ xoá, dữ
+        // liệu phải trả được cho khách trước đó; quản trị của chính khách vẫn bị chặn như mọi route. Bảo trì / đang dời
+        // thì không ai xuất (dữ liệu đang đổi chỗ).
+        let staff_on_suspended = entered_staff
+            && tenant.status() == super::super::TenantStatus::Suspended
+            && tenant.schema_ready();
+        if !staff_on_suspended {
+            super::super::ensure_serving(&tenant)?;
+        }
         return Ok(tenant.id());
     }
     let tenant = tenant.id();
