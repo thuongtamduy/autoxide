@@ -70,6 +70,11 @@ Exchange the refresh token shortly before `expires_in` runs out. Each refresh to
 Sending a used one again counts as theft: `401 auth.refresh_token_reused` **and the whole session ends**, newest
 token included.
 
+A session also has an absolute lifetime counted from the sign-in that started it: `AUTOXIDE_AUTH_SESSION_MAX_DAYS`
+(default 30, per NIST SP 800-63B-4 AAL1), which a tenant can only shorten with `auth.session_max_days`. Refreshing never
+moves it: `refresh_token_expires_at` and the access token's `expires_in` stop at it, and a refresh after it answers
+`401 auth.session_expired` and ends the session. Sign in again.
+
 <!-- example: refresh -->
 ```bash
 curl -sS "$API/api/v1/auth/refresh" --json '{"refresh_token":"'"$REFRESH"'"}'

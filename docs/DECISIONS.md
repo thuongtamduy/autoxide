@@ -673,6 +673,18 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   mật khẩu hiện tại. Vì: thu hồi phải có hiệu lực ngay cả khi bản sao đọc trễ; cùng số câu, chỉ khác kết nối.
   Giới hạn: đường nóng không giảm tải được sang bản sao đọc.
 - **Refresh token xoay vòng theo họ (họ = phiên):** gửi lại token đã dùng → thu hồi cả họ, không thời gian ân hạn.
+- **Phiên có hạn tuyệt đối** tính từ lần đăng nhập mở họ (`session_started_at`): `AUTOXIDE_AUTH_SESSION_MAX_DAYS`, mặc
+  định 30; khách chỉ siết được (`auth.session_max_days`), như `auth.session_days`. Refresh token mới, access token cấp
+  kèm (cả lúc xác nhận lại) không hết hạn sau mốc; refresh hay xác nhận lại quá mốc → 401 `auth.session_expired` và thu
+  hồi cả họ. "Phiên còn sống" (mỗi request, kể cả phiên "xem như" của người xem) đòi token cuối của họ chưa hết hạn. Dòng
+  cũ thiếu `session_started_at` tính từ `created_at` của chính dòng đó rồi ghi mốc ấy vào token mới (phiên cũ sống tối
+  đa thêm một hạn). Hạn mỗi refresh token (`AUTOXIDE_AUTH_REFRESH_TOKEN_DAYS`) vẫn là hạn không hoạt động.
+  Vì: NIST SP 800-63B-4 §2.1.3 (AAL1) — phải có hạn xác thực lại tổng thể, nên không quá 30 ngày; AAL2 là 24 giờ
+  (đặt 1), §2.2.3 (do AI rà 11/12/2026, nguồn: pages.nist.gov/800-63-4/sp800-63b.html). Không thì phiên refresh đều
+  sống mãi.
+  Grant OAuth là loại khác (người dùng duyệt riêng một client, tối đa `AUTOXIDE_AUTH_OAUTH_GRANT_DAYS`): refresh token
+  của nó vốn hết hạn đúng `expires_at` cố định của grant, token-exchange không quá grant cha; không theo hạn phiên đăng
+  nhập. Giới hạn: refresh đọc hai cài đặt khách (`auth.session_days`, `auth.session_max_days`).
 - **Token một lần dùng chung `OneTimeTokens`** (kernel; chỉ lưu SHA-256, tiêu bằng `UPDATE` có điều kiện); token trong link
   mail mang khách (`tenancy::link_token`).
 

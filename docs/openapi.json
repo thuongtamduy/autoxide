@@ -10125,7 +10125,7 @@
                 "x-autoxide-untrusted": true
               },
               "refresh_token_expires_at": {
-                "description": "When `refresh_token` expires; after that, sign in again.",
+                "description": "When `refresh_token` expires; after that, sign in again. Never after the session's absolute lifetime\n(`AUTOXIDE_AUTH_SESSION_MAX_DAYS`), however often it is refreshed.",
                 "format": "date-time",
                 "type": "string"
               },
@@ -29521,7 +29521,7 @@
             "x-autoxide-untrusted": true
           },
           "refresh_token_expires_at": {
-            "description": "When `refresh_token` expires; after that, sign in again.",
+            "description": "When `refresh_token` expires; after that, sign in again. Never after the session's absolute lifetime\n(`AUTOXIDE_AUTH_SESSION_MAX_DAYS`), however often it is refreshed.",
             "format": "date-time",
             "type": "string"
           },
@@ -42758,7 +42758,7 @@
                 }
               }
             },
-            "description": "The refresh token is unknown, expired or revoked (code `auth.invalid_refresh_token`), or was already used (code `auth.refresh_token_reused`); sign in again with `POST /api/v1/auth/login`."
+            "description": "The refresh token is unknown, expired or revoked (code `auth.invalid_refresh_token`), was already used (code `auth.refresh_token_reused`), or the session reached its absolute lifetime `AUTOXIDE_AUTH_SESSION_MAX_DAYS` (code `auth.session_expired`); sign in again with `POST /api/v1/auth/login`."
           },
           "403": {
             "content": {

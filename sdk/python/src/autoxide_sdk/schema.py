@@ -7849,7 +7849,8 @@ class TokenResponse(TypedDict):
     #: token works once: always keep only the newest one. Store it securely.
     refresh_token: str
 
-    #: When `refresh_token` expires; after that, sign in again.
+    #: When `refresh_token` expires; after that, sign in again. Never after the session's absolute lifetime
+    #: (`AUTOXIDE_AUTH_SESSION_MAX_DAYS`), however often it is refreshed.
     refresh_token_expires_at: str
 
     #: The session these tokens belong to. It stays the same across refreshes; keep it
