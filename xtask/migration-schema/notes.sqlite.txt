@@ -73,3 +73,25 @@
     index notes_note_org_idx (tenant_id, org_id, id)
     index notes_note_owner_idx (tenant_id, owner_id, id)
     index notes_note_trash_idx (tenant_id, id, deleted_at)
+
+## m0002_org_required_and_list_indexes
+~ table notes_note
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column owner_id uuid_text NOT NULL
+    column title varchar(200) NOT NULL
+    column body text NOT NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column updated_at timestamp_with_timezone_text NOT NULL
+    column org_id uuid_text NOT NULL
+    column deleted_at timestamp_with_timezone_text NULL
+    column deleted_by uuid_text NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index notes_note_owner_title_unique (tenant_id, owner_id, title)
+    index notes_note_live_idx (tenant_id, id)
+    index notes_note_org_idx (tenant_id, org_id, id)
+    index notes_note_owner_idx (tenant_id, owner_id, id)
+    index notes_note_owner_updated_idx (tenant_id, owner_id, updated_at, id)
+    index notes_note_title_idx (tenant_id, title, id)
+    index notes_note_trash_idx (tenant_id, id)
+    index notes_note_updated_idx (tenant_id, updated_at, id)

@@ -33,7 +33,7 @@ impl autoxide_kernel::migration::Migration for Migration {
         // The root unit has the id of the tenant: a note without a unit belongs to the root.
         plan.sql("UPDATE notes_note SET org_id = tenant_id WHERE org_id IS NULL");
         match plan.backend() {
-            DatabaseBackend::Sqlite => rebuild_with_org_required(plan),
+            DatabaseBackend::Sqlite => rebuild(plan, true),
             _ => {
                 plan.sql_for(
                     DatabaseBackend::Postgres,
@@ -56,11 +56,15 @@ impl autoxide_kernel::migration::Migration for Migration {
         for (name, _) in LIVE_INDEXES {
             plan.drop_index(*name, "notes_note");
         }
-        // SQLite keeps NOT NULL: a table that never holds NULL is valid for the older shape too.
-        plan.sql_for(
-            DatabaseBackend::Postgres,
-            "ALTER TABLE notes_note ALTER COLUMN org_id DROP NOT NULL",
-        );
+        match plan.backend() {
+            DatabaseBackend::Sqlite => rebuild(plan, false),
+            _ => {
+                plan.sql_for(
+                    DatabaseBackend::Postgres,
+                    "ALTER TABLE notes_note ALTER COLUMN org_id DROP NOT NULL",
+                );
+            }
+        }
         plan.create_index(
             Index::new("notes_note_trash_idx")
                 .on("notes_note", ["tenant_id", "id", "deleted_at"])
@@ -69,9 +73,10 @@ impl autoxide_kernel::migration::Migration for Migration {
     }
 }
 
-/// SQLite cannot change a column to NOT NULL: create the table in its new shape, copy the rows, drop the old table
-/// (with its indexes), rename, and create again the indexes `m0001` made.
-fn rebuild_with_org_required(plan: &mut Plan) {
+/// SQLite cannot change the nullability of a column: create the table in its new shape (`org_id` NOT NULL when
+/// `org_required`, else NULL as in `m0001`), copy the rows, drop the old table (with its indexes), rename, and create
+/// again the indexes `m0001` made.
+fn rebuild(plan: &mut Plan, org_required: bool) {
     plan.create_table(
         Table::new("notes_note_new")
             .column(schema::uuid("tenant_id"))
@@ -81,7 +86,7 @@ fn rebuild_with_org_required(plan: &mut Plan) {
             .column(schema::text("body"))
             .column(schema::timestamp_with_time_zone("created_at"))
             .column(schema::timestamp_with_time_zone("updated_at"))
-            .column(schema::uuid("org_id"))
+            .column(if org_required { schema::uuid("org_id") } else { schema::uuid_null("org_id") })
             .soft_delete(),
     );
     plan.sql(
