@@ -7,12 +7,15 @@ impl RoleService {
     /// Quyền TIỀM NĂNG của người dùng `user_id`: hợp các permission của mọi role của họ, role chỉ đủ điều kiện
     /// tính như đang có, điều kiện membership coi như thoả. Chỉ dùng cho người BỊ tác động (so "bao
     /// trùm"); quyền của người đang gọi là `user_principal…`. Bên gọi thuộc khách `tenant`.
+    ///
+    /// Đọc `read_latest()`: kết quả luôn dẫn tới một lần ghi (cho phép tác động lên tài khoản, cấp quyền cho key) —
+    /// bản sao trễ chưa thấy role vừa gán thì người quyền thấp hơn qua được chốt.
     pub(crate) async fn principal(
         &self,
         tenant: &TenantContext,
         user_id: Uuid,
     ) -> Result<Principal, Error> {
-        self.principal_on(&tenant.db().read(), tenant, user_id).await
+        self.principal_on(&tenant.db().read_latest(), tenant, user_id).await
     }
 
     /// Như [`Self::principal`], đọc trên `handle`: `read_latest()` hay transaction ghi khi kết quả dẫn tới một lần ghi
@@ -307,7 +310,9 @@ impl RoleService {
         target: Uuid,
     ) -> Result<(), Error> {
         // Người dùng cuối không quản lý qua đây: `GET /end-users`, `PATCH /end-users/{id}`.
-        let read = tenant.db().read();
+        // `read_latest()`: chốt này quyết một lần ghi; bản sao trễ chưa thấy role vừa gán cho `target` thì người
+        // quyền thấp hơn qua được.
+        let read = tenant.db().read_latest();
         let staff = read
             .find::<UserRow>()
             .filter(UserRow::ID.eq(target))

@@ -3151,7 +3151,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Delete a user account and everything it owns; data other modules keep is deleted shortly after. This cannot be undone: to only stop someone signing in, use `update_user` with `disabled: true`. You need every permission the user has; the last active administrator cannot be deleted.",
+      "description": "Delete a user account and everything it owns; data other modules keep is deleted shortly after. This cannot be undone: to only stop someone signing in, use `update_user` with `disabled: true`. You need every permission the user has, and a recent sign-in when calling with a session; the last active administrator cannot be deleted.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A role or user to act on.",
@@ -8527,7 +8527,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "List user accounts, newest first; `search` finds users by email or name. Follow `pagination.next_cursor` for more.",
+      "description": "List user accounts, newest first; `search` finds users by email or name, `status` keeps active or disabled ones, `include: \"roles\"` adds each user's roles. Follow `pagination.next_cursor` for more.",
       "input_schema": {
         "additionalProperties": false,
         "description": "Which users to list; paging as for every list.",
@@ -8544,6 +8544,21 @@
             "type": [
               "string",
               "null"
+            ]
+          },
+          "include": {
+            "description": "`roles`: add each user's roles (`roles` in each item), in the same call.",
+            "oneOf": [
+              {
+                "description": "Extra data to add to each user of the list.",
+                "enum": [
+                  "roles"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "limit": {
@@ -8568,6 +8583,22 @@
             "type": [
               "string",
               "null"
+            ]
+          },
+          "status": {
+            "description": "Only `active` or only `disabled` accounts.",
+            "oneOf": [
+              {
+                "description": "Account state to filter on.",
+                "enum": [
+                  "active",
+                  "disabled"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ]
           }
         },
@@ -9562,7 +9593,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Revoke a delegation this tenant gave: its holders lose the access in the child tenant at once.",
+      "description": "Revoke a delegation this tenant gave, or one it received from a parent tenant: its holders lose the access in the child tenant at once.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A role or user to act on.",

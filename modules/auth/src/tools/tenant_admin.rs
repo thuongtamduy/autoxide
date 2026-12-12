@@ -351,7 +351,8 @@ fn config(state: &Arc<HttpState>) -> Vec<Tool> {
         .read_only(),
         Tool::new(
             "revoke_delegation",
-            "Revoke a delegation this tenant gave: its holders lose the access in the child tenant at once.",
+            "Revoke a delegation this tenant gave, or one it received from a parent tenant: its holders lose the access \
+             in the child tenant at once.",
             move |tenant: TenantContext, principal: Principal, input: IdInput| {
                 let state = revoke_delegation.clone();
                 async move {

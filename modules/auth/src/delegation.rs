@@ -91,6 +91,16 @@ impl DelegationService {
         if input.expires_at.is_some_and(|at| at <= now) {
             problems.push(FieldError::new("expires_at", "past", "must be in the future"));
         }
+        // Nhân sự của khách nền tảng chỉ vào dữ liệu khách khác bằng lần cấp hỗ trợ có thời hạn, theo chính sách hỗ trợ
+        // khách đó tự đặt (`support`); uỷ quyền là đường của khách cha bình thường, không mở cho nền tảng.
+        if parent.is_platform() {
+            return Err(Error::validation(vec![FieldError::new(
+                "child_tenant_id",
+                "auth.delegation_from_platform",
+                "the platform tenant does not delegate; platform staff enter a tenant with support access \
+                 (`POST /api/v1/auth/support-grants`), under that tenant's support policy",
+            )]));
+        }
         let child_id = TenantId::from_uuid(input.child_tenant_id);
         let ancestors = self.tenants.tenant_ancestors(child_id).await?;
         if !ancestors.contains(&parent.id()) {
@@ -235,10 +245,49 @@ impl DelegationService {
         }
     }
 
-    /// Khách cha `parent` thu hồi uỷ quyền `id`. Đã thu hồi: giữ nguyên (gọi lại an toàn).
+    /// Khách `tenant` thu hồi uỷ quyền `id`: uỷ quyền nó đã cấp cho khách con, hay uỷ quyền một khách cấp trên đã cấp
+    /// cho chính nó (khách con không bị buộc giữ quyền vào do bên trên cấp). Đã thu hồi: giữ nguyên (gọi lại an toàn).
     pub(crate) async fn revoke(
         &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        id: Uuid,
+    ) -> Result<Delegation, Error> {
+        let own = tenant
+            .db()
+            .read_latest()
+            .find::<DelegationRow>()
+            .filter(DelegationRow::ID.eq(id))
+            .exists()
+            .await?;
+        if own {
+            return self.revoke_in(tenant, tenant, principal, id).await;
+        }
+        // Uỷ quyền đến: dòng nằm ở khách cha đã cấp; event ghi ở cả hai khách (audit của mỗi bên thấy).
+        for parent in self.tenants.tenant_ancestors(tenant.id()).await? {
+            let parent =
+                self.tenants.open_other_tenant(parent, &crate::cross_tenant::DELEGATION).await?;
+            let incoming = parent
+                .db()
+                .read_latest()
+                .find::<DelegationRow>()
+                .filter(DelegationRow::ID.eq(id))
+                .filter(DelegationRow::CHILD_TENANT_ID.eq(tenant.id().as_uuid()))
+                .exists()
+                .await?;
+            if incoming {
+                return self.revoke_in(&parent, tenant, principal, id).await;
+            }
+        }
+        Err(not_found(id))
+    }
+
+    /// Thu hồi uỷ quyền `id` giữ ở khách `parent`; người gọi `principal` thuộc khách `caller` (chính `parent`, hay khách
+    /// con nhận uỷ quyền).
+    async fn revoke_in(
+        &self,
         parent: &TenantContext,
+        caller: &TenantContext,
         principal: &Principal,
         id: Uuid,
     ) -> Result<Delegation, Error> {
@@ -286,6 +335,13 @@ impl DelegationService {
             .record(&transaction, parent, Actor::from(principal), subject(id), &event)
             .await?;
         transaction.commit().await?;
+        if caller.id() != parent.id() {
+            // Khách con thu hồi: audit của nó cũng thấy. Ghi sau commit (hai khách có thể ở hai database, không chung
+            // transaction); hỏng thì chỉ thiếu dòng audit ở khách con, uỷ quyền đã thu hồi.
+            let write = caller.db().begin_write().await?;
+            self.outbox.record(&write, caller, Actor::from(principal), subject(id), &event).await?;
+            write.commit().await?;
+        }
         tracing::info!(delegation_id = %id, "delegation revoked");
         Ok(after)
     }
@@ -396,6 +452,11 @@ impl DelegationService {
             .tenants
             .open_other_tenant(principal.tenant_id(), &crate::cross_tenant::HOME_TENANT)
             .await?;
+        // Nhân sự nền tảng vào khách khác chỉ bằng cấp hỗ trợ (theo chính sách hỗ trợ của khách đó): uỷ quyền có cha là
+        // khách nền tảng (cấp trước khi bị cấm ở `grant`) không mở gì.
+        if home.is_platform() {
+            return Ok(None);
+        }
         let delegations =
             self.usable(&home, principal.user_id(), Some(target.id()), Some(facts)).await?;
         let Some(first) = delegations.first() else { return Ok(None) };

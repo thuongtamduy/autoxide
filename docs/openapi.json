@@ -35176,7 +35176,7 @@
         ]
       },
       "patch": {
-        "description": "Requires `auth.end_users.manage`. Disabling signs the end user out everywhere.",
+        "description": "Requires `auth.end_users.manage`. Disabling signs the end user out everywhere. Enabling a disabled account needs a\nrecent sign-in (step-up).",
         "operationId": "auth_update_end_user",
         "parameters": [
           {
@@ -35252,7 +35252,7 @@
                 }
               }
             },
-            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+            "description": "Not signed in (see `GET /api/v1/auth/me` for the codes), or enabling a disabled account with a sign-in that is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
           },
           "403": {
             "content": {
@@ -50309,7 +50309,7 @@
     },
     "/api/v1/auth/users/{id}": {
       "delete": {
-        "description": "Requires `auth.users.manage`, and every permission the user has. Data kept by other\nmodules is deleted shortly after. This cannot be undone; to only stop someone from\nsigning in, disable the account with `PATCH /api/v1/auth/users/{id}` instead.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
+        "description": "Requires `auth.users.manage`, every permission the user has, and a recent sign-in (step-up). Data kept by other\nmodules is deleted shortly after. This cannot be undone; to only stop someone from\nsigning in, disable the account with `PATCH /api/v1/auth/users/{id}` instead.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
         "operationId": "auth_delete_user",
         "parameters": [
           {
@@ -50370,7 +50370,7 @@
                 }
               }
             },
-            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+            "description": "Not signed in (see `GET /api/v1/auth/me` for the codes), or the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
           },
           "403": {
             "content": {
@@ -50546,7 +50546,7 @@
         ]
       },
       "patch": {
-        "description": "Requires `auth.users.manage`. Disabling signs the user out everywhere: their\naccess tokens stop working at once. The last active user with the `admin` role\ncannot be disabled.",
+        "description": "Requires `auth.users.manage`, and every permission the user has. Disabling signs the user out everywhere: their\naccess tokens stop working at once. The last active user with the `admin` role\ncannot be disabled. Enabling a disabled account needs a recent sign-in (step-up).",
         "operationId": "auth_update_user",
         "parameters": [
           {
@@ -50634,7 +50634,7 @@
                 }
               }
             },
-            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+            "description": "Not signed in (see `GET /api/v1/auth/me` for the codes), or enabling a disabled account with a sign-in that is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
           },
           "403": {
             "content": {

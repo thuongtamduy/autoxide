@@ -864,7 +864,7 @@ class Operations:
     ) -> dict[str, Any] | None:
         """`DELETE /api/v1/auth/users/{id}`: Delete a user account and everything it owns.
 
-        Requires `auth.users.manage`, and every permission the user has. Data kept by other
+        Requires `auth.users.manage`, every permission the user has, and a recent sign-in (step-up). Data kept by other
         modules is deleted shortly after. This cannot be undone; to only stop someone from
         signing in, disable the account with `PATCH /api/v1/auth/users/{id}` instead.
 
@@ -3060,7 +3060,8 @@ class Operations:
     ) -> EndUserResponse:
         """`PATCH /api/v1/auth/end-users/{id}`: Rename, disable or enable an end-user account.
 
-        Requires `auth.end_users.manage`. Disabling signs the end user out everywhere.
+        Requires `auth.end_users.manage`. Disabling signs the end user out everywhere. Enabling a disabled account needs a
+        recent sign-in (step-up).
         """
         return cast(
             'EndUserResponse',
@@ -3133,9 +3134,9 @@ class Operations:
     ) -> UserResponse:
         """`PATCH /api/v1/auth/users/{id}`: Rename, disable or enable a user account.
 
-        Requires `auth.users.manage`. Disabling signs the user out everywhere: their
+        Requires `auth.users.manage`, and every permission the user has. Disabling signs the user out everywhere: their
         access tokens stop working at once. The last active user with the `admin` role
-        cannot be disabled.
+        cannot be disabled. Enabling a disabled account needs a recent sign-in (step-up).
         """
         return cast(
             'UserResponse',
