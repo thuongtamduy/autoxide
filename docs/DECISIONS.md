@@ -841,7 +841,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Giới hạn tài khoản dịch vụ**: không giữ role `admin` hay role đòi MFA (422 `auth.service_account_role_not_allowed`);
   không tính ghế `auth.members`, trần cố định 50 mỗi khách (đếm dưới khoá role toàn quyền); không cột chủ sở hữu; không
   tính vào admin cuối / `TenantAdmins`; khoá hay xoá thu hồi mọi key trong cùng transaction.
-  Giới hạn: role đổi sang `requires_mfa` sau khi đã gán thì quyền của role đó bị giữ (không có MFA), không tự gỡ.
+  Bật `requires_mfa` cho role tài khoản dịch vụ đang giữ: 409 `auth.role_held_by_service_account`.
+  Giới hạn: gộp khách không kiểm trần 50 (khách nhận có thể vượt; chỉ không tạo thêm được tới khi xoá bớt).
 
 ### Rate limit, throttling, địa chỉ client
 
