@@ -8,7 +8,9 @@ use autoxide_kernel::error::Error;
 
 use crate::api::{Category, Channel, NotificationKind, NotificationTemplate};
 
-/// Loại thông báo của nền tảng gửi tới quản trị viên mọi khách (giao dịch: tắt được).
+/// Loại thông báo của nền tảng gửi tới quản trị viên mọi khách (giao dịch: tắt được). Chỉ job của
+/// `POST /platform-notices` gửi; câu chữ là `{title}` / `{body}` tuỳ ý, nên nằm trong [`AUTOMATIC`] (không gửi tay) và
+/// khách không thay mẫu (`crate::custom::locked`).
 pub(crate) const PLATFORM_NOTICE: NotificationKind = NotificationKind::new(
     Category::Transactional,
     &[Channel::InApp, Channel::Email],
@@ -192,9 +194,9 @@ pub(crate) const MAIL_SUPPRESSED: NotificationKind = NotificationKind::new(
 );
 
 /// Loại máy chủ tự gửi khi việc xảy ra (sự cố webhook / file / mail, job xong, đăng nhập khẩn cấp, mật khẩu đổi, hạn luật định, yêu cầu hỗ trợ, mail
-/// tổng hợp): không gửi tay được (`POST /messages`, tool MCP). Câu chữ của chúng nói như hệ thống ("mật khẩu của bạn vừa
+/// tổng hợp, thông báo của nền tảng): không gửi tay được (`POST /messages`, tool MCP). Câu chữ của chúng nói như hệ thống ("mật khẩu của bạn vừa
 /// đổi…"), nên người giữ `notifications.send` gửi tay được thì giả được tin bảo mật kèm link lừa đảo tới bất kỳ ai.
-pub(crate) const AUTOMATIC: [NotificationKind; 13] = [
+pub(crate) const AUTOMATIC: [NotificationKind; 14] = [
     WEBHOOK_PAUSED,
     FILE_INFECTED,
     MAIL_SUPPRESSED,
@@ -208,6 +210,7 @@ pub(crate) const AUTOMATIC: [NotificationKind; 13] = [
     PRIVACY_BREACH_OVERDUE,
     SUPPORT_ACCESS_REQUESTED,
     PLATFORM_SECURITY_NOTICE,
+    PLATFORM_NOTICE,
 ];
 
 /// `true` khi `key` là loại máy chủ tự gửi ([`AUTOMATIC`]).

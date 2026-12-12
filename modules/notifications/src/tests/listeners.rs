@@ -408,39 +408,45 @@ async fn yeu_cau_ho_tro_da_het_han_khong_bao() {
     .unwrap();
 }
 
-// Loại máy chủ tự gửi nói như hệ thống: gửi tay (REST hay MCP, cùng service) bị từ chối, để người giữ
-// `notifications.send` không giả được "mật khẩu vừa đổi" kèm link lừa đảo.
+// Loại máy chủ tự gửi nói như hệ thống (kể cả thông báo của nền tảng): gửi tay (REST hay MCP, cùng service; cả
+// `POST /messages` và `POST /messages/email`) bị từ chối, để người giữ `notifications.send` không gửi được thư mang
+// lời của hệ thống kèm link của mình. Loại do module khai vẫn gửi tay được.
 #[tokio::test]
 async fn loai_tu_dong_khong_gui_tay_duoc() {
     TestDatabase::run(async |test| {
-        let app = TestApp::builder(test)
-            .user("sender", 1, &["notifications.send"])
-            .provide::<dyn Mailer>(Arc::new(FakeMailer::new()) as Arc<dyn Mailer>)
-            .module(crate::module())
-            .build()
-            .await
-            .unwrap();
+        let fx = fixture(test).await;
         for kind in crate::registry::AUTOMATIC {
-            let body = json!({
-                "kind": kind.key(),
-                "recipient": {"email": "victim@example.com"},
-                "params": {"account": "victim@example.com"},
-                "link": "https://phish.example",
-                "dedupe_key": "spoof",
-            });
-            let (status, problem) = call(&app, "POST", "/messages", "sender", Some(body)).await;
-            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{}: {problem}", kind.key());
-            assert_eq!(problem["errors"][0]["code"], "automatic", "{problem}");
+            for path in ["/messages", "/messages/email"] {
+                let body = json!({
+                    "kind": kind.key(),
+                    "recipient": {"email": "x@example.com"},
+                    "params": {"title": "t", "body": "b"},
+                    "link": "https://example.com",
+                    "dedupe_key": format!("auto-{path}"),
+                });
+                let (status, problem) = call(&fx.app, "POST", path, "admin", Some(body)).await;
+                assert_eq!(
+                    status,
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "{path} {}: {problem}",
+                    kind.key()
+                );
+                assert_eq!(problem["errors"][0]["code"], "automatic", "{problem}");
+            }
         }
-        // Thông báo của nền tảng (giao dịch) vẫn gửi tay được.
-        let body = json!({
-            "kind": "notifications.platform_notice",
-            "recipient": {"email": "x@example.com"},
-            "params": {"title": "Hi", "body": "Hello"},
-            "dedupe_key": "ok",
-        });
-        let (status, answer) = call(&app, "POST", "/messages", "sender", Some(body)).await;
-        assert_eq!(status, StatusCode::OK, "{answer}");
+        assert!(crate::registry::is_automatic("notifications.platform_notice"));
+        for path in ["/messages", "/messages/email"] {
+            let body = json!({
+                "kind": SHIPPED.key(),
+                "recipient": {"email": "x@example.com"},
+                "params": {"code": "DH001"},
+                "dedupe_key": format!("ok-{path}"),
+            });
+            let (status, answer) = call(&fx.app, "POST", path, "admin", Some(body)).await;
+            assert_eq!(status, StatusCode::OK, "{path}: {answer}");
+        }
+        run_jobs(&fx.app).await;
+        assert_eq!(fx.mails.sent().len(), 2);
     })
     .await
     .unwrap();
