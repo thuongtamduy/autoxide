@@ -65,7 +65,7 @@ async fn doi_ten_khoa_va_mo_khoa() {
         assert_eq!(refresh.code(), "auth.invalid_refresh_token");
         let login =
             services.sessions.login(&tenant, "ada@example.com", PASSWORD, None).await.unwrap_err();
-        assert_eq!(login.code(), "auth.user_disabled");
+        assert_eq!(login.code(), "auth.invalid_credentials");
 
         let enabled =
             users.update(&tenant, Actor::system(), ada.id, disable(false), None).await.unwrap();

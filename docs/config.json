@@ -83,7 +83,7 @@
     },
     {
       "default": "30",
-      "description": "With AUTOXIDE_AUTH_ANTISPAM: how many times one network (an IPv4 /24 or IPv6 /64 block) may send each public account form per hour (0 to 10000; `0`: no limit). Beyond it the form answers 429 `auth.form_rate_limited` with `Retry-After`. Raise it when many people sign up from one office network at once.",
+      "description": "How many times one network (an IPv4 /24 or IPv6 /64 block) may send each public account form per hour, with or without AUTOXIDE_AUTH_ANTISPAM (0 to 10000; `0`: no limit). Beyond it the form answers 429 `auth.form_rate_limited` with `Retry-After`. Raise it when many people sign up from one office network at once.",
       "name": "AUTOXIDE_AUTH_ANTISPAM_PER_ADDRESS_PER_HOUR",
       "old_names": [],
       "required": false,
@@ -91,8 +91,8 @@
       "tier": "advanced"
     },
     {
-      "default": "0",
-      "description": "With AUTOXIDE_AUTH_ANTISPAM: how many times one email may be sent in each public account form (creating an account, asking for a password reset or a sign-in link) per hour (0 to 1000; `0`: no limit, the default). Beyond it the form answers 429 `auth.form_rate_limited` with `Retry-After`. Anyone can send someone else's email, so a limit here also lets strangers keep that person from getting a reset or sign-in mail; the mails themselves already go out at most once per account every few minutes.",
+      "default": "10",
+      "description": "How many times one email may be sent in each public account form (creating an account, asking for a password reset or a sign-in link) per hour, with or without AUTOXIDE_AUTH_ANTISPAM (0 to 1000; `0`: no limit). Beyond it the form answers 429 `auth.form_rate_limited` with `Retry-After`. Anyone can send someone else's email, so a lower limit lets strangers keep that person from getting a reset or sign-in mail for longer; the mails themselves go out at most once per account per minute.",
       "name": "AUTOXIDE_AUTH_ANTISPAM_PER_EMAIL_PER_HOUR",
       "old_names": [],
       "required": false,
@@ -359,6 +359,15 @@
       "required": false,
       "secret": false,
       "tier": "stable"
+    },
+    {
+      "default": "7",
+      "description": "Days after which an account created with `POST /api/v1/auth/registrations` is deleted when its email was never confirmed and nobody ever signed in to it (1 to 365; `0`: keep such accounts). The address can then be registered again.",
+      "name": "AUTOXIDE_AUTH_UNVERIFIED_SIGNUP_DAYS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
     },
     {
       "default": "false",

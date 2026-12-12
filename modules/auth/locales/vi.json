@@ -371,5 +371,8 @@
   "text:A service account was deleted with its API keys and roles (`before.name`); `auth.user_deleted` follows for the same id.": "Một tài khoản dịch vụ bị xoá cùng API key và role của nó (`before.name`); `auth.user_deleted` theo sau cho cùng id.",
   "auth.service_account_key_conditions": "Một số membership của bạn chỉ có hiệu lực từ vài dải IP hay vào vài giờ, nên bạn không trao được cho tài khoản dịch vụ một key dùng được ở mọi nơi, mọi lúc. Hãy nhờ người không có giới hạn đó.",
   "field:`{permission}` is not held lastingly by both you and the service account (a role you activated for a while does not count), so the key cannot have it": "`{permission}` không được cả bạn lẫn tài khoản dịch vụ giữ lâu dài (role bạn chỉ kích hoạt tạm không tính), nên key không có được",
-  "auth.role_held_by_service_account": "Một tài khoản dịch vụ đang giữ role `{role_id}`, mà tài khoản dịch vụ không bao giờ có đăng nhập hai bước: đòi MFA sẽ lặng lẽ lấy mất role của nó. Hãy gỡ role khỏi các tài khoản dịch vụ đó trước, hoặc tạo role khác cho người."
+  "auth.role_held_by_service_account": "Một tài khoản dịch vụ đang giữ role `{role_id}`, mà tài khoản dịch vụ không bao giờ có đăng nhập hai bước: đòi MFA sẽ lặng lẽ lấy mất role của nó. Hãy gỡ role khỏi các tài khoản dịch vụ đó trước, hoặc tạo role khác cho người.",
+  "auth.login_busy": "Các lần đăng nhập khác của email này vẫn đang được kiểm. Hãy chờ {seconds} giây rồi thử lại.",
+  "auth.verification_sign_in_required": "Link này xác nhận địa chỉ email mới của một tài khoản: hãy đăng nhập tài khoản đó rồi mở lại link.",
+  "auth.email_verification_required": "Hãy xác nhận địa chỉ email trước (link trong thư xác minh; xin thư mới bằng `POST /api/v1/auth/me/email/verification`), rồi thử lại."
 }

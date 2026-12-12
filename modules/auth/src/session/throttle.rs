@@ -1,15 +1,20 @@
 //! Login throttling: chặn đoán mật khẩu bằng cách thử liên tục.
 //!
-//! Đăng nhập bằng email: đếm theo CẶP email + địa chỉ IP với
-//! `max_failures`, cộng một trần rộng hơn (`ACCOUNT_FACTOR` lần) cho cả email. Người khác chỉ
-//! khoá được cặp của chính họ; muốn khoá cả email phải thử sai từ nhiều địa chỉ, và trần đó vẫn
-//! chặn đoán mật khẩu phân tán. Không biết IP thì cặp là "email + không rõ" (như trước).
+//! Đăng nhập bằng email: đếm theo CẶP email + mạng (một địa chỉ IPv4, hay một khối IPv6 /56) với `max_failures`, cộng
+//! một trần rộng hơn (`ACCOUNT_FACTOR` lần) cho cả email. Người khác chỉ khoá được cặp của chính họ; muốn khoá cả
+//! email phải thử sai từ nhiều mạng, và trần đó vẫn chặn đoán mật khẩu phân tán. Không biết IP thì cặp là "email +
+//! không rõ".
 //!
-//! Đếm lần đăng nhập sai theo email (kể cả email không tồn tại — để không lộ email
-//! nào có thật). Quá `max_failures` lần trong một `period` thì khoá đăng nhập của email
-//! đó trong `period`, kể cả khi mật khẩu đúng. Đếm trong database (bảng `auth_throttle`,
-//! bằng `Throttle` của kernel) nên mọi máy chủ dùng chung một con số, và nhiều lần thử
-//! cùng lúc không vượt được số lần cho phép.
+//! Mỗi trần có hai bộ đếm (bảng `auth_throttle`, `Throttle` của kernel, mọi máy chủ dùng chung):
+//! - **lượt** (`take`): mỗi lần thử giữ một lượt TRƯỚC khi kiểm mật khẩu, nên nhiều request bắn cùng lúc không bao giờ
+//!   được kiểm quá `max_failures` lần. Lần đúng trả lượt lại (hay xoá hết); lần sai giữ lượt. Hết lượt mà chưa bị khoá
+//!   thì các lượt đang giữ là của lần thử CHƯA xong: trả `auth.login_busy` (thử lại sau một giây), không phải "khoá
+//!   900 giây" — đăng nhập đúng song song không bao giờ bị coi là sai.
+//! - **khoá** (`record` sau lần SAI): đủ `max_failures` lần sai thì khoá cặp (hay email) trong `period`, kể cả với mật
+//!   khẩu đúng.
+//!
+//! Mạng đã đăng nhập đúng cho email này (nhớ `KNOWN_DAYS` ngày) không chịu trần của cả email: người lạ thử sai từ nhiều
+//! mạng khác khoá được người lạ, không khoá chủ tài khoản đang ở mạng quen. Trần theo cặp vẫn áp ở mọi mạng.
 
 use std::net::IpAddr;
 use std::time::Duration;
@@ -18,55 +23,154 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::throttle::{Outcome, Throttle};
 
-/// Trần lần sai của cả một email so với trần của một cặp email + IP.
+/// Trần lần sai của cả một email so với trần của một cặp email + mạng.
 const ACCOUNT_FACTOR: u32 = 10;
+/// Mạng đã đăng nhập đúng được nhớ chừng này ngày sau lần đúng gần nhất.
+const KNOWN_DAYS: u64 = 30;
+/// Hết lượt vì lần thử khác chưa xong: chờ chừng này giây.
+const BUSY_SECONDS: u64 = 1;
+
+/// Một trần: lượt (`take`, không khoá) và khoá (`record` lần sai; khoá khi đủ `limit` lần sai).
+struct Limit {
+    slots: Throttle,
+    lock: Throttle,
+}
+
+impl Limit {
+    fn new(limit: u32, period: Duration) -> Result<Self, Error> {
+        // `Throttle` khoá khi số đếm VƯỢT trần: trần `limit - 1` khoá đúng ở lần sai thứ `limit` — lúc đó mọi lượt đang
+        // giữ là lần sai, nên "hết lượt mà chưa khoá" luôn có nghĩa là còn lần thử chưa xong.
+        Ok(Limit {
+            slots: Throttle::new("auth", limit, period)?,
+            lock: Throttle::new("auth", limit.saturating_sub(1), period)?,
+        })
+    }
+
+    /// Giữ một lượt cho `key`: khoá thì `auth.login_throttled`, hết lượt thì `auth.login_busy`.
+    async fn take(&self, tenant: &TenantContext, key: &str) -> Result<(), Error> {
+        refuse(self.lock.check(tenant, &locked(key)).await?)?;
+        if self.slots.take(tenant, key, 1).await?.granted == 0 {
+            // Lần thử khác vừa khoá giữa hai bước: báo khoá, không báo bận.
+            refuse(self.lock.check(tenant, &locked(key)).await?)?;
+            return Err(busy());
+        }
+        Ok(())
+    }
+
+    async fn refund(&self, tenant: &TenantContext, key: &str) -> Result<(), Error> {
+        self.slots.refund(tenant, key).await
+    }
+
+    async fn fail(&self, tenant: &TenantContext, key: &str) -> Result<(), Error> {
+        self.lock.record(tenant, &locked(key)).await
+    }
+
+    async fn clear(&self, tenant: &TenantContext, key: &str) -> Result<(), Error> {
+        self.slots.clear(tenant, key).await?;
+        self.lock.clear(tenant, &locked(key)).await
+    }
+}
+
+/// Khoá đếm lần sai của khoá lượt `key` (không gian khoá riêng, cùng bảng).
+fn locked(key: &str) -> String {
+    format!("{key}|failed")
+}
 
 pub(crate) struct LoginThrottle {
     inner: Throttle,
-    /// Trần của cả email khi đăng nhập (mọi địa chỉ cộng lại).
-    account: Throttle,
+    /// Trần của cặp email + mạng khi đăng nhập.
+    pair: Limit,
+    /// Trần của cả email khi đăng nhập (mọi mạng chưa quen cộng lại).
+    account: Limit,
+    /// Mạng đã đăng nhập đúng cho email: dòng "đang khoá" của bộ đếm trần 0 là dấu "đã biết" (khoá `KNOWN_DAYS` ngày,
+    /// mỗi lần đúng gia hạn). Không cần bảng riêng, và dòng khoá không bị kernel dọn trước khi hết hạn.
+    known: Throttle,
+}
+
+/// Lượt đăng nhập đang giữ, trả về bởi [`LoginThrottle::reserve_login`].
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct LoginAttempt {
+    /// Mạng đã đăng nhập đúng trước đây: không đếm vào trần của cả email.
+    known: bool,
 }
 
 impl LoginThrottle {
     pub(crate) fn new(max_failures: u32, period: Duration) -> Result<Self, Error> {
+        let known = Duration::from_secs(KNOWN_DAYS * 24 * 3600);
         Ok(LoginThrottle {
             inner: Throttle::new("auth", max_failures, period)?,
-            account: Throttle::new("auth", max_failures.saturating_mul(ACCOUNT_FACTOR), period)?,
+            pair: Limit::new(max_failures, period)?,
+            account: Limit::new(max_failures.saturating_mul(ACCOUNT_FACTOR), period)?,
+            known: Throttle::new("auth", 0, Duration::from_secs(3600))?.with_lock(known)?,
         })
     }
 
-    /// Xin một lượt đăng nhập cho `email` từ địa chỉ `ip` (đếm trước khi kiểm, như
-    /// [`reserve`](Self::reserve)): cặp email + IP rồi cả email.
+    /// Giữ một lượt đăng nhập cho `email` từ địa chỉ `ip` TRƯỚC khi kiểm mật khẩu: cặp email + mạng, rồi cả email (bỏ
+    /// qua khi mạng đã quen). Sau khi kiểm gọi đúng một trong [`succeed`](Self::succeed), [`refund`](Self::refund),
+    /// [`fail`](Self::fail).
     pub(crate) async fn reserve_login(
         &self,
         tenant: &TenantContext,
         email: &str,
         ip: Option<IpAddr>,
-    ) -> Result<(), Error> {
-        refuse(self.inner.hit(tenant, &pair_key(email, ip)).await?)?;
-        refuse(self.account.hit(tenant, &login_key(email)).await?)
+    ) -> Result<LoginAttempt, Error> {
+        let pair = pair_key(email, ip);
+        let known = match ip {
+            Some(_) => !self.known.check(tenant, &known_key(&pair)).await?.is_allowed(),
+            None => false,
+        };
+        self.pair.take(tenant, &pair).await?;
+        if !known && let Err(error) = self.account.take(tenant, &login_key(email)).await {
+            self.pair.refund(tenant, &pair).await?;
+            return Err(error);
+        }
+        Ok(LoginAttempt { known })
     }
 
-    /// Trả lại lượt vừa xin bằng [`reserve_login`](Self::reserve_login).
-    pub(crate) async fn refund_login(
+    /// Mật khẩu đúng nhưng chưa xong (cần mã MFA, passkey): trả lượt, chưa xoá các lần sai trước.
+    pub(crate) async fn refund(
+        &self,
+        tenant: &TenantContext,
+        email: &str,
+        ip: Option<IpAddr>,
+        attempt: LoginAttempt,
+    ) -> Result<(), Error> {
+        self.pair.refund(tenant, &pair_key(email, ip)).await?;
+        if !attempt.known {
+            self.account.refund(tenant, &login_key(email)).await?;
+        }
+        Ok(())
+    }
+
+    /// Mật khẩu sai: lượt giữ lại là một lần sai.
+    pub(crate) async fn fail(
+        &self,
+        tenant: &TenantContext,
+        email: &str,
+        ip: Option<IpAddr>,
+        attempt: LoginAttempt,
+    ) -> Result<(), Error> {
+        self.pair.fail(tenant, &pair_key(email, ip)).await?;
+        if !attempt.known {
+            self.account.fail(tenant, &login_key(email)).await?;
+        }
+        Ok(())
+    }
+
+    /// Đăng nhập đúng: quên các lần sai của cặp và của email, nhớ mạng này là mạng quen.
+    pub(crate) async fn succeed(
         &self,
         tenant: &TenantContext,
         email: &str,
         ip: Option<IpAddr>,
     ) -> Result<(), Error> {
-        self.inner.refund(tenant, &pair_key(email, ip)).await?;
-        self.account.refund(tenant, &login_key(email)).await
-    }
-
-    /// Đăng nhập đúng: quên các lần sai của cặp và của email.
-    pub(crate) async fn clear_login(
-        &self,
-        tenant: &TenantContext,
-        email: &str,
-        ip: Option<IpAddr>,
-    ) -> Result<(), Error> {
-        self.inner.clear(tenant, &pair_key(email, ip)).await?;
-        self.account.clear(tenant, &login_key(email)).await
+        let pair = pair_key(email, ip);
+        self.pair.clear(tenant, &pair).await?;
+        self.account.clear(tenant, &login_key(email)).await?;
+        if ip.is_some() {
+            self.known.record(tenant, &known_key(&pair)).await?;
+        }
+        Ok(())
     }
 
     /// Lỗi 429 `auth.login_throttled` nếu đăng nhập của `email` đang bị khoá (không đếm).
@@ -102,6 +206,15 @@ fn refuse(outcome: Outcome) -> Result<(), Error> {
     }
 }
 
+fn busy() -> Error {
+    Error::too_many_requests(
+        "auth.login_busy",
+        "Other sign-in attempts for this email are still being checked. Wait {seconds} seconds, then try again.",
+    )
+    .with_param("seconds", BUSY_SECONDS)
+    .with_retry_after(BUSY_SECONDS)
+}
+
 /// Khoá đếm của [`reserve`](LoginThrottle::reserve) (khoá nội bộ do module dựng, vd theo ID tài khoản); kernel băm
 /// trước khi lưu.
 fn key(email: &str) -> String {
@@ -115,14 +228,30 @@ fn login_key(email: &str) -> String {
     format!("login-email:{}", email.trim().to_lowercase())
 }
 
-/// Khoá đếm của cặp email + khối địa chỉ (`-`: không biết địa chỉ). Theo khối /24 hay /64, không theo
-/// địa chỉ đúng: xoay địa chỉ trong khối không mở thêm lượt thử.
+/// Khoá đếm của cặp email + mạng (`-`: không biết địa chỉ): một địa chỉ IPv4, hay khối IPv6 /56 — không theo địa chỉ
+/// IPv6 đúng hay /64: một khách hàng IPv6 thường được cấp cả /56 (256 khối /64), xoay khối trong đó không mở thêm lượt.
 fn pair_key(email: &str, ip: Option<IpAddr>) -> String {
     let block = match ip {
-        Some(ip) => autoxide_kernel::unstable::throttle::address_key("login-ip", ip),
+        Some(ip) => autoxide_kernel::unstable::throttle::address_key("login-ip", network(ip)),
         None => "login-ip:-".to_owned(),
     };
     format!("{block}|{}", email.trim().to_lowercase())
+}
+
+/// Địa chỉ đại diện cho mạng của `ip`: IPv4 (kể cả IPv4 viết dạng IPv6) giữ nguyên; IPv6 bỏ 72 bit cuối (còn /56).
+fn network(ip: IpAddr) -> IpAddr {
+    match ip {
+        IpAddr::V6(v6) if v6.to_ipv4_mapped().is_none() => {
+            let masked = u128::from(v6) & (u128::MAX << 72);
+            IpAddr::V6(std::net::Ipv6Addr::from(masked))
+        }
+        other => other,
+    }
+}
+
+/// Dấu "mạng đã đăng nhập đúng" của cặp `pair`.
+fn known_key(pair: &str) -> String {
+    format!("known|{pair}")
 }
 
 /// Khoá đếm lần sai của một tài khoản đã biết (mật khẩu hiện tại, mã MFA): theo ID, không theo
@@ -210,3 +339,7 @@ mod tests {
         .unwrap();
     }
 }
+
+#[cfg(test)]
+#[path = "throttle_tests.rs"]
+mod login_tests;

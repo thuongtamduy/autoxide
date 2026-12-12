@@ -61,9 +61,11 @@ pub(crate) struct LoginLinkResponse {
 #[serde(deny_unknown_fields)]
 pub(crate) struct LoginLinkConfirmation {
     #[validate(length(min = 1, max = 512))]
+    #[schema(write_only)]
     token: String,
     /// The `device_secret` from `POST /api/v1/auth/login/link`, when it asked to bind the device.
     #[validate(length(max = 256))]
+    #[schema(write_only)]
     device_secret: Option<String>,
 }
 
@@ -85,7 +87,7 @@ pub(crate) struct LoginLinkConfirmation {
         (status = 400, description = "A form token is needed and is missing, wrong, expired or for another form, or its challenge was not solved; codes `antispam.token_missing`, `antispam.token_invalid`, `antispam.token_expired`, `antispam.challenge_required`, `antispam.challenge_failed`. Get a new token and send the form again.", body = Problem),
         (status = 404, description = "Sign-in links are off on this server; code `auth.login_link_disabled`.", body = Problem),
         (status = 422, description = "The body is missing a field or a value is invalid.", body = Problem),
-        (status = 429, description = "With AUTOXIDE_AUTH_ANTISPAM on: too many requests from this network or for this email in the last hour; code `auth.form_rate_limited`. Wait the number of seconds in the `Retry-After` header.", body = Problem),
+        (status = 429, description = "Too many requests from this network or for this email in the last hour (AUTOXIDE_AUTH_ANTISPAM_PER_ADDRESS_PER_HOUR, AUTOXIDE_AUTH_ANTISPAM_PER_EMAIL_PER_HOUR); code `auth.form_rate_limited`. Wait the number of seconds in the `Retry-After` header.", body = Problem),
     )
 )]
 async fn request_link(

@@ -77,9 +77,11 @@ pub(crate) struct StartTotpRequest {
     /// Your current password.
     #[serde(default)]
     #[validate(length(max = 1024))]
+    #[schema(write_only)]
     current_password: String,
     /// A confirmation token from `POST /api/v1/auth/me/reauth`, instead of `current_password`
     /// (accounts without a password use this). Exactly one of the two.
+    #[schema(write_only)]
     reauth_token: Option<String>,
 }
 

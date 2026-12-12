@@ -225,6 +225,9 @@ impl PasswordResets {
             let why = tokens().rejection(latest, tenant, PURPOSE, token).await?;
             return Err(invalid_token().with_reason(why.as_str()));
         };
+        // Tài khoản tự đăng ký chưa xác minh: người giữ hộp thư nhận tài khoản — gỡ mọi cửa vào người đăng ký đặt, kể cả
+        // TOTP / passkey (đặt lại thường giữ chúng), rồi mới đặt mật khẩu mới.
+        crate::verify::claim_pending_in(&self.users, tenant, &transaction, user_id).await?;
         let actor = Actor::user(user_id);
         let recovery = crate::user::PasswordWrite::Recovery;
         let applied = self.users.apply_password_in(
@@ -312,6 +315,41 @@ mod tests {
 
     /// Xoá tài khoản thì token đặt lại của người đó cũng bị xoá (bảng `auth_tokens` không có
     /// foreign key tới người dùng).
+    /// Tài khoản tự đăng ký chưa xác minh: đặt lại mật khẩu qua mail là người giữ hộp thư nhận tài khoản — email đã xác
+    /// minh, phiên cũ hết, và từ đó bật được TOTP.
+    #[tokio::test]
+    async fn dat_lai_tai_khoan_tu_dang_ky_thi_nhan_tai_khoan() {
+        TestDatabase::run(async |test| {
+            let services = crate::testing::services(test).await;
+            let tenant = services.tenant.clone();
+            let input = NewUser {
+                email: "eve@example.com".to_owned(),
+                name: "Eve".to_owned(),
+                password: Some(OLD.to_owned()),
+            };
+            let realm = autoxide_kernel::access::Realm::Staff;
+            let prepared = services.users.prepare_new(&tenant, input, realm).await.unwrap();
+            let eve = services.users.insert_registered(&tenant, prepared).await.unwrap();
+            let old = services.sessions.login(&tenant, "eve@example.com", OLD, None).await.unwrap();
+            let refused = services.mfa.start_totp(&tenant, eve.id, "eve@example.com").await;
+            assert_eq!(refused.unwrap_err().code(), "auth.email_verification_required");
+
+            crate::testing::request_reset(&services, "eve@example.com", Language::En).await;
+            let token = last_token(&services);
+            services.resets.confirm(Some(&tenant), &token, NEW.to_owned()).await.unwrap();
+
+            let eve = services.users.get(&tenant, eve.id).await.unwrap().unwrap();
+            assert!(eve.email_verified_at.is_some());
+            let refresh =
+                services.sessions.refresh(Some(&tenant), &old.tokens().refresh_token).await;
+            assert!(refresh.is_err());
+            services.sessions.login(&tenant, "eve@example.com", NEW, None).await.unwrap();
+            services.mfa.start_totp(&tenant, eve.id, "eve@example.com").await.unwrap();
+        })
+        .await
+        .unwrap();
+    }
+
     #[tokio::test]
     async fn xoa_tai_khoan_xoa_luon_token() {
         TestDatabase::run(async |test| {

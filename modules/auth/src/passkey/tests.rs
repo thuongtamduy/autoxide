@@ -448,7 +448,7 @@ async fn dat_lai_mat_khau_dong_moi_cua_mo_bang_mat_khau_cu() {
         assert!(list(&services, ada).await.is_empty());
         let changed = services
             .verifications
-            .confirm(Some(&tenant), &change_token, Language::En)
+            .confirm(Some(&tenant), &change_token, Language::En, None)
             .await
             .unwrap_err();
         assert_eq!(changed.code(), "auth.invalid_verification_token");
@@ -482,7 +482,10 @@ async fn dat_lai_mat_khau_dong_moi_cua_mo_bang_mat_khau_cu() {
             .await
             .unwrap();
         let confirm = crate::testing::last_token(&services);
-        services.verifications.confirm(Some(&tenant), &confirm, Language::En).await.unwrap();
+        let holder = crate::testing::signed_in(&services, ada).await;
+        let confirmed =
+            services.verifications.confirm(Some(&tenant), &confirm, Language::En, Some(&holder));
+        confirmed.await.unwrap();
         let stale = services
             .resets
             .confirm(Some(&tenant), &old_reset, "another new passphrase".to_owned())

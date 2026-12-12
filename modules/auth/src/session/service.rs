@@ -217,22 +217,34 @@ impl SessionService {
         let throttled = throttle_key(realm, email);
         let email_for_check = email;
         let email = throttled.as_str();
-        // Lượt thử được đếm TRƯỚC khi kiểm mật khẩu; đúng thì xoá bộ đếm bên dưới.
-        self.throttle.reserve_login(tenant, email, ip).await?;
-        let (user, hash) =
-            self.users.verify_credentials_in(tenant, realm, email_for_check, password).await?;
+        // Lượt thử được giữ TRƯỚC khi kiểm mật khẩu; sai thì giữ làm một lần sai, đúng thì trả / xoá bên dưới.
+        let attempt = self.throttle.reserve_login(tenant, email, ip).await?;
+        let checked =
+            self.users.verify_credentials_in(tenant, realm, email_for_check, password).await;
+        let (user, hash) = match checked {
+            Ok(found) => found,
+            Err(error) => {
+                if error.code() == "auth.invalid_credentials" {
+                    self.throttle.fail(tenant, email, ip, attempt).await?;
+                } else {
+                    // Lỗi không do mật khẩu (database…): không tính là lần sai.
+                    self.throttle.refund(tenant, email, ip, attempt).await?;
+                }
+                return Err(error);
+            }
+        };
         if self.mfa.status(tenant, user.id).await?.totp_enabled {
-            // Mật khẩu đúng: trả lại lượt vừa xin, nhưng chưa xoá các lần sai trước — đúng
+            // Mật khẩu đúng: trả lại lượt vừa giữ, nhưng chưa xoá các lần sai trước — đúng
             // mật khẩu mới là nửa đường.
-            self.throttle.refund_login(tenant, email, ip).await?;
+            self.throttle.refund(tenant, email, ip, attempt).await?;
             return self.open_challenge(tenant, user.id, &Proof::Password(hash)).await;
         }
         if crate::role::passkey_required(tenant, user.id).await? {
-            // Mật khẩu đúng nhưng chưa đủ: như MFA, trả lại lượt vừa xin.
-            self.throttle.refund_login(tenant, email, ip).await?;
+            // Mật khẩu đúng nhưng chưa đủ: như MFA, trả lại lượt vừa giữ.
+            self.throttle.refund(tenant, email, ip, attempt).await?;
             return Err(crate::role::passkey_required_error());
         }
-        self.throttle.clear_login(tenant, email, ip).await?;
+        self.throttle.succeed(tenant, email, ip).await?;
         let proof = Proof::Password(hash);
         let tokens = self.start_session(tenant, user.id, "password", user_agent, proof).await?;
         Ok(LoginOutcome::Tokens(tokens))

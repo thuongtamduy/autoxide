@@ -36,9 +36,11 @@ pub(crate) struct ChangeEmailRequest {
     new_email: String,
     /// Your current password.
     #[serde(default)]
+    #[schema(write_only)]
     current_password: String,
     /// A confirmation token from `POST /api/v1/auth/me/reauth`, instead of `current_password`
     /// (accounts without a password use this). Exactly one of the two.
+    #[schema(write_only)]
     reauth_token: Option<String>,
 }
 
@@ -47,6 +49,7 @@ pub(crate) struct ChangeEmailRequest {
 #[serde(deny_unknown_fields)]
 pub(crate) struct VerificationConfirmation {
     #[validate(length(min = 1, max = 256))]
+    #[schema(write_only)]
     token: String,
 }
 
@@ -55,6 +58,7 @@ pub(crate) struct VerificationConfirmation {
 #[serde(deny_unknown_fields)]
 pub(crate) struct EmailChangeReport {
     #[validate(length(min = 1, max = 256))]
+    #[schema(write_only)]
     token: String,
 }
 
@@ -220,10 +224,17 @@ async fn cancel_email_change(
 
 /// Confirm an email address with the token from a verification mail.
 ///
-/// Needs no sign-in: the token proves the mail was received. When the token was sent
-/// for a new address (`POST /api/v1/auth/me/email`), the account's email becomes that
-/// address; sign in with it from now on. Every other verification token of the
-/// account stops working. Needs no tenant header: the token names its tenant.
+/// Send it signed in to the account (its access token in `Authorization`) when you can: the token proves the mail
+/// was received, the sign-in proves it reached the person who set up the account.
+///
+/// - A token sent for a new address (`POST /api/v1/auth/me/email`) needs that sign-in; then the account's email
+///   becomes that address (sign in with it from now on).
+/// - The first confirmation of an account created with `POST /api/v1/auth/registrations` works without it, but then
+///   the mailbox owner takes the account over: its password, sessions, two-step sign-in, passkeys, API keys and
+///   linked providers are removed (`has_password` is `false` in the answer), and a mail to choose a password goes to
+///   the address (in the language of `Accept-Language`).
+///
+/// Every other verification token of the account stops working. Needs no tenant header: the token names its tenant.
 #[endpoint(
     post,
     path = "/email-verification/confirm",
@@ -233,6 +244,8 @@ async fn cancel_email_change(
     responses(
         (status = 200, description = "Verified; the account as it is now.", body = Data<UserResponse>),
         (status = 400, description = "The token is unknown, expired or used; code `auth.invalid_verification_token`, with `reason` (`expired`, `used` or `unknown`). Ask for a new mail with `POST /api/v1/auth/me/email/verification`.", body = Problem),
+        (status = 401, description = "The `Authorization` header is present but invalid (see `GET /api/v1/auth/me` for the codes).", body = Problem),
+        (status = 403, description = "The token is for a new address of an account and the call is not signed in to that account; code `auth.verification_sign_in_required`. Sign in, then send the same token again: it still works.", body = Problem),
         (status = 409, description = "Another account took this address meanwhile; code `auth.email_taken`.", body = Problem),
         (status = 422, description = "The body is missing a field or a value is invalid.", body = Problem),
     )
@@ -240,12 +253,16 @@ async fn cancel_email_change(
 async fn confirm_email(
     State(state): State<Arc<HttpState>>,
     OptionalTenant(tenant): OptionalTenant,
+    principal: Option<Principal>,
     language: Language,
     ValidJson(input): ValidJson<VerificationConfirmation>,
 ) -> Result<Data<UserResponse>, Error> {
-    // Khách lấy từ token trong link: chạy cả trên tên miền chính không header.
-    let (tenant, user) =
-        state.verifications.confirm(tenant.as_ref(), &input.token, language).await?;
+    // Khách lấy từ token trong link: chạy cả trên tên miền chính không header. Phiên của người gọi (nếu có) chứng minh
+    // người mở link chính là chủ tài khoản.
+    let (tenant, user) = state
+        .verifications
+        .confirm(tenant.as_ref(), &input.token, language, principal.as_ref())
+        .await?;
     // Người có token trong link là chủ tài khoản: thấy email của chính mình.
     let owner = autoxide_kernel::access::Principal::with_grants(user.id, []);
     Ok(Data { data: super::users::describe(&state.users, &tenant, &owner, user).await? })
@@ -313,13 +330,15 @@ mod tests {
             let bob = services.users.find_by_email(&services.tenant, "bob@example.com").await;
             assert!(bob.unwrap().unwrap().email_verified_at.is_none());
 
+            // Người đăng ký mở link khi đang đăng nhập: xác minh, giữ nguyên mật khẩu.
+            let bob = bearer(&app, "bob@example.com", PASSWORD).await;
             let body = json!({"token": token(&services)});
             let (status, _, verified) =
-                call(&app, "POST", "/email-verification/confirm", None, Some(body)).await;
+                call(&app, "POST", "/email-verification/confirm", Some(&bob), Some(body)).await;
             assert_eq!(status, StatusCode::OK, "{verified}");
             assert!(verified["data"]["email_verified_at"].is_string());
+            assert_eq!(verified["data"]["has_password"], true);
 
-            let bob = bearer(&app, "bob@example.com", PASSWORD).await;
             let (status, _, me) = call(&app, "GET", "/me", Some(&bob), None).await;
             assert_eq!(status, StatusCode::OK);
             assert!(me["data"]["email_verified_at"].is_string());
@@ -331,11 +350,60 @@ mod tests {
             let body = json!({"new_email": "bob@new.example", "current_password": PASSWORD});
             let (status, _, _) = call(&app, "POST", "/me/email", Some(&bob), Some(body)).await;
             assert_eq!(status, StatusCode::ACCEPTED);
+            // Link đổi email mở mà không đăng nhập: từ chối, token còn dùng được.
             let body = json!({"token": token(&services)});
+            let (status, _, refused) =
+                call(&app, "POST", "/email-verification/confirm", None, Some(body.clone())).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+            assert_eq!(refused["code"], "auth.verification_sign_in_required");
             let (status, _, changed) =
-                call(&app, "POST", "/email-verification/confirm", None, Some(body)).await;
+                call(&app, "POST", "/email-verification/confirm", Some(&bob), Some(body)).await;
             assert_eq!(status, StatusCode::OK, "{changed}");
             assert_eq!(changed["data"]["email"], "bob@new.example");
+        })
+        .await
+        .unwrap();
+    }
+
+    /// Tài khoản tự đăng ký: chưa xác minh email thì chưa bật được TOTP; lần xác minh đầu không kèm phiên của chính
+    /// tài khoản thì người giữ hộp thư nhận tài khoản — mật khẩu và phiên cũ hết dùng, mail đặt mật khẩu được xếp gửi.
+    #[tokio::test]
+    async fn xac_minh_dau_khong_kem_phien_thi_nhan_tai_khoan() {
+        TestDatabase::run(async |test| {
+            let (app, services) = app_with(test, true).await;
+            let body = json!({"email": "carol@example.com", "name": "Carol", "password": PASSWORD});
+            let (status, _, _) = call(&app, "POST", "/registrations", None, Some(body)).await;
+            assert_eq!(status, StatusCode::ACCEPTED);
+            let link = token(&services);
+            let early = bearer(&app, "carol@example.com", PASSWORD).await;
+            let body = json!({"current_password": PASSWORD});
+            let (status, _, refused) =
+                call(&app, "POST", "/me/mfa/totp", Some(&early), Some(body)).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+            assert_eq!(refused["code"], "auth.email_verification_required");
+            crate::testing::take_jobs(&services, crate::reset::SEND_RESET).await;
+
+            let body = json!({"token": link});
+            let (status, _, claimed) =
+                call(&app, "POST", "/email-verification/confirm", None, Some(body)).await;
+            assert_eq!(status, StatusCode::OK, "{claimed}");
+            assert!(claimed["data"]["email_verified_at"].is_string());
+            assert_eq!(claimed["data"]["has_password"], false);
+
+            let (status, _, ended) = call(&app, "GET", "/me", Some(&early), None).await;
+            assert_eq!(
+                (status, ended["code"].as_str()),
+                (StatusCode::UNAUTHORIZED, Some("auth.session_ended"))
+            );
+            let body = json!({"email": "carol@example.com", "password": PASSWORD});
+            let (status, _, login) = call(&app, "POST", "/login", None, Some(body)).await;
+            assert_eq!(
+                (status, login["code"].as_str()),
+                (StatusCode::UNAUTHORIZED, Some("auth.invalid_credentials"))
+            );
+            let resets = crate::testing::take_jobs(&services, crate::reset::SEND_RESET).await;
+            assert_eq!(resets.len(), 1, "{resets:?}");
+            assert!(resets[0].contains("carol@example.com"), "{resets:?}");
         })
         .await
         .unwrap();

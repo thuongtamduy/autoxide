@@ -176,6 +176,11 @@ impl PasskeyService {
         // Khoá dòng người dùng như khi bật TOTP: link đăng nhập nhận tài khoản chưa xác minh xét "có passkey chưa"
         // rồi mới gỡ.
         crate::user::lock_row_in(&transaction, user_id).await?;
+        // Tài khoản tự đăng ký chưa xác minh email: chưa thêm yếu tố thứ hai — người đặt nó có thể không phải chủ hộp thư.
+        if crate::verify::is_pending_in(&transaction, user_id).await? {
+            transaction.rollback().await?;
+            return Err(crate::verify::verify_email_first());
+        }
         if !take_ceremony_in(&transaction, ceremony_id).await? {
             transaction.rollback().await?;
             return Err(invalid_ceremony());

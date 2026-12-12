@@ -4639,10 +4639,17 @@ type Mutation {
 	"""
 	Confirm an email address with the token from a verification mail.
 	
-	Needs no sign-in: the token proves the mail was received. When the token was sent
-	for a new address (`POST /api/v1/auth/me/email`), the account's email becomes that
-	address; sign in with it from now on. Every other verification token of the
-	account stops working. Needs no tenant header: the token names its tenant.
+	Send it signed in to the account (its access token in `Authorization`) when you can: the token proves the mail
+	was received, the sign-in proves it reached the person who set up the account.
+	
+	- A token sent for a new address (`POST /api/v1/auth/me/email`) needs that sign-in; then the account's email
+	  becomes that address (sign in with it from now on).
+	- The first confirmation of an account created with `POST /api/v1/auth/registrations` works without it, but then
+	  the mailbox owner takes the account over: its password, sessions, two-step sign-in, passkeys, API keys and
+	  linked providers are removed (`has_password` is `false` in the answer), and a mail to choose a password goes to
+	  the address (in the language of `Accept-Language`).
+	
+	Every other verification token of the account stops working. Needs no tenant header: the token names its tenant.
 	
 	REST: `POST /api/v1/auth/email-verification/confirm`.
 	"""
@@ -5314,8 +5321,8 @@ type Mutation {
 	"""
 	Sign out: end the session of a refresh token.
 	
-	Every refresh token of the session stops working; access tokens already issued
-	keep working until they expire. Safe to repeat. Needs no tenant header: the
+	Every refresh token of the session stops working, and so do the access tokens already
+	issued for it: the next request with one gets 401 `auth.session_ended`. Safe to repeat. Needs no tenant header: the
 	refresh token names its tenant.
 	
 	REST: `POST /api/v1/auth/logout`.

@@ -350,3 +350,15 @@ pub async fn count_rows(database: &Database, table: &str) -> i64 {
         autoxide_testkit::all_tenants(database).read().sql(&sql).all().await.unwrap();
     rows[0].0
 }
+
+/// Người dùng `user_id` đang đăng nhập (một phiên mới, còn sống): người mở link xác minh là chính chủ tài khoản.
+pub async fn signed_in(
+    services: &Services,
+    user_id: uuid::Uuid,
+) -> autoxide_kernel::access::Principal {
+    let tokens =
+        services.sessions.open_session(&services.tenant, user_id, "password", None).await.unwrap();
+    autoxide_kernel::access::Principal::with_grants(user_id, [])
+        .in_tenant(services.tenant.id())
+        .with_session(tokens.session_id)
+}

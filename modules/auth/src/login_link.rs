@@ -351,6 +351,15 @@ impl LoginLinks {
         {
             return Ok(Claim::Unchanged);
         }
+        // Tài khoản tự đăng ký chưa xác minh: yếu tố thứ hai (nếu có) do người đăng ký đặt, không chứng minh gì về chủ
+        // hộp thư — nhận tài khoản và gỡ hết, kể cả TOTP / passkey (khác tài khoản do quản trị viên tạo bên dưới).
+        if crate::verify::is_pending_in(transaction, user_id).await? {
+            if let Some(error) = read_only {
+                return Err(error);
+            }
+            crate::verify::claim_pending_in(&self.users, tenant, transaction, user_id).await?;
+            return Ok(Claim::Claimed);
+        }
         if crate::mfa::totp_enabled_in(transaction, user_id).await? {
             tracing::info!(%user_id, "unverified account kept: it has TOTP");
             return Ok(Claim::Unchanged);

@@ -590,7 +590,11 @@ async fn doi_email_thi_link_gui_dia_chi_cu_het_dung() {
             .await
             .unwrap();
         let verification = last_token(&services);
-        verifications.confirm(Some(tenant), &verification, Language::En).await.unwrap();
+        let holder = crate::testing::signed_in(&services, id).await;
+        verifications
+            .confirm(Some(tenant), &verification, Language::En, Some(&holder))
+            .await
+            .unwrap();
         let stale = links.confirm(Some(tenant), &old_link, None, None).await.unwrap_err();
         assert_eq!(stale.code(), "auth.login_link_invalid");
     })

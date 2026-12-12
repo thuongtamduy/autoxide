@@ -180,6 +180,11 @@ impl MfaService {
         // Khoá dòng người dùng TRƯỚC dòng TOTP, cùng thứ tự với `confirm_totp` và link đăng nhập: thêm dòng TOTP
         // (foreign key tới `auth_user`) giữa chừng phải chờ dòng người dùng, khoá ngược thứ tự thì deadlock trên Postgres.
         crate::user::lock_row_in(&transaction, user_id).await?;
+        // Tài khoản tự đăng ký chưa xác minh email: chưa thêm yếu tố thứ hai — người đặt nó có thể không phải chủ hộp thư.
+        if crate::verify::is_pending_in(&transaction, user_id).await? {
+            transaction.rollback().await?;
+            return Err(crate::verify::verify_email_first());
+        }
         let existing = totp_of(&transaction, user_id).await?;
         if existing.as_ref().is_some_and(|row| row.confirmed_at.is_some()) {
             return Err(mfa_already_enabled());
@@ -246,6 +251,11 @@ impl MfaService {
         // Khoá dòng người dùng: link đăng nhập nhận tài khoản chưa xác minh (khoá cùng dòng) xét "đã bật TOTP chưa"
         // rồi mới gỡ — không khoá thì TOTP vừa bật giữa hai bước đó bị gỡ mất mà phiên mở không hỏi mã.
         crate::user::lock_row_in(&transaction, user_id).await?;
+        // Tài khoản tự đăng ký chưa xác minh email: chưa thêm yếu tố thứ hai — người đặt nó có thể không phải chủ hộp thư.
+        if crate::verify::is_pending_in(&transaction, user_id).await? {
+            transaction.rollback().await?;
+            return Err(crate::verify::verify_email_first());
+        }
         let confirmed = transaction
             .update::<TotpRow>()
             .set(TotpRow::CONFIRMED_AT, Some(now))

@@ -91,8 +91,10 @@ impl UserService {
             (Some(row), Verification::Valid { rehash }) => (row, rehash),
             _ => return Err(invalid_credentials()),
         };
+        // Tài khoản bị khoá: CÙNG lỗi với mật khẩu sai (mật khẩu vẫn đã kiểm ở trên, cùng thời gian) — lỗi riêng cho
+        // mật khẩu đúng thì người đoán biết lần nào đoán trúng dù tài khoản đang khoá.
         if row.disabled_at.is_some() {
-            return Err(user_disabled());
+            return Err(invalid_credentials());
         }
         let Some(mut current) = stored else { return Err(invalid_credentials()) };
         if rehash

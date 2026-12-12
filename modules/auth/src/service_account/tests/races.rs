@@ -149,8 +149,8 @@ async fn migration_doi_key_service_cu_cua_nguoi_that() {
             autoxide_kernel::migration::ModuleMigrations::new("auth", crate::migration::all()),
         ])
         .unwrap();
-        let reverted = migrator.down(&services.database, "auth", 1).await.unwrap();
-        assert_eq!(reverted[0].name, "m0003_service_accounts");
+        let reverted = migrator.down(&services.database, "auth", 2).await.unwrap();
+        assert_eq!(reverted[1].name, "m0003_service_accounts");
         migrator.up(&services.database).await.unwrap();
         let row = tenant
             .db()
