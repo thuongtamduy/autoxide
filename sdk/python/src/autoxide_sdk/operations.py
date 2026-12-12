@@ -3841,7 +3841,9 @@ class Operations:
         """`POST /api/v1/kernel/tenants/{id}/exports/{export_id}/link`: Create a download link for a data export.
 
         Same permissions as `POST /tenants/{id}/exports`. The link works without signing in for 24
-        hours (to open in a browser); a new link replaces the previous one.
+        hours (to open in a browser); a new link replaces the previous one. Links work only while the tenant is
+        active, so none is created for a suspended tenant, even for platform staff: download with
+        `GET /tenants/{id}/exports/{export_id}/content` instead.
         """
         return cast(
             'TenantExportLink',

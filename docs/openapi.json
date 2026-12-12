@@ -65118,7 +65118,7 @@
     },
     "/api/v1/kernel/tenants/{id}/exports/{export_id}/link": {
       "post": {
-        "description": "Same permissions as `POST /tenants/{id}/exports`. The link works without signing in for 24\nhours (to open in a browser); a new link replaces the previous one.",
+        "description": "Same permissions as `POST /tenants/{id}/exports`. The link works without signing in for 24\nhours (to open in a browser); a new link replaces the previous one. Links work only while the tenant is\nactive, so none is created for a suspended tenant, even for platform staff: download with\n`GET /tenants/{id}/exports/{export_id}/content` instead.",
         "operationId": "kernel_create_tenant_export_link",
         "parameters": [
           {

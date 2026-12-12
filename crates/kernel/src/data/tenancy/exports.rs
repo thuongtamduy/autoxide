@@ -574,6 +574,9 @@ impl TenantExports {
         }
         // Trước khi đổi link: event `link_created` không ghi được khi khách đang dời.
         self.tenant_not_moving(tenant).await?;
+        // Tải bằng link chỉ chạy khi khách đang phục vụ: không tạo link không dùng được (nhân sự nền tảng vẫn xuất được
+        // khách tạm khoá, nhưng tải qua endpoint `content` có đăng nhập).
+        super::ensure_serving(&self.registry.tenant(tenant).await?)?;
         let raw = crate::secret::random_token(32)?;
         let expires_at = now() + SignedDuration::from_hours(LINK_HOURS);
         let hash = crate::secret::sha256(&raw);
