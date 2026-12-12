@@ -146,19 +146,19 @@ pub(crate) struct ChildTenantResponse {
 
 /// List the tenants below this one, to choose where a delegation goes.
 ///
-/// Requires `auth.delegations.manage`. Children first, then their children, each level sorted
-/// by slug; at most 16 levels down (`order=desc` reverses the whole list); paged with `limit` /
-/// `cursor`. Only names and states — nothing of their data.
+/// Requires `auth.delegations.read` or `auth.delegations.manage`. Children first, then their
+/// children, each level sorted by slug; at most 16 levels down (`order=desc` reverses the whole
+/// list); paged with `limit` / `cursor`. Only names and states — nothing of their data.
 #[endpoint(
     get,
     path = "/delegations/tenants",
-    permission = "auth.delegations.manage",
+    permission = ["auth.delegations.read", "auth.delegations.manage"],
     operation_id = "list_child_tenants",
     params(NaturalOrderPageQuery),
     responses(
         (status = 200, description = "One page of the tenants below this one, level by level.", body = Page<ChildTenantResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `auth.delegations.manage`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `auth.delegations.read` or `auth.delegations.manage`; code `permission_denied`.", body = Problem),
         (status = 422, description = "A paging parameter is invalid; see `errors`.", body = Problem),
     )
 )]
@@ -168,8 +168,20 @@ async fn list_child_tenants(
     principal: Principal,
     Query(page): Query<NaturalOrderPageQuery>,
 ) -> Result<Page<ChildTenantResponse>, Error> {
-    principal.require(&DELEGATIONS_MANAGE)?;
-    let page = PageRequest::try_from(page)?;
+    principal.require_any(&[&DELEGATIONS_READ, &DELEGATIONS_MANAGE])?;
+    child_tenants(&state, &tenant, &principal, PageRequest::try_from(page)).await
+}
+
+/// Thân của `list_child_tenants`; tool MCP cùng gọi hàm này.
+pub(crate) async fn child_tenants(
+    state: &HttpState,
+    tenant: &TenantContext,
+    principal: &Principal,
+    page: Result<PageRequest, Error>,
+) -> Result<Page<ChildTenantResponse>, Error> {
+    // Quyền trước tham số trang: thiếu quyền là 403, không phải 422.
+    principal.require_any(&[&DELEGATIONS_READ, &DELEGATIONS_MANAGE])?;
+    let page = page?;
     // Cây khách đọc từng tầng (tối đa 16 tầng) trên sổ khách của mặt điều khiển; thứ tự (tầng, slug) chỉ biết
     // sau khi đi hết các tầng trên, nên phân trang trong bộ nhớ (như tổ tiên của
     // nút `organizations`). Khoá ổn định giữa hai request (cây đổi giữa chừng không làm trùng / sót các khách còn

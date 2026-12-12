@@ -34432,7 +34432,7 @@
     },
     "/api/v1/auth/delegations/tenants": {
       "get": {
-        "description": "Requires `auth.delegations.manage`. Children first, then their children, each level sorted\nby slug; at most 16 levels down (`order=desc` reverses the whole list); paged with `limit` /\n`cursor`. Only names and states — nothing of their data.",
+        "description": "Requires `auth.delegations.read` or `auth.delegations.manage`. Children first, then their\nchildren, each level sorted by slug; at most 16 levels down (`order=desc` reverses the whole\nlist); paged with `limit` / `cursor`. Only names and states — nothing of their data.",
         "operationId": "auth_list_child_tenants",
         "parameters": [
           {
@@ -34523,7 +34523,7 @@
                 }
               }
             },
-            "description": "Missing permission `auth.delegations.manage`; code `permission_denied`."
+            "description": "Missing permission `auth.delegations.read` or `auth.delegations.manage`; code `permission_denied`."
           },
           "422": {
             "content": {
@@ -34555,6 +34555,7 @@
           "auth"
         ],
         "x-permissions": [
+          "auth.delegations.read",
           "auth.delegations.manage"
         ]
       }
@@ -35340,7 +35341,7 @@
     },
     "/api/v1/auth/guardrails": {
       "get": {
-        "description": "Requires `auth.guardrails.manage`. Newest first unless `order=asc`.",
+        "description": "Requires `auth.guardrails.read` or `auth.guardrails.manage`. Newest first unless `order=asc`.",
         "operationId": "auth_list_guardrails",
         "parameters": [
           {
@@ -35431,7 +35432,7 @@
                 }
               }
             },
-            "description": "Missing permission `auth.guardrails.manage`; code `permission_denied`."
+            "description": "Missing permission `auth.guardrails.read` or `auth.guardrails.manage`; code `permission_denied`."
           },
           "422": {
             "content": {
@@ -35463,6 +35464,7 @@
           "auth"
         ],
         "x-permissions": [
+          "auth.guardrails.read",
           "auth.guardrails.manage"
         ]
       }
@@ -41217,7 +41219,7 @@
     },
     "/api/v1/auth/oauth-grants": {
       "get": {
-        "description": "Requires `auth.oauth_grants.manage`. Newest first, including revoked and expired approvals.",
+        "description": "Requires `auth.oauth_grants.read` or `auth.oauth_grants.manage`. Newest first, including revoked and expired\napprovals.",
         "operationId": "auth_list_oauth_grants",
         "parameters": [
           {
@@ -41308,7 +41310,7 @@
                 }
               }
             },
-            "description": "Missing permission `auth.oauth_grants.manage`; code `permission_denied`."
+            "description": "Missing permission `auth.oauth_grants.read` or `auth.oauth_grants.manage`; code `permission_denied`."
           },
           "404": {
             "content": {
@@ -41350,6 +41352,7 @@
           "auth"
         ],
         "x-permissions": [
+          "auth.oauth_grants.read",
           "auth.oauth_grants.manage"
         ]
       }
@@ -44875,7 +44878,7 @@
     },
     "/api/v1/auth/scim/group-mappings": {
       "get": {
-        "description": "Requires `auth.scim.manage`. Newest first unless `order=asc`; paged with `limit` / `cursor`.",
+        "description": "Requires `auth.scim.read` or `auth.scim.manage`. Newest first unless `order=asc`; paged with `limit` / `cursor`.",
         "operationId": "auth_list_scim_group_mappings",
         "parameters": [
           {
@@ -44966,7 +44969,7 @@
                 }
               }
             },
-            "description": "Missing permission `auth.scim.manage`; code `permission_denied`."
+            "description": "Missing permission `auth.scim.read` or `auth.scim.manage`; code `permission_denied`."
           },
           "422": {
             "content": {
@@ -44998,6 +45001,7 @@
           "auth"
         ],
         "x-permissions": [
+          "auth.scim.read",
           "auth.scim.manage"
         ]
       },
@@ -45297,7 +45301,7 @@
     },
     "/api/v1/auth/scim/groups": {
       "get": {
-        "description": "Requires `auth.scim.manage`. With member and mapping-rule counts, oldest first unless\n`order=desc`.",
+        "description": "Requires `auth.scim.read` or `auth.scim.manage`. With member and mapping-rule counts, oldest first unless\n`order=desc`.",
         "operationId": "auth_list_scim_groups",
         "parameters": [
           {
@@ -45388,7 +45392,7 @@
                 }
               }
             },
-            "description": "Missing permission `auth.scim.manage`; code `permission_denied`."
+            "description": "Missing permission `auth.scim.read` or `auth.scim.manage`; code `permission_denied`."
           },
           "422": {
             "content": {
@@ -45420,6 +45424,7 @@
           "auth"
         ],
         "x-permissions": [
+          "auth.scim.read",
           "auth.scim.manage"
         ]
       }
@@ -45593,7 +45598,7 @@
     },
     "/api/v1/auth/scim/tokens": {
       "get": {
-        "description": "Requires `auth.scim.manage`. Newest first unless `order=asc`; paged with `limit` / `cursor`;\nsecrets are never listed. `creator_status` tells whether a token's creator was disabled,\ndeleted or lost `auth.scim.manage`: such a token must be rotated, or the provider's changes are\nrefused.",
+        "description": "Requires `auth.scim.read` or `auth.scim.manage`. Newest first unless `order=asc`; paged with `limit` / `cursor`;\nsecrets are never listed. `creator_status` tells whether a token's creator was disabled,\ndeleted or lost `auth.scim.manage`: such a token must be rotated, or the provider's changes are\nrefused.",
         "operationId": "auth_list_scim_tokens",
         "parameters": [
           {
@@ -45684,7 +45689,7 @@
                 }
               }
             },
-            "description": "Missing permission `auth.scim.manage`; code `permission_denied`."
+            "description": "Missing permission `auth.scim.read` or `auth.scim.manage`; code `permission_denied`."
           },
           "422": {
             "content": {
@@ -45716,6 +45721,7 @@
           "auth"
         ],
         "x-permissions": [
+          "auth.scim.read",
           "auth.scim.manage"
         ]
       },
@@ -51690,7 +51696,7 @@
         ]
       },
       "get": {
-        "description": "Requires `auth.passkeys.manage`, and that the user has no permission you lack. The same\nfields as `GET /api/v1/auth/me/passkeys`: no key material. Newest first unless\n`order=asc`.",
+        "description": "Requires `auth.passkeys.read` or `auth.passkeys.manage`, and that the user has no permission you\nlack. The same fields as `GET /api/v1/auth/me/passkeys`: no key material. Newest first unless\n`order=asc`.",
         "operationId": "auth_list_user_passkeys",
         "parameters": [
           {
@@ -51791,7 +51797,7 @@
                 }
               }
             },
-            "description": "Missing permission `auth.passkeys.manage` (code `permission_denied`), or the user has permissions you lack (code `auth.target_has_more_permissions`)."
+            "description": "Missing permission `auth.passkeys.read` or `auth.passkeys.manage` (code `permission_denied`), or the user has permissions you lack (code `auth.target_has_more_permissions`)."
           },
           "404": {
             "content": {
@@ -51833,6 +51839,7 @@
           "auth"
         ],
         "x-permissions": [
+          "auth.passkeys.read",
           "auth.passkeys.manage"
         ]
       }

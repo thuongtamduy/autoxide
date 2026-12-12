@@ -2,8 +2,11 @@
 //! quản lý người dùng. Mỗi tool gọi đúng service mà endpoint REST tương ứng gọi, với
 //! cùng permission — tool không làm được gì hơn REST.
 
+mod activations;
+mod email;
 mod invitations;
 mod memberships;
+mod oauth_grants;
 mod service_accounts;
 mod tenant_admin;
 mod user_admin;
@@ -248,6 +251,9 @@ pub(crate) fn all(state: &Arc<HttpState>) -> Vec<Tool> {
     tools.extend(service_accounts::tools(state));
     tools.extend(user_admin::tools(state));
     tools.extend(tenant_admin::tools(state));
+    tools.extend(activations::tools(state));
+    tools.extend(email::tools(state));
+    tools.extend(oauth_grants::tools(state));
     tools
 }
 
@@ -576,7 +582,11 @@ fn users(state: &Arc<HttpState>) -> Vec<Tool> {
 }
 
 #[cfg(test)]
+mod activation_tools_tests;
+#[cfg(test)]
 mod admin_tests;
+#[cfg(test)]
+mod read_tools_tests;
 #[cfg(test)]
 mod tests;
 

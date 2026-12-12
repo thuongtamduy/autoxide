@@ -10,7 +10,7 @@ use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
 
 use crate::api::{Accounts, NewAccount};
-use crate::http::test_support::{PASSWORD, app, bearer, call};
+use crate::http::test_support::{PASSWORD, app, bearer, bearer_home, call};
 use crate::role::activation::ActivationRow;
 
 /// Chạy hết event và job đang chờ.
@@ -27,7 +27,7 @@ async fn settle(app: &TestApp) {
 
 /// Quản trị viên `root@example.com`, role `reader` (`auth.users.read`) kích hoạt được tối đa 60 phút, và `ada` đủ
 /// điều kiện cho nó ở nút gốc. Trả (bearer quản trị, bearer ada, id role).
-async fn eligible_ada(
+pub(crate) async fn eligible_ada(
     app: &TestApp,
     services: &crate::testing::Services,
     requires_approval: bool,
@@ -40,7 +40,7 @@ async fn eligible_ada(
         admin: true,
     };
     Accounts::create(services.users.as_ref(), tenant, root).await.unwrap();
-    let admin = bearer(app, "root@example.com", PASSWORD).await;
+    let admin = bearer_home(app, "root@example.com", PASSWORD).await;
     let body = json!({"name": "reader", "permissions": ["auth.users.read"]});
     let (status, _, role) = call(app, "POST", "/roles", Some(&admin), Some(body)).await;
     assert_eq!(status, StatusCode::CREATED, "{role}");
@@ -59,11 +59,11 @@ async fn eligible_ada(
     let (status, _, saved) = call(app, "PUT", &path, Some(&admin), Some(memberships)).await;
     assert_eq!(status, StatusCode::OK, "{saved}");
     assert_eq!(saved["data"][0]["eligible_role_ids"], json!([role_id]));
-    let ada = bearer(app, "ada@example.com", PASSWORD).await;
+    let ada = bearer_home(app, "ada@example.com", PASSWORD).await;
     (admin, ada, role_id)
 }
 
-fn activation(
+pub(crate) fn activation(
     role_id: &str,
     tenant: &autoxide_kernel::tenancy::TenantContext,
     minutes: i64,

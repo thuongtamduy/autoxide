@@ -16,6 +16,10 @@ pub(crate) struct CreateInvitationInput {
     role_ids: Vec<Uuid>,
     /// Your own reference, up to 200 characters.
     reference: Option<String>,
+    /// Language of the mail, `en` or `vi` (an `Accept-Language` value works too); omit for your account's language,
+    /// else English.
+    #[validate(length(max = 200))]
+    language: Option<String>,
 }
 
 /// Which invitations to list.
@@ -48,6 +52,13 @@ pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
             move |tenant: TenantContext, principal: Principal, input: CreateInvitationInput| {
                 let state = create.clone();
                 async move {
+                    let language = super::email::mail_language(
+                        &state,
+                        &tenant,
+                        &principal,
+                        input.language.as_deref(),
+                    )
+                    .await?;
                     let input = crate::invitation::NewInvitation {
                         email: input.email,
                         name: input.name,
@@ -55,7 +66,6 @@ pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
                         role_ids: input.role_ids,
                         reference: input.reference,
                     };
-                    let language = autoxide_kernel::i18n::Language::En;
                     let row = state
                         .invitations
                         .create(&tenant, Some(&principal), input, language)

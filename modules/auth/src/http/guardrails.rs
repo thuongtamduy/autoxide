@@ -73,17 +73,17 @@ pub(crate) struct GuardrailRequest {
 
 /// List the guardrails this tenant set for tenants below it.
 ///
-/// Requires `auth.guardrails.manage`. Newest first unless `order=asc`.
+/// Requires `auth.guardrails.read` or `auth.guardrails.manage`. Newest first unless `order=asc`.
 #[endpoint(
     get,
     path = "/guardrails",
-    permission = "auth.guardrails.manage",
+    permission = ["auth.guardrails.read", "auth.guardrails.manage"],
     operation_id = "list_guardrails",
     params(PageQuery),
     responses(
         (status = 200, description = "One page of guardrails.", body = Page<GuardrailResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `auth.guardrails.manage`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `auth.guardrails.read` or `auth.guardrails.manage`; code `permission_denied`.", body = Problem),
         (status = 422, description = "A paging parameter is invalid; code `validation_failed`.", body = Problem),
     )
 )]
@@ -93,7 +93,10 @@ async fn list_guardrails(
     Query(query): Query<PageQuery>,
 ) -> Result<Page<GuardrailResponse>, Error> {
     // Quyền trước tham số trang: thiếu quyền là 403, không phải 422 (luật `permission-first` của xtask).
-    principal.require(&crate::permissions::GUARDRAILS_MANAGE)?;
+    principal.require_any(&[
+        &crate::permissions::GUARDRAILS_READ,
+        &crate::permissions::GUARDRAILS_MANAGE,
+    ])?;
     let page = PageRequest::try_from(query)?;
     Ok(state.guardrails.list_set(&principal, &page).await?.map(GuardrailResponse::from))
 }

@@ -1320,8 +1320,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   trước đó), Điều 28 khoản 3–5, 7 (xử lý dữ liệu khách để quảng cáo phải được đồng ý, có cách từ chối, dừng khi được
   yêu cầu, chứng minh được); NĐ 356 Điều 6 khoản 1–3 (đồng ý kiểm chứng được ai / lúc nào / nội dung gì, lưu lại, cấm
   mặc định đồng ý), Điều 5 khoản 2 (rút đồng ý: phản hồi 02 ngày làm việc, dừng xử lý trong 15 ngày). NĐ 356 không có
-  điều riêng về quảng cáo. NĐ 392/2026/NĐ-CP (hiệu lực 15/11/2026) không sửa Điều 5, 6 — đọc qua bản sao
-  lawplayer.com, chưa mở được bản ký số gốc (datafiles trả 404).
+  điều riêng về quảng cáo. NĐ 392/2026/NĐ-CP (hiệu lực 15/11/2026) không sửa Điều 5, 6 (Chương VII chỉ sửa
+  Điều 17, 18, 19, 20, 25, 26 của NĐ 356) — do AI rà 12/12/2026, đã đọc bản Công báo số 566 ngày 30/10/2026 ký số:
+  congbaocdn.chinhphu.vn/180507251028987904/2026/10/30/470847-1793260356_v1_1793322377_signed.pdf (trang
+  congbao.chinhphu.vn/van-ban/nghi-dinh-so-392-2026-nd-cp-470847.htm); Điều 5 khoản 2, Điều 6 đối chiếu bản ký số NĐ 356.
 - Email thông báo có cc/bcc/đính kèm đi qua endpoint riêng `POST /notifications/messages/email` (approval cho agent), vì
   approval của kernel gắn theo endpoint. Nội dung dựng một lần lúc nhận yêu cầu và gửi đúng bản đó (kể cả thử lại), để
   sửa mẫu sau khi duyệt không đổi được thư. Giới hạn và quyền đọc file kiểm qua `autoxide_mail::api::MailCheck` (một chỗ
@@ -1353,8 +1355,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   động, Điều 43–44), Điều 20 khoản 3 (Điều 45), Điều 25 khoản 1, 3 (hồ sơ cấp giấy chứng nhận kinh doanh dịch vụ xử lý
   dữ liệu cá nhân: bỏ bản sao đăng ký doanh nghiệp, nộp qua Cổng dịch vụ công, thẩm định 08 ngày làm việc, bổ sung 11
   ngày làm việc; Điều 46) và thay cả Điều 26 (cấp lại / cấp đổi gộp một thủ tục, 05 ngày làm việc; Điều 47); không sửa
-  Điều 5, 6. Phần Điều 25–26 (do AI rà 12/12/2026): chỉ đọc bản sao bên thứ ba lawplayer.com/vn/act/vn-congbao-470847
-  (diễn giải, chưa đối chiếu nguyên văn), chưa mở được bản ký số; Điều 25–26 cũ đọc từ bản ký số NĐ 356. Điều 25–26 là
+  Điều 5, 6. Phần Điều 25–26 (do AI rà 12/12/2026): đã đọc nguyên văn NĐ 392 bản Công báo số 566 ký số 30/10/2026 (ban hành
+  20/10/2026, Điều 46–47, Điều 48 hiệu lực 15/11/2026, Điều 49 khoản 3 chuyển tiếp; URL ở mục `privacy` dưới) và Điều
+  25–26 cũ ở bản ký số NĐ 356 (datafiles.chinhphu.vn/cpp/files/vbpq/2026/01/356-nd.signed.pdf; bản cũ Điều 25 khoản 1
+  điểm b là bản sao giấy chứng nhận đăng ký doanh nghiệp). Điều 25–26 là
   thủ tục hành chính của doanh nghiệp kinh doanh dịch vụ xử lý dữ liệu cá nhân, core không làm phần nào. Lưu tại Việt Nam: Luật An ninh mạng 116/2025/QH15 (hiệu lực 01/7/2026) Điều 25 và NĐ
   333/2026/NĐ-CP (hiệu lực 19/8/2026, Công báo số 499) Điều 19–20: doanh nghiệp trong nước lưu tại Việt Nam thông tin
   cá nhân của người dùng tại Việt Nam, doanh nghiệp nước ngoài chỉ khi Bộ trưởng Bộ Công an quyết định; nhật ký hệ

@@ -11376,11 +11376,11 @@ type Query {
 	"""
 	List the tenants below this one, to choose where a delegation goes.
 	
-	Requires `auth.delegations.manage`. Children first, then their children, each level sorted
-	by slug; at most 16 levels down (`order=desc` reverses the whole list); paged with `limit` /
-	`cursor`. Only names and states — nothing of their data.
+	Requires `auth.delegations.read` or `auth.delegations.manage`. Children first, then their
+	children, each level sorted by slug; at most 16 levels down (`order=desc` reverses the whole
+	list); paged with `limit` / `cursor`. Only names and states — nothing of their data.
 	
-	REST: `GET /api/v1/auth/delegations/tenants`. Permission: `auth.delegations.manage`.
+	REST: `GET /api/v1/auth/delegations/tenants`. Permission: `auth.delegations.read` or `auth.delegations.manage`.
 	"""
 	auth_list_child_tenants(
 		"""
@@ -11492,9 +11492,9 @@ type Query {
 	"""
 	List the guardrails this tenant set for tenants below it.
 	
-	Requires `auth.guardrails.manage`. Newest first unless `order=asc`.
+	Requires `auth.guardrails.read` or `auth.guardrails.manage`. Newest first unless `order=asc`.
 	
-	REST: `GET /api/v1/auth/guardrails`. Permission: `auth.guardrails.manage`.
+	REST: `GET /api/v1/auth/guardrails`. Permission: `auth.guardrails.read` or `auth.guardrails.manage`.
 	"""
 	auth_list_guardrails(
 		"""
@@ -11694,9 +11694,10 @@ type Query {
 	"""
 	List every approval people gave to MCP / OAuth clients.
 	
-	Requires `auth.oauth_grants.manage`. Newest first, including revoked and expired approvals.
+	Requires `auth.oauth_grants.read` or `auth.oauth_grants.manage`. Newest first, including revoked and expired
+	approvals.
 	
-	REST: `GET /api/v1/auth/oauth-grants`. Permission: `auth.oauth_grants.manage`.
+	REST: `GET /api/v1/auth/oauth-grants`. Permission: `auth.oauth_grants.read` or `auth.oauth_grants.manage`.
 	"""
 	auth_list_oauth_grants(
 		"""
@@ -11880,9 +11881,9 @@ type Query {
 	"""
 	List the mapping rules from SCIM groups to roles.
 	
-	Requires `auth.scim.manage`. Newest first unless `order=asc`; paged with `limit` / `cursor`.
+	Requires `auth.scim.read` or `auth.scim.manage`. Newest first unless `order=asc`; paged with `limit` / `cursor`.
 	
-	REST: `GET /api/v1/auth/scim/group-mappings`. Permission: `auth.scim.manage`.
+	REST: `GET /api/v1/auth/scim/group-mappings`. Permission: `auth.scim.read` or `auth.scim.manage`.
 	"""
 	auth_list_scim_group_mappings(
 		"""
@@ -11905,10 +11906,10 @@ type Query {
 	"""
 	List the groups the identity provider pushed.
 	
-	Requires `auth.scim.manage`. With member and mapping-rule counts, oldest first unless
+	Requires `auth.scim.read` or `auth.scim.manage`. With member and mapping-rule counts, oldest first unless
 	`order=desc`.
 	
-	REST: `GET /api/v1/auth/scim/groups`. Permission: `auth.scim.manage`.
+	REST: `GET /api/v1/auth/scim/groups`. Permission: `auth.scim.read` or `auth.scim.manage`.
 	"""
 	auth_list_scim_groups(
 		"""
@@ -11931,12 +11932,12 @@ type Query {
 	"""
 	List the SCIM tokens of the tenant.
 	
-	Requires `auth.scim.manage`. Newest first unless `order=asc`; paged with `limit` / `cursor`;
+	Requires `auth.scim.read` or `auth.scim.manage`. Newest first unless `order=asc`; paged with `limit` / `cursor`;
 	secrets are never listed. `creator_status` tells whether a token's creator was disabled,
 	deleted or lost `auth.scim.manage`: such a token must be rotated, or the provider's changes are
 	refused.
 	
-	REST: `GET /api/v1/auth/scim/tokens`. Permission: `auth.scim.manage`.
+	REST: `GET /api/v1/auth/scim/tokens`. Permission: `auth.scim.read` or `auth.scim.manage`.
 	"""
 	auth_list_scim_tokens(
 		"""
@@ -12133,11 +12134,11 @@ type Query {
 	"""
 	List the passkeys of a user.
 	
-	Requires `auth.passkeys.manage`, and that the user has no permission you lack. The same
-	fields as `GET /api/v1/auth/me/passkeys`: no key material. Newest first unless
+	Requires `auth.passkeys.read` or `auth.passkeys.manage`, and that the user has no permission you
+	lack. The same fields as `GET /api/v1/auth/me/passkeys`: no key material. Newest first unless
 	`order=asc`.
 	
-	REST: `GET /api/v1/auth/users/{id}/passkeys`. Permission: `auth.passkeys.manage`.
+	REST: `GET /api/v1/auth/users/{id}/passkeys`. Permission: `auth.passkeys.read` or `auth.passkeys.manage`.
 	"""
 	auth_list_user_passkeys(
 		"""

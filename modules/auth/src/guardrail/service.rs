@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 use super::entity::GuardrailRow;
 use crate::events;
-use crate::permissions::{GUARDRAILS_MANAGE, ROLES_READ};
+use crate::permissions::{GUARDRAILS_MANAGE, GUARDRAILS_READ, ROLES_READ};
 
 /// Giữ rào đã tính của một khách bao lâu (máy chủ khác thấy rào mới trong khoảng này).
 pub(crate) const CACHE_SECONDS: u64 = 30;
@@ -296,7 +296,7 @@ impl GuardrailService {
         caller: &Principal,
         page: &PageRequest,
     ) -> Result<Page<GuardrailView>, Error> {
-        caller.require(&GUARDRAILS_MANAGE)?;
+        caller.require_any(&[&GUARDRAILS_READ, &GUARDRAILS_MANAGE])?;
         let page = self
             .rails()?
             .read()
