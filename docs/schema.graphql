@@ -2585,6 +2585,10 @@ type FileResponse {
 	Size in bytes.
 	"""
 	size: Int64
+	"""
+	When the file was last renamed (its creation time if never). The `ETag` of the file is this version.
+	"""
+	updated_at: String
 }
 
 """
@@ -6254,6 +6258,29 @@ type Mutation {
 		"""
 		idempotency_key: String!,		input: StartUploadRequestInput!
 	): UploadResponse
+	"""
+	Rename a file.
+	
+	Requires `files.upload` for your own files, `files.manage` for anyone's (the same access as deleting). Send the
+	`ETag` you read in `If-Match` to avoid overwriting a rename made meanwhile. Renaming to the current name changes
+	nothing. Emits `files.file_updated`.
+	
+	REST: `PATCH /api/v1/files/{id}`. Permission: `files.upload` or `files.manage`.
+	"""
+	files_update_file(
+		"""
+		Id of the file.
+		"""
+		id: ID!,
+		"""
+		The `ETag` you read. When given, the rename is made only if nobody changed the file since; otherwise `412`.
+		"""
+		if_match: String,
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String,		input: UpdateFileRequestInput!
+	): FileResponse
 	"""
 	Add a domain to this tenant.
 	
@@ -11844,7 +11871,8 @@ type Query {
 	List files.
 	
 	Requires `files.upload` or `files.manage`. Your own files; with `files.manage`, every file of the tenant, and
-	`owner_id` narrows them to one uploader. Newest first unless `order=asc`.
+	`owner_id` narrows them to one uploader. Narrow further by name (`q`), media type, creation time and scan state.
+	Newest first unless `order=asc` (with `q`, best name matches first).
 	
 	REST: `GET /api/v1/files`. Permission: `files.upload` or `files.manage`.
 	"""
@@ -11853,6 +11881,29 @@ type Query {
 		Only the files uploaded by this user. Anyone may pass their own id; another user's id needs `files.manage`.
 		"""
 		owner_id: ID,
+		"""
+		Search words: only files whose name has every word as the start of one of its words, ignoring case and
+		accents (`bao cao` finds `Báo cáo 2026.pdf`). Best matches first (the words as whole words in the order
+		typed, then as word starts in that order, then in any order), then by `order` within each group.
+		"""
+		q: String,
+		"""
+		Only files of this media type: a full type (`application/pdf`) or a prefix ending in `/` or `/*`
+		(`image/` for every image).
+		"""
+		content_type: String,
+		"""
+		Only files created at or after this time (RFC 3339).
+		"""
+		created_from: String,
+		"""
+		Only files created at or before this time (RFC 3339).
+		"""
+		created_to: String,
+		"""
+		Only files with this virus scan state: `unscanned`, `pending_scan`, `clean`, `infected` or `scan_failed`.
+		"""
+		scan_status: String,
 		"""
 		How many items to return (the REST `limit`).
 		"""
@@ -17236,6 +17287,18 @@ input UpdateEndpointRequestInput {
 	"""
 	headers: JSON
 	url: String
+}
+
+"""
+Changes to a file; omitted fields stay as they are.
+"""
+input UpdateFileRequestInput {
+	"""
+	New file name, 1 to 255 characters, without `/`, `\\`, control or invisible formatting characters (the same
+	rule as at upload; surrounding spaces are removed). It becomes the name in `Content-Disposition` when the
+	file is downloaded. The content and its type do not change.
+	"""
+	name: String!
 }
 
 """

@@ -5367,6 +5367,11 @@
                 "format": "int64",
                 "minimum": 0,
                 "type": "integer"
+              },
+              "updated_at": {
+                "description": "When the file was last renamed (its creation time if never). The `ETag` of the file is this version.",
+                "format": "date-time",
+                "type": "string"
               }
             },
             "required": [
@@ -5377,7 +5382,8 @@
               "sha256",
               "owner_id",
               "scan_status",
-              "created_at"
+              "created_at",
+              "updated_at"
             ],
             "type": "object"
           }
@@ -12316,6 +12322,11 @@
             "format": "int64",
             "minimum": 0,
             "type": "integer"
+          },
+          "updated_at": {
+            "description": "When the file was last renamed (its creation time if never). The `ETag` of the file is this version.",
+            "format": "date-time",
+            "type": "string"
           }
         },
         "required": [
@@ -12326,7 +12337,8 @@
           "sha256",
           "owner_id",
           "scan_status",
-          "created_at"
+          "created_at",
+          "updated_at"
         ],
         "type": "object"
       },
@@ -19230,6 +19242,11 @@
                   "format": "int64",
                   "minimum": 0,
                   "type": "integer"
+                },
+                "updated_at": {
+                  "description": "When the file was last renamed (its creation time if never). The `ETag` of the file is this version.",
+                  "format": "date-time",
+                  "type": "string"
                 }
               },
               "required": [
@@ -19240,7 +19257,8 @@
                 "sha256",
                 "owner_id",
                 "scan_status",
-                "created_at"
+                "created_at",
+                "updated_at"
               ],
               "type": "object"
             },
@@ -29839,6 +29857,22 @@
             "x-autoxide-untrusted": true
           }
         },
+        "type": "object"
+      },
+      "UpdateFileRequest": {
+        "additionalProperties": false,
+        "description": "Changes to a file; omitted fields stay as they are.",
+        "properties": {
+          "name": {
+            "description": "New file name, 1 to 255 characters, without `/`, `\\\\`, control or invisible formatting characters (the same\nrule as at upload; surrounding spaces are removed). It becomes the name in `Content-Disposition` when the\nfile is downloaded. The content and its type do not change.",
+            "example": "report-final.pdf",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "name"
+        ],
         "type": "object"
       },
       "UpdateGroupRequest": {
@@ -50839,7 +50873,7 @@
     },
     "/api/v1/files": {
       "get": {
-        "description": "Requires `files.upload` or `files.manage`. Your own files; with `files.manage`, every file of the tenant, and\n`owner_id` narrows them to one uploader. Newest first unless `order=asc`.",
+        "description": "Requires `files.upload` or `files.manage`. Your own files; with `files.manage`, every file of the tenant, and\n`owner_id` narrows them to one uploader. Narrow further by name (`q`), media type, creation time and scan state.\nNewest first unless `order=asc` (with `q`, best name matches first).",
         "operationId": "files_list_files",
         "parameters": [
           {
@@ -50849,6 +50883,56 @@
             "required": false,
             "schema": {
               "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Search words: only files whose name has every word as the start of one of its words, ignoring case and\naccents (`bao cao` finds `Báo cáo 2026.pdf`). Best matches first (the words as whole words in the order\ntyped, then as word starts in that order, then in any order), then by `order` within each group.",
+            "example": "bao cao",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only files of this media type: a full type (`application/pdf`) or a prefix ending in `/` or `/*`\n(`image/` for every image).",
+            "example": "image/",
+            "in": "query",
+            "name": "content_type",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only files created at or after this time (RFC 3339).",
+            "in": "query",
+            "name": "created_from",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only files created at or before this time (RFC 3339).",
+            "in": "query",
+            "name": "created_to",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only files with this virus scan state: `unscanned`, `pending_scan`, `clean`, `infected` or `scan_failed`.",
+            "example": "clean",
+            "in": "query",
+            "name": "scan_status",
+            "required": false,
+            "schema": {
               "type": "string"
             }
           },
@@ -52396,7 +52480,15 @@
                 }
               }
             },
-            "description": "The file."
+            "description": "The file.",
+            "headers": {
+              "ETag": {
+                "description": "Version of the record: send it back in `If-Match` when renaming it.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -52444,6 +52536,161 @@
           }
         ],
         "summary": "Get the details of a file.",
+        "tags": [
+          "files"
+        ],
+        "x-permissions": [
+          "files.upload",
+          "files.manage"
+        ]
+      },
+      "patch": {
+        "description": "Requires `files.upload` for your own files, `files.manage` for anyone's (the same access as deleting). Send the\n`ETag` you read in `If-Match` to avoid overwriting a rename made meanwhile. Renaming to the current name changes\nnothing. Emits `files.file_updated`.",
+        "operationId": "files_update_file",
+        "parameters": [
+          {
+            "description": "Id of the file.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `ETag` you read. When given, the rename is made only if nobody changed the file since; otherwise `412`.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateFileRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_FileResponse"
+                }
+              }
+            },
+            "description": "The file after the change.",
+            "headers": {
+              "ETag": {
+                "description": "Version of the record: send it back in `If-Match` when changing it.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `files.upload`; code `permission_denied`."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No file with this id that you may see; code `files.file_not_found`."
+          },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`If-Match` does not match: the file changed since you read it. Get it again and retry; code `precondition_failed`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The name is invalid; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Rename a file.",
         "tags": [
           "files"
         ],

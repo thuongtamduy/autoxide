@@ -3210,6 +3210,11 @@ class Operations:
         self,
         *,
         owner_id: str | None = None,
+        q: str | None = None,
+        content_type: str | None = None,
+        created_from: str | None = None,
+        created_to: str | None = None,
+        scan_status: str | None = None,
         limit: int | None = None,
         cursor: str | None = None,
         order: Literal["asc", "desc"] | None = None,
@@ -3218,11 +3223,12 @@ class Operations:
         """`GET /api/v1/files`: List files.
 
         Requires `files.upload` or `files.manage`. Your own files; with `files.manage`, every file of the tenant, and
-        `owner_id` narrows them to one uploader. Newest first unless `order=asc`.
+        `owner_id` narrows them to one uploader. Narrow further by name (`q`), media type, creation time and scan state.
+        Newest first unless `order=asc` (with `q`, best name matches first).
         """
         return cast(
             'Page_FileResponse',
-            self._call('get', '/api/v1/files', query={'owner_id': owner_id, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+            self._call('get', '/api/v1/files', query={'owner_id': owner_id, 'q': q, 'content_type': content_type, 'created_from': created_from, 'created_to': created_to, 'scan_status': scan_status, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
     def files_list_quarantined_files(
@@ -3413,6 +3419,25 @@ class Operations:
         return cast(
             'UploadResponse',
             self._call('post', '/api/v1/files/uploads', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
+    def files_update_file(
+        self,
+        id: str,
+        *,
+        body: UpdateFileRequest,
+        if_match: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> FileResponse:
+        """`PATCH /api/v1/files/{id}`: Rename a file.
+
+        Requires `files.upload` for your own files, `files.manage` for anyone's (the same access as deleting). Send the
+        `ETag` you read in `If-Match` to avoid overwriting a rename made meanwhile. Renaming to the current name changes
+        nothing. Emits `files.file_updated`.
+        """
+        return cast(
+            'FileResponse',
+            self._call('patch', '/api/v1/files/{id}', path_params={'id': id}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def graphql(

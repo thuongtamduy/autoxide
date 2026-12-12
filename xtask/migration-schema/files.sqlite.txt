@@ -151,3 +151,51 @@
     index files_file_scan_sweep_idx (scan_status, scan_id)
     index files_file_tenant_idx (tenant_id, id)
     index files_file_trash_idx (tenant_id, owner_id, id, deleted_at)
+
+## m0003_file_rename_and_filters
+~ table files_file
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column owner_id uuid_text NOT NULL
+    column name varchar(255) NOT NULL
+    column content_type varchar(255) NOT NULL
+    column size integer NOT NULL
+    column sha256 varchar(64) NOT NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column scan_status varchar(16) NOT NULL
+    column scan_threat varchar(255) NULL
+    column scanned_at timestamp_with_timezone_text NULL
+    column scan_id uuid_text NULL
+    column deleted_at timestamp_with_timezone_text NULL
+    column deleted_by uuid_text NULL
+    column updated_at timestamp_with_timezone_text NOT NULL DEFAULT '1970-01-01T00:00:00+00:00'
+    column search_text varchar NOT NULL DEFAULT ''
+    UNIQUE index (auto) (id)
+    index files_file_created_idx (tenant_id, created_at, id)
+    index files_file_owner_created_idx (tenant_id, owner_id, created_at, id)
+    index files_file_owner_idx (tenant_id, owner_id, id)
+    index files_file_owner_scan_idx (tenant_id, owner_id, scan_status, id)
+    index files_file_owner_type_idx (tenant_id, owner_id, content_type, id)
+    index files_file_scan_idx (tenant_id, scan_status, id)
+    index files_file_scan_sweep_idx (scan_status, scan_id)
+    index files_file_tenant_idx (tenant_id, id)
+    index files_file_trash_idx (tenant_id, owner_id, id, deleted_at)
+    index files_file_type_idx (tenant_id, content_type, id)
++ table files_file_search_text_text
+    column search_text  NULL
++ table files_file_search_text_text_config
+    column k  NOT NULL
+    column v  NULL
+    UNIQUE index (auto) (k)
++ table files_file_search_text_text_data
+    column id integer NOT NULL
+    column block blob NULL
++ table files_file_search_text_text_docsize
+    column id integer NOT NULL
+    column sz blob NULL
+    column origin integer NULL
++ table files_file_search_text_text_idx
+    column segid  NOT NULL
+    column term  NOT NULL
+    column pgno  NULL
+    UNIQUE index (auto) (segid, term)

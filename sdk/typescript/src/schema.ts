@@ -2003,6 +2003,8 @@ export type Data_FileResponse = {
     sha256: string;
     /** Size in bytes. */
     size: number;
+    /** When the file was last renamed (its creation time if never). The `ETag` of the file is this version. */
+    updated_at: string;
   };
 };
 
@@ -4423,6 +4425,8 @@ export type FileResponse = {
   sha256: string;
   /** Size in bytes. */
   size: number;
+  /** When the file was last renamed (its creation time if never). The `ETag` of the file is this version. */
+  updated_at: string;
 };
 
 /** Records found, by type. */
@@ -6763,6 +6767,8 @@ export type Page_FileResponse = {
     sha256: string;
     /** Size in bytes. */
     size: number;
+    /** When the file was last renamed (its creation time if never). The `ETag` of the file is this version. */
+    updated_at: string;
   }[];
   pagination: Pagination;
 };
@@ -10416,6 +10422,16 @@ export type UpdateEndpointRequest = {
   url?: string | null;
 };
 
+/** Changes to a file; omitted fields stay as they are. */
+export type UpdateFileRequest = {
+  /**
+   * New file name, 1 to 255 characters, without `/`, `\\`, control or invisible formatting characters (the same
+   * rule as at upload; surrounding spaces are removed). It becomes the name in `Content-Disposition` when the
+   * file is downloaded. The content and its type do not change.
+   */
+  name: string;
+};
+
 /** Changes to a unit group; omitted fields stay as they are. */
 export type UpdateGroupRequest = {
   /** New description, up to 1000 characters; an empty string removes it. */
@@ -13324,7 +13340,7 @@ export interface paths {
   "/api/v1/files": {
     /** List files. */
     get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { owner_id?: string; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      parameters: { header: { "Accept-Language"?: string }; query: { owner_id?: string; q?: string; content_type?: string; created_from?: string; created_to?: string; scan_status?: string; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
       responses: {
         200: Page_FileResponse;
         401: Problem;
@@ -13499,6 +13515,21 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Rename a file. */
+    patch: {
+      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      requestBody: UpdateFileRequest;
+      responses: {
+        200: Data_FileResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        412: Problem;
+        422: Problem;
         429: Problem;
         default: Problem;
       };

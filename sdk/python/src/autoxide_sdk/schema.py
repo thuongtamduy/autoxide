@@ -3006,6 +3006,9 @@ class FileResponse(TypedDict):
     #: Size in bytes.
     size: int
 
+    #: When the file was last renamed (its creation time if never). The `ETag` of the file is this version.
+    updated_at: str
+
 
 class FindView(TypedDict):
     """Records found, by type."""
@@ -7989,6 +7992,15 @@ class UpdateEndpointRequest(TypedDict):
     headers: NotRequired[dict[str, str] | None]
 
     url: NotRequired[str | None]
+
+
+class UpdateFileRequest(TypedDict):
+    """Changes to a file; omitted fields stay as they are."""
+
+    #: New file name, 1 to 255 characters, without `/`, `\\`, control or invisible formatting characters (the same
+    #: rule as at upload; surrounding spaces are removed). It becomes the name in `Content-Disposition` when the
+    #: file is downloaded. The content and its type do not change.
+    name: str
 
 
 class UpdateGroupRequest(TypedDict):

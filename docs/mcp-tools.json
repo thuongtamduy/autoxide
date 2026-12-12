@@ -6337,6 +6337,11 @@
                 "format": "int64",
                 "minimum": 0,
                 "type": "integer"
+              },
+              "updated_at": {
+                "description": "When the file was last renamed (its creation time if never). The `ETag` of the file is this version.",
+                "format": "date-time",
+                "type": "string"
               }
             },
             "required": [
@@ -6347,7 +6352,8 @@
               "sha256",
               "owner_id",
               "scan_status",
-              "created_at"
+              "created_at",
+              "updated_at"
             ],
             "type": "object"
           },
@@ -6859,6 +6865,11 @@
                 "format": "int64",
                 "minimum": 0,
                 "type": "integer"
+              },
+              "updated_at": {
+                "description": "When the file was last renamed (its creation time if never). The `ETag` of the file is this version.",
+                "format": "date-time",
+                "type": "string"
               }
             },
             "required": [
@@ -6869,7 +6880,8 @@
               "sha256",
               "owner_id",
               "scan_status",
-              "created_at"
+              "created_at",
+              "updated_at"
             ],
             "type": "object"
           }
@@ -6973,6 +6985,11 @@
                 "format": "int64",
                 "minimum": 0,
                 "type": "integer"
+              },
+              "updated_at": {
+                "description": "When the file was last renamed (its creation time if never). The `ETag` of the file is this version.",
+                "format": "date-time",
+                "type": "string"
               }
             },
             "required": [
@@ -6983,7 +7000,8 @@
               "sha256",
               "owner_id",
               "scan_status",
-              "created_at"
+              "created_at",
+              "updated_at"
             ],
             "type": "object"
           },
@@ -7330,15 +7348,38 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "List files, newest first; follow `pagination.next_cursor` for more. Your own files; with `files.manage`, every file of the tenant, and `owner_id` narrows them to one uploader (another user's id needs `files.manage`).",
+      "description": "List files, newest first (with `q`, best name matches first); follow `pagination.next_cursor` for more. Your own files; with `files.manage`, every file of the tenant, and `owner_id` narrows them to one uploader (another user's id needs `files.manage`). Narrow further by name (`q`), media type, creation time and scan state.",
       "input_schema": {
         "additionalProperties": false,
         "description": "Paging and filter of `list_files`.",
         "properties": {
+          "content_type": {
+            "description": "Only files of this media type: a full type (`application/pdf`) or a prefix ending in `/` or `/*` (`image/`).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
             "type": [
               "boolean",
+              "null"
+            ]
+          },
+          "created_from": {
+            "description": "Only files created at or after this time (RFC 3339).",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_to": {
+            "description": "Only files created at or before this time (RFC 3339).",
+            "format": "date-time",
+            "type": [
+              "string",
               "null"
             ]
           },
@@ -7369,6 +7410,20 @@
           "owner_id": {
             "description": "Only the files uploaded by this user. Anyone may pass their own id; another user's id needs `files.manage`.",
             "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "q": {
+            "description": "Search words: only files whose name has every word as the start of one of its words, ignoring case and\naccents. Best matches first, then by `order`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scan_status": {
+            "description": "Only files with this virus scan state: `unscanned`, `pending_scan`, `clean`, `infected` or `scan_failed`.",
             "type": [
               "string",
               "null"
@@ -7437,6 +7492,11 @@
                 "format": "int64",
                 "minimum": 0,
                 "type": "integer"
+              },
+              "updated_at": {
+                "description": "When the file was last renamed (its creation time if never). The `ETag` of the file is this version.",
+                "format": "date-time",
+                "type": "string"
               }
             },
             "required": [
@@ -7447,7 +7507,8 @@
               "sha256",
               "owner_id",
               "scan_status",
-              "created_at"
+              "created_at",
+              "updated_at"
             ],
             "type": "object"
           },
@@ -7621,6 +7682,11 @@
                 "format": "int64",
                 "minimum": 0,
                 "type": "integer"
+              },
+              "updated_at": {
+                "description": "When the file was last renamed (its creation time if never). The `ETag` of the file is this version.",
+                "format": "date-time",
+                "type": "string"
               }
             },
             "required": [
@@ -7631,7 +7697,8 @@
               "sha256",
               "owner_id",
               "scan_status",
-              "created_at"
+              "created_at",
+              "updated_at"
             ],
             "type": "object"
           },
@@ -8002,6 +8069,11 @@
                 "format": "int64",
                 "minimum": 0,
                 "type": "integer"
+              },
+              "updated_at": {
+                "description": "When the file was last renamed (its creation time if never). The `ETag` of the file is this version.",
+                "format": "date-time",
+                "type": "string"
               }
             },
             "required": [
@@ -8012,7 +8084,8 @@
               "sha256",
               "owner_id",
               "scan_status",
-              "created_at"
+              "created_at",
+              "updated_at"
             ],
             "type": "object"
           },
@@ -8458,6 +8531,11 @@
                 "format": "int64",
                 "minimum": 0,
                 "type": "integer"
+              },
+              "updated_at": {
+                "description": "When the file was last renamed (its creation time if never). The `ETag` of the file is this version.",
+                "format": "date-time",
+                "type": "string"
               }
             },
             "required": [
@@ -8468,7 +8546,8 @@
               "sha256",
               "owner_id",
               "scan_status",
-              "created_at"
+              "created_at",
+              "updated_at"
             ],
             "type": "object"
           }
@@ -8506,6 +8585,131 @@
       ],
       "stability": "official",
       "title": "Read file"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Rename a file (the content and its type do not change). The name is cleaned like at upload and becomes the name in `Content-Disposition` on download. Same access as `get_file`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A new name for a file.",
+        "properties": {
+          "id": {
+            "description": "Id of the file.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "description": "New file name, 1 to 255 characters, without `/`, `\\\\`, control or invisible formatting characters.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "name": "files.rename_file",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with\n`POST /api/v1/files/uploads`.",
+            "properties": {
+              "content_type": {
+                "description": "Media type, read from the content when the upload completed (the declared one when the content has no\nrecognizable signature, e.g. text).",
+                "example": "application/pdf",
+                "type": "string"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "name": {
+                "description": "File name given at upload.",
+                "example": "report.pdf",
+                "type": "string"
+              },
+              "owner_id": {
+                "description": "The user who uploaded the file.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "scan_status": {
+                "description": "Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`\n(not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or\n`scan_failed` (not downloadable; `files.manage` can scan it again).",
+                "example": "clean",
+                "type": "string"
+              },
+              "scan_threat": {
+                "description": "What the scanner found (`infected`), or why the scan failed (`scan_failed`).",
+                "example": "Eicar-Test-Signature",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "scanned_at": {
+                "description": "When the last scan ended.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "sha256": {
+                "description": "SHA-256 of the content, as 64 hex digits: check a download against it.",
+                "type": "string"
+              },
+              "size": {
+                "description": "Size in bytes.",
+                "example": 48213,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "updated_at": {
+                "description": "When the file was last renamed (its creation time if never). The `ETag` of the file is this version.",
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "content_type",
+              "size",
+              "sha256",
+              "owner_id",
+              "scan_status",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "files.upload",
+        "files.manage"
+      ],
+      "stability": "official",
+      "title": "Rename file"
     },
     {
       "annotations": {
@@ -8594,6 +8798,11 @@
                 "format": "int64",
                 "minimum": 0,
                 "type": "integer"
+              },
+              "updated_at": {
+                "description": "When the file was last renamed (its creation time if never). The `ETag` of the file is this version.",
+                "format": "date-time",
+                "type": "string"
               }
             },
             "required": [
@@ -8604,7 +8813,8 @@
               "sha256",
               "owner_id",
               "scan_status",
-              "created_at"
+              "created_at",
+              "updated_at"
             ],
             "type": "object"
           }
@@ -8771,6 +8981,11 @@
                 "format": "int64",
                 "minimum": 0,
                 "type": "integer"
+              },
+              "updated_at": {
+                "description": "When the file was last renamed (its creation time if never). The `ETag` of the file is this version.",
+                "format": "date-time",
+                "type": "string"
               }
             },
             "required": [
@@ -8781,7 +8996,8 @@
               "sha256",
               "owner_id",
               "scan_status",
-              "created_at"
+              "created_at",
+              "updated_at"
             ],
             "type": "object"
           }
@@ -8905,6 +9121,11 @@
                 "format": "int64",
                 "minimum": 0,
                 "type": "integer"
+              },
+              "updated_at": {
+                "description": "When the file was last renamed (its creation time if never). The `ETag` of the file is this version.",
+                "format": "date-time",
+                "type": "string"
               }
             },
             "required": [
@@ -8915,7 +9136,8 @@
               "sha256",
               "owner_id",
               "scan_status",
-              "created_at"
+              "created_at",
+              "updated_at"
             ],
             "type": "object"
           },
