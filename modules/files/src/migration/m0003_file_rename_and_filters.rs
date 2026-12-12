@@ -1,5 +1,8 @@
-//! Renaming and filtering of the file list: `updated_at` (the version of a rename), `search_text` (search by name) and
-//! the indexes of the list filters, each matching filter + order + id so a page is a bounded index scan.
+//! Renaming and filtering of the file list: `updated_at` (the version of the file, for `ETag`), `search_text` (search
+//! by name) and the indexes of the list filters. Each index is `(tenant, [owner,] filter column, id)`: the filter
+//! comes first and `id` (the page order) last, so an exact filter pages by index. A media-type prefix (`image/`) or a
+//! date range is a range scan on the filter column, so its pages are not in `id` order inside the index: the database
+//! sorts what the range finds. Not measured on a large table.
 
 use autoxide_kernel::db::MigrationDb;
 use autoxide_kernel::error::Error;
@@ -27,8 +30,7 @@ impl autoxide_kernel::migration::Migration for Migration {
         plan.alter_table(
             Alter::table("files_file").add_column(schema::string("search_text").default("")),
         );
-        plan.sql("UPDATE files_file SET updated_at = created_at");
-        plan.data(FillSearchText);
+        plan.data(FillFileVersions);
         // Tìm theo tên: chỉ mục "chứa" của kernel (dòng đã có được đưa vào chỉ mục lúc tạo).
         create_text_index(plan, "files_file", "search_text");
         // Mỗi bộ lọc một chỉ mục có và không có `owner_id` (người thường luôn lọc theo chủ; người quản lý thì không):
@@ -56,11 +58,12 @@ const INDEXES: &[(&str, &[&str])] = &[
     ("files_file_owner_created_idx", &["tenant_id", "owner_id", "created_at", "id"]),
 ];
 
-/// Tính `search_text` từ `name` cho file có sẵn (kể cả trong thùng rác), từng lô theo `id`.
-struct FillSearchText;
+/// Điền `search_text` (từ `name`) và `updated_at` (= `created_at`) cho file có sẵn (kể cả trong thùng rác), từng lô theo
+/// `id`: bảng lớn không bị một câu `UPDATE` giữ lâu.
+struct FillFileVersions;
 
 #[autoxide_kernel::async_trait]
-impl DataStep for FillSearchText {
+impl DataStep for FillFileVersions {
     async fn run(&self, db: &MigrationDb<'_>) -> Result<(), Error> {
         use autoxide_kernel::unstable::db::SqlQueries as _;
         let mut after = Uuid::nil();
@@ -74,7 +77,7 @@ impl DataStep for FillSearchText {
             let Some((last, _)) = rows.last() else { return Ok(()) };
             after = *last;
             for (id, name) in &rows {
-                db.sql("UPDATE files_file SET search_text = :text WHERE id = :id")
+                db.sql("UPDATE files_file SET search_text = :text, updated_at = created_at WHERE id = :id")
                     .bind("text", word_key(name))
                     .bind("id", *id)
                     .execute()

@@ -172,27 +172,33 @@ impl FileService {
         let name = check_name(name)?;
         let actor = Actor::from(principal);
         let transaction = tenant.db().begin_write().await?;
-        let before = transaction.find::<FileRow>().filter(FileRow::ID.eq(id)).one().await?;
+        // Khoá dòng: hai lần đổi tên không `If-Match` chạy đồng thời xếp hàng, nên `before` của event luôn là tên thật
+        // trước lần đổi đó (Postgres read committed không tự bảo đảm).
+        let before =
+            transaction.find::<FileRow>().filter(FileRow::ID.eq(id)).for_update().one().await?;
         let before = visible(principal, before, id)?;
-        if before.name == name {
-            return match expected {
-                Some(version) if version != before.updated_at => {
-                    Err(autoxide_kernel::version::changed())
-                }
-                _ => Ok(before),
-            };
+        // 412 kèm bản hiện tại (đã khoá, nên đúng là bản vừa đọc) để client tự gộp.
+        let stale = |current: &FileRecord| {
+            autoxide_kernel::version::changed_with(
+                &crate::http::FileResponse::from(current.clone()),
+                current.updated_at,
+            )
+        };
+        if expected.is_some_and(|version| version != before.updated_at) {
+            return Err(stale(&before));
         }
-        let mut update = transaction
+        if before.name == name {
+            return Ok(before);
+        }
+        let update = transaction
             .update::<FileRow>()
             .set(FileRow::NAME, name.clone())
             .set(FileRow::SEARCH_TEXT, word_key(&name))
             .set(FileRow::UPDATED_AT, now())
-            .filter(FileRow::ID.eq(id));
-        if let Some(expected) = expected {
-            update = update.filter(FileRow::UPDATED_AT.eq(expected));
-        }
+            .filter(FileRow::ID.eq(id))
+            .filter(FileRow::UPDATED_AT.eq(before.updated_at));
         let after = update.returning().await?.into_iter().next();
-        let after = after.ok_or_else(autoxide_kernel::version::changed)?;
+        let after = after.ok_or_else(|| stale(&before))?;
         let event = events::FileUpdated(Change::updated(details(&before), details(&after)));
         self.outbox.record(&transaction, tenant, actor, events::file_subject(id), &event).await?;
         transaction.commit().await?;
@@ -394,11 +400,17 @@ pub(crate) fn visible(
     if !principal.has(&FILES_UPLOAD) && !principal.has(&FILES_MANAGE) {
         principal.require(&FILES_UPLOAD)?;
     }
-    file.filter(|file| {
-        principal.has(&FILES_MANAGE)
-            || (file.owner_id == principal.user_id() && principal.has(&FILES_UPLOAD))
-    })
-    .ok_or_else(|| file_not_found(id))
+    let file = file.ok_or_else(|| file_not_found(id))?;
+    if file.owner_id == principal.user_id() && principal.has(&FILES_UPLOAD) {
+        return Ok(file);
+    }
+    if principal.has(&FILES_MANAGE) {
+        // File của người khác: `require` (không phải `has`) — khách đánh dấu `files.manage` là nhạy cảm thì phiên cũ bị
+        // hỏi xác nhận lại, kể cả khi người gọi qua cổng nhờ `files.upload`.
+        principal.require(&FILES_MANAGE)?;
+        return Ok(file);
+    }
+    Err(file_not_found(id))
 }
 
 /// Tên file: bỏ khoảng trắng hai đầu; 1 tới 255 ký tự; không có `/`, `\`, ký tự điều khiển

@@ -207,3 +207,41 @@ async fn quet_virus_qua_mcp() {
     .await
     .unwrap();
 }
+
+/// `ETag` của file đổi cùng kết quả quét: client giữ bản `pending_scan` kèm `If-None-Match` không bị 304 khi quét xong
+/// (hay khi quét lại).
+#[tokio::test]
+async fn etag_doi_khi_ket_qua_quet_doi() {
+    TestDatabase::run(async |test| {
+        let app = app(test, &fake_clamd(1024 * 1024).await).await;
+        let fine = upload(&app, "fine.txt", b"hello").await;
+        let uri = format!("/api/v1/files/{}", fine["id"].as_str().unwrap());
+        let get = |etag: Option<String>| {
+            let mut request = app.get(&uri).token("ada");
+            if let Some(etag) = &etag {
+                request = request.header("if-none-match", etag);
+            }
+            async move { request.send().await.unwrap() }
+        };
+
+        let pending = get(None).await;
+        let pending_etag = pending.header("etag").to_owned();
+        assert_eq!(pending.json()["data"]["scan_status"], "pending_scan");
+        assert_eq!(get(Some(pending_etag.clone())).await.status_code(), StatusCode::NOT_MODIFIED);
+
+        drain(&app).await;
+        let clean = get(Some(pending_etag.clone())).await;
+        assert_eq!(clean.status_code(), StatusCode::OK, "{}", clean.text());
+        assert_eq!(clean.json()["data"]["scan_status"], "clean");
+        let clean_etag = clean.header("etag").to_owned();
+        assert_ne!(clean_etag, pending_etag);
+
+        let again = app.post(&format!("{uri}/scan")).token("boss").send().await.unwrap();
+        assert_eq!(again.status_code(), StatusCode::ACCEPTED, "{}", again.text());
+        let rescanning = get(Some(clean_etag.clone())).await;
+        assert_eq!(rescanning.status_code(), StatusCode::OK, "{}", rescanning.text());
+        assert_eq!(rescanning.json()["data"]["scan_status"], "pending_scan");
+    })
+    .await
+    .unwrap();
+}

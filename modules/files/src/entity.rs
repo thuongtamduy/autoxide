@@ -18,7 +18,8 @@ pub(crate) struct FileRow {
     pub size: i64,
     pub sha256: String,
     pub created_at: Timestamp,
-    /// Lúc đổi tên gần nhất (lúc tạo nếu chưa đổi): phiên bản cho `ETag` / `If-Match` của `PATCH`.
+    /// Lúc dữ liệu trả về đổi gần nhất — đổi tên hay kết quả quét (lúc tạo nếu chưa đổi): phiên bản cho `ETag` /
+    /// `If-Match`. Mọi chỗ ghi đổi tên hay cột quét phải đặt lại cột này, không thì client nhận 304 trên dữ liệu cũ.
     pub updated_at: Timestamp,
     /// `search::word_key(name)`: tìm theo tên (theo từ, không dấu), có chỉ mục "chứa" của kernel. Ghi cùng câu lệnh
     /// với `name`.

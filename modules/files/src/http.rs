@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::downloads::Download;
-use crate::filter::FileFilter;
+use crate::filter::{FileFilter, with_filter_errors};
 use crate::range::{RangeRequest, Wanted};
 use crate::service::{FileRecord, FileService};
 use crate::uploads::http::UploadHttp;
@@ -159,7 +159,8 @@ pub(crate) struct FileResponse {
     /// When the last scan ended.
     scanned_at: Option<Timestamp>,
     created_at: Timestamp,
-    /// When the file was last renamed (its creation time if never). The `ETag` of the file is this version.
+    /// When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the
+    /// file is this version.
     updated_at: Timestamp,
 }
 
@@ -247,8 +248,9 @@ async fn list_files(
     if !principal.has(&crate::permissions::FILES_MANAGE) {
         principal.require(&crate::permissions::FILES_UPLOAD)?;
     }
-    let page =
-        service.list(&tenant, &principal, &filter.into(), &PageRequest::try_from(query)?).await?;
+    let filter = FileFilter::from(filter);
+    let request = with_filter_errors(PageRequest::try_from(query), &filter)?;
+    let page = service.list(&tenant, &principal, &filter, &request).await?;
     Ok(page.map(FileResponse::from))
 }
 
@@ -278,7 +280,7 @@ async fn get_file(
     Ok(Tagged { version: file.updated_at, data: file.into() })
 }
 
-/// Changes to a file; omitted fields stay as they are.
+/// Changes to a file.
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UpdateFileRequest {
