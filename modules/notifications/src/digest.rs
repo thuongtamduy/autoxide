@@ -67,6 +67,9 @@ impl NotificationsService {
         // Tắt email của mail tổng hợp: mọi tin đang gom thành `skipped` (`preference_off`).
         let preferences = self.preferences_for(tenant, user, &DIGEST).await?;
         let wanted = preferences.get(Channel::Email.as_str()) != Some(&false);
+        // Đồng ý có thể bị rút trong lúc tin chờ gom: tin của loại cần đồng ý mà đồng ý không còn tính thì bỏ.
+        let without_consent =
+            if wanted { self.kinds_without_consent(tenant, user).await? } else { Vec::new() };
         loop {
             let transaction = tenant.db().begin_write().await?;
             lock_digest(&transaction, user).await?;
@@ -80,6 +83,17 @@ impl NotificationsService {
                 }
                 update.exec().await?;
                 return transaction.commit().await;
+            }
+            if !without_consent.is_empty() {
+                let mut update = transaction
+                    .update::<Message>()
+                    .set(Message::STATUS, "skipped".to_owned())
+                    .set(Message::SKIP_REASON, SkipReason::NoConsent.as_str().to_owned())
+                    .filter(Message::KIND.is_in(without_consent.clone()));
+                for condition in batched(user) {
+                    update = update.filter(condition);
+                }
+                update.exec().await?;
             }
             let mut select = transaction.find::<Message>();
             for condition in batched(user) {
@@ -117,7 +131,17 @@ impl NotificationsService {
             if changed != ids.len() as u64 {
                 return Err(Error::internal("digest messages changed while being summarized"));
             }
-            let params = json!({"count": rows.len().to_string(), "items": items.join("\n")});
+            let mut params = json!({"count": rows.len().to_string(), "items": items.join("\n")});
+            // Mục đích cần đồng ý của các tin trong mail: job gửi hỏi lại trước mỗi lần gửi (`crate::consent`).
+            let mut purposes: Vec<&str> = rows
+                .iter()
+                .filter_map(|row| self.kinds.get(&row.kind).and_then(|kind| kind.consent))
+                .collect();
+            purposes.sort_unstable();
+            purposes.dedup();
+            if !purposes.is_empty() {
+                params[crate::consent::DIGEST_PURPOSES] = json!(purposes);
+            }
             transaction
                 .insert(Message {
                     id,

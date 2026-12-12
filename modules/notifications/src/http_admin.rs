@@ -111,7 +111,8 @@ pub(crate) struct SendRequest {
     link: Option<String>,
     /// `en` or `vi`; default the language of the user, else English.
     locale: Option<String>,
-    /// Required: sending again with the same key sends nothing new.
+    /// Required, unique within the kind: sending the same kind again with the same key sends nothing new; the same
+    /// key with another kind is a new notification.
     #[schema(example = "order-123-shipped")]
     dedupe_key: String,
 }
@@ -181,7 +182,7 @@ pub(crate) struct SendEmailRequest {
     link: Option<String>,
     /// `en` or `vi`; default the language of the user, else English.
     locale: Option<String>,
-    /// Required: sending again with the same key sends nothing new.
+    /// Required, unique within the kind: sending the same kind again with the same key sends nothing new.
     #[schema(example = "invoice-123")]
     dedupe_key: String,
 }
@@ -195,8 +196,9 @@ pub(crate) struct SendEmailRequest {
 /// even when it is retried. Files are read again when sent, with your rights at that time: a file you can
 /// no longer view, or one not yet cleared by the virus scan, fails the message. Copies go only with the
 /// recipient's email: when it is skipped (preference off, no address), nobody gets it. `dedupe_key` is
-/// shared with `POST /messages`: a key already used there or here returns the earlier result and sends
-/// nothing new. An AI agent's call waits for a person's approval (202, see `x-approval`).
+/// unique within the kind, shared with `POST /messages`: the same kind and key used there or here returns the
+/// earlier result and sends nothing new; the same key with another kind is a new notification. A kind that
+/// needs the recipient's consent takes no `cc` or `bcc`. An AI agent's call waits for a person's approval (202, see `x-approval`).
 #[endpoint(
     post,
     path = "/messages/email",
@@ -208,7 +210,7 @@ pub(crate) struct SendEmailRequest {
         (status = 200, description = "What was queued and what was skipped.", body = Data<Outcome>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing `notifications.send`; code `permission_denied`.", body = Problem),
-        (status = 422, description = "Invalid values, every problem at once in `errors`: an unknown kind, one without `email` or sent by the server itself (`kind`), a recipient other than one `user_id` / `email` or an unknown user (`recipient…`), `dedupe_key`, `link`, `params`, a malformed address (`cc[i]`, `bcc[i]`), a file that does not exist or you may not view (`attachments[i]`, code `not_found`), too many recipients or files, or files too large together (`too_many`, `too_large`).", body = Problem),
+        (status = 422, description = "Invalid values, every problem at once in `errors`: an unknown kind, one without `email` or sent by the server itself (`kind`), a recipient other than one `user_id` / `email` or an unknown user (`recipient…`), `dedupe_key`, `link`, `params`, a malformed address (`cc[i]`, `bcc[i]`), copies for a kind that needs the recipient's consent (`cc`, `bcc`, code `consent_required`), a file that does not exist or you may not view (`attachments[i]`, code `not_found`), too many recipients or files, or files too large together (`too_many`, `too_large`).", body = Problem),
         (status = 503, description = "Attachments given but the `files` module is not running; code `notifications.attachments_unavailable`.", body = Problem),
     )
 )]

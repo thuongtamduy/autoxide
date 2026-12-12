@@ -98,6 +98,9 @@ pub(crate) struct NotificationsService {
     pub files: Option<Arc<dyn autoxide_files::api::Files>>,
     /// Kiểm trước một thư theo luật của module `mail` (giới hạn, file) lúc nhận yêu cầu email gửi tay.
     pub mail_check: Option<Arc<dyn autoxide_mail::api::MailCheck>>,
+    /// Sổ đồng ý của module `privacy` (đăng ký SAU `notifications`, nên điền muộn); không có thì loại tin cần đồng ý
+    /// không gửi ai (`crate::consent`).
+    pub consents: autoxide_kernel::module::Later<dyn autoxide_privacy::api::Consents>,
     /// Bộ dựng mẫu của kernel (mẫu khách tự soạn).
     pub templates: autoxide_kernel::unstable::template::TemplateEngine,
     /// Giới hạn gửi thử mẫu mỗi người mỗi giờ.
@@ -176,6 +179,7 @@ pub(crate) fn parse_skip_reason(raw: &str) -> Option<SkipReason> {
         SkipReason::NoAddress,
         SkipReason::ChannelDisabled,
         SkipReason::Throttled,
+        SkipReason::NoConsent,
     ]
     .into_iter()
     .find(|reason| reason.as_str() == raw)
@@ -196,9 +200,19 @@ fn outcome_of(rows: &[Message]) -> Outcome {
     outcome
 }
 
-/// Các dòng tin của một thông báo (theo khoá chống trùng), đọc trong transaction ghi.
-async fn messages_of(transaction: &TenantTx, dedupe_key: &str) -> Result<Vec<Message>, Error> {
-    transaction.find::<Message>().filter(Message::DEDUPE_KEY.eq(dedupe_key.to_owned())).all().await
+/// Các dòng tin của một thông báo (theo loại và khoá chống trùng: khoá chỉ duy nhất trong một loại), đọc trong
+/// transaction ghi.
+async fn messages_of(
+    transaction: &TenantTx,
+    kind: &str,
+    dedupe_key: &str,
+) -> Result<Vec<Message>, Error> {
+    transaction
+        .find::<Message>()
+        .filter(Message::KIND.eq(kind.to_owned()))
+        .filter(Message::DEDUPE_KEY.eq(dedupe_key.to_owned()))
+        .all()
+        .await
 }
 
 /// Người nhận đã tra: người dùng (nếu có), email, số, ngôn ngữ ưa thích.
@@ -394,17 +408,19 @@ impl NotificationsService {
         }
     }
 
-    /// Kết quả của thông báo mang khoá `dedupe_key` đã ghi trước đó, nếu có (`read_latest`: thấy cả tin vừa ghi bởi
-    /// lần gọi trước, không giữ write lock).
+    /// Kết quả của thông báo loại `kind` mang khoá `dedupe_key` đã ghi trước đó, nếu có (`read_latest`: thấy cả tin vừa
+    /// ghi bởi lần gọi trước, không giữ write lock).
     pub(crate) async fn existing_outcome(
         &self,
         tenant: &TenantContext,
+        kind: &str,
         dedupe_key: &str,
     ) -> Result<Option<Outcome>, Error> {
         let rows = tenant
             .db()
             .read_latest()
             .find::<Message>()
+            .filter(Message::KIND.eq(kind.to_owned()))
             .filter(Message::DEDUPE_KEY.eq(dedupe_key.to_owned()))
             .all()
             .await?;
@@ -435,7 +451,7 @@ impl NotificationsService {
         // Đọc trên kết nối ghi (transaction ngắn): thấy cả tin vừa ghi bởi lần gọi trước.
         let existing = {
             let transaction = tenant.db().begin_write().await?;
-            let rows = messages_of(&transaction, &notification.dedupe_key).await?;
+            let rows = messages_of(&transaction, kind.key(), &notification.dedupe_key).await?;
             transaction.commit().await?;
             rows
         };
@@ -443,6 +459,13 @@ impl NotificationsService {
             return Ok(outcome_of(&existing));
         }
         let who = self.resolve(tenant, &notification.recipient).await?;
+        let consented = self.consent_allows(tenant, kind, who.user_id).await?;
+        if !consented {
+            tracing::info!(
+                kind = kind.key(),
+                "notification skipped: the recipient's consent does not count"
+            );
+        }
         let locale = notification
             .locale
             .as_deref()
@@ -473,7 +496,9 @@ impl NotificationsService {
                     None => false,
                 },
             };
-            let skip = if preferences.get(channel.as_str()) == Some(&false) {
+            let skip = if !consented {
+                Some(SkipReason::NoConsent)
+            } else if preferences.get(channel.as_str()) == Some(&false) {
                 Some(SkipReason::PreferenceOff)
             } else if !reachable {
                 Some(SkipReason::NoAddress)
@@ -582,6 +607,7 @@ impl NotificationsService {
                 })
                 .on_conflict_do_nothing([
                     Message::TENANT_ID.key(),
+                    Message::KIND.key(),
                     Message::DEDUPE_KEY.key(),
                     Message::CHANNEL.key(),
                 ])
@@ -623,7 +649,7 @@ impl NotificationsService {
                 }
             }
         }
-        let rows = messages_of(&transaction, &notification.dedupe_key).await?;
+        let rows = messages_of(&transaction, kind.key(), &notification.dedupe_key).await?;
         transaction.commit().await?;
         Ok(outcome_of(&rows))
     }

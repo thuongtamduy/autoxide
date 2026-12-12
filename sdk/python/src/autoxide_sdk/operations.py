@@ -6026,8 +6026,9 @@ class Operations:
         even when it is retried. Files are read again when sent, with your rights at that time: a file you can
         no longer view, or one not yet cleared by the virus scan, fails the message. Copies go only with the
         recipient's email: when it is skipped (preference off, no address), nobody gets it. `dedupe_key` is
-        shared with `POST /messages`: a key already used there or here returns the earlier result and sends
-        nothing new. An AI agent's call waits for a person's approval (202, see `x-approval`).
+        unique within the kind, shared with `POST /messages`: the same kind and key used there or here returns the
+        earlier result and sends nothing new; the same key with another kind is a new notification. A kind that
+        needs the recipient's consent takes no `cc` or `bcc`. An AI agent's call waits for a person's approval (202, see `x-approval`).
         """
         return cast(
             'NotificationOutcome | dict[str, Any]',

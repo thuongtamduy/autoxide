@@ -23167,6 +23167,13 @@
                 },
                 "type": "array"
               },
+              "consent_purpose": {
+                "description": "Key of the `privacy` purpose the recipient must consent to; absent when no consent is needed. Without a\nconsent that counts at sending time, every channel is skipped with `no_consent`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "key": {
                 "description": "`<module>.<name>`, e.g. `orders.order_shipped`.",
                 "type": "string"
@@ -24172,13 +24179,13 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Send a notification of a declared kind to one recipient (user, email, phone or every admin). Always pass a `dedupe_key`: retrying with it sends nothing new.",
+      "description": "Send a notification of a declared kind to one recipient (user, email, phone or every admin). Always pass a `dedupe_key`: retrying with it (same kind) sends nothing new.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A notification to send (flat fields: give exactly one recipient).",
         "properties": {
           "dedupe_key": {
-            "description": "Required: retrying with the same key sends nothing new.",
+            "description": "Required, unique within the kind: retrying with the same kind and key sends nothing new.",
             "type": "string"
           },
           "email": {
@@ -24256,7 +24263,8 @@
               "preference_off",
               "no_address",
               "channel_disabled",
-              "throttled"
+              "throttled",
+              "no_consent"
             ],
             "type": "string"
           },
@@ -24282,7 +24290,7 @@
             "description": "What `notify` did.",
             "properties": {
               "message_ids": {
-                "description": "Messages queued for delivery (or already queued with the same `dedupe_key`).",
+                "description": "Messages queued for delivery (or already queued with the same kind and `dedupe_key`).",
                 "items": {
                   "format": "uuid",
                   "type": "string"
@@ -24326,7 +24334,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Send a notification of a declared kind by email only, to one user or address, with `cc`, `bcc` and attached files (ids of the `files` module that you can view). Always pass a `dedupe_key`. An AI agent is refused here: ask for a person's approval with `POST /api/v1/notifications/messages/email`.",
+      "description": "Send a notification of a declared kind by email only, to one user or address, with `cc`, `bcc` and attached files (ids of the `files` module that you can view). Always pass a `dedupe_key` (unique within the kind). A kind that needs the recipient's consent takes no `cc` or `bcc` (error `consent_required` on those fields). An AI agent is refused here: ask for a person's approval with `POST /api/v1/notifications/messages/email`.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A notification sent by email only, with copies and attachments (flat fields: give `user_id` or `email`).",
@@ -24354,7 +24362,7 @@
             "type": "array"
           },
           "dedupe_key": {
-            "description": "Required: retrying with the same key sends nothing new.",
+            "description": "Required, unique within the kind: retrying with the same kind and key sends nothing new.",
             "type": "string"
           },
           "email": {
@@ -24421,7 +24429,8 @@
               "preference_off",
               "no_address",
               "channel_disabled",
-              "throttled"
+              "throttled",
+              "no_consent"
             ],
             "type": "string"
           },
@@ -24447,7 +24456,7 @@
             "description": "What `notify` did.",
             "properties": {
               "message_ids": {
-                "description": "Messages queued for delivery (or already queued with the same `dedupe_key`).",
+                "description": "Messages queued for delivery (or already queued with the same kind and `dedupe_key`).",
                 "items": {
                   "format": "uuid",
                   "type": "string"
