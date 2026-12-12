@@ -4420,6 +4420,48 @@
     {
       "audience": false,
       "deprecation": null,
+      "description": "A session reached its absolute lifetime (AUTOXIDE_AUTH_SESSION_MAX_DAYS or the tenant's `auth.session_max_days`) and was ended when it was next used; `after.session_id` names it.",
+      "module": "auth",
+      "name": "auth.session_expired",
+      "payload": {
+        "$defs": {
+          "EndedSession": {
+            "description": "A session ended from the session list, or one that reached its lifetime.",
+            "properties": {
+              "session_id": {
+                "description": "The session's id.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "session_id"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `auth.session_expired`.",
+        "properties": {
+          "after": {
+            "$ref": "#/$defs/EndedSession",
+            "description": "The session that reached its lifetime."
+          }
+        },
+        "required": [
+          "after"
+        ],
+        "title": "SessionExpired",
+        "type": "object"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
       "description": "Several sessions of a user were ended at once: by the user (`after.kept` is the session they kept) or by an administrator; `after.count` is how many.",
       "module": "auth",
       "name": "auth.sessions_revoked",
@@ -4519,7 +4561,7 @@
       "payload": {
         "$defs": {
           "EndedSession": {
-            "description": "A session ended from the session list.",
+            "description": "A session ended from the session list, or one that reached its lifetime.",
             "properties": {
               "session_id": {
                 "description": "The session's id.",

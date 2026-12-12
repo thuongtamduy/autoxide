@@ -54,6 +54,7 @@ pub(crate) const SESSION_MAX_DAYS: Setting = Setting::new(
      800-63B-4 at AAL1; use 1 for AAL2 (24 hours). A tenant may shorten it for itself with the \
      setting `auth.session_max_days` at its root unit.",
 )
+.stable()
 .with_default("30");
 
 pub(crate) const LOGIN_MAX_FAILURES: Setting = Setting::new(

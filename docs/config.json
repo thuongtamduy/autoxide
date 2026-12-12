@@ -313,7 +313,7 @@
       "old_names": [],
       "required": false,
       "secret": false,
-      "tier": "advanced"
+      "tier": "stable"
     },
     {
       "default": "15",

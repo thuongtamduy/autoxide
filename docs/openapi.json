@@ -39431,7 +39431,7 @@
                 }
               }
             },
-            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes. Code `auth.session_expired`: this session reached its absolute lifetime `AUTOXIDE_AUTH_SESSION_MAX_DAYS` and was ended; sign in again."
           },
           "403": {
             "content": {

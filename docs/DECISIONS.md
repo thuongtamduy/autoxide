@@ -680,7 +680,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Phiên có hạn tuyệt đối** tính từ lần đăng nhập mở họ (`session_started_at`): `AUTOXIDE_AUTH_SESSION_MAX_DAYS`, mặc
   định 30; khách chỉ siết được (`auth.session_max_days`), như `auth.session_days`. Refresh token mới, access token cấp
   kèm (cả lúc xác nhận lại) không hết hạn sau mốc; refresh hay xác nhận lại quá mốc → 401 `auth.session_expired` và thu
-  hồi cả họ. "Phiên còn sống" (mỗi request, kể cả phiên "xem như" của người xem) đòi token cuối của họ chưa hết hạn. Dòng
+  hồi cả họ, ghi event `auth.session_expired`. "Phiên còn sống" (mỗi request, kể cả phiên "xem như" của người xem) đòi
+  token cuối của họ chưa hết hạn. Giới hạn: khách (hay máy chủ) siết hạn giữa chừng thì hạn đã lưu không đổi ngay — access
+  token cấp trước (tối đa `AUTOXIDE_AUTH_ACCESS_TOKEN_SECONDS`, mặc định 15 phút) và phiên "xem như" / hỗ trợ (tối đa 30
+  phút) dùng tới hết hạn của chúng; họ bị thu hồi ở lần refresh / xác nhận lại kế. Chấp nhận: cùng khoảng hở như đổi
+  quyền giữa chừng, không thêm đọc cài đặt khách ở mỗi request. Dòng
   cũ thiếu `session_started_at` tính từ `created_at` của chính dòng đó rồi ghi mốc ấy vào token mới (phiên cũ sống tối
   đa thêm một hạn). Hạn mỗi refresh token (`AUTOXIDE_AUTH_REFRESH_TOKEN_DAYS`) vẫn là hạn không hoạt động.
   Vì: NIST SP 800-63B-4 §2.1.3 (AAL1) — phải có hạn xác thực lại tổng thể, nên không quá 30 ngày; AAL2 là 24 giờ
