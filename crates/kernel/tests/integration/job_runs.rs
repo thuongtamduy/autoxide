@@ -135,6 +135,23 @@ async fn job_hong_hien_failed_va_chay_lai_duoc() {
             1,
             "`kernel.jobs.read` thấy job của người khác"
         );
+
+        // Qua MCP: job hỏng lại thì tool chạy lại và xem được như REST.
+        while worker.run_once().await.unwrap() > 0 {}
+        let mcp = app.mcp("ops").await.unwrap();
+        let call = async |name: &str| {
+            let result = mcp
+                .call_tool(autoxide_testkit::tool(name, serde_json::json!({"id": id})))
+                .await
+                .unwrap();
+            assert_eq!(result.is_error, Some(false), "{result:?}");
+            result.structured_content.unwrap()
+        };
+        assert_eq!(call("kernel.get_job").await["data"]["status"], "failed");
+        assert_eq!(call("kernel.retry_job").await["data"]["status"], "queued");
+        let rest = app.get(&format!("/api/v1/kernel/jobs/{id}")).token("ops").send().await.unwrap();
+        assert_eq!(call("kernel.get_job").await, rest.json());
+        mcp.cancel().await.unwrap();
     })
     .await
     .unwrap();

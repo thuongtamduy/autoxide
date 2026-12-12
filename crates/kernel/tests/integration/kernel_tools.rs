@@ -69,3 +69,96 @@ async fn tool_kernel_tra_dung_nhu_rest() {
     .await
     .unwrap();
 }
+
+/// Sổ lịch sử giả (thay module `audit`): mỗi bản ghi có hai dòng.
+struct TwoLines(autoxide_kernel::time::Timestamp);
+
+#[async_trait::async_trait]
+impl autoxide_kernel::unstable::resource::RecordHistory for TwoLines {
+    async fn history_page(
+        &self,
+        _: &autoxide_kernel::tenancy::TenantContext,
+        _: &autoxide_kernel::access::Principal,
+        subject: &str,
+        page: &autoxide_kernel::pagination::PageRequest,
+        _: autoxide_kernel::i18n::Language,
+    ) -> Result<
+        autoxide_kernel::pagination::Page<autoxide_kernel::unstable::resource::HistoryLine>,
+        autoxide_kernel::error::Error,
+    > {
+        use autoxide_kernel::unstable::resource::HistoryLine;
+        let at = self.0;
+        let lines = vec![
+            HistoryLine::new(uuid::Uuid::from_u128(2), at, format!("{subject} renamed")),
+            HistoryLine::new(uuid::Uuid::from_u128(1), at, format!("{subject} created")),
+        ];
+        autoxide_kernel::pagination::page_of(lines, |line| line.id.to_string(), page)
+    }
+}
+
+struct Everything;
+
+#[async_trait::async_trait]
+impl autoxide_kernel::unstable::resource::ResourceResolver for Everything {
+    async fn resolve(
+        &self,
+        _: &autoxide_kernel::tenancy::TenantContext,
+        id: &str,
+    ) -> Result<Option<autoxide_kernel::unstable::resource::Resource>, autoxide_kernel::error::Error>
+    {
+        Ok(Some(autoxide_kernel::unstable::resource::Resource::new(format!("Probe {id}"))))
+    }
+}
+
+struct Probe;
+
+impl autoxide_kernel::module::Module for Probe {
+    fn manifest(&self) -> autoxide_kernel::module::Manifest {
+        autoxide_kernel::module::Manifest::new("probe", "")
+            .permissions([autoxide_kernel::access::Permission::new("probe.read", "Read probes.")])
+    }
+
+    fn start(
+        &mut self,
+        context: &mut autoxide_kernel::module::StartContext<'_>,
+    ) -> Result<(), autoxide_kernel::error::Error> {
+        context.resource_type("probe.item", std::sync::Arc::new(Everything))?;
+        context.provide::<dyn autoxide_kernel::unstable::resource::RecordHistory>(
+            std::sync::Arc::new(TwoLines(autoxide_kernel::time::Timestamp::now())),
+        )
+    }
+}
+
+#[tokio::test]
+async fn tool_hoat_dong_ban_ghi_tra_dung_nhu_rest() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .user("reader", 1, &["probe.read"])
+            .module(Probe)
+            .build()
+            .await
+            .unwrap();
+        let mcp = app.mcp("reader").await.unwrap();
+        let result = mcp
+            .call_tool(tool(
+                "kernel.get_record_activity",
+                json!({"kind": "probe.item", "id": "x1", "limit": 1}),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(result.is_error, Some(false), "{result:?}");
+        let from_tool = result.structured_content.unwrap();
+        assert_eq!(from_tool["data"][0]["action"], "probe.item:x1 renamed", "{from_tool}");
+        let from_rest = app
+            .get("/api/v1/kernel/records/probe.item/x1/activity?limit=1")
+            .token("reader")
+            .send()
+            .await
+            .unwrap()
+            .json();
+        assert_eq!(from_tool, from_rest);
+        mcp.cancel().await.unwrap();
+    })
+    .await
+    .unwrap();
+}

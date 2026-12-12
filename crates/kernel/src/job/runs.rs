@@ -375,6 +375,7 @@ mod tests {
                     .table(Alias::new(TABLE))
                     .value(Alias::new("finished_at"), finished)
                     .and_where(Expr::col(Alias::new("id")).eq(id))
+                    .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
                     .to_owned();
                 crate::db::Via::of(&transaction).execute(&update).await.unwrap();
                 transaction.commit().await.unwrap();

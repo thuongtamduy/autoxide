@@ -287,6 +287,18 @@ async fn giao_event_hong_han_liet_ke_va_chay_lai_trong_khach() {
             .await
             .unwrap();
         assert_eq!(gone.structured_content.unwrap()["code"], "kernel.dead_delivery_not_found");
+
+        // Chạy lại qua MCP một lần giao hỏng khác: như REST.
+        let later = dead_delivery(&app, &app.default_tenant(), "notes").await;
+        let redelivered = mcp
+            .call_tool(tool("kernel.retry_dead_event_delivery", json!({"id": later})))
+            .await
+            .unwrap();
+        assert_eq!(redelivered.is_error, Some(false), "{redelivered:?}");
+        let redelivered = redelivered.structured_content.unwrap();
+        assert_eq!(redelivered["data"]["id"], later.to_string(), "{redelivered}");
+        assert_eq!(redelivered["data"]["failed_at"], Value::Null);
+        assert!(ids(&app.get(list).token("ops").send().await.unwrap().json()).is_empty());
         mcp.cancel().await.unwrap();
     })
     .await
