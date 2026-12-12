@@ -408,33 +408,39 @@ async fn yeu_cau_ho_tro_da_het_han_khong_bao() {
     .unwrap();
 }
 
-// Loại máy chủ tự gửi nói như hệ thống (kể cả thông báo của nền tảng): gửi tay (REST hay MCP, cùng service; cả
-// `POST /messages` và `POST /messages/email`) bị từ chối, để người giữ `notifications.send` không gửi được thư mang
-// lời của hệ thống kèm link của mình. Loại do module khai vẫn gửi tay được.
+// Loại chỉ máy chủ gửi (mọi loại `notifications` tự khai, mọi loại bảo mật kể cả do module khác khai, loại khai
+// `server_only()`): gửi tay (REST hay MCP, cùng service; cả `POST /messages` và `POST /messages/email`) bị từ chối, để
+// người giữ `notifications.send` không gửi được thư mang lời của hệ thống kèm link của mình. Loại giao dịch do module
+// khai vẫn gửi tay được; `GET /kinds` báo trước loại nào chỉ máy chủ gửi.
 #[tokio::test]
 async fn loai_tu_dong_khong_gui_tay_duoc() {
     TestDatabase::run(async |test| {
         let fx = fixture(test).await;
-        for kind in crate::registry::AUTOMATIC {
+        const SERVER_ONLY: NotificationKind = NotificationKind::new(
+            Category::Transactional,
+            &[Channel::Email, Channel::InApp],
+            template("shop.account_closed", "Account closed", "Your account was closed.", "Closed"),
+        )
+        .server_only();
+        fx.notifier.declare(SERVER_ONLY).unwrap();
+        assert!(crate::registry::BUILT_IN.iter().all(NotificationKind::is_server_only));
+        let mut refused: Vec<&str> = crate::registry::BUILT_IN.iter().map(|kind| kind.key()).collect();
+        // Viết thẳng khoá (không chỉ qua danh sách nội bộ), loại bảo mật của module khác, loại khai `server_only()`.
+        refused.extend(["notifications.platform_notice", SIGN_IN.key(), SERVER_ONLY.key()]);
+        for key in refused {
             for path in ["/messages", "/messages/email"] {
                 let body = json!({
-                    "kind": kind.key(),
+                    "kind": key,
                     "recipient": {"email": "x@example.com"},
                     "params": {"title": "t", "body": "b"},
                     "link": "https://example.com",
                     "dedupe_key": format!("auto-{path}"),
                 });
                 let (status, problem) = call(&fx.app, "POST", path, "admin", Some(body)).await;
-                assert_eq!(
-                    status,
-                    StatusCode::UNPROCESSABLE_ENTITY,
-                    "{path} {}: {problem}",
-                    kind.key()
-                );
+                assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{path} {key}: {problem}");
                 assert_eq!(problem["errors"][0]["code"], "automatic", "{problem}");
             }
         }
-        assert!(crate::registry::is_automatic("notifications.platform_notice"));
         for path in ["/messages", "/messages/email"] {
             let body = json!({
                 "kind": SHIPPED.key(),
@@ -447,6 +453,17 @@ async fn loai_tu_dong_khong_gui_tay_duoc() {
         }
         run_jobs(&fx.app).await;
         assert_eq!(fx.mails.sent().len(), 2);
+
+        let (status, kinds) = call(&fx.app, "GET", "/kinds?limit=100", "alice", None).await;
+        assert_eq!(status, StatusCode::OK, "{kinds}");
+        let server_only = |key: &str| {
+            kinds["data"].as_array().unwrap().iter().find(|kind| kind["key"] == key).unwrap()["server_only"]
+                .clone()
+        };
+        assert_eq!(server_only("notifications.platform_notice"), true);
+        assert_eq!(server_only(SIGN_IN.key()), true);
+        assert_eq!(server_only(SERVER_ONLY.key()), true);
+        assert_eq!(server_only(SHIPPED.key()), false);
     })
     .await
     .unwrap();

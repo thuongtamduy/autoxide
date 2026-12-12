@@ -18,7 +18,16 @@ A **kind** (`notifications.platform_notice`, or in your module `notes.note_share
 - **channels** it may use: `email`, `sms`, `web_push`, `in_app`, `mobile_push`;
 - **default texts**: title, body, short text (SMS, push) in English with `{name}` places; Vietnamese in the declaring
   module's `locales/vi.json`;
-- optionally a **consent purpose** (`consent_purpose` in `GET /kinds`): see below.
+- optionally a **consent purpose** (`consent_purpose` in `GET /kinds`): see below;
+- whether it is **server-only** (`server_only` in `GET /kinds`): see below.
+
+### Server-only kinds
+
+Only the server sends a server-only kind (the declaring module calls `Notifier::notify` when the event happens). The
+manual send endpoints (`POST /messages`, `POST /messages/email`) and MCP tools refuse it (422, error `automatic` on
+`kind`), and `POST /messages/{id}/retry` refuses a message of it that was sent by hand. Every `security` kind is
+server-only; declare any other kind whose text speaks for the system with `.server_only()`, so a holder of
+`notifications.send` cannot send that text with their own link. Every kind of this module is server-only.
 
 ### Kinds that need consent
 
@@ -130,7 +139,7 @@ curl -X PUT "$BASE/api/v1/notifications/me/preferences" \
 
 ## For admins
 
-`POST /messages` (`notifications.send`), send log `GET /messages[/{id}]` (`notifications.messages.read`),
+`POST /messages` and `POST /messages/email` (`notifications.send`; not for [server-only](#server-only-kinds) kinds), send log `GET /messages[/{id}]` (`notifications.messages.read`),
 `POST /messages/{id}/retry` (`notifications.send`). `POST /platform-notices` (`notifications.platform_notices.send`,
 platform staff): to the inbox and email of every active admin of every tenant, in the background 50 tenants at a time,
 never twice; `category` `transactional` (admins may turn it off) or `security`.
@@ -158,8 +167,8 @@ Sent on events of the official modules, in the event's tenant only; an event del
 - "Every admin" = active users holding the `admin` role; a person holding only the `privacy.*` or
   `auth.support_access.approve` permissions without being admin does not get them.
 - These kinds, `notifications.digest`, `notifications.platform_notice` and `notifications.platform_security_notice`
-  are server-only: `POST /messages`, `POST /messages/email` and the MCP tools refuse them (422, error `automatic` on
-  `kind`), so nobody can fake a "password changed" email or a platform notice with their own link.
+  are [server-only](#server-only-kinds): nobody can fake a "password changed" email or a platform notice with their
+  own link.
 
 ## Templates written by the tenant
 

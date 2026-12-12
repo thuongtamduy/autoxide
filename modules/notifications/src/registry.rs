@@ -4,18 +4,19 @@
 use std::collections::BTreeMap;
 use std::sync::RwLock;
 
-use autoxide_kernel::error::Error;
+use autoxide_kernel::error::{Error, FieldError};
 
 use crate::api::{Category, Channel, NotificationKind, NotificationTemplate};
 
 /// Loại thông báo của nền tảng gửi tới quản trị viên mọi khách (giao dịch: tắt được). Chỉ job của
-/// `POST /platform-notices` gửi; câu chữ là `{title}` / `{body}` tuỳ ý, nên nằm trong [`AUTOMATIC`] (không gửi tay) và
+/// `POST /platform-notices` gửi; câu chữ là `{title}` / `{body}` tuỳ ý, nên chỉ máy chủ gửi (không gửi tay) và
 /// khách không thay mẫu (`crate::custom::locked`).
 pub(crate) const PLATFORM_NOTICE: NotificationKind = NotificationKind::new(
     Category::Transactional,
     &[Channel::InApp, Channel::Email],
     NotificationTemplate::new("notifications.platform_notice", "{title}", "{body}", "{title}"),
-);
+)
+.server_only();
 
 /// Job người dùng yêu cầu (bản xuất, thao tác hàng loạt…) đã xong hay hỏng.
 pub(crate) const JOB_FINISHED: NotificationKind = NotificationKind::new(
@@ -27,7 +28,7 @@ pub(crate) const JOB_FINISHED: NotificationKind = NotificationKind::new(
         "The background job you asked for ({label}) is {status}. Open the jobs list to see the result or download the file.",
         "{label}: {status}",
     ),
-);
+).server_only();
 
 /// Thông báo bảo mật của nền tảng (không tắt được).
 pub(crate) const PLATFORM_SECURITY_NOTICE: NotificationKind = NotificationKind::new(
@@ -39,7 +40,8 @@ pub(crate) const PLATFORM_SECURITY_NOTICE: NotificationKind = NotificationKind::
         "{body}",
         "{title}",
     ),
-);
+)
+.server_only();
 
 /// Tài khoản khẩn cấp (break-glass, module `auth`) vừa đăng nhập: báo mọi quản trị viên của khách (bảo mật, không tắt
 /// được) để kiểm vì sao nó được dùng.
@@ -53,7 +55,7 @@ pub(crate) const EMERGENCY_SIGN_IN: NotificationKind = NotificationKind::new(
          expected it, lock the account and change its credentials.",
         "Emergency account signed in",
     ),
-);
+).server_only();
 
 /// Mật khẩu của tài khoản vừa đổi (module `auth`): mail bảo mật tới chính chủ tài khoản, để người bị chiếm tài khoản
 /// biết mà lấy lại. Không mang token hay mật khẩu; chỉ email vì người bị chiếm có thể không còn vào được ứng dụng.
@@ -68,7 +70,7 @@ pub(crate) const PASSWORD_CHANGED: NotificationKind = NotificationKind::new(
          tell your administrator.",
         "Password changed",
     ),
-);
+).server_only();
 
 // Nhắc hạn của module `privacy` (Luật 91/2025/QH15, NĐ 356/2025/NĐ-CP). Nhóm bảo mật: lời nhắc hạn luật định không
 // tắt được, không bị giới hạn số tin mỗi giờ (job nhắc có thể ghi nhiều lời nhắc cùng lúc) và không bị giờ yên lặng
@@ -86,7 +88,7 @@ pub(crate) const PRIVACY_REQUEST_DUE_SOON: NotificationKind = NotificationKind::
          {request}).",
         "Data subject request due {due_at}",
     ),
-);
+).server_only();
 
 /// Một yêu cầu của chủ thể dữ liệu đã quá hạn luật định.
 pub(crate) const PRIVACY_REQUEST_OVERDUE: NotificationKind = NotificationKind::new(
@@ -99,7 +101,7 @@ pub(crate) const PRIVACY_REQUEST_OVERDUE: NotificationKind = NotificationKind::n
          in the data subject requests (request {request}).",
         "Data subject request overdue",
     ),
-);
+).server_only();
 
 /// Một lần báo bắt buộc về vi phạm dữ liệu cá nhân (báo cơ quan trong 72 giờ, báo chủ thể) sắp tới hạn.
 pub(crate) const PRIVACY_BREACH_DUE_SOON: NotificationKind = NotificationKind::new(
@@ -112,7 +114,7 @@ pub(crate) const PRIVACY_BREACH_DUE_SOON: NotificationKind = NotificationKind::n
          it in the breach register (breach {breach}).",
         "Breach notification due {due_at}",
     ),
-);
+).server_only();
 
 /// Một lần báo bắt buộc về vi phạm dữ liệu cá nhân đã quá hạn.
 pub(crate) const PRIVACY_BREACH_OVERDUE: NotificationKind = NotificationKind::new(
@@ -125,7 +127,7 @@ pub(crate) const PRIVACY_BREACH_OVERDUE: NotificationKind = NotificationKind::ne
          it now and record it in the breach register (breach {breach}).",
         "Breach notification overdue",
     ),
-);
+).server_only();
 
 /// Nhân sự nền tảng xin vào dữ liệu của khách (module `auth`): báo người duyệt được (bảo mật, không tắt được) để yêu
 /// cầu không hết hạn mà không ai thấy.
@@ -140,7 +142,7 @@ pub(crate) const SUPPORT_ACCESS_REQUESTED: NotificationKind = NotificationKind::
          {expires_at} (UTC); if nobody decides, the request lapses.",
         "Support asks for access",
     ),
-);
+).server_only();
 
 /// Mail tổng hợp các email giao dịch đang gom của một người (cài đặt `digest` của người đó).
 pub(crate) const DIGEST: NotificationKind = NotificationKind::new(
@@ -153,7 +155,8 @@ pub(crate) const DIGEST: NotificationKind = NotificationKind::new(
         "{count} new notifications",
     ),
 )
-.sample(r#"{"count": "2", "items": "- Order DH001 shipped\n- Invoice INV-7 is ready"}"#);
+.sample(r#"{"count": "2", "items": "- Order DH001 shipped\n- Invoice INV-7 is ready"}"#)
+.server_only();
 
 // Sự cố cần quản trị biết (`crate::incidents`): chỉ mang mã / ID, không địa chỉ email, nội dung hay tên file.
 
@@ -167,7 +170,7 @@ pub(crate) const WEBHOOK_PAUSED: NotificationKind = NotificationKind::new(
         "The server turned off the webhook endpoint {endpoint} ({origin}), reason: {reason}. Events are no longer sent to it. Fix the receiving side or its owner, then turn it on again and recover the failed deliveries in the webhook settings.",
         "Webhook endpoint turned off",
     ),
-);
+).server_only();
 
 /// Máy quét virus thấy mã độc trong một file (module `files`); file bị cách ly. Bảo mật: không tắt được.
 pub(crate) const FILE_INFECTED: NotificationKind = NotificationKind::new(
@@ -179,7 +182,7 @@ pub(crate) const FILE_INFECTED: NotificationKind = NotificationKind::new(
         "The virus scanner found {threat} in an uploaded file (file {file}) and quarantined it: nobody can download it. Check who uploaded it, then delete it in the files list. Other infected files in the same hour are not announced again; look for quarantined files.",
         "Malware found in a file",
     ),
-);
+).server_only();
 
 /// Một địa chỉ mail bị đưa vào danh sách chặn (module `mail`) vì dội nhiều lần hay bị báo spam.
 pub(crate) const MAIL_SUPPRESSED: NotificationKind = NotificationKind::new(
@@ -191,15 +194,14 @@ pub(crate) const MAIL_SUPPRESSED: NotificationKind = NotificationKind::new(
         "Mail to one of this workspace's addresses is no longer sent, reason: {reason} (record {bounce}). See the mail suppression list; take the address off only once the cause is fixed. Other addresses suppressed in the same hour are not announced again.",
         "Mail address suppressed",
     ),
-);
+).server_only();
 
-/// Loại máy chủ tự gửi khi việc xảy ra (sự cố webhook / file / mail, job xong, đăng nhập khẩn cấp, mật khẩu đổi, hạn luật định, yêu cầu hỗ trợ, mail
-/// tổng hợp, thông báo của nền tảng): không gửi tay được (`POST /messages`, tool MCP). Câu chữ của chúng nói như hệ thống ("mật khẩu của bạn vừa
-/// đổi…"), nên người giữ `notifications.send` gửi tay được thì giả được tin bảo mật kèm link lừa đảo tới bất kỳ ai.
-pub(crate) const AUTOMATIC: [NotificationKind; 14] = [
-    WEBHOOK_PAUSED,
-    FILE_INFECTED,
-    MAIL_SUPPRESSED,
+/// Mọi loại `notifications` tự khai (`Module::start` khai đúng danh sách này). Mọi loại đều chỉ máy chủ gửi
+/// (`server_only`): câu chữ của chúng nói như hệ thống ("mật khẩu của bạn vừa đổi…", lời nền tảng), nên người giữ
+/// `notifications.send` gửi tay được thì giả được tin hệ thống kèm link lừa đảo tới bất kỳ ai.
+pub(crate) const BUILT_IN: [NotificationKind; 14] = [
+    PLATFORM_NOTICE,
+    PLATFORM_SECURITY_NOTICE,
     JOB_FINISHED,
     EMERGENCY_SIGN_IN,
     DIGEST,
@@ -209,13 +211,23 @@ pub(crate) const AUTOMATIC: [NotificationKind; 14] = [
     PRIVACY_BREACH_DUE_SOON,
     PRIVACY_BREACH_OVERDUE,
     SUPPORT_ACCESS_REQUESTED,
-    PLATFORM_SECURITY_NOTICE,
-    PLATFORM_NOTICE,
+    WEBHOOK_PAUSED,
+    FILE_INFECTED,
+    MAIL_SUPPRESSED,
 ];
 
-/// `true` khi `key` là loại máy chủ tự gửi ([`AUTOMATIC`]).
-pub(crate) fn is_automatic(key: &str) -> bool {
-    AUTOMATIC.iter().any(|kind| kind.key() == key)
+/// Lỗi trường `kind` khi gửi tay một loại chỉ máy chủ gửi.
+pub(crate) fn server_only_field() -> FieldError {
+    FieldError::new(
+        "kind",
+        "automatic",
+        "is sent by the server itself when the event happens; it cannot be sent by hand",
+    )
+}
+
+/// Lỗi khi gửi tay (hay gửi lại tin gửi tay) một loại chỉ máy chủ gửi.
+pub(crate) fn server_only_refused() -> Error {
+    Error::validation(vec![server_only_field()])
 }
 
 #[derive(Default)]

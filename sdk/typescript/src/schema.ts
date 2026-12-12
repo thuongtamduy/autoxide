@@ -5876,6 +5876,11 @@ export type NotificationKindInfo = {
   key: string;
   /** `true` for security notifications: they cannot be turned off. */
   locked: boolean;
+  /**
+   * `true` when only the server sends this kind (every security kind, and kinds whose text speaks for the
+   * system): `POST /messages`, `POST /messages/email` and the MCP send tools refuse it (422, `automatic`).
+   */
+  server_only: boolean;
 };
 
 /** Your choices for one kind (a kind setting wins over the category setting; no setting: on). */
@@ -7551,6 +7556,11 @@ export type Page_NotificationKindInfo = {
     key: string;
     /** `true` for security notifications: they cannot be turned off. */
     locked: boolean;
+    /**
+     * `true` when only the server sends this kind (every security kind, and kinds whose text speaks for the
+     * system): `POST /messages`, `POST /messages/email` and the MCP send tools refuse it (422, `automatic`).
+     */
+    server_only: boolean;
   }[];
   pagination: Pagination;
 };
@@ -15929,6 +15939,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
         default: Problem;
       };
