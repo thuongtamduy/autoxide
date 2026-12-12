@@ -7,7 +7,7 @@ use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
 
-use crate::http::test_support::{PASSWORD, app_built, bearer, call};
+use crate::http::test_support::{PASSWORD, app_built, bearer, bearer_home, call};
 use crate::user::NewUser;
 
 use super::entity::{GrantRow, TokenRow};
@@ -44,8 +44,16 @@ async fn oauth_app(test: &TestDatabase) -> (TestApp, String) {
 
 /// Như [`oauth_app`], kèm khách của app để test đọc thẳng bảng của module.
 async fn oauth_setup(test: &TestDatabase) -> (TestApp, String, TenantContext) {
+    oauth_setup_with(test, |builder| builder).await
+}
+
+/// Như [`oauth_setup`], `extra` thêm vào bộ dựng (vd khách thứ hai).
+async fn oauth_setup_with(
+    test: &TestDatabase,
+    extra: impl FnOnce(autoxide_testkit::TestAppBuilder<'_>) -> autoxide_testkit::TestAppBuilder<'_>,
+) -> (TestApp, String, TenantContext) {
     let (app, services) = app_built(test, false, |builder| {
-        builder
+        extra(builder)
             .setting("AUTOXIDE_HTTP_PUBLIC_URL", PUBLIC)
             .setting("AUTOXIDE_SECRET_KEY", "a-configured-secret-that-is-long-enough-0123")
             .setting("AUTOXIDE_AUTH_OAUTH_CONSENT_URL", CONSENT)
@@ -59,7 +67,7 @@ async fn oauth_setup(test: &TestDatabase) -> (TestApp, String, TenantContext) {
         password: Some(PASSWORD.to_owned()),
     };
     services.users.create_with_roles(&services.tenant, Actor::system(), boss, true).await.unwrap();
-    let session = bearer(&app, "boss@example.com", PASSWORD).await;
+    let session = bearer_home(&app, "boss@example.com", PASSWORD).await;
     (app, session, services.tenant)
 }
 
@@ -1035,4 +1043,5 @@ async fn nguoi_dung_tu_choi_yeu_cau_va_quan_tri_liet_ke_thu_hoi_grant() {
 mod approval_session;
 mod grant_lifetime;
 mod grant_revoke;
+mod grant_tools;
 mod password_change;

@@ -25,7 +25,7 @@ use crate::oauth::{
     AuthorizeQuery, Decision, DecisionResult, GrantView, OAuthError, OAuthService, Registration,
     RegistrationResponse, RequestView, RevokeForm, TokenForm, TokenResponse,
 };
-use crate::permissions::OAUTH_GRANTS_MANAGE;
+use crate::permissions::{OAUTH_GRANTS_MANAGE, OAUTH_GRANTS_READ};
 
 /// Trần thân request của các endpoint OAuth nhận body thô (đăng ký, token, thu hồi): siêu dữ liệu RFC 7591 và form
 /// RFC 6749 chỉ vài trăm byte; 16 KiB dư cho mọi client thật. Handler kiểm trần này để trả lỗi đúng định dạng RFC
@@ -341,17 +341,18 @@ async fn revoke_my_grant(
 
 /// List every approval people gave to MCP / OAuth clients.
 ///
-/// Requires `auth.oauth_grants.manage`. Newest first, including revoked and expired approvals.
+/// Requires `auth.oauth_grants.read` or `auth.oauth_grants.manage`. Newest first, including revoked and expired
+/// approvals.
 #[endpoint(
     get,
     path = "/oauth-grants",
-    permission = "auth.oauth_grants.manage",
+    permission = ["auth.oauth_grants.read", "auth.oauth_grants.manage"],
     operation_id = "list_oauth_grants",
     params(PageQuery),
     responses(
         (status = 200, description = "One page of approvals, newest first.", body = Page<GrantView>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `auth.oauth_grants.manage`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `auth.oauth_grants.read` or `auth.oauth_grants.manage`; code `permission_denied`.", body = Problem),
         (status = 404, description = "OAuth sign-in is off on this server; code `auth.oauth_disabled`.", body = Problem),
         (status = 422, description = "A paging parameter is invalid; see `errors`.", body = Problem),
     )
@@ -362,9 +363,32 @@ async fn list_grants(
     principal: Principal,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<GrantView>, Error> {
+    principal.require_any(&[&OAUTH_GRANTS_READ, &OAUTH_GRANTS_MANAGE])?;
+    list_all_grants(&state, &tenant, &principal, PageRequest::try_from(page)).await
+}
+
+/// Thân của `list_oauth_grants`; tool MCP cùng gọi hàm này.
+pub(crate) async fn list_all_grants(
+    state: &HttpState,
+    tenant: &TenantContext,
+    principal: &Principal,
+    page: Result<PageRequest, Error>,
+) -> Result<Page<GrantView>, Error> {
+    // Quyền trước tham số trang: thiếu quyền là 403, không phải 422.
+    principal.require_any(&[&OAUTH_GRANTS_READ, &OAUTH_GRANTS_MANAGE])?;
+    let page = page?;
+    service(state)?.list(tenant, None, &page).await
+}
+
+/// Thân của `revoke_oauth_grant`; tool MCP cùng gọi hàm này.
+pub(crate) async fn revoke_any_grant(
+    state: &HttpState,
+    tenant: &TenantContext,
+    principal: &Principal,
+    id: Uuid,
+) -> Result<GrantView, Error> {
     principal.require(&OAUTH_GRANTS_MANAGE)?;
-    let page = PageRequest::try_from(page)?;
-    service(&state)?.list(&tenant, None, &page).await
+    service(state)?.revoke(tenant, principal, id, false).await
 }
 
 /// Revoke any approval of an MCP / OAuth client.
@@ -390,8 +414,7 @@ async fn revoke_grant(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<GrantView>, Error> {
-    principal.require(&OAUTH_GRANTS_MANAGE)?;
-    Ok(Data { data: service(&state)?.revoke(&tenant, &principal, id, false).await? })
+    Ok(Data { data: revoke_any_grant(&state, &tenant, &principal, id).await? })
 }
 
 /// Thân `application/x-www-form-urlencoded` → kiểu `T` (trường lặp lại: lỗi, OAuth 2.1 §3.1).

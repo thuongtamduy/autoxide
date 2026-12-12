@@ -1373,9 +1373,9 @@ class Operations:
     ) -> Page_ChildTenantResponse:
         """`GET /api/v1/auth/delegations/tenants`: List the tenants below this one, to choose where a delegation goes.
 
-        Requires `auth.delegations.manage`. Children first, then their children, each level sorted
-        by slug; at most 16 levels down (`order=desc` reverses the whole list); paged with `limit` /
-        `cursor`. Only names and states — nothing of their data.
+        Requires `auth.delegations.read` or `auth.delegations.manage`. Children first, then their
+        children, each level sorted by slug; at most 16 levels down (`order=desc` reverses the whole
+        list); paged with `limit` / `cursor`. Only names and states — nothing of their data.
         """
         return cast(
             'Page_ChildTenantResponse',
@@ -1447,7 +1447,7 @@ class Operations:
     ) -> Page_GuardrailResponse:
         """`GET /api/v1/auth/guardrails`: List the guardrails this tenant set for tenants below it.
 
-        Requires `auth.guardrails.manage`. Newest first unless `order=asc`.
+        Requires `auth.guardrails.read` or `auth.guardrails.manage`. Newest first unless `order=asc`.
         """
         return cast(
             'Page_GuardrailResponse',
@@ -1577,7 +1577,8 @@ class Operations:
     ) -> Page_OAuthGrant:
         """`GET /api/v1/auth/oauth-grants`: List every approval people gave to MCP / OAuth clients.
 
-        Requires `auth.oauth_grants.manage`. Newest first, including revoked and expired approvals.
+        Requires `auth.oauth_grants.read` or `auth.oauth_grants.manage`. Newest first, including revoked and expired
+        approvals.
         """
         return cast(
             'Page_OAuthGrant',
@@ -1704,7 +1705,7 @@ class Operations:
     ) -> Page_ScimGroupMappingResponse:
         """`GET /api/v1/auth/scim/group-mappings`: List the mapping rules from SCIM groups to roles.
 
-        Requires `auth.scim.manage`. Newest first unless `order=asc`; paged with `limit` / `cursor`.
+        Requires `auth.scim.read` or `auth.scim.manage`. Newest first unless `order=asc`; paged with `limit` / `cursor`.
         """
         return cast(
             'Page_ScimGroupMappingResponse',
@@ -1721,7 +1722,7 @@ class Operations:
     ) -> Page_ScimGroupSummaryResponse:
         """`GET /api/v1/auth/scim/groups`: List the groups the identity provider pushed.
 
-        Requires `auth.scim.manage`. With member and mapping-rule counts, oldest first unless
+        Requires `auth.scim.read` or `auth.scim.manage`. With member and mapping-rule counts, oldest first unless
         `order=desc`.
         """
         return cast(
@@ -1739,7 +1740,7 @@ class Operations:
     ) -> Page_ScimTokenResponse:
         """`GET /api/v1/auth/scim/tokens`: List the SCIM tokens of the tenant.
 
-        Requires `auth.scim.manage`. Newest first unless `order=asc`; paged with `limit` / `cursor`;
+        Requires `auth.scim.read` or `auth.scim.manage`. Newest first unless `order=asc`; paged with `limit` / `cursor`;
         secrets are never listed. `creator_status` tells whether a token's creator was disabled,
         deleted or lost `auth.scim.manage`: such a token must be rotated, or the provider's changes are
         refused.
@@ -1874,8 +1875,8 @@ class Operations:
     ) -> Page_PasskeyResponse:
         """`GET /api/v1/auth/users/{id}/passkeys`: List the passkeys of a user.
 
-        Requires `auth.passkeys.manage`, and that the user has no permission you lack. The same
-        fields as `GET /api/v1/auth/me/passkeys`: no key material. Newest first unless
+        Requires `auth.passkeys.read` or `auth.passkeys.manage`, and that the user has no permission you
+        lack. The same fields as `GET /api/v1/auth/me/passkeys`: no key material. Newest first unless
         `order=asc`.
         """
         return cast(

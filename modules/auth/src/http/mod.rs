@@ -6,7 +6,7 @@ pub(crate) mod activations;
 pub(crate) mod api_key_rotation;
 pub(crate) mod api_keys;
 pub(crate) mod delegations;
-mod email;
+pub(crate) mod email;
 pub(crate) mod end_users;
 pub(crate) mod guardrails;
 pub(crate) mod invitations;
@@ -331,6 +331,16 @@ pub(crate) mod test_support {
     pub async fn bearer(app: &TestApp, email: &str, password: &str) -> String {
         let body = serde_json::json!({"email": email, "password": password});
         let (status, _, login) = call(app, "POST", "/login", None, Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{login}");
+        format!("Bearer {}", login["data"]["access_token"].as_str().unwrap())
+    }
+
+    /// Như [`bearer`], đăng nhập ở khách nhà của test (`default`) bằng header chọn khách: app có nhiều khách thì
+    /// request đăng nhập không nêu khách bị từ chối (`tenant_required`).
+    pub async fn bearer_home(app: &TestApp, email: &str, password: &str) -> String {
+        let body = serde_json::json!({"email": email, "password": password});
+        let headers = [("autoxide-tenant", "default")];
+        let (status, _, login) = call_with(app, "POST", "/login", &headers, Some(body)).await;
         assert_eq!(status, StatusCode::OK, "{login}");
         format!("Bearer {}", login["data"]["access_token"].as_str().unwrap())
     }

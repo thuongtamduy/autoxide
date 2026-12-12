@@ -1,6 +1,6 @@
 //! Nâng quyền đúng lúc và tài khoản khẩn cấp: luật kích hoạt của role, lần kích hoạt của người gọi,
-//! danh sách cho quản trị. Không có tool MCP cho việc kích hoạt và đánh dấu khẩn cấp: cả hai đòi xác nhận lại danh
-//! tính trong phiên đăng nhập.
+//! danh sách cho quản trị. Tool MCP cùng việc ở `tools/activations.rs`; kích hoạt và đánh dấu khẩn cấp đòi phiên đăng
+//! nhập vừa xác nhận lại danh tính (service kiểm), nên API key và client OAuth không làm được qua cả hai đường.
 
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
@@ -136,6 +136,17 @@ pub(crate) struct ActivateRequest {
     /// For how long, at most the role's `max_minutes`.
     #[schema(example = 30)]
     minutes: i32,
+}
+
+impl From<ActivateRequest> for ActivationInput {
+    fn from(input: ActivateRequest) -> Self {
+        ActivationInput {
+            role_id: input.role_id,
+            org_id: input.org_id,
+            reason: input.reason,
+            minutes: input.minutes,
+        }
+    }
 }
 
 /// An account marked as an emergency (break-glass) account.
@@ -290,13 +301,7 @@ async fn activate_role(
     principal: Principal,
     ValidJson(input): ValidJson<ActivateRequest>,
 ) -> Result<Created<ActivationResponse>, Error> {
-    let input = ActivationInput {
-        role_id: input.role_id,
-        org_id: input.org_id,
-        reason: input.reason,
-        minutes: input.minutes,
-    };
-    let row = state.roles.activate(&tenant, &principal, input).await?;
+    let row = state.roles.activate(&tenant, &principal, input.into()).await?;
     Ok(Created::new(format!("/auth/me/role-activations/{}", row.id), row.into()))
 }
 

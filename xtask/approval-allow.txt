@@ -25,6 +25,7 @@ mcp-approval TOOL auth.revoke_any_api_key # thu hồi API key của người kh�
 mcp-approval TOOL auth.revoke_delegation # thu hồi uỷ quyền xuống khách con, như REST
 mcp-approval TOOL auth.revoke_scim_token # thu hồi token SCIM, như REST
 mcp-approval TOOL auth.end_user_sessions # đăng xuất một người khỏi mọi nơi (thu hồi phiên), như REST
+mcp-approval TOOL auth.revoke_oauth_grant # thu hồi phép của client OAuth, như REST
 
 # Chỉ phiên đăng nhập gọi được (handler trả `auth.session_required` với API key và client OAuth): agent không tới.
 api-approval DELETE /api/v1/auth/me # xoá tài khoản: chỉ phiên đăng nhập, kèm mật khẩu
