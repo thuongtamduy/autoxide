@@ -17,8 +17,8 @@ use crate::controller::ControllerInput;
 use crate::dossiers::{DossierChanges, DossierFilter};
 use crate::http::{
     BreachRequest, BreachResponse, ConsentRequest, ConsentStateResponse, ControllerRequest,
-    ControllerResponse, DossierExport,
-    DossierRequest, DossierResponse, PurposeResponse, RequestResponse, SubmitRequest,
+    ControllerResponse, DossierExport, DossierRequest, DossierResponse, PurposeResponse,
+    RequestResponse, SubmitRequest,
 };
 use crate::permissions::{
     BREACHES_MANAGE, BREACHES_READ, DOSSIERS_MANAGE, DOSSIERS_READ, REQUESTS_MANAGE, REQUESTS_READ,

@@ -18,6 +18,7 @@ pub mod api;
 mod breaches;
 mod consent;
 mod controller;
+mod dossier_prefill;
 mod dossiers;
 mod entity;
 mod events;

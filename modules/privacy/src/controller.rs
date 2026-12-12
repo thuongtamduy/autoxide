@@ -39,13 +39,7 @@ impl PrivacyService {
         principal: &Principal,
     ) -> Result<Controller, Error> {
         staff(principal, &DOSSIERS_READ)?;
-        tenant
-            .db()
-            .read()
-            .find::<Controller>()
-            .one()
-            .await?
-            .ok_or_else(not_set)
+        tenant.db().read().find::<Controller>().one().await?.ok_or_else(not_set)
     }
 
     /// Khai hay sửa (thay toàn bộ) hồ sơ pháp nhân. `expected` là phiên bản (`ETag`) người gọi đã đọc: khác bản đang
@@ -65,7 +59,8 @@ impl PrivacyService {
         let address = text(&mut problems, "address", &input.address, 0, 500);
         let representative = text(&mut problems, "representative", &input.representative, 0, 200);
         let contact = text(&mut problems, "contact", &input.contact, 0, 500);
-        let protection_unit = text(&mut problems, "protection_unit", &input.protection_unit, 0, 500);
+        let protection_unit =
+            text(&mut problems, "protection_unit", &input.protection_unit, 0, 500);
         let protection_contact =
             text(&mut problems, "protection_contact", &input.protection_contact, 0, 500);
         invalid(problems)?;
@@ -99,7 +94,8 @@ impl PrivacyService {
                         error
                     }
                 })?;
-                let event = events::ControllerUpdated(Change::created(ControllerSnapshot::from(&created)));
+                let event =
+                    events::ControllerUpdated(Change::created(ControllerSnapshot::from(&created)));
                 self.record_controller(&transaction, tenant, principal, created.id, &event).await?;
                 created
             }
@@ -134,8 +130,10 @@ impl PrivacyService {
                     .filter(Controller::ID.eq(after.id))
                     .exec()
                     .await?;
-                let change =
-                    Change::updated(ControllerSnapshot::from(&before), ControllerSnapshot::from(&after));
+                let change = Change::updated(
+                    ControllerSnapshot::from(&before),
+                    ControllerSnapshot::from(&after),
+                );
                 let event = events::ControllerUpdated(change);
                 self.record_controller(&transaction, tenant, principal, after.id, &event).await?;
                 after

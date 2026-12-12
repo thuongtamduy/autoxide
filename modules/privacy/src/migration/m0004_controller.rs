@@ -29,7 +29,9 @@ impl autoxide_kernel::migration::Migration for Migration {
                 .column(schema::timestamp_with_time_zone("updated_at")),
         );
         // Mỗi khách đúng một hồ sơ: hai lần ghi đầu tiên cùng lúc thì một bên thua (đọc lại rồi sửa).
-        plan.create_index(Index::unique("privacy_controller_tenant_unique").on(TABLE, ["tenant_id"]));
+        plan.create_index(
+            Index::unique("privacy_controller_tenant_unique").on(TABLE, ["tenant_id"]),
+        );
     }
 
     fn down(&self, plan: &mut Plan) {

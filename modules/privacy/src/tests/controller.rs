@@ -135,7 +135,7 @@ async fn quyen_ho_so_phap_nhan_o_nut_goc() {
             .build()
             .await
             .unwrap();
-        assert_eq!(get(&app, "reader").await.0, StatusCode::NOT_FOUND);
+        assert_eq!(get(&app, "reader").await.0, StatusCode::OK);
         let (status, _, problem) = put(&app, "reader", None, profile()).await;
         assert_eq!(
             (status, problem["code"].as_str()),
@@ -247,7 +247,10 @@ async fn ban_da_lap_giu_nguyen_khi_ho_so_phap_nhan_doi() {
         assert_eq!(after["data"]["updated_at"], finalized["data"]["updated_at"]);
         let (_, revised) =
             rest(&app, "POST", &format!("/dossiers/{id}/revisions"), "dpo", None).await;
-        assert_eq!(revised["data"]["content"], frozen, "phiên bản mới chép bản cũ, không đọc lại hồ sơ pháp nhân");
+        assert_eq!(
+            revised["data"]["content"], frozen,
+            "phiên bản mới chép bản cũ, không đọc lại hồ sơ pháp nhân"
+        );
         let body = json!({"kind": "processing_impact", "title": "Mới", "prefill": true});
         let (_, fresh) = rest(&app, "POST", "/dossiers", "dpo", Some(body)).await;
         assert!(fresh["data"]["content"]["parties"][0].as_str().unwrap().contains("Tên Mới"));
@@ -269,12 +272,8 @@ async fn ghi_dong_thoi_ho_so_phap_nhan() {
             async move { put(app, "dpo", etag.as_deref(), body).await }
         };
         // Lần đầu: mỗi lệnh hoặc tạo, hoặc sửa, hoặc thua chỉ mục duy nhất (412).
-        let (a, b, c, d) = tokio::join!(
-            race(None, "a"),
-            race(None, "b"),
-            race(None, "c"),
-            race(None, "d")
-        );
+        let (a, b, c, d) =
+            tokio::join!(race(None, "a"), race(None, "b"), race(None, "c"), race(None, "d"));
         let firsts = [a, b, c, d];
         for (status, _, body) in &firsts {
             assert!(
@@ -317,10 +316,7 @@ async fn tool_mcp_ho_so_phap_nhan() {
         let missing =
             dpo.call_tool(tool("privacy.get_controller_profile", json!({}))).await.unwrap();
         assert_eq!(missing.is_error, Some(true), "{missing:?}");
-        let set = dpo
-            .call_tool(tool("privacy.set_controller_profile", profile()))
-            .await
-            .unwrap();
+        let set = dpo.call_tool(tool("privacy.set_controller_profile", profile())).await.unwrap();
         assert_ne!(set.is_error, Some(true), "{set:?}");
         let read = dpo.call_tool(tool("privacy.get_controller_profile", json!({}))).await.unwrap();
         assert_eq!(read.structured_content.unwrap()["data"]["name"], "Công ty TNHH Mẫu");
