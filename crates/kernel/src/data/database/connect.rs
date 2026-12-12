@@ -188,6 +188,11 @@ pub(super) fn write_options(config: &DatabaseConfig) -> ConnectOptions {
     let wait = config.wait;
     match config.url.backend() {
         DatabaseBackend::Sqlite => {
+            // sqlx giải mã `%xx` trong đường dẫn (để tên file chứa được `?`, `#`): giải mã y như vậy, không thì siết
+            // quyền nhầm file (hay tạo file thừa) ở đường dẫn chưa giải mã.
+            if let Some(path) = config.url.sqlite_path().and_then(|path| percent_decoded(&path)) {
+                owner_only_sqlite_files(&path);
+            }
             options
                 // Đúng một kết nối ghi, giữ mở suốt đời tiến trình.
                 .max_connections(1)
@@ -228,6 +233,79 @@ pub(super) fn write_options(config: &DatabaseConfig) -> ConnectOptions {
     options
 }
 
+// File SQLite (cùng `-wal`, `-shm`) chứa mọi dữ liệu, cả mã băm mật khẩu và secret: chỉ người chạy tiến trình được
+// đọc / ghi (`0600`). SQLite tự tạo file theo umask (thường thành `0644`, ai trên máy cũng đọc được), nên tạo trước file
+// rỗng với `0600`; `-wal` và `-shm` SQLite tạo cùng quyền với file chính. File có sẵn (bản cài cũ) thì bỏ quyền của nhóm
+// và người khác. Chỉ Unix (Windows dùng ACL của thư mục). Gọi hệ thống file đồng bộ: chỉ chạy một lần lúc mở pool ghi.
+// Không làm được thì ghi log rồi để SQLite mở như cũ — lỗi thật (không có quyền ghi thư mục) SQLite sẽ báo.
+// Giải mã `%xx` như `percent_decode_str(…).decode_utf8()` mà sqlx dùng: `%` không theo sau bởi hai chữ số hex giữ
+// nguyên. Kết quả không phải UTF-8 thì `None` (sqlx cũng từ chối URL đó). Tự viết vài dòng thay vì khai thư viện.
+fn percent_decoded(path: &std::path::Path) -> Option<std::path::PathBuf> {
+    let raw = path.to_str()?.as_bytes();
+    let hex = |byte: u8| char::from(byte).to_digit(16).and_then(|digit| u8::try_from(digit).ok());
+    let mut decoded = Vec::with_capacity(raw.len());
+    let mut at = 0;
+    while at < raw.len() {
+        let escaped = raw
+            .get(at + 1..at + 3)
+            .filter(|_| raw[at] == b'%')
+            .and_then(|pair| Some(hex(pair[0])? * 16 + hex(pair[1])?));
+        match escaped {
+            Some(byte) => {
+                decoded.push(byte);
+                at += 3;
+            }
+            None => {
+                decoded.push(raw[at]);
+                at += 1;
+            }
+        }
+    }
+    String::from_utf8(decoded).ok().map(std::path::PathBuf::from)
+}
+
+fn owner_only_sqlite_files(path: &std::path::Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
+        if !path.exists() {
+            let created =
+                std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(path);
+            // `AlreadyExists`: tiến trình khác vừa tạo — xử lý như file có sẵn bên dưới.
+            if let Err(error) = created
+                && error.kind() != std::io::ErrorKind::AlreadyExists
+            {
+                tracing::warn!(path = %path.display(), error = %error, "cannot create the SQLite file");
+                return;
+            }
+        }
+        let mut wal = path.as_os_str().to_owned();
+        wal.push("-wal");
+        let mut shm = path.as_os_str().to_owned();
+        shm.push("-shm");
+        for file in [path.to_path_buf(), wal.into(), shm.into()] {
+            let Ok(metadata) = std::fs::metadata(&file) else { continue };
+            let mode = metadata.permissions().mode();
+            if mode & 0o077 == 0 {
+                continue;
+            }
+            match std::fs::set_permissions(&file, std::fs::Permissions::from_mode(mode & 0o700)) {
+                Ok(()) => tracing::info!(
+                    path = %file.display(),
+                    "the SQLite file was readable by other users; it is now readable only by its owner"
+                ),
+                Err(error) => tracing::warn!(
+                    path = %file.display(),
+                    error = %error,
+                    "the SQLite file is readable by other users and its permissions cannot be changed"
+                ),
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+}
+
 // Pool chỉ đọc trên `url`: pool đọc (`autoxide-read`, có thể là bản sao đọc), hay pool đọc bản mới nhất trên
 // database chính khi có bản sao (`autoxide-latest`). `application_name` giúp nhận ra pool trong `pg_stat_activity`.
 pub(super) fn read_options(
@@ -254,4 +332,76 @@ pub(super) fn read_options(
         }
     }
     options
+}
+
+#[cfg(test)]
+#[cfg(unix)]
+mod tests {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    use super::super::Database;
+    use crate::config::DatabaseConfig;
+
+    fn mode(path: &std::path::Path) -> u32 {
+        std::fs::metadata(path).unwrap().permissions().mode() & 0o777
+    }
+
+    // Quyền file chỉ có nghĩa với SQLite (Postgres giữ dữ liệu trong máy chủ database của nó).
+    #[tokio::test]
+    async fn file_sqlite_chi_chu_so_huu_doc_duoc() {
+        let dir = std::env::temp_dir().join(format!("autoxide-filemode-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // Dọn thư mục tạm cả khi test hỏng giữa chừng (`Drop` chạy khi panic).
+        let _cleanup = RemoveOnDrop(dir.clone());
+        let open = async |file: &std::path::Path| {
+            let url = format!("sqlite://{}", file.display());
+            let source = crate::config::ConfigSource::from_pairs([("DATABASE_URL", url.as_str())]);
+            let mut reader = crate::config::ConfigReader::new(&source);
+            let config = DatabaseConfig::read(&mut reader);
+            let (config, _) = reader.finish(config).unwrap();
+            Database::connect(&config).await.unwrap()
+        };
+
+        // File mới: chính file, `-wal`, `-shm` đều `0600`.
+        let fresh = dir.join("fresh.sqlite");
+        let database = open(&fresh).await;
+        sea_orm::ConnectionTrait::execute_unprepared(
+            database.write(),
+            "CREATE TABLE t (id INTEGER)",
+        )
+        .await
+        .unwrap();
+        for suffix in ["", "-wal", "-shm"] {
+            let path = std::path::PathBuf::from(format!("{}{suffix}", fresh.display()));
+            assert_eq!(mode(&path), 0o600, "{}", path.display());
+        }
+        database.close().await.unwrap();
+
+        // File có sẵn ai cũng đọc được (bản cài cũ): mở lại thì chỉ còn chủ sở hữu.
+        let old = dir.join("old.sqlite");
+        std::fs::write(&old, b"").unwrap();
+        std::fs::set_permissions(&old, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let database = open(&old).await;
+        assert_eq!(mode(&old), 0o600);
+        database.close().await.unwrap();
+
+        // Đường dẫn có `%xx` (sqlx giải mã): siết đúng file sqlx mở.
+        let spaced = dir.join("with space.sqlite");
+        std::fs::write(&spaced, b"").unwrap();
+        std::fs::set_permissions(&spaced, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let encoded = dir.join("with%20space.sqlite");
+        let database = open(&encoded).await;
+        assert_eq!(mode(&spaced), 0o600);
+        assert!(!encoded.exists(), "no file at the undecoded path");
+        database.close().await.unwrap();
+    }
+
+    struct RemoveOnDrop(std::path::PathBuf);
+
+    impl Drop for RemoveOnDrop {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
 }
