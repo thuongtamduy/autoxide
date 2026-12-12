@@ -232,7 +232,11 @@ impl UserService {
                 }
                 return Err(wrong_password());
             }
-            if mode == PasswordWrite::Initial && self.get(tenant, id).await?.is_some() {
+            let found = self.get(tenant, id).await?;
+            if found.as_ref().is_some_and(|user| user.service_account) {
+                return Err(super::not_a_person(id));
+            }
+            if mode == PasswordWrite::Initial && found.is_some() {
                 return Err(password_already_set());
             }
             return Err(user_not_found(id));
@@ -275,7 +279,9 @@ impl UserService {
             .update::<UserRow>()
             .set(UserRow::PASSWORD_HASH, Some(hash))
             .set(UserRow::UPDATED_AT, now())
-            .filter(UserRow::ID.eq(id));
+            .filter(UserRow::ID.eq(id))
+            // Tài khoản dịch vụ không bao giờ có mật khẩu, theo mọi đường (đặt lần đầu, đặt lại, tự đổi).
+            .filter(UserRow::KIND.eq(super::entity::PERSON.to_owned()));
         if mode == PasswordWrite::Initial {
             update = update.filter(UserRow::PASSWORD_HASH.is_null());
         }

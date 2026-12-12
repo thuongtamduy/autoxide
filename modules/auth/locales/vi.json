@@ -350,5 +350,21 @@
   "text:Approve payments to suppliers for buying.": "Duyệt thanh toán cho nhà cung cấp.",
   "field:this account has no email; use another method": "tài khoản này không có email; hãy dùng cách khác",
   "auth.form_rate_limited": "Quá nhiều yêu cầu từ mạng này hay cho email này. Hãy chờ {seconds} giây rồi thử lại.",
-  "auth.form_token_used": "Token form này đã được dùng. Hãy lấy token mới từ `GET /api/v1/antispam/token?scope={scope}` rồi gửi lại form."
+  "auth.form_token_used": "Token form này đã được dùng. Hãy lấy token mới từ `GET /api/v1/antispam/token?scope={scope}` rồi gửi lại form.",
+  "auth.not_a_person": "Người dùng `{id}` là tài khoản dịch vụ, không phải người: không có mật khẩu hay email và không bao giờ đăng nhập. Hãy quản lý nó ở /api/v1/auth/service-accounts/{id}.",
+  "auth.service_account_not_found": "Không có tài khoản dịch vụ `{id}`.",
+  "auth.service_account_limit": "Khách này đã có {limit} tài khoản dịch vụ. Hãy xoá các tài khoản không còn dùng trước.",
+  "auth.service_account_role_not_allowed": "Tài khoản dịch vụ không giữ được role có mọi permission (`admin`) hay role đòi đăng nhập hai bước. Hãy gán role chỉ có các permission việc của nó cần.",
+  "auth.api_key_kind_reserved": "Loại key `service` chỉ dành cho key của tài khoản dịch vụ. Hãy dùng `human` hay `agent` cho key của bạn, hoặc tạo tài khoản dịch vụ (POST /api/v1/auth/service-accounts) rồi tạo key cho nó.",
+  "field:a service account cannot hold role `{role_id}`: it has every permission or requires two-step sign-in": "tài khoản dịch vụ không giữ được role `{role_id}`: role này có mọi permission hoặc đòi đăng nhập hai bước",
+  "field:the service account does not have this permission (give it a role first), so its key cannot have it": "tài khoản dịch vụ không có permission này (hãy gán role cho nó trước), nên key của nó không có được",
+  "field:a key of a service account cannot be limited to records; limit it with permissions and `org_id`": "key của tài khoản dịch vụ không rào theo bản ghi được; hãy giới hạn bằng permission và `org_id`",
+  "field:`service` is only for keys of service accounts; create those under /api/v1/auth/service-accounts": "`service` chỉ dành cho key của tài khoản dịch vụ; tạo key đó ở /api/v1/auth/service-accounts",
+  "text:See the service accounts of the tenant (identities that are not people and act only through their API keys) and their API keys, never the secrets.": "Xem các tài khoản dịch vụ của khách (danh tính không phải người, chỉ hành động qua API key của nó) và API key của chúng, không bao giờ thấy secret.",
+  "text:Create, rename, disable and delete service accounts, and create API keys for them (only with permissions you have yourself, after confirming it is you). Give them roles with `auth.roles.manage`.": "Tạo, đổi tên, khoá và xoá tài khoản dịch vụ, và tạo API key cho chúng (chỉ với permission chính bạn có, sau khi xác nhận lại danh tính). Gán role cho chúng bằng `auth.roles.manage`.",
+  "text:A service account was created (`after.name`): an identity that is not a person and acts only through its API keys.": "Một tài khoản dịch vụ được tạo (`after.name`): danh tính không phải người, chỉ hành động qua API key của nó.",
+  "text:A service account was renamed, disabled or enabled; disabling revoked all its API keys.": "Một tài khoản dịch vụ được đổi tên, khoá hay mở khoá; khoá thì mọi API key của nó bị thu hồi.",
+  "text:A service account was deleted with its API keys and roles (`before.name`); `auth.user_deleted` follows for the same id.": "Một tài khoản dịch vụ bị xoá cùng API key và role của nó (`before.name`); `auth.user_deleted` theo sau cho cùng id.",
+  "auth.service_account_key_conditions": "Một số membership của bạn chỉ có hiệu lực từ vài dải IP hay vào vài giờ, nên bạn không trao được cho tài khoản dịch vụ một key dùng được ở mọi nơi, mọi lúc. Hãy nhờ người không có giới hạn đó.",
+  "field:`{permission}` is not held lastingly by both you and the service account (a role you activated for a while does not count), so the key cannot have it": "`{permission}` không được cả bạn lẫn tài khoản dịch vụ giữ lâu dài (role bạn chỉ kích hoạt tạm không tính), nên key không có được"
 }

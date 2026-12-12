@@ -3,6 +3,7 @@
 //! cùng permission — tool không làm được gì hơn REST.
 
 mod memberships;
+mod service_accounts;
 use memberships::{ListMembershipsInput, SetMembershipsInput};
 
 use autoxide_kernel::time::Timestamp;
@@ -241,6 +242,7 @@ pub(crate) fn all(state: &Arc<HttpState>) -> Vec<Tool> {
     tools.extend(roles(state));
     tools.extend(api_keys(state));
     tools.extend(invitations(state));
+    tools.extend(service_accounts::tools(state));
     tools
 }
 
@@ -540,7 +542,9 @@ fn users(state: &Arc<HttpState>) -> Vec<Tool> {
             move |tenant: TenantContext, principal: Principal, input: UpdateUserInput| {
                 let state = update.clone();
                 async move {
-                    // Như REST: không tác động lên người có permission mà mình không có.
+                    // Như REST: tài khoản dịch vụ đổi ở `update_service_account`; không tác động lên người có
+                    // permission mà mình không có.
+                    state.users.require_person(&tenant, input.id).await?;
                     state.roles.require_covers(&tenant, &principal, input.id).await?;
                     state
                         .users

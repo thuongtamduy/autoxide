@@ -808,6 +808,21 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Duyệt key** (`auth.api_keys.require_approval`, mặc định tắt): người có `auth.api_keys.approve` duyệt, chỉ bằng phiên,
   có step-up, không tool MCP; key người đó tự tạo chỉ chạy ngay nếu phiên qua được step-up như khi duyệt. Tính năng gói
   `auth.api_keys` kiểm khi tạo, duyệt và mỗi lần dùng.
+- **Tài khoản dịch vụ** (`/api/v1/auth/service-accounts`): một dòng `auth_user` có `kind = service` — không email, không
+  mật khẩu, realm `staff`, không đăng nhập; dùng lại role, membership, rào key, audit. Không bảng riêng, không sửa
+  `Principal`. Quản lý toàn khách (`auth.service_accounts.read` / `.manage`), giới hạn nhánh bằng membership + rào key.
+  Vì: chủ dự án duyệt phương án "một dòng người dùng có loại" để không nhân đôi phân quyền. (chủ dự án, 12/12/2026)
+- **Key của tài khoản dịch vụ luôn loại `service`, và chỉ nó**: người thật xin `service` → 422
+  `auth.api_key_kind_reserved`; key `service` cũ của người thật đổi thành `human` (migration `m0003_service_accounts`).
+  Nên `actor_kind == service` ⇔ tài khoản dịch vụ (audit, `privacy` dựa vào). AI agent dùng key `agent` của người để vẫn
+  bị duyệt lệnh. Tạo key: phiên + step-up + người tạo bao trùm quyền tài khoản dịch vụ, permission key ⊆ quyền cả hai —
+  kiểm lại dưới khoá bằng quyền LÂU DÀI của người tạo (role kích hoạt tạm không tính; người có membership có điều kiện
+  bị từ chối `auth.service_account_key_conditions`); không `records`; không có tool MCP tạo key.
+  Giới hạn: key ghi tên permission, độ sâu theo tài khoản dịch vụ lúc dùng (nới role của nó thì key nới theo).
+- **Giới hạn tài khoản dịch vụ**: không giữ role `admin` hay role đòi MFA (422 `auth.service_account_role_not_allowed`);
+  không tính ghế `auth.members`, trần cố định 50 mỗi khách (đếm dưới khoá role toàn quyền); không cột chủ sở hữu; không
+  tính vào admin cuối / `TenantAdmins`; khoá hay xoá thu hồi mọi key trong cùng transaction.
+  Giới hạn: role đổi sang `requires_mfa` sau khi đã gán thì quyền của role đó bị giữ (không có MFA), không tự gỡ.
 
 ### Rate limit, throttling, địa chỉ client
 

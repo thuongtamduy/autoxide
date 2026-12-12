@@ -73,10 +73,18 @@ impl ApiKeyService {
         }
         // Quyền của key = permission của key ∩ quyền hiện tại của chủ key, giữ nguyên nút và độ
         // sâu của chủ key; key gắn nút thì thêm hàng rào ở nút đó.
+        // Loại bên gọi theo CHỦ key trước: key của tài khoản dịch vụ luôn là `Service`, và chỉ nó — key loại `service` của
+        // người thật (không tạo được từ nay; dữ liệu cũ đã đổi sang `human` ở migration) vẫn tính là người. Nhờ vậy
+        // `actor_kind() == Service` ⇔ tài khoản dịch vụ: audit, `privacy` dựa vào đó.
+        let kind = match (user.service_account, ActorKind::of_key(&row.kind)) {
+            (true, _) => ActorKind::Service,
+            (false, ActorKind::Service) => ActorKind::Human,
+            (false, kind) => kind,
+        };
         let mut principal = owner
             .only(granted.iter().map(String::as_str))
             .via_api_key(row.id)
-            .with_actor_kind(ActorKind::of_key(&row.kind));
+            .with_actor_kind(kind);
         if let Some(org) = row.org_id {
             principal = principal.with_fence(OrgId::from_uuid(org));
         }

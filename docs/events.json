@@ -4420,6 +4420,175 @@
     {
       "audience": false,
       "deprecation": null,
+      "description": "A service account was created (`after.name`): an identity that is not a person and acts only through its API keys.",
+      "module": "auth",
+      "name": "auth.service_account_created",
+      "payload": {
+        "$defs": {
+          "ServiceAccountSnapshot": {
+            "description": "A service account, as events tell it: it has no email or other personal data.",
+            "properties": {
+              "disabled_at": {
+                "description": "When the service account was disabled; `null` while it is enabled.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "name": {
+                "description": "The display name.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `auth.service_account_created`: `after` is the new service account; the subject names it.",
+        "properties": {
+          "after": {
+            "$ref": "#/$defs/ServiceAccountSnapshot",
+            "description": "The new service account."
+          }
+        },
+        "required": [
+          "after"
+        ],
+        "title": "ServiceAccountCreated",
+        "type": "object"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A service account was deleted with its API keys and roles (`before.name`); `auth.user_deleted` follows for the same id.",
+      "module": "auth",
+      "name": "auth.service_account_deleted",
+      "payload": {
+        "$defs": {
+          "ServiceAccountSnapshot": {
+            "description": "A service account, as events tell it: it has no email or other personal data.",
+            "properties": {
+              "disabled_at": {
+                "description": "When the service account was disabled; `null` while it is enabled.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "name": {
+                "description": "The display name.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `auth.service_account_deleted`: the service account as it was; the subject names it.",
+        "properties": {
+          "before": {
+            "$ref": "#/$defs/ServiceAccountSnapshot",
+            "description": "The deleted service account."
+          }
+        },
+        "required": [
+          "before"
+        ],
+        "title": "ServiceAccountDeleted",
+        "type": "object"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A service account was renamed, disabled or enabled; disabling revoked all its API keys.",
+      "module": "auth",
+      "name": "auth.service_account_updated",
+      "payload": {
+        "$defs": {
+          "Change_ServiceAccountSnapshot": {
+            "description": "A record before and after a change: `before` is absent when the record was created, `after` when it was\ndeleted.",
+            "properties": {
+              "after": {
+                "description": "A service account, as events tell it: it has no email or other personal data.",
+                "properties": {
+                  "disabled_at": {
+                    "description": "When the service account was disabled; `null` while it is enabled.",
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "name": {
+                    "description": "The display name.",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "type": "object"
+              },
+              "before": {
+                "description": "A service account, as events tell it: it has no email or other personal data.",
+                "properties": {
+                  "disabled_at": {
+                    "description": "When the service account was disabled; `null` while it is enabled.",
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "name": {
+                    "description": "The display name.",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "type": "object"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/Change_ServiceAccountSnapshot",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `auth.service_account_updated`: the service account before and after.",
+        "title": "ServiceAccountUpdated"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
       "description": "A session reached its absolute lifetime (AUTOXIDE_AUTH_SESSION_MAX_DAYS or the tenant's `auth.session_max_days`) and was ended when it was next used; `after.session_id` names it.",
       "module": "auth",
       "name": "auth.session_expired",

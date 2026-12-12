@@ -35,6 +35,9 @@ pub struct User {
     pub locale: Option<String>,
     /// Preferred IANA time zone; `None`: not set.
     pub time_zone: Option<String>,
+    /// A service account: not a person. It never signs in, has no password, email or personal data, and acts only
+    /// through its API keys with the roles it was given.
+    pub service_account: bool,
 }
 
 impl User {
@@ -58,6 +61,7 @@ impl User {
             realm,
             locale: None,
             time_zone: None,
+            service_account: false,
         }
     }
 
