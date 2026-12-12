@@ -228,8 +228,8 @@ async fn endpoint_loi_lien_tiep_thi_cho() {
         let row = find_delivery(&setup.database, ids[3]).await.unwrap().unwrap();
         assert_eq!((row.status.as_str(), row.attempts), ("pending", 0));
 
-        // Lần gửi đã chờ quá cửa sổ thử (bắt đầu từ ba giờ trước) mà endpoint vẫn chờ: hỏng hẳn, không gửi.
-        age(&setup.tenant, ids[4], Duration::from_hours(3)).await;
+        // Lần gửi đã chờ quá cửa sổ thử (bắt đầu từ hai ngày trước) mà endpoint vẫn chờ: hỏng hẳn, không gửi.
+        age(&setup.tenant, ids[4], Duration::from_hours(48)).await;
         setup.sender.run(&job(&setup.database, ids[4], 2)).await.unwrap();
         let row = find_delivery(&setup.database, ids[4]).await.unwrap().unwrap();
         assert_eq!(row.status, "failed");
@@ -294,7 +294,7 @@ async fn het_cho_thi_hoan_co_han() {
         let error = setup.sender.run(&job(&setup.database, ids[0], 1)).await.unwrap_err();
         let deferred = Deferred::of(&error).expect("put off");
         assert!(deferred.at() <= Timestamp::now() + Duration::from_secs(2));
-        age(&setup.tenant, ids[1], Duration::from_hours(3)).await;
+        age(&setup.tenant, ids[1], Duration::from_hours(48)).await;
         setup.sender.run(&job(&setup.database, ids[1], 1)).await.unwrap();
         let row = find_delivery(&setup.database, ids[1]).await.unwrap().unwrap();
         assert_eq!((row.status.as_str(), row.attempts), ("failed", 1));

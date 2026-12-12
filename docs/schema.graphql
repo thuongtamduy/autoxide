@@ -8576,7 +8576,7 @@ type Mutation {
 	`url` as a signed `POST` (Standard Webhooks headers `webhook-id`,
 	`webhook-timestamp`, `webhook-signature`); answer with any 2xx within 10 seconds
 	(`AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS`).
-	Other answers are retried with growing delays for about two hours. The response
+	Other answers are retried with growing delays (capped at one hour) for about a day and a half (50 attempts). The response
 	carries the signing secret, shown only once.
 	
 	REST: `POST /api/v1/webhooks`. Permission: `webhooks.manage`.
@@ -8590,7 +8590,7 @@ type Mutation {
 	"""
 	Delete a webhook endpoint and its delivery history.
 	
-	Requires `webhooks.manage`. Pending retries are dropped.
+	Requires `webhooks.manage`. Pending retries are dropped. When an AI agent calls it, a person must approve first.
 	
 	REST: `DELETE /api/v1/webhooks/{id}`. Permission: `webhooks.manage`.
 	"""
@@ -8602,7 +8602,11 @@ type Mutation {
 		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
-		idempotency_key: String
+		idempotency_key: String,
+		"""
+		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
+		"""
+		approval: ID
 	): Boolean
 	"""
 	Send the failed deliveries of an endpoint again, e.g. after it was down.
@@ -14759,8 +14763,8 @@ type Query {
 	"""
 	List the deliveries of every endpoint, e.g. the failed ones.
 	
-	Requires `webhooks.manage`; only deliveries to endpoints you manage. Newest first unless `order=asc`. Kept for
-	30 days.
+	Requires `webhooks.manage`; only deliveries to endpoints you manage. Newest first unless `order=asc`. Filter by
+	`status`, `endpoint_id`, `event_name` and the creation time (`from` inclusive, `to` exclusive). Kept for 30 days.
 	
 	REST: `GET /api/v1/webhooks/deliveries`. Permission: `webhooks.manage`.
 	"""
@@ -14788,7 +14792,19 @@ type Query {
 		"""
 		Only deliveries to this endpoint.
 		"""
-		endpoint_id: ID
+		endpoint_id: ID,
+		"""
+		Only deliveries of this event kind, e.g. `auth.user_created` (exact name, up to 200 characters).
+		"""
+		event_name: String,
+		"""
+		Only deliveries created at or after this moment (UTC, RFC 3339).
+		"""
+		from: String,
+		"""
+		Only deliveries created before this moment (UTC, RFC 3339); must be after `from`.
+		"""
+		to: String
 	): DeliveryResponseConnection
 	"""
 	List the deliveries of an endpoint, to see what was sent and what failed.
