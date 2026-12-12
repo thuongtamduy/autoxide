@@ -7288,6 +7288,9 @@ class Operations:
     ) -> CreatedEndpointResponse:
         """`POST /api/v1/webhooks`: Create a webhook endpoint.
 
+        The plan may cap the endpoints a tenant keeps (limit `webhooks.endpoints`, paused and turned-off ones count):
+        past it the answer is `403 webhooks.endpoint_limit_exceeded`. Delete one to free a slot.
+
         Requires `webhooks.manage` with a recent sign-in (step-up), and for each subscribed event its `stream_permission`
         and, when its payload carries personal data, its `personal_permission` (`*`: all of them) — all at the endpoint's unit (`org_id`; the whole tenant for an
         endpoint of the whole tenant). An endpoint of one unit receives only events of that unit and the units below it,
