@@ -2,29 +2,29 @@
 //! vào, gọi service và trả envelope; mọi logic nằm ở service.
 
 mod account;
-mod activations;
+pub(crate) mod activations;
 pub(crate) mod api_key_rotation;
 pub(crate) mod api_keys;
-mod delegations;
+pub(crate) mod delegations;
 mod email;
-mod end_users;
-mod guardrails;
+pub(crate) mod end_users;
+pub(crate) mod guardrails;
 pub(crate) mod invitations;
 mod login_link;
 pub(crate) mod memberships;
 mod mfa;
 pub(crate) mod oauth;
 pub(crate) mod oidc;
-mod passkeys;
+pub(crate) mod passkeys;
 mod reauth;
 mod reset;
 pub(crate) mod roles;
 mod scim;
-mod scim_admin;
+pub(crate) mod scim_admin;
 mod scim_groups;
 pub(crate) mod service_accounts;
 pub(crate) mod session;
-mod sessions;
+pub(crate) mod sessions;
 mod support;
 mod support_requests;
 pub(crate) mod users;

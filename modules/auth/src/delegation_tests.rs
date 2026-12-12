@@ -440,3 +440,44 @@ async fn uy_quyen_kiem_role_luc_ghi() {
     .await
     .unwrap();
 }
+
+/// Tool MCP của uỷ quyền: xem uỷ quyền đã cấp / đã nhận và thu hồi (cấp uỷ quyền chỉ qua REST).
+#[tokio::test]
+async fn tool_mcp_uy_quyen() {
+    use autoxide_testkit::tool;
+    TestDatabase::run(async |test| {
+        let (chain, services) = chain(test).await;
+        let body = json!({"child_tenant_id": chain.child.id().as_uuid(), "role_id": chain.role_id, "reason": "Run the shop's customer care"});
+        let (status, granted) = call(&chain, "POST", "/delegations", &chain.admin, None, Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{granted}");
+        let delegation = granted["data"]["id"].as_str().unwrap().to_owned();
+        let ok = |answer: autoxide_testkit::mcp::CallToolResult| {
+            assert_ne!(answer.is_error, Some(true), "{answer:?}");
+            answer.structured_content.unwrap()
+        };
+
+        let boss = chain.app.mcp(&chain.admin).await.unwrap();
+        let out = ok(boss.call_tool(tool("auth.list_delegations", json!({}))).await.unwrap());
+        assert_eq!(out["data"][0]["id"], delegation.as_str(), "{out}");
+        assert!(out["pagination"].is_object(), "{out}");
+
+        // Khách con thấy uỷ quyền nhận được, nhưng không thu hồi được (thiếu quyền quản lý của khách cha).
+        let child_admin = person(&services, &chain.child, "boss@child.example").await;
+        let write = chain.child.db().begin_write().await.unwrap();
+        crate::role::grant_admin(&write, &chain.child, child_admin).await.unwrap();
+        write.commit().await.unwrap();
+        let child_boss = sign_in(&chain.app, "child", "boss@child.example").await;
+        let kid = chain.app.mcp(&child_boss).await.unwrap();
+        let incoming = ok(kid.call_tool(tool("auth.list_delegations", json!({"direction": "incoming"}))).await.unwrap());
+        assert_eq!(incoming["data"][0]["id"], delegation.as_str(), "{incoming}");
+        let answer = kid.call_tool(tool("auth.revoke_delegation", json!({"id": delegation}))).await.unwrap();
+        assert_eq!(answer.is_error, Some(true), "{answer:?}");
+
+        let revoked = ok(boss.call_tool(tool("auth.revoke_delegation", json!({"id": delegation}))).await.unwrap());
+        assert!(revoked["data"]["revoked_at"].is_string(), "{revoked}");
+        let (status, _) = call(&chain, "GET", "/end-users", &chain.agent, Some("child"), None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+    })
+    .await
+    .unwrap();
+}

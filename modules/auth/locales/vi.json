@@ -147,6 +147,7 @@
   "field:can only be set for a request of a competent authority (`legal_request`)": "chỉ đặt được cho yêu cầu của cơ quan có thẩm quyền (`legal_request`)",
   "field:must be `disabled`, `per_request` or `standing`": "phải là `disabled`, `per_request` hoặc `standing`",
   "field:must be `pending`, `approved`, `rejected`, `cancelled` or `expired`": "phải là `pending`, `approved`, `rejected`, `cancelled` hoặc `expired`",
+  "field:must be `outgoing` or `incoming`": "phải là `outgoing` hoặc `incoming`",
   "field:must be `read` or `write`": "phải là `read` hoặc `write`",
   "field:must be at most {max} characters": "phải dài tối đa {max} ký tự",
   "text:A support access grant to this tenant ran out; the staff lost access at its end.": "Một lần cấp quyền vào hỗ trợ khách này đã hết hạn; nhân sự mất quyền từ lúc đó.",

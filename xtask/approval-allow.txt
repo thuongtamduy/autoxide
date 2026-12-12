@@ -21,6 +21,10 @@ api-approval DELETE /api/v1/auth/support-access/{id} # thu hồi quyền vào h�
 api-approval DELETE /api/v1/auth/support-grants/{id} # thu hồi cho phép hỗ trợ
 api-approval DELETE /api/v1/auth/users/{id}/sessions # đăng xuất mọi phiên của một người (ứng phó sự cố)
 mcp-approval TOOL auth.revoke_api_key # thu hồi API key, như REST
+mcp-approval TOOL auth.revoke_any_api_key # thu hồi API key của người khác, như REST
+mcp-approval TOOL auth.revoke_delegation # thu hồi uỷ quyền xuống khách con, như REST
+mcp-approval TOOL auth.revoke_scim_token # thu hồi token SCIM, như REST
+mcp-approval TOOL auth.end_user_sessions # đăng xuất một người khỏi mọi nơi (thu hồi phiên), như REST
 
 # Chỉ phiên đăng nhập gọi được (handler trả `auth.session_required` với API key và client OAuth): agent không tới.
 api-approval DELETE /api/v1/auth/me # xoá tài khoản: chỉ phiên đăng nhập, kèm mật khẩu

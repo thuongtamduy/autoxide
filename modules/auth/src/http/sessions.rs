@@ -196,11 +196,21 @@ async fn end_user_sessions(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<EndedSessionsResponse>, Error> {
+    Ok(Data { data: end_sessions_of(&state, &tenant, &principal, id).await? })
+}
+
+/// Thân của `end_user_sessions`; tool MCP cùng gọi hàm này.
+pub(crate) async fn end_sessions_of(
+    state: &HttpState,
+    tenant: &TenantContext,
+    principal: &Principal,
+    id: Uuid,
+) -> Result<EndedSessionsResponse, Error> {
     principal.require(&USERS_MANAGE)?;
-    state.users.get(&tenant, id).await?.ok_or_else(|| crate::user::user_not_found(id))?;
-    state.roles.require_covers(&tenant, &principal, id).await?;
-    let ended = state.sessions.revoke_sessions(&tenant, Actor::from(&principal), id, None).await?;
-    Ok(Data { data: EndedSessionsResponse { ended } })
+    state.users.get(tenant, id).await?.ok_or_else(|| crate::user::user_not_found(id))?;
+    state.roles.require_covers(tenant, principal, id).await?;
+    let ended = state.sessions.revoke_sessions(tenant, Actor::from(principal), id, None).await?;
+    Ok(EndedSessionsResponse { ended })
 }
 
 #[cfg(test)]

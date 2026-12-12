@@ -1135,6 +1135,230 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "Get the guardrails that limit this tenant, and the most permissions anyone here can use.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "The tool takes no arguments.",
+        "type": "object"
+      },
+      "name": "auth.applied_guardrails",
+      "output_schema": {
+        "$defs": {
+          "GuardrailResponse": {
+            "description": "The most permissions a tenant below this one can use.",
+            "properties": {
+              "max_permissions": {
+                "description": "The permissions roles there may still grant, sorted by name. Any other permission is\nrefused with `permission_denied` and `reason: outside_guardrail`, even for administrators.",
+                "example": [
+                  "content.read",
+                  "content.write"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "set_by_tenant_id": {
+                "description": "The tenant above it that set the guardrail.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "tenant_id": {
+                "description": "The tenant limited by the guardrail (and every tenant below it).",
+                "format": "uuid",
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "updated_by": {
+                "description": "Who set it last, and when.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "tenant_id",
+              "set_by_tenant_id",
+              "max_permissions",
+              "updated_by",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "The guardrails that limit this tenant.",
+            "properties": {
+              "guardrails": {
+                "description": "Every guardrail on the way from the top tenant to this one.",
+                "items": {
+                  "$ref": "#/$defs/GuardrailResponse"
+                },
+                "type": "array"
+              },
+              "max_permissions": {
+                "description": "The most permissions anyone can use in this tenant: what every guardrail allows together,\nsorted by name. `null` when no guardrail limits this tenant.",
+                "example": [
+                  "content.read"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "guardrails"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "auth.roles.read"
+      ],
+      "stability": "official",
+      "title": "Applied guardrails"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": false,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": true,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Approve a SCIM group member who waits because the one who added them could not give the group's roles: the group's rules then judge them by your rights. You vouch for their email.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A group member to approve.",
+        "properties": {
+          "email": {
+            "description": "The account's email as you saw it unmasked (`get_user`): you vouch for it. Needs `auth.read_personal`.",
+            "type": "string"
+          },
+          "group_id": {
+            "description": "Id of the SCIM group.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "user_id": {
+            "description": "Id of the member (a user).",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "group_id",
+          "user_id",
+          "email"
+        ],
+        "type": "object"
+      },
+      "name": "auth.approve_scim_group_member",
+      "output_schema": {
+        "$defs": {
+          "ScimSyncFailure": {
+            "description": "A member a SCIM sync could not update.",
+            "properties": {
+              "code": {
+                "description": "Stable error code, e.g. `limit_exceeded`.",
+                "type": "string"
+              },
+              "message": {
+                "description": "What went wrong, in English.",
+                "type": "string"
+              },
+              "user_id": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "user_id",
+              "code",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "A group member just approved.",
+            "properties": {
+              "approved_by": {
+                "description": "You: the group's rules now judge this member by your rights.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "failure": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/ScimSyncFailure",
+                    "description": "Why the member's roles could not be updated, e.g. the plan's staff limit."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "group_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "synced": {
+                "description": "`true` when the member's roles were brought in line with the group's rules; `false` when that\nfailed (see `failure`). The approval stays; the next sync that succeeds gives the roles.",
+                "type": "boolean"
+              },
+              "user_id": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "group_id",
+              "user_id",
+              "approved_by",
+              "synced"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "auth.scim.manage"
+      ],
+      "stability": "official",
+      "title": "Approve scim group member"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "Count the people of every organization unit: `direct` (memberships on the unit) and `total` (on the unit or a unit above it).",
       "input_schema": {
         "additionalProperties": false,
@@ -2312,6 +2536,165 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "Give every member of a SCIM group a role at a unit, now and as members come and go. Members whose voucher could not give the role wait for `approve_scim_group_member`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A rule that gives the members of a SCIM group a role.",
+        "properties": {
+          "group_id": {
+            "description": "A SCIM group of the tenant (`list_scim_groups`).",
+            "format": "uuid",
+            "type": "string"
+          },
+          "org_id": {
+            "description": "The unit where members get the role; the tenant's id for the root unit.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "role_id": {
+            "description": "The role members get there.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "group_id",
+          "org_id",
+          "role_id"
+        ],
+        "type": "object"
+      },
+      "name": "auth.create_scim_group_mapping",
+      "output_schema": {
+        "$defs": {
+          "ScimGroupMappingResponse": {
+            "description": "A mapping rule: members of the group hold the role at the unit.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "created_by": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "group_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "org_id": {
+                "description": "Organization unit; the tenant's id is the root unit.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "role_id": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "group_id",
+              "org_id",
+              "role_id",
+              "created_by",
+              "created_at"
+            ],
+            "type": "object"
+          },
+          "ScimSyncFailure": {
+            "description": "A member a SCIM sync could not update.",
+            "properties": {
+              "code": {
+                "description": "Stable error code, e.g. `limit_exceeded`.",
+                "type": "string"
+              },
+              "message": {
+                "description": "What went wrong, in English.",
+                "type": "string"
+              },
+              "user_id": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "user_id",
+              "code",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/ScimGroupMappingResponse"
+              },
+              {
+                "properties": {
+                  "failed": {
+                    "description": "Members who could not be given the role (e.g. the plan's staff limit is reached), with the\nerror code. The rule stays; they get the role on the next sync that succeeds for them.",
+                    "items": {
+                      "$ref": "#/$defs/ScimSyncFailure"
+                    },
+                    "type": "array"
+                  },
+                  "granted_user_ids": {
+                    "description": "Members of the group whose roles were brought in line with the rule: they hold the role at\nthe unit now — through this rule, or because they already had it (by hand, or from another\ngroup).",
+                    "items": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "waiting_user_ids": {
+                    "description": "Members waiting for approval: the SCIM token that added them to the group, or the account's\nvoucher (whoever's SCIM token created it or last changed its email), could not give this role,\nso the rule does not give it to them — e.g. accounts or members a low-rights token created or\nadded. Approve each one you vouch for with\n`POST /api/v1/auth/scim/groups/{group_id}/members/{user_id}/approve`.",
+                    "items": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "granted_user_ids",
+                  "waiting_user_ids",
+                  "failed"
+                ],
+                "type": "object"
+              }
+            ],
+            "description": "A mapping rule just created, with what happened to each member of the group."
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "auth.scim.manage"
+      ],
+      "stability": "official",
+      "title": "Create scim group mapping"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": false,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": true,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "Create a service account with no role; give it roles with `set_memberships` (never `admin` or a role that requires two-step sign-in). A person creates its API keys over REST. At most 50 per tenant.",
       "input_schema": {
         "additionalProperties": false,
@@ -2490,6 +2873,481 @@
       ],
       "stability": "official",
       "title": "Delete role"
+    },
+    {
+      "annotations": {
+        "destructive": true,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": true,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Delete a group mapping rule: members keep no role that only this rule gave.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A role or user to act on.",
+        "properties": {
+          "id": {
+            "description": "The id.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "auth.delete_scim_group_mapping",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The result of a tool that deletes a record: the id of the record deleted.",
+            "properties": {
+              "deleted": {
+                "description": "Id of the deleted record.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "deleted"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "auth.scim.manage"
+      ],
+      "stability": "official",
+      "title": "Delete scim group mapping"
+    },
+    {
+      "annotations": {
+        "destructive": true,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": true,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Delete a service account and revoke all its API keys. This cannot be undone; to only stop it, use `update_service_account` with `disabled: true`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A role or user to act on.",
+        "properties": {
+          "id": {
+            "description": "The id.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "auth.delete_service_account",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The result of a tool that deletes a record: the id of the record deleted.",
+            "properties": {
+              "deleted": {
+                "description": "Id of the deleted record.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "deleted"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "auth.service_accounts.manage"
+      ],
+      "stability": "official",
+      "title": "Delete service account"
+    },
+    {
+      "annotations": {
+        "destructive": true,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": true,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Delete a user account and everything it owns; data other modules keep is deleted shortly after. This cannot be undone: to only stop someone signing in, use `update_user` with `disabled: true`. You need every permission the user has; the last active administrator cannot be deleted.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A role or user to act on.",
+        "properties": {
+          "id": {
+            "description": "The id.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "auth.delete_user",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The result of a tool that deletes a record: the id of the record deleted.",
+            "properties": {
+              "deleted": {
+                "description": "Id of the deleted record.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "deleted"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "auth.users.manage"
+      ],
+      "stability": "official",
+      "title": "Delete user"
+    },
+    {
+      "annotations": {
+        "destructive": true,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Sign a user out everywhere: ends all their sessions and app approvals, and their access tokens stop working at once. API keys stay; to keep them out for good, disable the account. You need every permission the user has.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A role or user to act on.",
+        "properties": {
+          "id": {
+            "description": "The id.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "auth.end_user_sessions",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "How many sessions were ended.",
+            "properties": {
+              "ended": {
+                "example": 3,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "ended"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "auth.users.manage"
+      ],
+      "stability": "official",
+      "title": "End user sessions"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Get one end-user account (email is masked without `auth.read_personal`).",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A role or user to act on.",
+        "properties": {
+          "id": {
+            "description": "The id.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "auth.get_end_user",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "An end-user account of the tenant.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "disabled_at": {
+                "description": "When the account was disabled; `null` while active.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "email": {
+                "description": "Masked (`b•••@example.com`) without `auth.read_personal`.",
+                "example": "ann@example.com",
+                "type": "string",
+                "x-data-class": "personal"
+              },
+              "email_verified_at": {
+                "description": "When the email was confirmed; `null` while not verified.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "name": {
+                "example": "Nguyen Van A",
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "email",
+              "name",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "auth.end_users.read"
+      ],
+      "stability": "official",
+      "title": "Get end user"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Get one sign-in provider (the client secret is never returned).",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A role or user to act on.",
+        "properties": {
+          "id": {
+            "description": "The id.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "auth.get_oidc_provider",
+      "output_schema": {
+        "$defs": {
+          "Realm": {
+            "description": "The kind of account: `staff` (has the permissions of their roles) or `end_user` (an account of\none tenant's own users, without permissions).",
+            "enum": [
+              "staff",
+              "end_user"
+            ],
+            "type": "string"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "A sign-in provider of the tenant, as administrators see it. The client secret is never shown.",
+            "properties": {
+              "allow_signup": {
+                "description": "Whether someone without an account may get one by signing in.",
+                "type": "boolean"
+              },
+              "allowed_email_domains": {
+                "description": "Only emails at these domains may sign in; `null`: any.",
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "client_id": {
+                "type": "string"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "default_org_id": {
+                "description": "Unit where new accounts get `default_role_id`; `null`: the root unit.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "default_role_id": {
+                "description": "Role new accounts get; `null`: none.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "enabled": {
+                "type": "boolean"
+              },
+              "has_secret": {
+                "description": "Whether a client secret is stored. The secret itself is never returned.",
+                "type": "boolean"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "issuer": {
+                "description": "Issuer address; `null` for github.com.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "kind": {
+                "description": "`google`, `microsoft`, `github` or `oidc`.",
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "realm": {
+                "$ref": "#/$defs/Realm",
+                "description": "`staff` or `end_user`: which accounts sign in with it."
+              },
+              "redirect_uris": {
+                "description": "Pages of the interface the provider may send the browser back to.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "scopes": {
+                "description": "Space-separated scopes asked for.",
+                "type": "string"
+              },
+              "slug": {
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "slug",
+              "kind",
+              "name",
+              "client_id",
+              "has_secret",
+              "scopes",
+              "redirect_uris",
+              "allow_signup",
+              "realm",
+              "enabled",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "auth.oidc.read"
+      ],
+      "stability": "official",
+      "title": "Get oidc provider"
     },
     {
       "annotations": {
@@ -2753,6 +3611,154 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "Get one user account (email is masked without `auth.read_personal`). Its roles: `get_user_roles`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A role or user to act on.",
+        "properties": {
+          "id": {
+            "description": "The id.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "auth.get_user",
+      "output_schema": {
+        "$defs": {
+          "UserRole": {
+            "description": "A role a user holds.",
+            "properties": {
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "name": {
+                "example": "editor",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "A user account. Never includes the password.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "disabled_at": {
+                "description": "When the account was disabled; `null` while it is active. A disabled account\ncannot sign in or use its tokens.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "email": {
+                "description": "Normalized email: lower case, no surrounding spaces. Unique. Another user's email is\nmasked (`a•••@example.com`) without `auth.read_personal`.",
+                "example": "ada@example.com",
+                "type": "string",
+                "x-data-class": "personal"
+              },
+              "email_verified_at": {
+                "description": "When the owner confirmed `email` through a verification mail; `null` while it\nis not verified.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "has_password": {
+                "description": "Whether the account has a password. Without one it signs in with a passkey; its owner\nsets a first password through `POST /api/v1/auth/password-reset`, an administrator\nwith `POST /api/v1/auth/users/{id}/password`.",
+                "type": "boolean"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "description": "`person`, or `service` for a service account: no password, email or sign-in; manage it at\n`/api/v1/auth/service-accounts/{id}`.",
+                "example": "person",
+                "type": "string"
+              },
+              "last_sign_in_at": {
+                "description": "When the user last started a session (sign-in, password change); `null` if not since\nthis field exists.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "mfa_enabled": {
+                "description": "Whether two-step sign-in (an authenticator app) is on.",
+                "type": "boolean"
+              },
+              "name": {
+                "description": "Display name.",
+                "example": "Ada Lovelace",
+                "type": "string"
+              },
+              "roles": {
+                "description": "The user's roles, by name. Only with `include=roles` on the user list.",
+                "items": {
+                  "$ref": "#/$defs/UserRole"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "email",
+              "name",
+              "kind",
+              "has_password",
+              "mfa_enabled",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "auth.users.read"
+      ],
+      "stability": "official",
+      "title": "Get user"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "List the roles of a user (`id` is the user's id), by name; follow `pagination.next_cursor` for more.",
       "input_schema": {
         "additionalProperties": false,
@@ -3000,6 +4006,286 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "List the API keys of every user (never the key itself), newest first; filter by `user_id` or `status`. Follow `pagination.next_cursor` for more.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which API keys to list, across all users; paging as for every list.",
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "The `next_cursor` of the previous page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "maximum": 200,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`desc` (newest first, the default) or `asc`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "description": "Only keys in this state: `active` or `pending` (waiting for approval). Without `auth.api_keys.manage` you\nalways get `pending` keys only.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "user_id": {
+            "description": "Only the keys of this user.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "auth.list_all_api_keys",
+      "output_schema": {
+        "$defs": {
+          "ApiKeyResponse": {
+            "description": "An API key, without its secret.",
+            "properties": {
+              "allowed_ips": {
+                "description": "IP addresses and ranges (CIDR) the key may be used from; empty: any address. A request\nfrom elsewhere gets 403 `network_not_allowed`.",
+                "example": [
+                  "203.0.113.0/24"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "approved_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "approved_by": {
+                "description": "Who approved the key and when; `null` when it needed no approval.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "expires_at": {
+                "description": "When the key stops working. Every new key has one; `null` only for data that was never\nupgraded.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "description": "Who uses the key: `human` (its owner, a person), `agent` (an AI agent: risky commands wait for a person's\napproval) or `service` (a key of a service account). The audit log records it as `actor_kind`.",
+                "example": "agent",
+                "type": "string"
+              },
+              "last_used_at": {
+                "description": "Last time the key was used, to the minute; `null`: never used.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "name": {
+                "description": "What the key is for.",
+                "example": "nightly report agent",
+                "type": "string"
+              },
+              "org_id": {
+                "description": "The organization unit the key is bound to: it acts only on data of this unit and the\nunits below it. The root unit (the id of the tenant) means no limit.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "permissions": {
+                "description": "Permissions the key may use, sorted by name. The key never has more than its\nowner has at the moment of the request.",
+                "example": [
+                  "auth.users.read"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "prefix": {
+                "description": "A few characters of the key, to recognize it: `axk1_…` and the first 8 characters of the\nkey's random part (after the tenant part).",
+                "example": "axk1_…3q9ZbXcV",
+                "type": "string"
+              },
+              "records_only": {
+                "description": "`true`: the key reaches only the records chosen when it was created (on every kind of record\nthat can be shared).",
+                "type": "boolean"
+              },
+              "rotated_from": {
+                "description": "The key this one replaced (`POST /api/v1/auth/api-keys/{id}/rotate`); `null` for a key\ncreated from scratch.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "description": "`active` (works) or `pending` (waits for an administrator's approval: requests with it get\n401 `auth.api_key_pending`).",
+                "example": "active",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "prefix",
+              "permissions",
+              "org_id",
+              "allowed_ips",
+              "status",
+              "created_at",
+              "kind",
+              "records_only"
+            ],
+            "type": "object"
+          },
+          "ManagedApiKeyResponse": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/ApiKeyResponse"
+              },
+              {
+                "properties": {
+                  "user_email": {
+                    "description": "Email of that user; `null` like `user_name`. Masked without `auth.read_personal`.",
+                    "example": "ada@example.com",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-data-class": "personal"
+                  },
+                  "user_id": {
+                    "description": "The user the key acts as.",
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "user_name": {
+                    "description": "Display name of that user; `null` when the account no longer exists.",
+                    "example": "Ada Lovelace",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "user_id"
+                ],
+                "type": "object"
+              }
+            ],
+            "description": "An API key of any user, for administrators."
+          },
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/ManagedApiKeyResponse"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "auth.api_keys.manage",
+        "auth.api_keys.approve"
+      ],
+      "stability": "official",
+      "title": "List all api keys"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "List your API keys (never their secrets); called with an API key, only that key; with an OAuth token, none. Follow `pagination.next_cursor` for more.",
       "input_schema": {
         "additionalProperties": false,
@@ -3212,6 +4498,665 @@
       "permissions": [],
       "stability": "official",
       "title": "List api keys"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "List the delegations (holders of a role of a parent tenant working in a child tenant), newest first; `direction` picks the ones given or received. Follow `pagination.next_cursor` for more.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which delegations to list; paging as for every list.",
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "The `next_cursor` of the previous page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "direction": {
+            "description": "`outgoing` (given by this tenant to its children, the default) or `incoming` (received from tenants above).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "maximum": 200,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`desc` (newest first, the default) or `asc`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "auth.list_delegations",
+      "output_schema": {
+        "$defs": {
+          "DelegationResponse": {
+            "description": "A delegation: holders of a role of the parent tenant work in a child tenant with it.",
+            "properties": {
+              "child_tenant_id": {
+                "description": "The tenant they may enter, with the header `Autoxide-Tenant`.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "expires_at": {
+                "description": "When it stops working by itself; `null`: until revoked.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "org_id": {
+                "description": "The unit of the child tenant the permissions apply at.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "parent_tenant_id": {
+                "description": "The tenant that granted it (owner of the role).",
+                "format": "uuid",
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              },
+              "revoked_at": {
+                "description": "When it was revoked; `null` while in force.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "role_id": {
+                "description": "The role of the parent tenant; its holders (at the parent's root unit) get its\npermissions in the child.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "parent_tenant_id",
+              "child_tenant_id",
+              "role_id",
+              "org_id",
+              "reason",
+              "created_at"
+            ],
+            "type": "object"
+          },
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/DelegationResponse"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "auth.delegations.read"
+      ],
+      "stability": "official",
+      "title": "List delegations"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "List the break-glass accounts of the tenant (accounts kept for emergencies), newest first; follow `pagination.next_cursor` for more.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "maximum": 200,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`desc` (newest first, the default) or `asc` (oldest first).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "auth.list_emergency_accounts",
+      "output_schema": {
+        "$defs": {
+          "EmergencyAccountResponse": {
+            "description": "An account marked as an emergency (break-glass) account.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "created_by": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "user_id": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "user_id",
+              "created_at"
+            ],
+            "type": "object"
+          },
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/EmergencyAccountResponse"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "auth.users.read"
+      ],
+      "stability": "official",
+      "title": "List emergency accounts"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "List or search the end-user accounts (customers of the tenant, not staff), newest first; follow `pagination.next_cursor` for more.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which end users to list; paging as for every list.",
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "The `next_cursor` of the previous page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "maximum": 200,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`desc` (newest first, the default) or `asc`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "q": {
+            "description": "Search words: only end users whose email or name has every word as the start of one of its words, ignoring\ncase and accents. Needs `auth.read_personal`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "description": "Only `active` or only `disabled` accounts.",
+            "oneOf": [
+              {
+                "description": "Account state to filter on.",
+                "enum": [
+                  "active",
+                  "disabled"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "auth.list_end_users",
+      "output_schema": {
+        "$defs": {
+          "EndUserResponse": {
+            "description": "An end-user account of the tenant.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "disabled_at": {
+                "description": "When the account was disabled; `null` while active.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "email": {
+                "description": "Masked (`b•••@example.com`) without `auth.read_personal`.",
+                "example": "ann@example.com",
+                "type": "string",
+                "x-data-class": "personal"
+              },
+              "email_verified_at": {
+                "description": "When the email was confirmed; `null` while not verified.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "name": {
+                "example": "Nguyen Van A",
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "email",
+              "name",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          },
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/EndUserResponse"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "auth.end_users.read"
+      ],
+      "stability": "official",
+      "title": "List end users"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "List the guardrails this tenant set for tenants below it (the most permissions each may use), newest first; follow `pagination.next_cursor` for more.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "maximum": 200,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`desc` (newest first, the default) or `asc` (oldest first).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "auth.list_guardrails",
+      "output_schema": {
+        "$defs": {
+          "GuardrailResponse": {
+            "description": "The most permissions a tenant below this one can use.",
+            "properties": {
+              "max_permissions": {
+                "description": "The permissions roles there may still grant, sorted by name. Any other permission is\nrefused with `permission_denied` and `reason: outside_guardrail`, even for administrators.",
+                "example": [
+                  "content.read",
+                  "content.write"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "set_by_tenant_id": {
+                "description": "The tenant above it that set the guardrail.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "tenant_id": {
+                "description": "The tenant limited by the guardrail (and every tenant below it).",
+                "format": "uuid",
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "updated_by": {
+                "description": "Who set it last, and when.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "tenant_id",
+              "set_by_tenant_id",
+              "max_permissions",
+              "updated_by",
+              "updated_at"
+            ],
+            "type": "object"
+          },
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/GuardrailResponse"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "auth.guardrails.manage"
+      ],
+      "stability": "official",
+      "title": "List guardrails"
     },
     {
       "annotations": {
@@ -4372,6 +6317,717 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "List the rules that give the members of a SCIM group a role at a unit; follow `pagination.next_cursor` for more.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "maximum": 200,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`desc` (newest first, the default) or `asc` (oldest first).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "auth.list_scim_group_mappings",
+      "output_schema": {
+        "$defs": {
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          },
+          "ScimGroupMappingResponse": {
+            "description": "A mapping rule: members of the group hold the role at the unit.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "created_by": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "group_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "org_id": {
+                "description": "Organization unit; the tenant's id is the root unit.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "role_id": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "group_id",
+              "org_id",
+              "role_id",
+              "created_by",
+              "created_at"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/ScimGroupMappingResponse"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "auth.scim.manage"
+      ],
+      "stability": "official",
+      "title": "List scim group mappings"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "List the groups the identity provider pushed over SCIM, with member and mapping counts; follow `pagination.next_cursor` for more.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "maximum": 200,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`desc` (newest first, the default) or `asc` (oldest first).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "auth.list_scim_groups",
+      "output_schema": {
+        "$defs": {
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          },
+          "ScimGroupSummaryResponse": {
+            "description": "A group pushed by the identity provider, for administrators.",
+            "properties": {
+              "display_name": {
+                "example": "Sales",
+                "type": "string"
+              },
+              "external_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "mappings": {
+                "description": "How many mapping rules it has; `0`: its members get no roles from it (also listed in the\nwork inbox as `auth.scim_unmapped_groups`).",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "members": {
+                "description": "How many people are in it.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "display_name",
+              "members",
+              "mappings",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/ScimGroupSummaryResponse"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "auth.scim.manage"
+      ],
+      "stability": "official",
+      "title": "List scim groups"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "List the SCIM tokens (never the token itself) with the state of their creator; follow `pagination.next_cursor` for more. A person creates tokens over REST.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "maximum": 200,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`desc` (newest first, the default) or `asc` (oldest first).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "auth.list_scim_tokens",
+      "output_schema": {
+        "$defs": {
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          },
+          "ScimTokenCreatorStatus": {
+            "description": "State of the person who created a SCIM token.",
+            "enum": [
+              "active",
+              "disabled",
+              "deleted",
+              "missing_permission"
+            ],
+            "type": "string"
+          },
+          "ScimTokenResponse": {
+            "description": "A SCIM token of the tenant, without its secret.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "created_by": {
+                "description": "The user who created it.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "creator_status": {
+                "$ref": "#/$defs/ScimTokenCreatorStatus",
+                "description": "State of the token's creator. A SCIM token can do only what its creator can do now. In every\ncase other than `active` (`disabled`, `deleted`, `missing_permission`: the creator lost\n`auth.scim.manage`), every request with the token is refused with 403, reads included: create a\nnew token from an account with the needed roles and revoke this one. `active` does not mean the\ncreator still holds every role your group mappings give."
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "last_used_at": {
+                "description": "Last time the identity provider used it (to within 5 minutes); `null`: never.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "name": {
+                "description": "Name to recognise the token, e.g. the identity provider it is set up in.",
+                "example": "Microsoft Entra ID",
+                "type": "string"
+              },
+              "prefix": {
+                "description": "Start and end of the token, to recognise it; never the whole token.",
+                "example": "axscim1_…k3Fq",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "prefix",
+              "created_by",
+              "created_at",
+              "creator_status"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/ScimTokenResponse"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "auth.scim.manage"
+      ],
+      "stability": "official",
+      "title": "List scim tokens"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "List the API keys of a service account (never the key itself), newest first; follow `pagination.next_cursor` for more. A person creates the keys over REST.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A service account, and which page of its API keys.",
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "The `next_cursor` of the previous page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Id of the service account.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "maximum": 200,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`desc` (newest first, the default) or `asc`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "auth.list_service_account_api_keys",
+      "output_schema": {
+        "$defs": {
+          "ApiKeyResponse": {
+            "description": "An API key, without its secret.",
+            "properties": {
+              "allowed_ips": {
+                "description": "IP addresses and ranges (CIDR) the key may be used from; empty: any address. A request\nfrom elsewhere gets 403 `network_not_allowed`.",
+                "example": [
+                  "203.0.113.0/24"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "approved_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "approved_by": {
+                "description": "Who approved the key and when; `null` when it needed no approval.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "expires_at": {
+                "description": "When the key stops working. Every new key has one; `null` only for data that was never\nupgraded.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "description": "Who uses the key: `human` (its owner, a person), `agent` (an AI agent: risky commands wait for a person's\napproval) or `service` (a key of a service account). The audit log records it as `actor_kind`.",
+                "example": "agent",
+                "type": "string"
+              },
+              "last_used_at": {
+                "description": "Last time the key was used, to the minute; `null`: never used.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "name": {
+                "description": "What the key is for.",
+                "example": "nightly report agent",
+                "type": "string"
+              },
+              "org_id": {
+                "description": "The organization unit the key is bound to: it acts only on data of this unit and the\nunits below it. The root unit (the id of the tenant) means no limit.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "permissions": {
+                "description": "Permissions the key may use, sorted by name. The key never has more than its\nowner has at the moment of the request.",
+                "example": [
+                  "auth.users.read"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "prefix": {
+                "description": "A few characters of the key, to recognize it: `axk1_…` and the first 8 characters of the\nkey's random part (after the tenant part).",
+                "example": "axk1_…3q9ZbXcV",
+                "type": "string"
+              },
+              "records_only": {
+                "description": "`true`: the key reaches only the records chosen when it was created (on every kind of record\nthat can be shared).",
+                "type": "boolean"
+              },
+              "rotated_from": {
+                "description": "The key this one replaced (`POST /api/v1/auth/api-keys/{id}/rotate`); `null` for a key\ncreated from scratch.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "description": "`active` (works) or `pending` (waits for an administrator's approval: requests with it get\n401 `auth.api_key_pending`).",
+                "example": "active",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "prefix",
+              "permissions",
+              "org_id",
+              "allowed_ips",
+              "status",
+              "created_at",
+              "kind",
+              "records_only"
+            ],
+            "type": "object"
+          },
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/ApiKeyResponse"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "auth.service_accounts.read"
+      ],
+      "stability": "official",
+      "title": "List service account api keys"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "List service accounts (identities that are not people and act only through their API keys), newest first; follow `pagination.next_cursor` for more.",
       "input_schema": {
         "additionalProperties": false,
@@ -4509,6 +7165,174 @@
       ],
       "stability": "official",
       "title": "List service accounts"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "List the passkeys (security keys) a user registered, newest first; follow `pagination.next_cursor` for more. You need every permission the user has.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A user, and which page of their passkeys.",
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "The `next_cursor` of the previous page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Id of the user.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "maximum": 200,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`desc` (newest first, the default) or `asc`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "auth.list_user_passkeys",
+      "output_schema": {
+        "$defs": {
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          },
+          "PasskeyResponse": {
+            "description": "A passkey of the signed-in user. Holds no secret.",
+            "properties": {
+              "aaguid": {
+                "description": "Kind of authenticator, as it identified itself when registered (its AAGUID); `null` when\nit did not say (or registered before this was kept).",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "authenticator": {
+                "description": "Name of that kind of authenticator, e.g. `Windows Hello`, `Apple Passwords`,\n`Google Password Manager`; `null` when the kind is not known to the server.",
+                "example": "Windows Hello",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "last_used_at": {
+                "description": "When it was last used to sign in; `null` if never.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "name": {
+                "description": "Name the user gave it, e.g. the device.",
+                "example": "Ada's phone",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "created_at"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/PasskeyResponse"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "auth.passkeys.manage"
+      ],
+      "stability": "official",
+      "title": "List user passkeys"
     },
     {
       "annotations": {
@@ -4732,6 +7556,180 @@
       ],
       "stability": "official",
       "title": "List users"
+    },
+    {
+      "annotations": {
+        "destructive": true,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": true,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Remove the guardrail this tenant set for a tenant below it.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A tenant below this one.",
+        "properties": {
+          "tenant_id": {
+            "description": "Id of the tenant.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tenant_id"
+        ],
+        "type": "object"
+      },
+      "name": "auth.remove_guardrail",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The result of a tool that deletes a record: the id of the record deleted.",
+            "properties": {
+              "deleted": {
+                "description": "Id of the deleted record.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "deleted"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "auth.guardrails.manage"
+      ],
+      "stability": "official",
+      "title": "Remove guardrail"
+    },
+    {
+      "annotations": {
+        "destructive": true,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": true,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Remove one passkey of a user (ids from `list_user_passkeys`). You need every permission the user has.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A user and one passkey of theirs.",
+        "properties": {
+          "id": {
+            "description": "Id of the user.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "passkey_id": {
+            "description": "Id of the passkey, from `list_user_passkeys`.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "passkey_id"
+        ],
+        "type": "object"
+      },
+      "name": "auth.remove_user_passkey",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The result of a tool that deletes a record: the id of the record deleted.",
+            "properties": {
+              "deleted": {
+                "description": "Id of the deleted record.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "deleted"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "auth.passkeys.manage"
+      ],
+      "stability": "official",
+      "title": "Remove user passkey"
+    },
+    {
+      "annotations": {
+        "destructive": true,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": true,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Remove every passkey of a user, e.g. after they lost a device. They can still sign in another way, and register new passkeys. You need every permission the user has.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A role or user to act on.",
+        "properties": {
+          "id": {
+            "description": "The id.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "auth.remove_user_passkeys",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The result of a tool that deletes a record: the id of the record deleted.",
+            "properties": {
+              "deleted": {
+                "description": "Id of the deleted record.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "deleted"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "auth.passkeys.manage"
+      ],
+      "stability": "official",
+      "title": "Remove user passkeys"
     },
     {
       "annotations": {
@@ -4964,6 +7962,179 @@
     },
     {
       "annotations": {
+        "destructive": false,
+        "idempotent": false,
+        "open_world": true,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Send an invitation again with a new link (the old one stops working). Only for a pending invitation at a unit in your scope.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A role or user to act on.",
+        "properties": {
+          "id": {
+            "description": "The id.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "auth.resend_invitation",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "An invitation to work in this tenant.",
+            "properties": {
+              "accepted_user_id": {
+                "description": "The account that accepted it.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "email": {
+                "example": "new.colleague@example.com",
+                "type": "string"
+              },
+              "expires_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "invited_by": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "name": {
+                "type": "string"
+              },
+              "org_id": {
+                "description": "The unit the roles apply at.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "reference": {
+                "description": "Your own reference, e.g. an HR ticket.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "role_ids": {
+                "description": "The roles given on acceptance.",
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "status": {
+                "description": "`pending`, `accepted` or `revoked`. A pending invitation past `expires_at` can no longer be\naccepted; resend it.",
+                "example": "pending",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "email",
+              "name",
+              "org_id",
+              "role_ids",
+              "status",
+              "expires_at",
+              "created_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "auth.invitations.manage"
+      ],
+      "stability": "official",
+      "title": "Resend invitation"
+    },
+    {
+      "annotations": {
+        "destructive": true,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Revoke the API key of any user: it stops working at once. This cannot be undone.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A role or user to act on.",
+        "properties": {
+          "id": {
+            "description": "The id.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "auth.revoke_any_api_key",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The result of a tool that deletes a record: the id of the record deleted.",
+            "properties": {
+              "deleted": {
+                "description": "Id of the deleted record.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "deleted"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "auth.api_keys.manage"
+      ],
+      "stability": "official",
+      "title": "Revoke any api key"
+    },
+    {
+      "annotations": {
         "destructive": true,
         "idempotent": true,
         "open_world": false,
@@ -5015,6 +8186,110 @@
       "permissions": [],
       "stability": "official",
       "title": "Revoke api key"
+    },
+    {
+      "annotations": {
+        "destructive": true,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Revoke a delegation this tenant gave: its holders lose the access in the child tenant at once.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A role or user to act on.",
+        "properties": {
+          "id": {
+            "description": "The id.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "auth.revoke_delegation",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "A delegation: holders of a role of the parent tenant work in a child tenant with it.",
+            "properties": {
+              "child_tenant_id": {
+                "description": "The tenant they may enter, with the header `Autoxide-Tenant`.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "expires_at": {
+                "description": "When it stops working by itself; `null`: until revoked.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "org_id": {
+                "description": "The unit of the child tenant the permissions apply at.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "parent_tenant_id": {
+                "description": "The tenant that granted it (owner of the role).",
+                "format": "uuid",
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              },
+              "revoked_at": {
+                "description": "When it was revoked; `null` while in force.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "role_id": {
+                "description": "The role of the parent tenant; its holders (at the parent's root unit) get its\npermissions in the child.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "parent_tenant_id",
+              "child_tenant_id",
+              "role_id",
+              "org_id",
+              "reason",
+              "created_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "auth.delegations.manage"
+      ],
+      "stability": "official",
+      "title": "Revoke delegation"
     },
     {
       "annotations": {
@@ -5132,6 +8407,62 @@
       ],
       "stability": "official",
       "title": "Revoke invitation"
+    },
+    {
+      "annotations": {
+        "destructive": true,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Revoke a SCIM token: the identity provider can no longer push users and groups with it.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A role or user to act on.",
+        "properties": {
+          "id": {
+            "description": "The id.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "auth.revoke_scim_token",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The result of a tool that deletes a record: the id of the record deleted.",
+            "properties": {
+              "deleted": {
+                "description": "Id of the deleted record.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "deleted"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "auth.scim.manage"
+      ],
+      "stability": "official",
+      "title": "Revoke scim token"
     },
     {
       "annotations": {
@@ -5344,6 +8675,99 @@
       "permissions": [],
       "stability": "official",
       "title": "Rotate api key"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": true,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Limit a tenant below this one to the given permissions (replaces its guardrail): any other permission is refused there, even for administrators.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A guardrail to set on a tenant below this one.",
+        "properties": {
+          "max_permissions": {
+            "description": "The permissions its roles may grant at most (see `list_permissions`). `[]` leaves no permission.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "tenant_id": {
+            "description": "The tenant to limit (below this one).",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tenant_id",
+          "max_permissions"
+        ],
+        "type": "object"
+      },
+      "name": "auth.set_guardrail",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The most permissions a tenant below this one can use.",
+            "properties": {
+              "max_permissions": {
+                "description": "The permissions roles there may still grant, sorted by name. Any other permission is\nrefused with `permission_denied` and `reason: outside_guardrail`, even for administrators.",
+                "example": [
+                  "content.read",
+                  "content.write"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "set_by_tenant_id": {
+                "description": "The tenant above it that set the guardrail.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "tenant_id": {
+                "description": "The tenant limited by the guardrail (and every tenant below it).",
+                "format": "uuid",
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "updated_by": {
+                "description": "Who set it last, and when.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "tenant_id",
+              "set_by_tenant_id",
+              "max_permissions",
+              "updated_by",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "auth.guardrails.manage"
+      ],
+      "stability": "official",
+      "title": "Set guardrail"
     },
     {
       "annotations": {
@@ -5944,6 +9368,113 @@
       ],
       "stability": "official",
       "title": "Set user roles"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Rename, disable or enable an end-user account. Disabling signs the end user out everywhere.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Changes to an end-user account; omitted fields stay as they are.",
+        "properties": {
+          "disabled": {
+            "description": "`true` disables the account and signs it out everywhere; `false` enables it.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Id of the end-user account.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "description": "New display name, 1 to 200 characters.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "auth.update_end_user",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "An end-user account of the tenant.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "disabled_at": {
+                "description": "When the account was disabled; `null` while active.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "email": {
+                "description": "Masked (`b•••@example.com`) without `auth.read_personal`.",
+                "example": "ann@example.com",
+                "type": "string",
+                "x-data-class": "personal"
+              },
+              "email_verified_at": {
+                "description": "When the email was confirmed; `null` while not verified.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "name": {
+                "example": "Nguyen Van A",
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "email",
+              "name",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "auth.end_users.manage"
+      ],
+      "stability": "official",
+      "title": "Update end user"
     },
     {
       "annotations": {

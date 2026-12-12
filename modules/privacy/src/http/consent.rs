@@ -379,6 +379,7 @@ pub(super) async fn list_my_consent_history(
     responses(
         (status = 200, description = "Your consent to the purpose now.", body = Data<ConsentStateResponse>),
         (status = 401, description = "Not signed in.", body = Problem),
+        (status = 403, description = "The caller is a service account, which has no personal data of its own; code `privacy.not_a_person`.", body = Problem),
         (status = 404, description = "No purpose with this id; code `privacy.purpose_not_found`.", body = Problem),
         (status = 409, description = "The notice changed since you read it (`privacy.notice_outdated`: read the new version), the purpose is turned off (`privacy.purpose_inactive`), its notice comes from a merged tenant (`privacy.notice_of_other_controller`), or its key changed since the notice was published (`privacy.notice_required`).", body = Problem),
         (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
