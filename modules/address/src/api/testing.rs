@@ -2,7 +2,7 @@
 //! `[dev-dependencies]`).
 //!
 //! Keeps a few provinces and communes in memory; `validate` returns errors like the real `address` module
-//! (`address.commune_not_in_province`, `address.unit_expired`, prefixed with `field`). It ignores the effective
+//! (`address.commune_not_in_province`, `address.unit_expired`, prefixed with `field`). It ignores `as_of` and the effective
 //! dates in `provinces` / `communes` (returns every in-force unit declared).
 //!
 //! ```ignore
@@ -103,7 +103,12 @@ impl AdministrativeUnits for FakeAdministrativeUnits {
             .collect())
     }
 
-    async fn validate(&self, input: AddressInput, field: &str) -> Result<Address, Vec<FieldError>> {
+    async fn validate(
+        &self,
+        input: AddressInput,
+        field: &str,
+        _: Option<&str>,
+    ) -> Result<Address, Vec<FieldError>> {
         let commune = self.communes.iter().find(|unit| unit.code == input.commune_code);
         if let Some(commune) = commune
             && commune.valid_to.is_some()

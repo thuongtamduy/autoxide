@@ -164,6 +164,11 @@ pub(crate) fn sees_personal(principal: &Principal) -> Result<bool, Error> {
     principal.sees_personal(&crate::permissions::READ_PERSONAL)
 }
 
+/// Service quản trị tài khoản người khác, mượn từ trạng thái của module; REST và tool MCP cùng dùng.
+pub(crate) fn user_admin(state: &HttpState) -> crate::user::UserAdmin<'_> {
+    crate::user::UserAdmin::new(&state.users, &state.roles, &state.sessions)
+}
+
 /// Câu trả lời về tài khoản `owner` có bị che cho người xem `principal` không (ETag biến thể riêng, `version::Masked`).
 pub(crate) fn masked_for(principal: &Principal, owner: Uuid) -> Result<bool, Error> {
     Ok(owner != principal.user_id() && !sees_personal(principal)?)
@@ -326,12 +331,27 @@ async fn list_users(
 ) -> Result<Page<UserResponse>, Error> {
     principal.require(&USERS_READ)?;
     search.check()?;
-    require_search(&principal, search.search.as_deref())?;
-    let status = search.status.map(UserStatus::from);
     let page = PageRequest::try_from(query)?;
-    let page = state.users.list(&tenant, search.search.as_deref(), status, &page).await?;
-    let with_roles = matches!(search.include, Some(UserInclude::Roles));
-    describe_page(&state.users, &state.roles, &tenant, &principal, page, with_roles).await
+    let UserSearchQuery { search, status, include } = search;
+    list(&state, &tenant, &principal, search.as_deref(), status, include, &page).await
+}
+
+/// Thân của `list_users`; tool MCP cùng gọi hàm này.
+pub(crate) async fn list(
+    state: &HttpState,
+    tenant: &TenantContext,
+    principal: &Principal,
+    search: Option<&str>,
+    status: Option<UserStatusFilter>,
+    include: Option<UserInclude>,
+    page: &PageRequest,
+) -> Result<Page<UserResponse>, Error> {
+    principal.require(&USERS_READ)?;
+    require_search(principal, search)?;
+    let status = status.map(UserStatus::from);
+    let page = state.users.list(tenant, search, status, page).await?;
+    let with_roles = matches!(include, Some(UserInclude::Roles));
+    describe_page(&state.users, &state.roles, tenant, principal, page, with_roles).await
 }
 
 /// Create a user account.
@@ -410,9 +430,9 @@ async fn get_user(
 
 /// Rename, disable or enable a user account.
 ///
-/// Requires `auth.users.manage`. Disabling signs the user out everywhere: their
+/// Requires `auth.users.manage`, and every permission the user has. Disabling signs the user out everywhere: their
 /// access tokens stop working at once. The last active user with the `admin` role
-/// cannot be disabled.
+/// cannot be disabled. Enabling a disabled account needs a recent sign-in (step-up).
 #[endpoint(
     patch,
     path = "/users/{id}",
@@ -422,7 +442,7 @@ async fn get_user(
     request_body = UpdateUserRequest,
     responses(
         (status = 200, description = "The account after the change.", body = Data<UserResponse>, headers(("ETag" = String, description = "Version of the record: send it back in `If-Match` when changing it."))),
-        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
+        (status = 401, description = "Not signed in (see `GET /api/v1/auth/me` for the codes), or enabling a disabled account with a sign-in that is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry.", body = Problem),
         (status = 403, description = "Missing permission `auth.users.manage` (code `permission_denied`), or the user has permissions you lack (code `auth.target_has_more_permissions`).", body = Problem),
         (status = 404, description = "No user has this id; code `auth.user_not_found`.", body = Problem),
         (status = 409, description = "No active user would keep the `admin` role (code `auth.last_admin`), or it is a service account: change it with `PATCH /api/v1/auth/service-accounts/{id}` (code `auth.not_a_person`).", body = Problem),
@@ -438,16 +458,9 @@ async fn update_user(
     if_match: IfMatch,
     ValidJson(input): ValidJson<UpdateUserRequest>,
 ) -> Result<Masked<Tagged<UserResponse>>, Error> {
-    principal.require(&USERS_MANAGE)?;
-    state.users.require_person(&tenant, id).await?;
-    state.roles.require_covers(&tenant, &principal, id).await?;
-    state.users.require_fresh_to_enable(&tenant, &principal, id, input.disabled).await?;
     let changes = UserChanges { name: input.name, disabled: input.disabled, ..Default::default() };
-    // Có quyền mà phiên cần xác nhận lại: báo TRƯỚC khi ghi (sau commit mới báo thì client gọi lại sẽ ghi hai lần).
-    masked_for(&principal, id)?;
-    let user =
-        state.users.update(&tenant, Actor::from(&principal), id, changes, if_match.expected()?);
-    let user = user.await?;
+    let expected = if_match.expected()?;
+    let user = user_admin(&state).update_staff(&tenant, &principal, id, changes, expected).await?;
     let masked = masked_for(&principal, user.id)?;
     let tagged = Tagged {
         version: user.updated_at,
@@ -458,7 +471,7 @@ async fn update_user(
 
 /// Delete a user account and everything it owns.
 ///
-/// Requires `auth.users.manage`, and every permission the user has. Data kept by other
+/// Requires `auth.users.manage`, every permission the user has, and a recent sign-in (step-up). Data kept by other
 /// modules is deleted shortly after. This cannot be undone; to only stop someone from
 /// signing in, disable the account with `PATCH /api/v1/auth/users/{id}` instead.
 ///
@@ -471,7 +484,7 @@ async fn update_user(
     params(("id" = Uuid, Path, description = "Id of the user.")),
     responses(
         (status = 204, description = "The account was deleted."),
-        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
+        (status = 401, description = "Not signed in (see `GET /api/v1/auth/me` for the codes), or the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry.", body = Problem),
         (status = 403, description = "Missing permission `auth.users.manage` (code `permission_denied`), or the user has permissions you lack (code `auth.target_has_more_permissions`).", body = Problem),
         (status = 404, description = "No user has this id; code `auth.user_not_found`.", body = Problem),
         (status = 409, description = "This is the last active administrator (code `auth.last_admin`), or a service account: delete it with `DELETE /api/v1/auth/service-accounts/{id}` (code `auth.not_a_person`).", body = Problem),
@@ -483,10 +496,7 @@ async fn delete_user(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<NoContent, Error> {
-    principal.require(&USERS_MANAGE)?;
-    state.users.require_person(&tenant, id).await?;
-    state.roles.require_covers(&tenant, &principal, id).await?;
-    state.users.delete(&tenant, Actor::from(&principal), id).await?;
+    user_admin(&state).delete_staff(&tenant, &principal, id).await?;
     Ok(NoContent)
 }
 
@@ -621,507 +631,12 @@ async fn set_user_password(
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<SetPasswordRequest>,
 ) -> Result<NoContent, Error> {
-    principal.require(&USERS_MANAGE)?;
-    state.users.require_person(&tenant, id).await?;
-    // Đặt mật khẩu đầu cho tài khoản người khác là mở cho mình một cửa vào tài khoản đó (có thể là quản trị viên chỉ
-    // đăng nhập bằng OIDC / SCIM): phiên vừa xác nhận lại (step-up), như trao quyền.
-    principal.require_fresh(&USERS_MANAGE)?;
-    state.roles.require_covers(&tenant, &principal, id).await?;
-    state.users.set_initial_password(&tenant, Actor::from(&principal), id, input.password).await?;
+    user_admin(&state).set_initial_password(&tenant, &principal, id, input.password).await?;
     Ok(NoContent)
 }
 
 #[cfg(test)]
-mod tests {
-    use autoxide_testkit::TestDatabase;
-    use autoxide_testkit::http::StatusCode;
-    use serde_json::json;
-
-    use autoxide_kernel::event::Actor;
-
-    use crate::api::{Accounts, NewAccount};
-    use crate::http::test_support::{PASSWORD, app, app_with, bearer, call};
-
-    /// Đọc thì có `ETag`; sửa kèm `If-Match` cũ thì 412, không ghi đè thay đổi của người
-    /// khác; không gửi `If-Match` thì sửa như thường.
-    #[tokio::test]
-    async fn etag_va_if_match_chong_ghi_de() {
-        use crate::http::test_support::call_with;
-
-        TestDatabase::run(async |test| {
-            let (app, services) = app(test).await;
-            let tenant = services.tenant.clone();
-            let root = NewAccount {
-                email: "root@example.com".to_owned(),
-                name: "Root".to_owned(),
-                password: Some(PASSWORD.to_owned()),
-                admin: true,
-            };
-            Accounts::create(services.users.as_ref(), &services.tenant, root).await.unwrap();
-            let admin = bearer(&app, "root@example.com", PASSWORD).await;
-            let ada =
-                services.users.find_by_email(&tenant, "ada@example.com").await.unwrap().unwrap();
-            let path = format!("/users/{}", ada.id);
-
-            let (status, headers, _) = call(&app, "GET", &path, Some(&admin), None).await;
-            assert_eq!(status, StatusCode::OK);
-            let etag = headers["etag"].to_owned();
-
-            let patch = |if_match: String, name: &str| {
-                let (admin, path, name) = (admin.clone(), path.clone(), name.to_owned());
-                let app = &app;
-                async move {
-                    let headers =
-                        [("authorization", admin.as_str()), ("if-match", if_match.as_str())];
-                    call_with(app, "PATCH", &path, &headers, Some(json!({"name": name}))).await
-                }
-            };
-            let (status, headers, body) = patch(etag.clone(), "Ada L").await;
-            assert_eq!(status, StatusCode::OK, "{body}");
-            let newer = headers["etag"].to_owned();
-            assert_ne!(newer, etag);
-
-            // Người thứ hai còn giữ ETag cũ: bị từ chối, tên không bị đè.
-            let (status, _, problem) = patch(etag, "Stale").await;
-            assert_eq!(status, StatusCode::PRECONDITION_FAILED, "{problem}");
-            assert_eq!(problem["code"], "precondition_failed");
-            let (status, _, _) = patch("W/\"garbage\"".to_owned(), "Stale").await;
-            assert_eq!(status, StatusCode::PRECONDITION_FAILED);
-            let (_, _, current) = call(&app, "GET", &path, Some(&admin), None).await;
-            assert_eq!(current["data"]["name"], "Ada L");
-
-            // Không `If-Match`: sửa như cũ.
-            let body = json!({"name": "Ada"});
-            let (status, _, _) = call(&app, "PATCH", &path, Some(&admin), Some(body)).await;
-            assert_eq!(status, StatusCode::OK);
-        })
-        .await
-        .unwrap();
-    }
-
-    /// Mọi lỗi của đầu vào báo trong MỘT lần (tài liệu API hứa vậy): email sai và tên
-    /// rỗng cùng có trong `errors`, không phải sửa một lỗi mới thấy lỗi kia.
-    #[tokio::test]
-    async fn bao_moi_loi_dau_vao_mot_lan() {
-        TestDatabase::run(async |test| {
-            let (app, services) = app(test).await;
-            let root = NewAccount {
-                email: "root@example.com".to_owned(),
-                name: "Root".to_owned(),
-                password: Some(PASSWORD.to_owned()),
-                admin: true,
-            };
-            Accounts::create(services.users.as_ref(), &services.tenant, root).await.unwrap();
-            let admin = bearer(&app, "root@example.com", PASSWORD).await;
-            let fields = |problem: &serde_json::Value| {
-                let mut fields: Vec<String> = problem["errors"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .map(|error| error["field"].as_str().unwrap().to_owned())
-                    .collect();
-                fields.sort();
-                fields
-            };
-
-            let body = json!({"email": "not-an-email", "name": "", "password": "short"});
-            let (status, _, problem) = call(&app, "POST", "/users", Some(&admin), Some(body)).await;
-            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
-            assert_eq!(fields(&problem), ["email", "name", "password"]);
-
-            // Luật email chung của kernel: tên miền phải có dấu chấm, địa chỉ IP bị từ chối; tên có dấu được nhận.
-            for email in ["abc@bar", "abc@[127.0.0.1]"] {
-                let body = json!({"email": email, "name": "Ada", "password": PASSWORD});
-                let (status, _, problem) =
-                    call(&app, "POST", "/users", Some(&admin), Some(body)).await;
-                assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{email}: {problem}");
-                assert_eq!(fields(&problem), ["email"], "{email}");
-                assert_eq!(problem["errors"][0]["code"], "email", "{email}");
-            }
-            let body = json!({"email": "Người@Ví-Dụ.vn", "name": "Ada", "password": PASSWORD});
-            let (status, _, created) = call(&app, "POST", "/users", Some(&admin), Some(body)).await;
-            assert_eq!(status, StatusCode::CREATED, "{created}");
-            assert_eq!(created["data"]["email"], "người@ví-dụ.vn");
-
-            let body = json!({"name": "", "permissions": [], "current_password": ""});
-            let (status, _, problem) =
-                call(&app, "POST", "/api-keys", Some(&admin), Some(body)).await;
-            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
-            assert_eq!(fields(&problem), ["current_password", "name", "permissions"]);
-
-            let body = json!({"current_password": "", "new_password": "short"});
-            let (status, _, problem) =
-                call(&app, "POST", "/me/password", Some(&admin), Some(body)).await;
-            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
-            assert_eq!(fields(&problem), ["current_password", "new_password"]);
-
-            let body = json!({"name": "Bad Name!", "description": "x".repeat(501)});
-            let (status, _, problem) = call(&app, "POST", "/roles", Some(&admin), Some(body)).await;
-            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
-            assert_eq!(fields(&problem), ["description", "name"]);
-        })
-        .await
-        .unwrap();
-    }
-
-    /// Tìm theo email hoặc tên, không phân biệt hoa thường — kể cả chữ có dấu, và cho
-    /// cùng kết quả trên hai database; `%` và `_` là chữ thường, không phải ký tự đại diện.
-    #[tokio::test]
-    async fn tim_nguoi_dung_theo_email_hoac_ten() {
-        TestDatabase::run(async |test| {
-            let (app, services) = app(test).await;
-            let tenant = services.tenant.clone();
-            let root = NewAccount {
-                email: "root@example.com".to_owned(),
-                name: "Root".to_owned(),
-                password: Some(PASSWORD.to_owned()),
-                admin: true,
-            };
-            Accounts::create(services.users.as_ref(), &services.tenant, root).await.unwrap();
-            for (email, name) in [("dat@example.vn", "Trần Đạt"), ("x_y@example.com", "100% Bob")]
-            {
-                let account = NewAccount {
-                    email: email.to_owned(),
-                    name: name.to_owned(),
-                    password: None,
-                    admin: false,
-                };
-                Accounts::create(services.users.as_ref(), &services.tenant, account).await.unwrap();
-            }
-            let admin = bearer(&app, "root@example.com", PASSWORD).await;
-            let emails = async |search: &str| {
-                let path = format!("/users?order=asc&search={search}");
-                let (status, _, page) = call(&app, "GET", &path, Some(&admin), None).await;
-                assert_eq!(status, StatusCode::OK, "{page}");
-                page["data"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .map(|user| user["email"].as_str().unwrap().to_owned())
-                    .collect::<Vec<_>>()
-            };
-
-            assert_eq!(emails("EXAMPLE.VN").await, ["dat@example.vn"]);
-            // "đạt" viết thường, tìm "ĐẠT" viết hoa (đã mã hoá cho URL).
-            assert_eq!(emails("%C4%90%E1%BA%A0T").await, ["dat@example.vn"]);
-            // Không dấu vẫn ra: "tran dat" tìm ra "Trần Đạt".
-            assert_eq!(emails("tran%20dat").await, ["dat@example.vn"]);
-            assert_eq!(emails("100%25").await, ["x_y@example.com"]);
-            assert_eq!(emails("x_y").await, ["x_y@example.com"]);
-            // Dấu câu (`%`, `_`, `.`, `@`) tách từ như lúc lưu, không phải ký tự đại diện: `x%y` là hai từ `x`, `y`.
-            assert_eq!(emails("x%25y").await, ["x_y@example.com"]);
-            assert!(emails("zz_zz").await.is_empty());
-            // Theo đầu từ: giữa từ không khớp.
-            assert!(emails("xample").await.is_empty());
-            assert!(emails("%25%25").await.is_empty(), "không có từ nào: không khớp gì");
-            assert_eq!(emails("%20").await.len(), 4);
-            // Xếp theo mức khớp: "bob 100" (đủ từ, khác thứ tự) sau người có cụm "100 bob" đúng thứ tự — một người
-            // ở đây, nên chỉ kiểm cả hai cách gõ cùng ra.
-            assert_eq!(emails("bob%20100").await, ["x_y@example.com"]);
-
-            // Đổi tên thì tìm theo tên mới.
-            let dat =
-                services.users.find_by_email(&tenant, "dat@example.vn").await.unwrap().unwrap();
-            let body = json!({"name": "Grace"});
-            let path = format!("/users/{}", dat.id);
-            let (status, _, _) = call(&app, "PATCH", &path, Some(&admin), Some(body)).await;
-            assert_eq!(status, StatusCode::OK);
-            assert_eq!(emails("grace").await, ["dat@example.vn"]);
-            // Tên cũ "Trần Đạt" không còn.
-            assert!(emails("tr%E1%BA%A7n").await.is_empty());
-
-            let long = "a".repeat(201);
-            let path = format!("/users?search={long}");
-            let (status, _, _) = call(&app, "GET", &path, Some(&admin), None).await;
-            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-        })
-        .await
-        .unwrap();
-    }
-
-    /// Người chỉ có `auth.users.manage` không gỡ MFA, không khoá, không đặt mật khẩu
-    /// cho người có quyền cao hơn mình; với người ngang hoặc thấp hơn thì được.
-    #[tokio::test]
-    async fn khong_tac_dong_len_nguoi_quyen_cao_hon() {
-        TestDatabase::run(async |test| {
-            let (app, services) = app(test).await;
-            let tenant = services.tenant.clone();
-            let root = NewAccount {
-                email: "root@example.com".to_owned(),
-                name: "Root".to_owned(),
-                password: None,
-                admin: true,
-            };
-            let root =
-                Accounts::create(services.users.as_ref(), &services.tenant, root).await.unwrap();
-            let bob = NewAccount {
-                email: "bob@example.com".to_owned(),
-                name: "Bob".to_owned(),
-                password: None,
-                admin: false,
-            };
-            let bob =
-                Accounts::create(services.users.as_ref(), &services.tenant, bob).await.unwrap();
-            let helpdesk = crate::role::RoleInput {
-                denies: Vec::new(),
-                requires_mfa: false,
-                grants: Vec::new(),
-                name: "helpdesk".to_owned(),
-                description: String::new(),
-                permissions: vec!["auth.users.manage".to_owned()],
-            };
-            let helpdesk = services.roles.create(&tenant, Actor::system(), helpdesk).await.unwrap();
-            let ada =
-                services.users.find_by_email(&tenant, "ada@example.com").await.unwrap().unwrap();
-            services
-                .roles
-                .set_user_roles(&tenant, Actor::system(), ada.id, vec![helpdesk.id])
-                .await
-                .unwrap();
-            let ada = bearer(&app, "ada@example.com", PASSWORD).await;
-
-            let password = json!({"password": "a brand new password"});
-            let disable = json!({"disabled": true});
-            let requests = [
-                ("DELETE", format!("/users/{}/mfa", root.id), None),
-                ("PATCH", format!("/users/{}", root.id), Some(disable.clone())),
-                ("PUT", format!("/users/{}/password", root.id), Some(password.clone())),
-            ];
-            for (method, path, body) in requests {
-                let (status, _, problem) = call(&app, method, &path, Some(&ada), body).await;
-                assert_eq!(status, StatusCode::FORBIDDEN, "{method} {path}: {problem}");
-                assert_eq!(problem["code"], "auth.target_has_more_permissions");
-            }
-
-            let path = format!("/users/{}/mfa", bob.id);
-            let (status, _, _) = call(&app, "DELETE", &path, Some(&ada), None).await;
-            assert_eq!(status, StatusCode::NO_CONTENT);
-            let path = format!("/users/{}/password", bob.id);
-            let (status, _, _) = call(&app, "PUT", &path, Some(&ada), Some(password)).await;
-            assert_eq!(status, StatusCode::NO_CONTENT);
-            let path = format!("/users/{}", bob.id);
-            let (status, _, body) = call(&app, "PATCH", &path, Some(&ada), Some(disable)).await;
-            assert_eq!(status, StatusCode::OK, "{body}");
-        })
-        .await
-        .unwrap();
-    }
-
-    #[tokio::test]
-    async fn quan_tri_vien_tao_xem_va_khoa_nguoi_dung() {
-        TestDatabase::run(async |test| {
-            let (app, services) = app(test).await;
-            let root = NewAccount {
-                email: "root@example.com".to_owned(),
-                name: "Root".to_owned(),
-                password: Some(PASSWORD.to_owned()),
-                admin: true,
-            };
-            Accounts::create(services.users.as_ref(), &services.tenant, root).await.unwrap();
-            let admin = bearer(&app, "root@example.com", PASSWORD).await;
-            let ada = bearer(&app, "ada@example.com", PASSWORD).await;
-
-            // Người không có quyền không tạo được.
-            let body = json!({"email": "bob@example.com", "name": "Bob", "password": PASSWORD});
-            let (status, _, _) = call(&app, "POST", "/users", Some(&ada), Some(body.clone())).await;
-            assert_eq!(status, StatusCode::FORBIDDEN);
-
-            let (status, headers, created) =
-                call(&app, "POST", "/users", Some(&admin), Some(body)).await;
-            assert_eq!(status, StatusCode::CREATED, "{created}");
-            let location =
-                format!("/api/v1/auth/users/{}", created["data"]["id"].as_str().unwrap());
-            assert_eq!(&headers["location"], location.as_str());
-            assert_eq!(created["data"]["email"], "bob@example.com");
-            assert!(created["data"]["disabled_at"].is_null());
-            assert!(created["data"].get("password").is_none());
-            let id = created["data"]["id"].as_str().unwrap().to_owned();
-
-            let (status, _, list) = call(&app, "GET", "/users?limit=2", Some(&admin), None).await;
-            assert_eq!(status, StatusCode::OK, "{list}");
-            assert_eq!(list["data"][0]["email"], "bob@example.com");
-
-            let path = format!("/users/{id}");
-            let (status, _, got) = call(&app, "GET", &path, Some(&admin), None).await;
-            assert_eq!((status, got["data"]["name"].clone()), (StatusCode::OK, json!("Bob")));
-
-            let bob = bearer(&app, "bob@example.com", PASSWORD).await;
-            let body = json!({"disabled": true});
-            let (status, _, changed) = call(&app, "PATCH", &path, Some(&admin), Some(body)).await;
-            assert_eq!(status, StatusCode::OK, "{changed}");
-            assert!(changed["data"]["disabled_at"].is_string());
-            // Access token của người bị khoá mất hiệu lực ngay.
-            let (status, _, problem) = call(&app, "GET", "/me", Some(&bob), None).await;
-            assert_eq!(status, StatusCode::FORBIDDEN);
-            assert_eq!(problem["code"], "auth.user_disabled");
-
-            let missing = format!("/users/{}", uuid::Uuid::now_v7());
-            let (status, _, problem) = call(&app, "GET", &missing, Some(&admin), None).await;
-            assert_eq!(status, StatusCode::NOT_FOUND);
-            assert_eq!(problem["code"], "auth.user_not_found");
-        })
-        .await
-        .unwrap();
-    }
-
-    #[tokio::test]
-    async fn tu_dang_ky_mac_dinh_tat() {
-        TestDatabase::run(async |test| {
-            let (app, _) = app(test).await;
-            let body = json!({"email": "eve@example.com", "name": "Eve", "password": PASSWORD});
-
-            let (status, _, problem) = call(&app, "POST", "/registrations", None, Some(body)).await;
-
-            assert_eq!(status, StatusCode::FORBIDDEN);
-            assert_eq!(problem["code"], "auth.registration_disabled");
-        })
-        .await
-        .unwrap();
-    }
-
-    #[tokio::test]
-    async fn tu_dang_ky_khi_bat_roi_dang_nhap_duoc() {
-        TestDatabase::run(async |test| {
-            let (app, _) = app_with(test, true).await;
-            let body = json!({"email": "Eve@Example.com", "name": "Eve", "password": PASSWORD});
-
-            let (status, _, accepted) =
-                call(&app, "POST", "/registrations", None, Some(body.clone())).await;
-            assert_eq!(status, StatusCode::ACCEPTED, "{accepted}");
-            assert_eq!(accepted["data"]["email"], "eve@example.com");
-
-            let eve = bearer(&app, "eve@example.com", PASSWORD).await;
-            let (_, _, me) = call(&app, "GET", "/me", Some(&eve), None).await;
-            assert_eq!(me["data"]["permissions"], json!([]));
-            assert_eq!(me["data"]["all_permissions"], false);
-
-            // Đăng ký lại cùng email: trả lời y hệt lần đầu, không lộ email đã có tài khoản.
-            let (status, _, again) = call(&app, "POST", "/registrations", None, Some(body)).await;
-            assert_eq!((status, &again), (StatusCode::ACCEPTED, &accepted));
-            let short = json!({"email": "x@example.com", "name": "X", "password": "short"});
-            let (status, _, _) = call(&app, "POST", "/registrations", None, Some(short)).await;
-            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-        })
-        .await
-        .unwrap();
-    }
-}
+mod tests;
 
 #[cfg(test)]
-mod event_tests {
-    use autoxide_kernel::time::Timestamp;
-    use autoxide_testkit::TestDatabase;
-    use autoxide_testkit::http::StatusCode;
-    use serde_json::json;
-
-    use crate::api::{Accounts, NewAccount};
-    use crate::http::test_support::{PASSWORD, app, bearer, call};
-    use crate::mfa::service::tests::code_at;
-    use crate::testing::recorded_events;
-
-    /// Mỗi thay đổi ghi một event, đúng người làm, và không event nào chứa bí mật.
-    #[tokio::test]
-    async fn moi_thay_doi_ghi_event_khong_lo_bi_mat() {
-        TestDatabase::run(async |test| {
-            let (app, services) = app(test).await;
-            let root = NewAccount {
-                email: "root@example.com".to_owned(),
-                name: "Root".to_owned(),
-                password: Some(PASSWORD.to_owned()),
-                admin: true,
-            };
-            let root = Accounts::create(services.users.as_ref(), &services.tenant, root).await.unwrap();
-            let admin = bearer(&app, "root@example.com", PASSWORD).await;
-
-            let body = json!({"email": "bob@example.com", "name": "Bob", "password": PASSWORD});
-            let (_, _, bob) = call(&app, "POST", "/users", Some(&admin), Some(body)).await;
-            let bob_id = bob["data"]["id"].as_str().unwrap().to_owned();
-            let body = json!({"name": "reader", "permissions": ["auth.users.read"]});
-            let (_, _, role) = call(&app, "POST", "/roles", Some(&admin), Some(body)).await;
-            let body = json!({"role_ids": [role["data"]["id"]]});
-            let path = format!("/users/{bob_id}/roles");
-            let (status, _, _) = call(&app, "PUT", &path, Some(&admin), Some(body)).await;
-            assert_eq!(status, StatusCode::OK);
-            let body = json!({"disabled": true});
-            let path = format!("/users/{bob_id}");
-            call(&app, "PATCH", &path, Some(&admin), Some(body)).await;
-            let body = json!({"name": "agent", "permissions": ["auth.users.read"], "current_password": PASSWORD});
-            let (_, _, key) = call(&app, "POST", "/api-keys", Some(&admin), Some(body)).await;
-            let (_, _, setup) = call(&app, "POST", "/me/mfa/totp", Some(&admin), Some(json!({"current_password": PASSWORD}))).await;
-            let secret = setup["data"]["secret"].as_str().unwrap().to_owned();
-            let now = u64::try_from(Timestamp::now().as_unix_seconds()).unwrap();
-            let body = json!({"code": code_at(&secret, now)});
-            let (_, _, codes) =
-                call(&app, "POST", "/me/mfa/totp/confirm", Some(&admin), Some(body)).await;
-
-            let events = recorded_events(&services.database).await;
-            let names: Vec<&str> = events.iter().map(|(name, ..)| name.as_str()).collect();
-            assert_eq!(
-                names,
-                [
-                    "auth.user_created", // `ada` của router test
-                    "auth.user_created", // root, bằng CLI
-                    "auth.signed_in",
-                    "auth.user_created",
-                    "auth.email_verification_requested", // mail xác minh cho bob
-                    "auth.role_created",
-                    "auth.user_roles_changed",
-                    "auth.access_revoked", // khoá bob: dừng thứ bob dựng để làm thay mình
-                    "auth.user_updated",
-                    "auth.api_key_created",
-                    "auth.mfa_enabled",
-                ]
-            );
-            // Do người tạo bằng CLI ("hệ thống") và do quản trị viên làm.
-            assert_eq!(events[1].1, None);
-            assert!(events[3..].iter().all(|(_, actor, ..)| *actor == Some(root.id)));
-            assert_eq!(events[3].2.as_deref(), Some(format!("auth.user:{bob_id}").as_str()));
-            let disabled: serde_json::Value = serde_json::from_str(&events[8].3).unwrap();
-            assert!(disabled["before"]["disabled_at"].is_null());
-            assert!(disabled["after"]["disabled_at"].is_string());
-            let roles: serde_json::Value = serde_json::from_str(&events[6].3).unwrap();
-            assert_eq!(roles, json!({"before": [], "after": ["reader"]}));
-
-            let everything: String = events.iter().map(|(.., payload)| payload.as_str()).collect();
-            for secret_value in [
-                PASSWORD,
-                key["data"]["key"].as_str().unwrap(),
-                &secret,
-                codes["data"]["recovery_codes"][0].as_str().unwrap(),
-                &crate::testing::last_token(&services),
-            ] {
-                assert!(!everything.contains(secret_value), "a secret leaked into an event");
-            }
-        })
-        .await
-        .unwrap();
-    }
-
-    #[tokio::test]
-    async fn quan_tri_vien_dat_mat_khau_cho_tai_khoan_chua_co() {
-        TestDatabase::run(async |test| {
-            let (app, services) = app(test).await;
-            let root = NewAccount {
-                email: "root@example.com".to_owned(),
-                name: "Root".to_owned(),
-                password: Some(PASSWORD.to_owned()),
-                admin: true,
-            };
-            Accounts::create(services.users.as_ref(), &services.tenant, root).await.unwrap();
-            let admin = bearer(&app, "root@example.com", PASSWORD).await;
-            let body = json!({"email": "bob@example.com", "name": "Bob"});
-            let (_, _, created) = call(&app, "POST", "/users", Some(&admin), Some(body)).await;
-            let path = format!("/users/{}/password", created["data"]["id"].as_str().unwrap());
-
-            let body = json!({"password": PASSWORD});
-            let (status, _, _) = call(&app, "PUT", &path, Some(&admin), Some(body.clone())).await;
-            assert_eq!(status, StatusCode::NO_CONTENT);
-            bearer(&app, "bob@example.com", PASSWORD).await;
-            let (status, _, problem) = call(&app, "PUT", &path, Some(&admin), Some(body)).await;
-            assert_eq!(status, StatusCode::CONFLICT);
-            assert_eq!(problem["code"], "auth.password_already_set");
-        })
-        .await
-        .unwrap();
-    }
-}
+mod event_tests;

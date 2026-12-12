@@ -273,6 +273,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | Code | HTTP | Message |
 | --- | --- | --- |
 | <a id="address.country_unsupported"></a>`address.country_unsupported` | [422](#status-422) | There is no list of administrative units for country `{country}` yet. |
+| <a id="address.import_older"></a>`address.import_older` | [409](#status-409) | This list is in force from {effective_from}, earlier than the list in use ({newest}). Import lists in date order. |
 | <a id="address.import_unreadable"></a>`address.import_unreadable` | [400](#status-400) | Cannot read `{file}`: {reason}. |
 | <a id="address.unit_not_found"></a>`address.unit_not_found` | [404](#status-404) | No administrative unit has this code.<br>There is no administrative unit with code `{code}`. |
 
@@ -496,7 +497,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="notifications.push_subscription_not_found"></a>`notifications.push_subscription_not_found` | [404](#status-404) | There is no such push subscription of yours. |
 | <a id="notifications.recipient_unknown"></a>`notifications.recipient_unknown` | [422](#status-422) | There is no user with this id in the tenant. |
 | <a id="notifications.template_draft_not_found"></a>`notifications.template_draft_not_found` | [404](#status-404) | There is no draft for this template; save one with `PUT …/draft` first. |
-| <a id="notifications.template_locked"></a>`notifications.template_locked` | [422](#status-422) | This message always uses its default text and cannot be replaced with a custom template: a security message carries a secret code or link. |
+| <a id="notifications.template_locked"></a>`notifications.template_locked` | [422](#status-422) | This message always uses its default text and cannot be replaced with a custom template: it is a security message (it carries a secret code or link) or a notice written by the platform. |
 | <a id="notifications.template_not_published"></a>`notifications.template_not_published` | [404](#status-404) | This template has no published version in use; the default text applies. |
 | <a id="notifications.template_version_not_found"></a>`notifications.template_version_not_found` | [404](#status-404) | There is no such published version of this template (only the last 20 are kept). |
 | <a id="notifications.test_address_unverified"></a>`notifications.test_address_unverified` | [422](#status-422) | Your email is not verified; a test email only goes to your own verified address. |

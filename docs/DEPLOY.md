@@ -24,6 +24,12 @@ SQLite can move to PostgreSQL later without losing data ([below](#moving-from-sq
 Make each with `openssl rand -base64 48`. Keep `.env` out of git, mode `600`. Rotation:
 [OPERATIONS.md](OPERATIONS.md#secrets-and-key-rotation).
 
+**From a file** (Docker or Kubernetes secrets, systemd credentials): every secret setting also reads `<NAME>_FILE`, the
+path of a file holding the value (surrounding whitespace is removed): `DATABASE_URL_FILE`, `DATABASE_READ_URL_FILE`,
+`AUTOXIDE_SECRET_KEY_FILE`, `AUTOXIDE_AUTH_TOKEN_SECRET_FILE`, `AUTOXIDE_MAIL_SMTP_URL_FILE`,
+`AWS_SECRET_ACCESS_KEY_FILE`, and so on (a setting marked secret in [`.env.example`](../.env.example)). Set the name or
+its `_FILE`, not both: the server refuses to start. `AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD_FILE` reads the first line.
+
 ## A. Docker Compose with PostgreSQL
 
 ### 1. Get the code and set the secrets
@@ -68,6 +74,10 @@ docker compose run --rm app user create --email you@example.com --name "Your Nam
 
 The password is printed once. Sign in with `POST /api/v1/auth/login`; the API is described at
 `/api/v1/openapi.json`.
+
+`compose.yml` also loads the reference data (administrative units of Vietnam) on every start through
+`AUTOXIDE_STARTUP_TASKS=address.import`. If you changed that variable, load it by hand:
+`docker compose run --rm app task address.import`; until then `/api/v1/address/provinces` is empty.
 
 ### 4. Put it on the internet
 
@@ -248,7 +258,8 @@ Then a reverse proxy and `AUTOXIDE_HTTP_CLIENT_IP_HEADER`, as in [A.4](#4-put-it
 
 ```bash
 sudo systemctl stop autoxide
-sudo install -m 755 target/release/autoxide /usr/local/bin/autoxide
+# From source: target/release/autoxide. From a downloaded release: the verified binary from B.1.
+sudo install -m 755 <new binary> /usr/local/bin/autoxide
 (cd /var/lib/autoxide && sudo -u autoxide autoxide upgrade)
 sudo systemctl start autoxide
 ```

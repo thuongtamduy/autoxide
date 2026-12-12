@@ -14,6 +14,15 @@ Read when: a script, build or AI agent calls the API without a person signing in
 - Administrators with `auth.api_keys.manage`: `GET /api/v1/auth/all-api-keys` (`user_id=` filter, never secrets) and
   `DELETE /api/v1/auth/all-api-keys/{id}` revoke anyone's key, e.g. when it leaks.
 
+## Rate limits for scripts and benchmarks
+
+A loop that calls the API as fast as it can meets `429 rate_limited` almost at once: by default one client address may
+make 600 requests a minute (burst 60) and one API key 120 a minute (burst 30), `Retry-After` says how long to wait, and
+the `RateLimit` header shows what is left. For a script: pace it below the limit and wait `Retry-After` on a `429`.
+For a benchmark or an import on your own server, raise the limits in the server's configuration
+(`AUTOXIDE_HTTP_RATE_LIMIT_PER_MINUTE`, `AUTOXIDE_HTTP_RATE_LIMIT_API_KEY_PER_MINUTE`, and the `…_BURST` pair; `0`
+turns a limit off) and restart; leave the defaults on a server other people use.
+
 ## Service accounts
 
 Use one when a program must keep working whoever leaves the team: the key belongs to the service account, not to a
@@ -38,6 +47,10 @@ curl -sS "$API/api/v1/auth/login" \
   --json '{"email":"admin@example.com","password":"correct horse battery staple"}'
 # save: TOKEN=.data.access_token
 ```
+
+Without `uuidgen` (a minimal container, Windows Git Bash), use `$(cat /proc/sys/kernel/random/uuid)` on Linux,
+`$(python3 -c 'import uuid; print(uuid.uuid4())')` anywhere Python is installed, or `[guid]::NewGuid()` in PowerShell:
+any random UUID works as the `Idempotency-Key`, a new one for each new request.
 
 <!-- example: create-key -->
 ```bash

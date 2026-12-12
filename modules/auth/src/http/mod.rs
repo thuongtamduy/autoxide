@@ -90,41 +90,49 @@ impl HttpState {
     }
 }
 
-/// Mọi endpoint của module (`#[endpoint]` của kernel). Response của `auth` hay chứa secret chỉ trả một lần (token,
-/// API key mới, secret TOTP, mã khôi phục): không ai được lưu lại — proxy, trình duyệt, lớp idempotency (RFC 6749
-/// §5.1) — nên mọi response, kể cả lỗi, mang `Cache-Control: no-store`.
+/// Mọi endpoint của module (`#[endpoint]` của kernel), hai nhóm.
+///
+/// Nhóm trả secret chỉ một lần (token phiên, API key mới, secret TOTP, mã khôi phục, token SCIM, đường dẫn đăng nhập,
+/// token "xem như", lời mời…) và nhóm mà một response có thể chứa thứ đó: không ai được lưu lại — proxy, trình duyệt,
+/// lớp idempotency (RFC 6749 §5.1) — nên mọi response, kể cả lỗi, mang `Cache-Control: no-store`; gửi lại cùng
+/// `Idempotency-Key` sau khi đã xong thì 409 `idempotency_result_not_kept`. Nhóm còn lại (role, membership, người dùng,
+/// guardrail, phiên, hỗ trợ, SCIM provisioning, uỷ quyền, người dùng cuối) không trả secret: lớp idempotency giữ kết
+/// quả, gửi lại nhận đúng câu trả lời cũ. Thêm file route mới: không chắc thì cho vào nhóm `no_store`.
 pub(crate) fn endpoints(state: HttpState) -> autoxide_kernel::http::Routes {
-    session::routes()
+    let state = Arc::new(state);
+    let secret = session::routes()
         .merge(account::routes())
-        .merge(roles::routes())
-        .merge(memberships::routes())
-        .merge(users::routes())
         .merge(service_accounts::routes())
         .merge(api_keys::routes())
         .merge(api_key_rotation::routes())
-        .merge(guardrails::routes())
         .merge(activations::routes())
         .merge(mfa::routes())
         .merge(reset::routes())
         .merge(email::routes())
         .merge(passkeys::routes())
         .merge(passkeys::login_routes())
-        .merge(sessions::routes())
         .merge(reauth::routes())
-        .merge(end_users::routes())
-        .merge(delegations::routes())
         .merge(login_link::routes())
         .merge(oidc::routes())
         .merge(invitations::routes())
+        .merge(view_as::routes())
+        .merge(scim_admin::routes())
+        .merge(oauth::routes())
+        .with_state(state.clone())
+        .no_store();
+    let plain = roles::routes()
+        .merge(memberships::routes())
+        .merge(users::routes())
+        .merge(guardrails::routes())
+        .merge(sessions::routes())
+        .merge(end_users::routes())
+        .merge(delegations::routes())
         .merge(support::routes())
         .merge(support_requests::routes())
-        .merge(view_as::routes())
         .merge(scim::routes())
-        .merge(scim_admin::routes())
         .merge(scim_groups::routes())
-        .merge(oauth::routes())
-        .with_state(Arc::new(state))
-        .no_store()
+        .with_state(state);
+    secret.merge(plain)
 }
 
 /// Việc chỉ làm được trong phiên đăng nhập bằng mật khẩu, không bằng API key (vd đổi
@@ -172,6 +180,9 @@ async fn record_country(
         tracing::warn!(%session_id, %error, "could not record the country of a session");
     }
 }
+
+#[cfg(test)]
+mod idempotency_tests;
 
 #[cfg(test)]
 mod tests {

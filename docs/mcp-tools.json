@@ -24,6 +24,132 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "Get an administrative unit by code, with the province above it for a commune.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "One administrative unit.",
+        "properties": {
+          "as_of": {
+            "description": "The unit in force on this day (`YYYY-MM-DD`); defaults to today in Vietnam.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "code": {
+            "description": "Code of the unit, e.g. `01` (province) or `00004` (commune).",
+            "type": "string"
+          },
+          "country": {
+            "description": "ISO 3166-1 alpha-2 country code, e.g. `VN`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "name": "address.get_unit",
+      "output_schema": {
+        "$defs": {
+          "AdministrativeUnit": {
+            "description": "An administrative unit.",
+            "properties": {
+              "code": {
+                "example": "01",
+                "type": "string"
+              },
+              "kind": {
+                "description": "`province`, `city` (centrally governed city), `commune`, `ward` or `special_zone`.",
+                "example": "city",
+                "type": "string"
+              },
+              "level": {
+                "description": "1: province level; 2: commune level.",
+                "format": "int32",
+                "type": "integer"
+              },
+              "name": {
+                "example": "Thanh pho Ha Noi",
+                "type": "string"
+              },
+              "parent_code": {
+                "description": "Code of the province, for a commune.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "valid_from": {
+                "description": "First day in force (`YYYY-MM-DD`).",
+                "example": "2025-07-01",
+                "type": "string"
+              },
+              "valid_to": {
+                "description": "First day no longer in force; `null` while in force.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "code",
+              "name",
+              "kind",
+              "level",
+              "valid_from"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/AdministrativeUnit"
+              },
+              {
+                "properties": {
+                  "parent": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/$defs/AdministrativeUnit",
+                        "description": "The province, for a commune."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "type": "object"
+              }
+            ],
+            "description": "An administrative unit with the unit above it."
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "Get unit"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "List the communes, wards and special zones of a province, in code order. Follow `pagination.next_cursor` for more.",
       "input_schema": {
         "additionalProperties": false,
@@ -371,11 +497,18 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Search administrative units by name, with or without accents (`ha noi` also finds the accented name).",
+      "description": "Search administrative units by name, with or without accents (`ha noi` also finds the accented name), in code order. Follow `pagination.next_cursor` for more.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A search by name.",
         "properties": {
+          "as_of": {
+            "description": "Search the units in force on this day (`YYYY-MM-DD`); defaults to today in Vietnam.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
             "type": [
@@ -408,6 +541,13 @@
             "minimum": 0,
             "type": [
               "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`asc` (code order, the default) or `desc`.",
+            "type": [
+              "string",
               "null"
             ]
           },
@@ -554,6 +694,13 @@
         "additionalProperties": false,
         "description": "An address to check.",
         "properties": {
+          "as_of": {
+            "description": "Check against the units in force on this day (`YYYY-MM-DD`); defaults to today in Vietnam.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "commune_code": {
             "description": "Code of the commune, ward or special zone; must belong to the province.",
             "type": "string"
@@ -3151,7 +3298,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Delete a user account and everything it owns; data other modules keep is deleted shortly after. This cannot be undone: to only stop someone signing in, use `update_user` with `disabled: true`. You need every permission the user has; the last active administrator cannot be deleted.",
+      "description": "Delete a user account and everything it owns; data other modules keep is deleted shortly after. This cannot be undone: to only stop someone signing in, use `update_user` with `disabled: true`. You need every permission the user has, and a recent sign-in when calling with a session; the last active administrator cannot be deleted.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A role or user to act on.",
@@ -8527,7 +8674,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "List user accounts, newest first; `search` finds users by email or name. Follow `pagination.next_cursor` for more.",
+      "description": "List user accounts, newest first; `search` finds users by email or name, `status` keeps active or disabled ones, `include: \"roles\"` adds each user's roles. Follow `pagination.next_cursor` for more.",
       "input_schema": {
         "additionalProperties": false,
         "description": "Which users to list; paging as for every list.",
@@ -8544,6 +8691,21 @@
             "type": [
               "string",
               "null"
+            ]
+          },
+          "include": {
+            "description": "`roles`: add each user's roles (`roles` in each item), in the same call.",
+            "oneOf": [
+              {
+                "description": "Extra data to add to each user of the list.",
+                "enum": [
+                  "roles"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "limit": {
@@ -8568,6 +8730,22 @@
             "type": [
               "string",
               "null"
+            ]
+          },
+          "status": {
+            "description": "Only `active` or only `disabled` accounts.",
+            "oneOf": [
+              {
+                "description": "Account state to filter on.",
+                "enum": [
+                  "active",
+                  "disabled"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ]
           }
         },
@@ -9562,7 +9740,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Revoke a delegation this tenant gave: its holders lose the access in the child tenant at once.",
+      "description": "Revoke a delegation this tenant gave, or one it received from a parent tenant: its holders lose the access in the child tenant at once.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A role or user to act on.",
@@ -26125,13 +26303,18 @@
               "locked": {
                 "description": "`true` for security notifications: they cannot be turned off.",
                 "type": "boolean"
+              },
+              "server_only": {
+                "description": "`true` when only the server sends this kind (every security kind, and kinds whose text speaks for the\nsystem): `POST /messages`, `POST /messages/email` and the MCP send tools refuse it (422, `automatic`).",
+                "type": "boolean"
               }
             },
             "required": [
               "key",
               "category",
               "channels",
-              "locked"
+              "locked",
+              "server_only"
             ],
             "type": "object"
           },
@@ -30752,6 +30935,185 @@
     },
     {
       "annotations": {
+        "destructive": false,
+        "idempotent": false,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Declare a processing purpose with the first version of its notice.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A new processing purpose and the first version of its notice.",
+        "properties": {
+          "data_kinds": {
+            "description": "Kinds of personal data processed (up to 30), e.g. `email`.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "description": {
+            "description": "Up to 5000 characters.",
+            "type": "string"
+          },
+          "key": {
+            "description": "Stable key, unique in the tenant: 1 to 100 lowercase letters, digits, `_` or `.`.",
+            "type": "string"
+          },
+          "name": {
+            "description": "1 to 200 characters.",
+            "type": "string"
+          },
+          "notice": {
+            "description": "The notice shown before consent (version 1), 1 to 20000 characters: the data processed, the purpose, who\ncontrols the data, the person's rights.",
+            "type": "string"
+          },
+          "sensitive": {
+            "description": "Sensitive personal data is processed.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "notice"
+        ],
+        "type": "object"
+      },
+      "name": "privacy.create_purpose",
+      "output_schema": {
+        "$defs": {
+          "NoticeResponse": {
+            "description": "One version of the notice of a purpose: what the person reads before consenting.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "data_kinds": {
+                "description": "Kinds of personal data processed, e.g. `email`, `phone`.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "purpose_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "reconsent": {
+                "description": "This version changed what the person must know (data, purpose, controller or rights): consents to earlier\nversions stopped counting and must be asked again. `false` for version 1 and for wording fixes.",
+                "type": "boolean"
+              },
+              "sensitive": {
+                "description": "Sensitive personal data is processed; the person must be told.",
+                "type": "boolean"
+              },
+              "text": {
+                "description": "The text shown to the person: the data processed, the purpose, who controls the data, the person's rights.",
+                "type": "string"
+              },
+              "version": {
+                "description": "Starts at 1; each new text is a new version. A version never changes.",
+                "format": "int32",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "purpose_id",
+              "version",
+              "text",
+              "data_kinds",
+              "sensitive",
+              "reconsent",
+              "created_at"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "A purpose personal data is processed for, with the notice in use.",
+            "properties": {
+              "active": {
+                "description": "`false`: takes no new consent (withdrawing still works).",
+                "type": "boolean"
+              },
+              "consent_from_version": {
+                "description": "Lowest notice version a consent still counts for; consents to older versions must be asked again. Above\n`notice.version` after a key change: publish a new notice version before asking for consent.",
+                "format": "int32",
+                "type": "integer"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "inherited": {
+                "description": "The notice in use was published by a tenant that was merged into this one: publish your own notice version\nbefore asking for consent.",
+                "type": "boolean"
+              },
+              "key": {
+                "description": "Stable key other modules ask consent by, unique in the tenant.",
+                "example": "marketing.email",
+                "type": "string"
+              },
+              "name": {
+                "example": "Promotional emails",
+                "type": "string"
+              },
+              "notice": {
+                "$ref": "#/$defs/NoticeResponse",
+                "description": "The notice in use; consent must be given to this version."
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "key",
+              "name",
+              "description",
+              "active",
+              "inherited",
+              "notice",
+              "consent_from_version",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "privacy.purposes.manage"
+      ],
+      "stability": "official",
+      "title": "Create purpose"
+    },
+    {
+      "annotations": {
         "destructive": true,
         "idempotent": false,
         "open_world": false,
@@ -30990,6 +31352,231 @@
         "open_world": false,
         "read_only": false,
         "requires_approval_for_agent": true,
+        "returns_secret": true
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Export the data of the subject of an open `access` or `provide` request, one entry per module. Recorded in the audit log.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "One request.",
+        "properties": {
+          "id": {
+            "description": "Id of the request.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "privacy.export_privacy_request_data",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The data a module keeps about the subject, by module name (`auth`: profile, roles, sessions…).",
+            "properties": {
+              "modules": {
+                "description": "One entry per module that keeps personal data, named after the module.",
+                "type": "object"
+              }
+            },
+            "required": [
+              "modules"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "privacy.requests.export"
+      ],
+      "stability": "official",
+      "title": "Export privacy request data"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": false,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Extend the deadline of a request, once; the reason is told to the subject.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "The one extension the law allows.",
+        "properties": {
+          "days": {
+            "description": "Days to add, at most what the rules allow for this kind (`max_extension_days`).",
+            "format": "int32",
+            "type": "integer"
+          },
+          "id": {
+            "description": "Id of the request.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why, as told to the subject; 1 to 1000 characters.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "days",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "name": "privacy.extend_privacy_request",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "A data subject request and its legal deadlines.",
+            "properties": {
+              "assignee_id": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "channel": {
+                "description": "`self` when the subject sent it through the API; otherwise the channel staff received it on.",
+                "type": "string"
+              },
+              "closed_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "details": {
+                "type": "string"
+              },
+              "due_at": {
+                "description": "Deadline to carry out the request, extension included.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "extension_days": {
+                "description": "Days added by the one extension (0: none).",
+                "format": "int32",
+                "type": "integer"
+              },
+              "extension_reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "description": "`access`, `provide`, `rectify`, `delete`, `restrict`, `object`, `withdraw_consent` or `protect`.",
+                "example": "delete",
+                "type": "string"
+              },
+              "purpose_id": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "received_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "resolution": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "respond_by": {
+                "description": "Deadline for the first answer to the subject.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "responded_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "rule_version": {
+                "description": "Effective date of the deadline rules used (`GET /api/v1/privacy/rules`).",
+                "type": "string"
+              },
+              "status": {
+                "description": "`received`, `in_progress`, `completed`, `rejected`, or `cancelled` (the account was deleted first).",
+                "type": "string"
+              },
+              "third_parties": {
+                "description": "A processor or third party must act too (longer deadline).",
+                "type": "boolean"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "user_id": {
+                "description": "The data subject.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "user_id",
+              "kind",
+              "status",
+              "details",
+              "channel",
+              "received_at",
+              "respond_by",
+              "due_at",
+              "third_parties",
+              "extension_days",
+              "rule_version",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "privacy.requests.manage"
+      ],
+      "stability": "official",
+      "title": "Extend privacy request"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": false,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": true,
         "returns_secret": false
       },
       "background": null,
@@ -31129,6 +31716,198 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "Get a personal data breach with its notification deadlines.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "One breach.",
+        "properties": {
+          "id": {
+            "description": "Id of the breach.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "privacy.get_breach",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "A personal data breach and its notification deadlines.",
+            "properties": {
+              "authority_due_at": {
+                "description": "Deadline to notify the personal data protection authority.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "authority_notified_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "authority_reference": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "closed_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "consequences": {
+                "type": "string"
+              },
+              "contact": {
+                "description": "Contact of the personal data protection staff.",
+                "type": "string"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "data_kinds": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "description": {
+                "description": "What happened: time, place, acts, organizations or people involved.",
+                "type": "string"
+              },
+              "detected_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "measures": {
+                "type": "string"
+              },
+              "occurred_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "records_affected": {
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "rule_version": {
+                "description": "Effective date of the deadline rules used.",
+                "type": "string"
+              },
+              "sensitive": {
+                "type": "boolean"
+              },
+              "severity": {
+                "description": "`low`, `medium`, `high` or `critical`.",
+                "type": "string"
+              },
+              "special_data": {
+                "description": "Location or biometric data is involved: the subjects must be notified in time too.",
+                "type": "boolean"
+              },
+              "status": {
+                "description": "`open`, `contained` or `closed`.",
+                "type": "string"
+              },
+              "subjects_affected": {
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "subjects_due_at": {
+                "description": "Deadline to notify the subjects, when the law requires it.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "subjects_notice_method": {
+                "description": "`individual` or `public`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "subjects_notified_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "title": {
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "description",
+              "severity",
+              "data_kinds",
+              "sensitive",
+              "special_data",
+              "detected_at",
+              "consequences",
+              "measures",
+              "contact",
+              "status",
+              "authority_due_at",
+              "rule_version",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "privacy.breaches.read"
+      ],
+      "stability": "official",
+      "title": "Get breach"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "Get the tenant's legal-entity profile for personal data protection (organisation name, tax code, address, representative, data protection contact) that `create_dossier` with `prefill: true` copies into new dossiers; `privacy.controller_not_set` when it was never set.",
       "input_schema": {
         "additionalProperties": false,
@@ -31210,6 +31989,610 @@
       ],
       "stability": "official",
       "title": "Get controller profile"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Get one dossier version with its items; `export_dossier` adds legal names and missing items.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "One dossier version.",
+        "properties": {
+          "id": {
+            "description": "Id of the dossier version.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "privacy.get_dossier",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "One version of a dossier.",
+            "properties": {
+              "content": {
+                "description": "Items by key (see `GET /api/v1/privacy/rules`, `dossiers`).",
+                "type": "object"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "created_by": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "finalized_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "rule_version": {
+                "description": "`effective_from` of the rules whose items this version follows: for a completed version, those in force when it\nwas completed; for a draft, those in force at its last change (a draft always moves to the rules in force when\nit is edited or completed).",
+                "type": "string"
+              },
+              "series_id": {
+                "description": "Id of version 1; shared by every version of the dossier.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "status": {
+                "description": "`draft` (editable), `final` (completed, no longer changes) or `submitted` (filed with the authority).",
+                "type": "string"
+              },
+              "submission_reference": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "submitted_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "superseded_by": {
+                "description": "The newer version that replaced this one, once that one is completed.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "title": {
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "version": {
+                "description": "Starts at 1; updating a completed dossier drafts the next version.",
+                "format": "int32",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "series_id",
+              "version",
+              "kind",
+              "title",
+              "status",
+              "content",
+              "rule_version",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "privacy.dossiers.read"
+      ],
+      "stability": "official",
+      "title": "Get dossier"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Get one of your requests about your personal data, with its legal deadlines.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "One request.",
+        "properties": {
+          "id": {
+            "description": "Id of the request.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "privacy.get_my_request",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "A data subject request and its legal deadlines.",
+            "properties": {
+              "assignee_id": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "channel": {
+                "description": "`self` when the subject sent it through the API; otherwise the channel staff received it on.",
+                "type": "string"
+              },
+              "closed_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "details": {
+                "type": "string"
+              },
+              "due_at": {
+                "description": "Deadline to carry out the request, extension included.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "extension_days": {
+                "description": "Days added by the one extension (0: none).",
+                "format": "int32",
+                "type": "integer"
+              },
+              "extension_reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "description": "`access`, `provide`, `rectify`, `delete`, `restrict`, `object`, `withdraw_consent` or `protect`.",
+                "example": "delete",
+                "type": "string"
+              },
+              "purpose_id": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "received_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "resolution": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "respond_by": {
+                "description": "Deadline for the first answer to the subject.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "responded_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "rule_version": {
+                "description": "Effective date of the deadline rules used (`GET /api/v1/privacy/rules`).",
+                "type": "string"
+              },
+              "status": {
+                "description": "`received`, `in_progress`, `completed`, `rejected`, or `cancelled` (the account was deleted first).",
+                "type": "string"
+              },
+              "third_parties": {
+                "description": "A processor or third party must act too (longer deadline).",
+                "type": "boolean"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "user_id": {
+                "description": "The data subject.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "user_id",
+              "kind",
+              "status",
+              "details",
+              "channel",
+              "received_at",
+              "respond_by",
+              "due_at",
+              "third_parties",
+              "extension_days",
+              "rule_version",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "Get my request"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Get a data subject request with its legal deadlines.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "One request.",
+        "properties": {
+          "id": {
+            "description": "Id of the request.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "privacy.get_privacy_request",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "A data subject request and its legal deadlines.",
+            "properties": {
+              "assignee_id": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "channel": {
+                "description": "`self` when the subject sent it through the API; otherwise the channel staff received it on.",
+                "type": "string"
+              },
+              "closed_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "details": {
+                "type": "string"
+              },
+              "due_at": {
+                "description": "Deadline to carry out the request, extension included.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "extension_days": {
+                "description": "Days added by the one extension (0: none).",
+                "format": "int32",
+                "type": "integer"
+              },
+              "extension_reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "description": "`access`, `provide`, `rectify`, `delete`, `restrict`, `object`, `withdraw_consent` or `protect`.",
+                "example": "delete",
+                "type": "string"
+              },
+              "purpose_id": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "received_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "resolution": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "respond_by": {
+                "description": "Deadline for the first answer to the subject.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "responded_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "rule_version": {
+                "description": "Effective date of the deadline rules used (`GET /api/v1/privacy/rules`).",
+                "type": "string"
+              },
+              "status": {
+                "description": "`received`, `in_progress`, `completed`, `rejected`, or `cancelled` (the account was deleted first).",
+                "type": "string"
+              },
+              "third_parties": {
+                "description": "A processor or third party must act too (longer deadline).",
+                "type": "boolean"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "user_id": {
+                "description": "The data subject.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "user_id",
+              "kind",
+              "status",
+              "details",
+              "channel",
+              "received_at",
+              "respond_by",
+              "due_at",
+              "third_parties",
+              "extension_days",
+              "rule_version",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "privacy.requests.read"
+      ],
+      "stability": "official",
+      "title": "Get privacy request"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Get a purpose and the notice in use.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "One purpose.",
+        "properties": {
+          "id": {
+            "description": "Id of the purpose.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "privacy.get_purpose",
+      "output_schema": {
+        "$defs": {
+          "NoticeResponse": {
+            "description": "One version of the notice of a purpose: what the person reads before consenting.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "data_kinds": {
+                "description": "Kinds of personal data processed, e.g. `email`, `phone`.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "purpose_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "reconsent": {
+                "description": "This version changed what the person must know (data, purpose, controller or rights): consents to earlier\nversions stopped counting and must be asked again. `false` for version 1 and for wording fixes.",
+                "type": "boolean"
+              },
+              "sensitive": {
+                "description": "Sensitive personal data is processed; the person must be told.",
+                "type": "boolean"
+              },
+              "text": {
+                "description": "The text shown to the person: the data processed, the purpose, who controls the data, the person's rights.",
+                "type": "string"
+              },
+              "version": {
+                "description": "Starts at 1; each new text is a new version. A version never changes.",
+                "format": "int32",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "purpose_id",
+              "version",
+              "text",
+              "data_kinds",
+              "sensitive",
+              "reconsent",
+              "created_at"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "A purpose personal data is processed for, with the notice in use.",
+            "properties": {
+              "active": {
+                "description": "`false`: takes no new consent (withdrawing still works).",
+                "type": "boolean"
+              },
+              "consent_from_version": {
+                "description": "Lowest notice version a consent still counts for; consents to older versions must be asked again. Above\n`notice.version` after a key change: publish a new notice version before asking for consent.",
+                "format": "int32",
+                "type": "integer"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "inherited": {
+                "description": "The notice in use was published by a tenant that was merged into this one: publish your own notice version\nbefore asking for consent.",
+                "type": "boolean"
+              },
+              "key": {
+                "description": "Stable key other modules ask consent by, unique in the tenant.",
+                "example": "marketing.email",
+                "type": "string"
+              },
+              "name": {
+                "example": "Promotional emails",
+                "type": "string"
+              },
+              "notice": {
+                "$ref": "#/$defs/NoticeResponse",
+                "description": "The notice in use; consent must be given to this version."
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "key",
+              "name",
+              "description",
+              "active",
+              "inherited",
+              "notice",
+              "consent_from_version",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "Get purpose"
     },
     {
       "annotations": {
@@ -31716,6 +33099,173 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "List every consent and withdrawal you gave, with the notice version and channel; entries never change.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "maximum": 200,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`desc` (newest first, the default) or `asc` (oldest first).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "privacy.list_my_consent_history",
+      "output_schema": {
+        "$defs": {
+          "ConsentRecordResponse": {
+            "description": "One entry of the consent history. Entries are never changed or removed.",
+            "properties": {
+              "channel": {
+                "type": "string"
+              },
+              "evidence": {
+                "description": "Proof attached by staff (a document number, a call recording id).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "granted": {
+                "description": "`true`: consent given; `false`: refused or withdrawn.",
+                "type": "boolean"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "notice_version": {
+                "format": "int32",
+                "type": "integer"
+              },
+              "purpose_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "recorded_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "recorded_by": {
+                "description": "Who recorded it: the person, or a staff member on their behalf.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "user_id": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "user_id",
+              "purpose_id",
+              "granted",
+              "notice_version",
+              "channel",
+              "recorded_at"
+            ],
+            "type": "object"
+          },
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/ConsentRecordResponse"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "List my consent history"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "List your answers to each purpose: the latest answer, whether it counts now (`effective`), and whether you must be asked again (`reconsent_required`).",
       "input_schema": {
         "additionalProperties": false,
@@ -32090,6 +33640,514 @@
       "permissions": [],
       "stability": "official",
       "title": "List my requests"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "List the legal deadlines this server applies to data subject requests and breach notifications, by version, newest first.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "maximum": 200,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`desc` (newest first, the default) or `asc` (oldest first).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "privacy.list_privacy_rules",
+      "output_schema": {
+        "$defs": {
+          "BreachRule": {
+            "additionalProperties": false,
+            "description": "The deadlines of a personal data breach.",
+            "properties": {
+              "authority_hours": {
+                "description": "Hours from detection to notify the personal data protection authority.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "basis": {
+                "description": "The legal basis (Vietnamese citation).",
+                "type": "string"
+              },
+              "keep_years_after_closed": {
+                "description": "Years the breach record is kept after it is closed.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "special_data_subjects_hours": {
+                "description": "Hours from detection to notify the affected subjects when location or biometric data is involved.",
+                "format": "int64",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "authority_hours",
+              "special_data_subjects_hours",
+              "keep_years_after_closed",
+              "basis"
+            ],
+            "type": "object"
+          },
+          "DossierField": {
+            "additionalProperties": false,
+            "description": "One item a dossier must (or may) contain.",
+            "properties": {
+              "basis": {
+                "description": "The legal basis (Vietnamese citation).",
+                "type": "string"
+              },
+              "description": {
+                "description": "What to write, in English.",
+                "type": "string"
+              },
+              "key": {
+                "description": "Key of the item in `content`, e.g. `purposes`.",
+                "example": "purposes",
+                "type": "string"
+              },
+              "label": {
+                "description": "The item as the legal text names it (Vietnamese).",
+                "type": "string"
+              },
+              "list": {
+                "description": "`true`: a list of lines; `false`: one text.",
+                "type": "boolean"
+              },
+              "prefill": {
+                "description": "Where `prefill: true` takes a first draft of it from: `purposes` (the tenant's declared purposes),\n`data_kinds` (kinds of personal data in the purposes' notices and the processors register), `sensitive_data`,\n`recipients` (the processors register), `processors_abroad`, `destination_countries` (processors outside\nVietnam), `retention` (the retention periods of every module), `controller_and_recipients` and\n`controller_and_processors_abroad` (the tenant's own line from its legal-entity profile, then `recipients` or\n`processors_abroad`), `protection_contacts` (the data protection unit or staff of that profile); `null`:\nwritten by hand.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "required": {
+                "description": "`true`: the dossier cannot be completed (`final`) without it.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "key",
+              "label",
+              "description",
+              "required",
+              "list",
+              "basis"
+            ],
+            "type": "object"
+          },
+          "DossierRule": {
+            "additionalProperties": false,
+            "description": "What one kind of dossier must contain and when it is made, updated and filed.",
+            "properties": {
+              "basis": {
+                "description": "The legal basis (Vietnamese citation).",
+                "type": "string"
+              },
+              "fields": {
+                "description": "The items, in the order of the legal form.",
+                "items": {
+                  "$ref": "#/$defs/DossierField"
+                },
+                "type": "array"
+              },
+              "name": {
+                "description": "The dossier as the legal text names it (Vietnamese).",
+                "type": "string"
+              },
+              "obligations": {
+                "description": "Who must make it, when, when it is updated and where it is filed (Vietnamese, from the legal text).",
+                "type": "string"
+              },
+              "submit_within_days": {
+                "description": "Days, from the start of the processing or transfer, to file it with the authority; `null`: kept, not filed.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "name",
+              "obligations",
+              "fields",
+              "basis"
+            ],
+            "type": "object"
+          },
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          },
+          "Reminders": {
+            "additionalProperties": false,
+            "description": "How long before a deadline the reminder event is sent.",
+            "properties": {
+              "breach_hours_before": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "request_hours_before": {
+                "format": "int64",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "request_hours_before",
+              "breach_hours_before"
+            ],
+            "type": "object"
+          },
+          "RequestRule": {
+            "additionalProperties": false,
+            "description": "The deadlines of one kind of data subject request.",
+            "properties": {
+              "basis": {
+                "description": "The legal basis (Vietnamese citation).",
+                "type": "string"
+              },
+              "complete_days": {
+                "description": "Days from receipt to carry out the request.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "max_extension_days": {
+                "description": "The one extension allowed, at most this many days, with a reason told to the subject.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "respond_working_days": {
+                "description": "Working days (Monday to Friday) from receipt to the first answer telling the subject how the request is handled.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "third_party_days": {
+                "description": "Days from receipt when a processor or third party must act too.",
+                "format": "int64",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "respond_working_days",
+              "complete_days",
+              "third_party_days",
+              "max_extension_days",
+              "basis"
+            ],
+            "type": "object"
+          },
+          "RuleVersion": {
+            "additionalProperties": false,
+            "description": "One version of the rules, in force from `effective_from`.",
+            "properties": {
+              "breach": {
+                "$ref": "#/$defs/BreachRule"
+              },
+              "dossiers": {
+                "additionalProperties": {
+                  "$ref": "#/$defs/DossierRule"
+                },
+                "description": "What each dossier kind (`processing_activities`, `processing_impact`, `transfer_impact`) must contain.",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "effective_from": {
+                "description": "First day (Vietnam time, `YYYY-MM-DD`) this version applies to.",
+                "example": "2026-01-01",
+                "type": "string"
+              },
+              "reminders": {
+                "$ref": "#/$defs/Reminders"
+              },
+              "requests": {
+                "additionalProperties": {
+                  "$ref": "#/$defs/RequestRule"
+                },
+                "description": "Deadlines by request kind.",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "sources": {
+                "description": "The legal texts this version follows.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "effective_from",
+              "sources",
+              "requests",
+              "breach",
+              "reminders",
+              "dossiers"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/RuleVersion"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "List privacy rules"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "List every version of the notice of a purpose: what each said, as proof of what a person consented to.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "The notice versions of a purpose, paged.",
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "Where to continue: the `next_cursor` of the previous page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Id of the purpose.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`desc` (newest first, the default) or `asc`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "privacy.list_purpose_notices",
+      "output_schema": {
+        "$defs": {
+          "NoticeResponse": {
+            "description": "One version of the notice of a purpose: what the person reads before consenting.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "data_kinds": {
+                "description": "Kinds of personal data processed, e.g. `email`, `phone`.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "purpose_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "reconsent": {
+                "description": "This version changed what the person must know (data, purpose, controller or rights): consents to earlier\nversions stopped counting and must be asked again. `false` for version 1 and for wording fixes.",
+                "type": "boolean"
+              },
+              "sensitive": {
+                "description": "Sensitive personal data is processed; the person must be told.",
+                "type": "boolean"
+              },
+              "text": {
+                "description": "The text shown to the person: the data processed, the purpose, who controls the data, the person's rights.",
+                "type": "string"
+              },
+              "version": {
+                "description": "Starts at 1; each new text is a new version. A version never changes.",
+                "format": "int32",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "purpose_id",
+              "version",
+              "text",
+              "data_kinds",
+              "sensitive",
+              "reconsent",
+              "created_at"
+            ],
+            "type": "object"
+          },
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/NoticeResponse"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "List purpose notices"
     },
     {
       "annotations": {
@@ -32554,6 +34612,528 @@
       ],
       "stability": "official",
       "title": "List requests"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "List the history of a person's consents and withdrawals, newest first.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A person whose consents to list, paged.",
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "Where to continue: the `next_cursor` of the previous page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`desc` (newest first, the default) or `asc`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "user_id": {
+            "description": "Id of the person.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id"
+        ],
+        "type": "object"
+      },
+      "name": "privacy.list_user_consent_history",
+      "output_schema": {
+        "$defs": {
+          "ConsentRecordResponse": {
+            "description": "One entry of the consent history. Entries are never changed or removed.",
+            "properties": {
+              "channel": {
+                "type": "string"
+              },
+              "evidence": {
+                "description": "Proof attached by staff (a document number, a call recording id).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "granted": {
+                "description": "`true`: consent given; `false`: refused or withdrawn.",
+                "type": "boolean"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "notice_version": {
+                "format": "int32",
+                "type": "integer"
+              },
+              "purpose_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "recorded_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "recorded_by": {
+                "description": "Who recorded it: the person, or a staff member on their behalf.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "user_id": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "user_id",
+              "purpose_id",
+              "granted",
+              "notice_version",
+              "channel",
+              "recorded_at"
+            ],
+            "type": "object"
+          },
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/ConsentRecordResponse"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "privacy.consents.read"
+      ],
+      "stability": "official",
+      "title": "List user consent history"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "List a person's latest answer to each purpose and whether it counts now.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A person whose consents to list, paged.",
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "Where to continue: the `next_cursor` of the previous page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`desc` (newest first, the default) or `asc`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "user_id": {
+            "description": "Id of the person.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id"
+        ],
+        "type": "object"
+      },
+      "name": "privacy.list_user_consents",
+      "output_schema": {
+        "$defs": {
+          "ConsentStateResponse": {
+            "description": "A person's latest answer to a purpose, and whether it counts now.",
+            "properties": {
+              "channel": {
+                "description": "Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`.",
+                "type": "string"
+              },
+              "effective": {
+                "description": "The consent counts now, the same answer other modules get before processing data: the latest answer is a\nconsent, given to version `consent_from_version` of the purpose or later, the purpose is on, and its notice in\nuse was published by this tenant (not `inherited`).",
+                "type": "boolean"
+              },
+              "granted": {
+                "description": "The latest answer: `true` consented, `false` refused or withdrew.",
+                "type": "boolean"
+              },
+              "notice_version": {
+                "description": "The notice version of the latest answer.",
+                "format": "int32",
+                "type": "integer"
+              },
+              "purpose_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "reconsent_required": {
+                "description": "The latest answer is a consent that no longer counts while the purpose is on: ask again with the notice in\nuse (if the purpose is `inherited` or `consent_from_version` is above its notice version, publish a new notice\nversion first).",
+                "type": "boolean"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "user_id": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "user_id",
+              "purpose_id",
+              "granted",
+              "effective",
+              "reconsent_required",
+              "notice_version",
+              "channel",
+              "updated_at"
+            ],
+            "type": "object"
+          },
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/ConsentStateResponse"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "privacy.consents.read"
+      ],
+      "stability": "official",
+      "title": "List user consents"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": false,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Publish a new version of the notice of a purpose; unless `reconsent` is `false`, earlier consents stop counting until people consent again.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A new version of the notice of a purpose.",
+        "properties": {
+          "data_kinds": {
+            "description": "Kinds of personal data processed.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id": {
+            "description": "Id of the purpose.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "reconsent": {
+            "description": "`true` (default): consents to earlier versions stop counting. `false`: a wording fix only; refused when the\nversion adds data kinds or sensitive data.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "sensitive": {
+            "description": "Sensitive personal data is processed.",
+            "type": "boolean"
+          },
+          "text": {
+            "description": "1 to 20000 characters.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "text"
+        ],
+        "type": "object"
+      },
+      "name": "privacy.publish_purpose_notice",
+      "output_schema": {
+        "$defs": {
+          "NoticeResponse": {
+            "description": "One version of the notice of a purpose: what the person reads before consenting.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "data_kinds": {
+                "description": "Kinds of personal data processed, e.g. `email`, `phone`.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "purpose_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "reconsent": {
+                "description": "This version changed what the person must know (data, purpose, controller or rights): consents to earlier\nversions stopped counting and must be asked again. `false` for version 1 and for wording fixes.",
+                "type": "boolean"
+              },
+              "sensitive": {
+                "description": "Sensitive personal data is processed; the person must be told.",
+                "type": "boolean"
+              },
+              "text": {
+                "description": "The text shown to the person: the data processed, the purpose, who controls the data, the person's rights.",
+                "type": "string"
+              },
+              "version": {
+                "description": "Starts at 1; each new text is a new version. A version never changes.",
+                "format": "int32",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "purpose_id",
+              "version",
+              "text",
+              "data_kinds",
+              "sensitive",
+              "reconsent",
+              "created_at"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "A purpose personal data is processed for, with the notice in use.",
+            "properties": {
+              "active": {
+                "description": "`false`: takes no new consent (withdrawing still works).",
+                "type": "boolean"
+              },
+              "consent_from_version": {
+                "description": "Lowest notice version a consent still counts for; consents to older versions must be asked again. Above\n`notice.version` after a key change: publish a new notice version before asking for consent.",
+                "format": "int32",
+                "type": "integer"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "inherited": {
+                "description": "The notice in use was published by a tenant that was merged into this one: publish your own notice version\nbefore asking for consent.",
+                "type": "boolean"
+              },
+              "key": {
+                "description": "Stable key other modules ask consent by, unique in the tenant.",
+                "example": "marketing.email",
+                "type": "string"
+              },
+              "name": {
+                "example": "Promotional emails",
+                "type": "string"
+              },
+              "notice": {
+                "$ref": "#/$defs/NoticeResponse",
+                "description": "The notice in use; consent must be given to this version."
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "key",
+              "name",
+              "description",
+              "active",
+              "inherited",
+              "notice",
+              "consent_from_version",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "privacy.purposes.manage"
+      ],
+      "stability": "official",
+      "title": "Publish purpose notice"
     },
     {
       "annotations": {
@@ -33197,6 +35777,315 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "Record a request a data subject made on another channel (letter, paper form, phone); deadlines count from `received_at`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A request a data subject made on another channel (letter, paper form, phone), recorded by staff.",
+        "properties": {
+          "channel": {
+            "description": "`paper`, `call`, `sms`, `email` or `other`.",
+            "type": "string"
+          },
+          "details": {
+            "description": "What was asked, up to 5000 characters.",
+            "type": "string"
+          },
+          "kind": {
+            "description": "`access`, `provide`, `rectify`, `delete`, `restrict`, `object`, `withdraw_consent` or `protect`.",
+            "type": "string"
+          },
+          "purpose_id": {
+            "description": "The purpose concerned (withdrawing consent, objecting, restricting).",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "received_at": {
+            "description": "When it was received (deadlines count from it); default now. Not in the future, not more than a year ago.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "user_id": {
+            "description": "The data subject.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "kind",
+          "channel"
+        ],
+        "type": "object"
+      },
+      "name": "privacy.record_privacy_request",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "A data subject request and its legal deadlines.",
+            "properties": {
+              "assignee_id": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "channel": {
+                "description": "`self` when the subject sent it through the API; otherwise the channel staff received it on.",
+                "type": "string"
+              },
+              "closed_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "details": {
+                "type": "string"
+              },
+              "due_at": {
+                "description": "Deadline to carry out the request, extension included.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "extension_days": {
+                "description": "Days added by the one extension (0: none).",
+                "format": "int32",
+                "type": "integer"
+              },
+              "extension_reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "description": "`access`, `provide`, `rectify`, `delete`, `restrict`, `object`, `withdraw_consent` or `protect`.",
+                "example": "delete",
+                "type": "string"
+              },
+              "purpose_id": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "received_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "resolution": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "respond_by": {
+                "description": "Deadline for the first answer to the subject.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "responded_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "rule_version": {
+                "description": "Effective date of the deadline rules used (`GET /api/v1/privacy/rules`).",
+                "type": "string"
+              },
+              "status": {
+                "description": "`received`, `in_progress`, `completed`, `rejected`, or `cancelled` (the account was deleted first).",
+                "type": "string"
+              },
+              "third_parties": {
+                "description": "A processor or third party must act too (longer deadline).",
+                "type": "boolean"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "user_id": {
+                "description": "The data subject.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "user_id",
+              "kind",
+              "status",
+              "details",
+              "channel",
+              "received_at",
+              "respond_by",
+              "due_at",
+              "third_parties",
+              "extension_days",
+              "rule_version",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "privacy.requests.manage"
+      ],
+      "stability": "official",
+      "title": "Record privacy request"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": false,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Record a consent or withdrawal a person gave on another channel (paper, call, sms, email); `channel` is required, `evidence` recommended.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A consent or withdrawal a person gave on another channel.",
+        "properties": {
+          "channel": {
+            "description": "`paper`, `call`, `sms`, `email` or `other`.",
+            "type": "string"
+          },
+          "evidence": {
+            "description": "Proof of the answer (a document number, a call recording id), up to 500 characters.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "granted": {
+            "description": "`true`: consent; `false`: refuse or withdraw.",
+            "type": "boolean"
+          },
+          "notice_version": {
+            "description": "The notice version the person read; must be the one in use.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "purpose_id": {
+            "description": "Id of the purpose.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "user_id": {
+            "description": "Id of the person.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "purpose_id",
+          "granted",
+          "notice_version",
+          "channel"
+        ],
+        "type": "object"
+      },
+      "name": "privacy.record_user_consent",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "A person's latest answer to a purpose, and whether it counts now.",
+            "properties": {
+              "channel": {
+                "description": "Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`.",
+                "type": "string"
+              },
+              "effective": {
+                "description": "The consent counts now, the same answer other modules get before processing data: the latest answer is a\nconsent, given to version `consent_from_version` of the purpose or later, the purpose is on, and its notice in\nuse was published by this tenant (not `inherited`).",
+                "type": "boolean"
+              },
+              "granted": {
+                "description": "The latest answer: `true` consented, `false` refused or withdrew.",
+                "type": "boolean"
+              },
+              "notice_version": {
+                "description": "The notice version of the latest answer.",
+                "format": "int32",
+                "type": "integer"
+              },
+              "purpose_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "reconsent_required": {
+                "description": "The latest answer is a consent that no longer counts while the purpose is on: ask again with the notice in\nuse (if the purpose is `inherited` or `consent_from_version` is above its notice version, publish a new notice\nversion first).",
+                "type": "boolean"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "user_id": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "user_id",
+              "purpose_id",
+              "granted",
+              "effective",
+              "reconsent_required",
+              "notice_version",
+              "channel",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "privacy.consents.record"
+      ],
+      "stability": "official",
+      "title": "Record user consent"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": false,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "Draft the next version of a completed dossier, copying its content, to update it.",
       "input_schema": {
         "additionalProperties": false,
@@ -33452,7 +36341,7 @@
     {
       "annotations": {
         "destructive": false,
-        "idempotent": true,
+        "idempotent": false,
         "open_world": false,
         "read_only": false,
         "requires_approval_for_agent": false,
@@ -33721,6 +36610,287 @@
     {
       "annotations": {
         "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Update a breach record, or contain or close it; a closed record cannot change.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Changes to an open breach record; omitted fields stay as they are.",
+        "properties": {
+          "consequences": {
+            "description": "Possible consequences and harm.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "contact": {
+            "description": "Contact of the personal data protection staff.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "data_kinds": {
+            "description": "Kinds of personal data concerned.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "description": {
+            "description": "What happened, up to 20000 characters.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Id of the breach.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "measures": {
+            "description": "Measures taken to stop it and limit the harm.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "records_affected": {
+            "description": "How many records are affected.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "sensitive": {
+            "description": "Sensitive personal data is concerned.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "severity": {
+            "description": "`low`, `medium`, `high` or `critical`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "special_data": {
+            "description": "Location or biometric data is concerned.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "status": {
+            "description": "`open`, `contained` or `closed`. Closing needs every required notification recorded first.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "subjects_affected": {
+            "description": "How many people are affected.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "title": {
+            "description": "1 to 200 characters.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "privacy.update_breach",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "A personal data breach and its notification deadlines.",
+            "properties": {
+              "authority_due_at": {
+                "description": "Deadline to notify the personal data protection authority.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "authority_notified_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "authority_reference": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "closed_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "consequences": {
+                "type": "string"
+              },
+              "contact": {
+                "description": "Contact of the personal data protection staff.",
+                "type": "string"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "data_kinds": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "description": {
+                "description": "What happened: time, place, acts, organizations or people involved.",
+                "type": "string"
+              },
+              "detected_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "measures": {
+                "type": "string"
+              },
+              "occurred_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "records_affected": {
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "rule_version": {
+                "description": "Effective date of the deadline rules used.",
+                "type": "string"
+              },
+              "sensitive": {
+                "type": "boolean"
+              },
+              "severity": {
+                "description": "`low`, `medium`, `high` or `critical`.",
+                "type": "string"
+              },
+              "special_data": {
+                "description": "Location or biometric data is involved: the subjects must be notified in time too.",
+                "type": "boolean"
+              },
+              "status": {
+                "description": "`open`, `contained` or `closed`.",
+                "type": "string"
+              },
+              "subjects_affected": {
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "subjects_due_at": {
+                "description": "Deadline to notify the subjects, when the law requires it.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "subjects_notice_method": {
+                "description": "`individual` or `public`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "subjects_notified_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "title": {
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "description",
+              "severity",
+              "data_kinds",
+              "sensitive",
+              "special_data",
+              "detected_at",
+              "consequences",
+              "measures",
+              "contact",
+              "status",
+              "authority_due_at",
+              "rule_version",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "privacy.breaches.manage"
+      ],
+      "stability": "official",
+      "title": "Update breach"
+    },
+    {
+      "annotations": {
+        "destructive": false,
         "idempotent": false,
         "open_world": false,
         "read_only": false,
@@ -33866,6 +37036,664 @@
       ],
       "stability": "official",
       "title": "Update dossier"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Assign a request, mark that third parties must act, or record the first answer; deadlines are computed again.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Changes to an open request; omitted fields stay as they are.",
+        "properties": {
+          "assignee_id": {
+            "description": "The staff member handling it.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Id of the request.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "responded": {
+            "description": "`true`: the first answer was sent to the subject (status `in_progress`).",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "third_parties": {
+            "description": "A processor or third party must act too: the longer legal deadline applies.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "privacy.update_privacy_request",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "A data subject request and its legal deadlines.",
+            "properties": {
+              "assignee_id": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "channel": {
+                "description": "`self` when the subject sent it through the API; otherwise the channel staff received it on.",
+                "type": "string"
+              },
+              "closed_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "details": {
+                "type": "string"
+              },
+              "due_at": {
+                "description": "Deadline to carry out the request, extension included.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "extension_days": {
+                "description": "Days added by the one extension (0: none).",
+                "format": "int32",
+                "type": "integer"
+              },
+              "extension_reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "description": "`access`, `provide`, `rectify`, `delete`, `restrict`, `object`, `withdraw_consent` or `protect`.",
+                "example": "delete",
+                "type": "string"
+              },
+              "purpose_id": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "received_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "resolution": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "respond_by": {
+                "description": "Deadline for the first answer to the subject.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "responded_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "rule_version": {
+                "description": "Effective date of the deadline rules used (`GET /api/v1/privacy/rules`).",
+                "type": "string"
+              },
+              "status": {
+                "description": "`received`, `in_progress`, `completed`, `rejected`, or `cancelled` (the account was deleted first).",
+                "type": "string"
+              },
+              "third_parties": {
+                "description": "A processor or third party must act too (longer deadline).",
+                "type": "boolean"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "user_id": {
+                "description": "The data subject.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "user_id",
+              "kind",
+              "status",
+              "details",
+              "channel",
+              "received_at",
+              "respond_by",
+              "due_at",
+              "third_parties",
+              "extension_days",
+              "rule_version",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "privacy.requests.manage"
+      ],
+      "stability": "official",
+      "title": "Update privacy request"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Rename, re-key, describe, or turn a purpose on or off. A new notice text is a new version: use `publish_purpose_notice`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Changes to a purpose; omitted fields stay as they are.",
+        "properties": {
+          "active": {
+            "description": "`false`: take no new consent, and existing consents stop counting until it is `true` again.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "description": {
+            "description": "A label.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Id of the purpose.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "key": {
+            "description": "A new key (only for a purpose turned off); every consent stops counting afterwards.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "A label.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "privacy.update_purpose",
+      "output_schema": {
+        "$defs": {
+          "NoticeResponse": {
+            "description": "One version of the notice of a purpose: what the person reads before consenting.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "data_kinds": {
+                "description": "Kinds of personal data processed, e.g. `email`, `phone`.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "purpose_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "reconsent": {
+                "description": "This version changed what the person must know (data, purpose, controller or rights): consents to earlier\nversions stopped counting and must be asked again. `false` for version 1 and for wording fixes.",
+                "type": "boolean"
+              },
+              "sensitive": {
+                "description": "Sensitive personal data is processed; the person must be told.",
+                "type": "boolean"
+              },
+              "text": {
+                "description": "The text shown to the person: the data processed, the purpose, who controls the data, the person's rights.",
+                "type": "string"
+              },
+              "version": {
+                "description": "Starts at 1; each new text is a new version. A version never changes.",
+                "format": "int32",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "purpose_id",
+              "version",
+              "text",
+              "data_kinds",
+              "sensitive",
+              "reconsent",
+              "created_at"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "A purpose personal data is processed for, with the notice in use.",
+            "properties": {
+              "active": {
+                "description": "`false`: takes no new consent (withdrawing still works).",
+                "type": "boolean"
+              },
+              "consent_from_version": {
+                "description": "Lowest notice version a consent still counts for; consents to older versions must be asked again. Above\n`notice.version` after a key change: publish a new notice version before asking for consent.",
+                "format": "int32",
+                "type": "integer"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "inherited": {
+                "description": "The notice in use was published by a tenant that was merged into this one: publish your own notice version\nbefore asking for consent.",
+                "type": "boolean"
+              },
+              "key": {
+                "description": "Stable key other modules ask consent by, unique in the tenant.",
+                "example": "marketing.email",
+                "type": "string"
+              },
+              "name": {
+                "example": "Promotional emails",
+                "type": "string"
+              },
+              "notice": {
+                "$ref": "#/$defs/NoticeResponse",
+                "description": "The notice in use; consent must be given to this version."
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "key",
+              "name",
+              "description",
+              "active",
+              "inherited",
+              "notice",
+              "consent_from_version",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "privacy.purposes.manage"
+      ],
+      "stability": "official",
+      "title": "Update purpose"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": false,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": true
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Create a webhook endpoint: every event it subscribes to is then sent to `url` as a signed POST (Standard Webhooks). Needs a recent sign-in (error `step_up_required`: confirm with `POST /api/v1/auth/me/reauth`, then retry) and the `stream_permission` of every subscribed event. The result carries the signing `secret`, shown only once: store it now; the result is never replayed for a repeated call (calling again creates another endpoint).",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A new endpoint.",
+        "properties": {
+          "description": {
+            "description": "What the endpoint is for, up to 200 characters.",
+            "type": "string"
+          },
+          "events": {
+            "description": "Event names to receive (see `GET /api/v1/webhooks/events`), or `[\"*\"]` for every\nevent.",
+            "example": [
+              "auth.user_created"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "headers": {
+            "additionalProperties": {
+              "type": "string",
+              "writeOnly": true
+            },
+            "description": "Extra headers sent with each request, e.g. a token the receiver checks: at most 10, names as in HTTP (any\ncase, stored lowercase), values up to 1024 visible ASCII characters. Headers the server sets itself cannot be\ngiven (`webhook-*`, `content-type`, `user-agent`, `traceparent`, `autoxide-*`…). Values are stored encrypted\nand never shown again. Changing `url` to another host (or scheme, or port) without giving `headers` again\ndrops them, so a receiver's token never reaches another server.",
+            "example": {
+              "Authorization": "Bearer EXAMPLE-receiver-token"
+            },
+            "propertyNames": {
+              "type": "string",
+              "writeOnly": true
+            },
+            "type": "object"
+          },
+          "org_id": {
+            "description": "The unit whose events it receives (that unit and the units below it), where you hold `webhooks.manage`\nand the events' `stream_permission`. Omitted: the whole tenant when you manage webhooks for the whole\ntenant, otherwise the only unit where you do (required when there are several). Events that name no unit\nreach only endpoints of the whole tenant.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "url": {
+            "description": "Where to send events: an `https://` address, up to 2048 characters.",
+            "example": "https://example.com/hooks/autoxide",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "events"
+        ],
+        "type": "object"
+      },
+      "name": "webhooks.create_endpoint",
+      "output_schema": {
+        "$defs": {
+          "EndpointResponse": {
+            "description": "A webhook endpoint: an address that receives events. Its secret is never listed.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "description": {
+                "example": "Sync users to the CRM",
+                "type": "string"
+              },
+              "disabled_at": {
+                "description": "When it was turned off; `null` while it receives events.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "events": {
+                "description": "Event names it receives; `*` means every event.",
+                "example": [
+                  "auth.user_created",
+                  "auth.user_deleted"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "header_names": {
+                "description": "Names of the extra headers sent with each request (lowercase). Their values are never shown: set them again\nto change them.",
+                "example": [
+                  "authorization"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "last_delivery": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/LastDelivery",
+                    "description": "The newest delivery to this endpoint; `null` when nothing was sent yet. Only in the list\nand when reading one endpoint."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "org_id": {
+                "description": "The unit whose events it receives (its own and those of the units below it); `null`: an endpoint of the\nwhole tenant, receiving every unit's events.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "paused_reason": {
+                "description": "Why the server turned it off: `delivery_failing` (no delivery succeeded for 5 days, or the tenant's `webhooks.pause_after_days`, after one failed for good; turn it on, then\nsend what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers\nfor this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:\nthe tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of\nthe whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "url": {
+                "example": "https://example.com/hooks/autoxide",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "url",
+              "description",
+              "events",
+              "header_names",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          },
+          "LastDelivery": {
+            "description": "The newest delivery to an endpoint.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "event_name": {
+                "example": "auth.user_created",
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "last_attempt_at": {
+                "description": "When it was last tried; `null` while it waits for its first attempt.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "response_status": {
+                "description": "HTTP status the endpoint answered with, on the last attempt; `null` when it did not answer.",
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "status": {
+                "description": "`pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up) or `sandboxed`\n(kept in the sandbox message box) — the same values as a delivery's `status`.",
+                "example": "succeeded",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "event_name",
+              "status",
+              "created_at"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/EndpointResponse"
+              },
+              {
+                "properties": {
+                  "secret": {
+                    "description": "Verify the `webhook-signature` header of each request with this secret (Standard\nWebhooks). Store it now: it cannot be shown again, only replaced.",
+                    "example": "whsec_EXAMPLE-not-a-real-secret",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "secret"
+                ],
+                "type": "object"
+              }
+            ],
+            "description": "A new endpoint and its signing secret, shown only once."
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "webhooks.manage"
+      ],
+      "stability": "official",
+      "title": "Create endpoint"
+    },
+    {
+      "annotations": {
+        "destructive": true,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": true,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Delete a webhook endpoint and its delivery history; pending retries are dropped. Cannot be undone. An AI agent needs a person's approval first (error `approval_required`: ask for it with `DELETE /api/v1/webhooks/{id}`).",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "One endpoint.",
+        "properties": {
+          "id": {
+            "description": "Id of the endpoint.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "webhooks.delete_endpoint",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The result of a tool that deletes a record: the id of the record deleted.",
+            "properties": {
+              "deleted": {
+                "description": "Id of the deleted record.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "deleted"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "webhooks.manage"
+      ],
+      "stability": "official",
+      "title": "Delete endpoint"
     },
     {
       "annotations": {
@@ -34021,6 +37849,185 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "Get one webhook endpoint with its newest delivery (`last_delivery`). Never shows the secret.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "One endpoint.",
+        "properties": {
+          "id": {
+            "description": "Id of the endpoint.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "webhooks.get_endpoint",
+      "output_schema": {
+        "$defs": {
+          "LastDelivery": {
+            "description": "The newest delivery to an endpoint.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "event_name": {
+                "example": "auth.user_created",
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "last_attempt_at": {
+                "description": "When it was last tried; `null` while it waits for its first attempt.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "response_status": {
+                "description": "HTTP status the endpoint answered with, on the last attempt; `null` when it did not answer.",
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "status": {
+                "description": "`pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up) or `sandboxed`\n(kept in the sandbox message box) — the same values as a delivery's `status`.",
+                "example": "succeeded",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "event_name",
+              "status",
+              "created_at"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "A webhook endpoint: an address that receives events. Its secret is never listed.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "description": {
+                "example": "Sync users to the CRM",
+                "type": "string"
+              },
+              "disabled_at": {
+                "description": "When it was turned off; `null` while it receives events.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "events": {
+                "description": "Event names it receives; `*` means every event.",
+                "example": [
+                  "auth.user_created",
+                  "auth.user_deleted"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "header_names": {
+                "description": "Names of the extra headers sent with each request (lowercase). Their values are never shown: set them again\nto change them.",
+                "example": [
+                  "authorization"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "last_delivery": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/LastDelivery",
+                    "description": "The newest delivery to this endpoint; `null` when nothing was sent yet. Only in the list\nand when reading one endpoint."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "org_id": {
+                "description": "The unit whose events it receives (its own and those of the units below it); `null`: an endpoint of the\nwhole tenant, receiving every unit's events.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "paused_reason": {
+                "description": "Why the server turned it off: `delivery_failing` (no delivery succeeded for 5 days, or the tenant's `webhooks.pause_after_days`, after one failed for good; turn it on, then\nsend what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers\nfor this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:\nthe tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of\nthe whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "url": {
+                "example": "https://example.com/hooks/autoxide",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "url",
+              "description",
+              "events",
+              "header_names",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "webhooks.manage"
+      ],
+      "stability": "official",
+      "title": "Get endpoint"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "Get an example webhook body for one kind of event (as an endpoint receives it, every payload field filled from the event's schema), to test a receiver.",
       "input_schema": {
         "additionalProperties": false,
@@ -34080,7 +38087,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "List every attempt to send one webhook delivery, newest first: when, the HTTP status, how long it took (`duration_ms`) and why it failed.",
+      "description": "List every attempt to send one webhook delivery, newest first (`order`: `asc` for oldest first): when, the HTTP status, how long it took (`duration_ms`) and why it failed.",
       "input_schema": {
         "additionalProperties": false,
         "description": "The attempts of one delivery.",
@@ -34110,6 +38117,13 @@
             "minimum": 0,
             "type": [
               "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`desc` (newest first, the default) or `asc` (oldest first).",
+            "type": [
+              "string",
               "null"
             ]
           }
@@ -34243,7 +38257,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "List webhook deliveries of every endpoint you manage, newest first; filter by `status` (`pending`, `succeeded`, `failed`, `sandboxed`) or `endpoint_id`.",
+      "description": "List webhook deliveries of every endpoint you manage, newest first (`order`: `asc` for oldest first); filter by `status` (`pending`, `succeeded`, `failed`, `sandboxed`), `endpoint_id`, `event_name` and the creation time (`from` inclusive, `to` exclusive).",
       "input_schema": {
         "additionalProperties": false,
         "description": "Which deliveries to list.",
@@ -34270,6 +38284,21 @@
               "null"
             ]
           },
+          "event_name": {
+            "description": "Only deliveries of this event kind, e.g. `auth.user_created` (exact name).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "from": {
+            "description": "Only deliveries created at or after this moment (UTC, RFC 3339).",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "limit": {
             "description": "1 to 200; 50 by default.",
             "format": "int32",
@@ -34279,8 +38308,23 @@
               "null"
             ]
           },
+          "order": {
+            "description": "`desc` (newest first, the default) or `asc` (oldest first).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "status": {
             "description": "`pending`, `succeeded`, `failed` or `sandboxed`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "to": {
+            "description": "Only deliveries created before this moment (UTC, RFC 3339); must be after `from`.",
+            "format": "date-time",
             "type": [
               "string",
               "null"
@@ -34433,7 +38477,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "List the webhook endpoints you manage, newest first, each with its newest delivery; filter by `status` (`active`, `disabled`). Never shows secrets.",
+      "description": "List the webhook endpoints you manage, newest first (`order`: `asc` for oldest first), each with its newest delivery; filter by `status` (`active`, `disabled`). Never shows secrets.",
       "input_schema": {
         "additionalProperties": false,
         "description": "Which endpoints to list.",
@@ -34458,6 +38502,13 @@
             "minimum": 0,
             "type": [
               "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`desc` (newest first, the default) or `asc` (oldest first).",
+            "type": [
+              "string",
               "null"
             ]
           },
@@ -34680,6 +38731,168 @@
     {
       "annotations": {
         "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "List the kinds of events a webhook endpoint can subscribe to, by name (`order`: `desc` to reverse), each with its description and the JSON Schema of its payload.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which page of the event kinds to list.",
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "`next_cursor` of the previous page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "1 to 200; 50 by default.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`asc` (by name, the default) or `desc`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "webhooks.list_event_types",
+      "output_schema": {
+        "$defs": {
+          "EventDeprecation": {
+            "description": "The deprecation of an event kind.",
+            "properties": {
+              "since": {
+                "description": "The day it was deprecated (`YYYY-MM-DD`, UTC).",
+                "example": "2027-01-15",
+                "type": "string"
+              },
+              "successor": {
+                "description": "The event that replaces it.",
+                "example": "notes.note_created_v2",
+                "type": "string"
+              }
+            },
+            "required": [
+              "since",
+              "successor"
+            ],
+            "type": "object"
+          },
+          "EventTypeResponse": {
+            "description": "A kind of event that endpoints can subscribe to.",
+            "properties": {
+              "deprecated": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/EventDeprecation",
+                    "description": "Set when the event is deprecated: it is still sent, but subscribe to `successor` instead."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "description": {
+                "type": "string"
+              },
+              "name": {
+                "example": "auth.user_created",
+                "type": "string"
+              },
+              "payload_schema": {
+                "description": "The JSON Schema (2020-12) of `data.payload` for this event, child types under `$defs`; `null` for an event of\nan experimental module whose payload has no contract yet."
+              }
+            },
+            "required": [
+              "name",
+              "description"
+            ],
+            "type": "object"
+          },
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/EventTypeResponse"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "webhooks.manage"
+      ],
+      "stability": "official",
+      "title": "List event types"
+    },
+    {
+      "annotations": {
+        "destructive": false,
         "idempotent": false,
         "open_world": true,
         "read_only": false,
@@ -34862,6 +39075,68 @@
       "annotations": {
         "destructive": false,
         "idempotent": false,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": true
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Replace the signing secret of a webhook endpoint. By default the old secret stops working at once (update the receiver right after); with `keep_previous_hours` (0 to 72) requests carry both signatures until then. Needs a recent sign-in (error `step_up_required`). The result carries the new `secret`, shown only once: store it now; the result is never replayed for a repeated call.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "An endpoint's signing secret to replace.",
+        "properties": {
+          "id": {
+            "description": "Id of the endpoint.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "keep_previous_hours": {
+            "description": "For how many hours (0 to 72) the old secret keeps signing every request next to the new one. `0` (the\ndefault) stops the old secret at once: use it when the secret leaked.",
+            "format": "int32",
+            "maximum": 72,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "webhooks.rotate_secret",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "A new signing secret, shown only once.",
+            "properties": {
+              "secret": {
+                "example": "whsec_EXAMPLE-not-a-real-secret",
+                "type": "string"
+              }
+            },
+            "required": [
+              "secret"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "webhooks.manage"
+      ],
+      "stability": "official",
+      "title": "Rotate secret"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": false,
         "open_world": true,
         "read_only": false,
         "requires_approval_for_agent": false,
@@ -34970,6 +39245,231 @@
       ],
       "stability": "official",
       "title": "Send test"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Change a webhook endpoint (`url`, `description`, `events`, `headers`), or turn it off (`disabled: true`, pending retries are dropped) and on (`disabled: false`). Omitted fields stay as they are. Changing `url` or `events`, or turning it on, needs a recent sign-in (error `step_up_required`) and the `stream_permission` of every event it receives. Never shows the secret.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "An endpoint to change: omitted fields stay as they are.",
+        "properties": {
+          "description": {
+            "description": "New description, up to 200 characters.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "disabled": {
+            "description": "`true` stops sending to it (pending retries are dropped); `false` starts again.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "events": {
+            "description": "Event names to receive (see `list_event_types`), or `[\"*\"]` for every event; replaces the list.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "headers": {
+            "additionalProperties": {
+              "type": "string",
+              "writeOnly": true
+            },
+            "description": "Replaces every extra header (`{}` removes them all); omitted while `url` moves to another host, scheme or\nport: the headers are dropped.",
+            "propertyNames": {
+              "type": "string",
+              "writeOnly": true
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Id of the endpoint.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "url": {
+            "description": "New address: an `https://` address, up to 2048 characters.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "webhooks.update_endpoint",
+      "output_schema": {
+        "$defs": {
+          "LastDelivery": {
+            "description": "The newest delivery to an endpoint.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "event_name": {
+                "example": "auth.user_created",
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "last_attempt_at": {
+                "description": "When it was last tried; `null` while it waits for its first attempt.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "response_status": {
+                "description": "HTTP status the endpoint answered with, on the last attempt; `null` when it did not answer.",
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "status": {
+                "description": "`pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up) or `sandboxed`\n(kept in the sandbox message box) — the same values as a delivery's `status`.",
+                "example": "succeeded",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "event_name",
+              "status",
+              "created_at"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "A webhook endpoint: an address that receives events. Its secret is never listed.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "description": {
+                "example": "Sync users to the CRM",
+                "type": "string"
+              },
+              "disabled_at": {
+                "description": "When it was turned off; `null` while it receives events.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "events": {
+                "description": "Event names it receives; `*` means every event.",
+                "example": [
+                  "auth.user_created",
+                  "auth.user_deleted"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "header_names": {
+                "description": "Names of the extra headers sent with each request (lowercase). Their values are never shown: set them again\nto change them.",
+                "example": [
+                  "authorization"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "last_delivery": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/LastDelivery",
+                    "description": "The newest delivery to this endpoint; `null` when nothing was sent yet. Only in the list\nand when reading one endpoint."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "org_id": {
+                "description": "The unit whose events it receives (its own and those of the units below it); `null`: an endpoint of the\nwhole tenant, receiving every unit's events.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "paused_reason": {
+                "description": "Why the server turned it off: `delivery_failing` (no delivery succeeded for 5 days, or the tenant's `webhooks.pause_after_days`, after one failed for good; turn it on, then\nsend what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers\nfor this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:\nthe tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of\nthe whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "url": {
+                "example": "https://example.com/hooks/autoxide",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "url",
+              "description",
+              "events",
+              "header_names",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "webhooks.manage"
+      ],
+      "stability": "official",
+      "title": "Update endpoint"
     }
   ]
 }

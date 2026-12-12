@@ -62,3 +62,30 @@ tests:
       - eval_time: 45m
         alertname: AutoxideRateLimitedClients
         exp_alerts: []
+
+  # Bản sao đọc không trả lời 10 phút liền: bắn (gauge chỉ có khi có bản sao).
+  - interval: 1m
+    input_series:
+      - series: 'database_read_replica_up{job="autoxide",instance="a"}'
+        values: "1 1 0x20"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: AutoxideReadReplicaDown
+        exp_alerts:
+          - exp_labels:
+              severity: warn
+              job: autoxide
+              instance: a
+            exp_annotations:
+              summary: "The read replica (DATABASE_READ_URL) of a does not answer."
+              action: "Reads on the replica fail until it is back; check the replica server and DATABASE_READ_URL, or remove DATABASE_READ_URL to read from the main database; see docs/RUNBOOK.md, Read replica down."
+
+  # Bản sao khoẻ, hoặc không có bản sao (không có series): không bắn.
+  - interval: 1m
+    input_series:
+      - series: 'database_read_replica_up{job="autoxide",instance="a"}'
+        values: "1x20"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: AutoxideReadReplicaDown
+        exp_alerts: []

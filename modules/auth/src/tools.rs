@@ -29,7 +29,7 @@ use crate::http::HttpState;
 use crate::http::api_keys::{ApiKeyResponse, CreateApiKeyRequest, CreatedApiKeyResponse};
 use crate::http::roles::{PermissionResponse, RoleRequest, RoleResponse};
 use crate::http::session::MeResponse;
-use crate::http::users::{UserResponse, describe, describe_page};
+use crate::http::users::{UserInclude, UserResponse, UserStatusFilter, describe};
 use crate::permissions::{ROLES_MANAGE, ROLES_READ, USERS_MANAGE, USERS_READ};
 use crate::role::RoleInput;
 use crate::user::UserChanges;
@@ -54,6 +54,12 @@ pub(crate) struct ListUsersInput {
     /// and accents (`ada` finds `Ada Lovelace` and `ada@example.com`). Best matches first (the words as whole words in the order typed, then as word starts in that order, then in any order), then by `order` within each group.
     #[validate(length(max = 200))]
     search: Option<String>,
+    /// Only `active` or only `disabled` accounts.
+    #[schema(inline)]
+    status: Option<UserStatusFilter>,
+    /// `roles`: add each user's roles (`roles` in each item), in the same call.
+    #[schema(inline)]
+    include: Option<UserInclude>,
     /// Maximum number of users to return, 1 to 200. Defaults to 50.
     #[schema(minimum = 1, maximum = 200)]
     limit: Option<u32>,
@@ -525,21 +531,26 @@ fn users(state: &Arc<HttpState>) -> Vec<Tool> {
         .read_only(),
         Tool::new(
             "list_users",
-            "List user accounts, newest first; `search` finds users by email or name. Follow \
-             `pagination.next_cursor` for more.",
+            "List user accounts, newest first; `search` finds users by email or name, `status` keeps active or \
+             disabled ones, `include: \"roles\"` adds each user's roles. Follow `pagination.next_cursor` for more.",
             move |tenant: TenantContext, principal: Principal, input: ListUsersInput| {
                 let state = list.clone();
                 async move {
-                    crate::http::users::require_search(&principal, input.search.as_deref())?;
+                    // Cùng hàm với REST `GET /users`.
                     let page = PageInput::new(input.limit, input.cursor, input.order)
-                        .with_count(input.count.unwrap_or(false));
-                    let page = state
-                        .users
-                        .list(&tenant, input.search.as_deref(), None, &page.page()?)
-                        .await?;
-                    let page =
-                        describe_page(&state.users, &state.roles, &tenant, &principal, page, false)
-                            .await?;
+                        .with_count(input.count.unwrap_or(false))
+                        .page()?;
+                    let search = input.search.as_deref();
+                    let page = crate::http::users::list(
+                        &state,
+                        &tenant,
+                        &principal,
+                        search,
+                        input.status,
+                        input.include,
+                        &page,
+                    )
+                    .await?;
                     Ok::<Page<UserResponse>, Error>(page)
                 }
             },
@@ -553,24 +564,14 @@ fn users(state: &Arc<HttpState>) -> Vec<Tool> {
             move |tenant: TenantContext, principal: Principal, input: UpdateUserInput| {
                 let state = update.clone();
                 async move {
-                    // Như REST: tài khoản dịch vụ đổi ở `update_service_account`; không tác động lên người có
-                    // permission mà mình không có.
-                    state.users.require_person(&tenant, input.id).await?;
-                    state.roles.require_covers(&tenant, &principal, input.id).await?;
-                    state
-                        .users
-                        .require_fresh_to_enable(&tenant, &principal, input.id, input.disabled)
-                        .await?;
+                    // Cùng hàm service với REST (mọi chốt phân quyền ở đó).
                     let changes = UserChanges {
                         name: input.name,
                         disabled: input.disabled,
                         ..Default::default()
                     };
-                    // Phiên cần xác nhận lại: báo trước khi ghi.
-                    crate::http::users::masked_for(&principal, input.id)?;
-                    let user = state
-                        .users
-                        .update(&tenant, Actor::from(&principal), input.id, changes, None)
+                    let user = crate::http::users::user_admin(&state)
+                        .update_staff(&tenant, &principal, input.id, changes, None)
                         .await?;
                     describe(&state.users, &tenant, &principal, user).await
                 }

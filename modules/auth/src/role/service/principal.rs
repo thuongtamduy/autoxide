@@ -7,12 +7,15 @@ impl RoleService {
     /// Quyền TIỀM NĂNG của người dùng `user_id`: hợp các permission của mọi role của họ, role chỉ đủ điều kiện
     /// tính như đang có, điều kiện membership coi như thoả. Chỉ dùng cho người BỊ tác động (so "bao
     /// trùm"); quyền của người đang gọi là `user_principal…`. Bên gọi thuộc khách `tenant`.
+    ///
+    /// Đọc `read_latest()`: kết quả luôn dẫn tới một lần ghi (cho phép tác động lên tài khoản, cấp quyền cho key) —
+    /// bản sao trễ chưa thấy role vừa gán thì người quyền thấp hơn qua được chốt.
     pub(crate) async fn principal(
         &self,
         tenant: &TenantContext,
         user_id: Uuid,
     ) -> Result<Principal, Error> {
-        self.principal_on(&tenant.db().read(), tenant, user_id).await
+        self.principal_on(&tenant.db().read_latest(), tenant, user_id).await
     }
 
     /// Như [`Self::principal`], đọc trên `handle`: `read_latest()` hay transaction ghi khi kết quả dẫn tới một lần ghi
@@ -307,7 +310,9 @@ impl RoleService {
         target: Uuid,
     ) -> Result<(), Error> {
         // Người dùng cuối không quản lý qua đây: `GET /end-users`, `PATCH /end-users/{id}`.
-        let read = tenant.db().read();
+        // `read_latest()`: chốt này quyết một lần ghi; bản sao trễ chưa thấy role vừa gán cho `target` thì người
+        // quyền thấp hơn qua được.
+        let read = tenant.db().read_latest();
         let staff = read
             .find::<UserRow>()
             .filter(UserRow::ID.eq(target))
@@ -381,7 +386,8 @@ pub(crate) async fn role_grants(
     if ids.is_empty() {
         return Ok(std::collections::HashMap::new());
     }
-    let read = tenant.db().read();
+    // Bản vừa commit: kết quả quyết quyền (vào khách con, hỗ trợ, sandbox), bản sao trễ có thể còn luật cũ của role.
+    let read = tenant.db().read_latest();
     let rows = read.find::<RoleRow>().filter(RoleRow::ID.is_in(ids.iter().copied())).all().await?;
     let mut permissions = permissions_of(&read, rows.iter().map(|row| row.id)).await?;
     Ok(rows
@@ -597,9 +603,9 @@ pub(crate) async fn roles_blocked_by_mfa(
     if ids.is_empty() {
         return Ok(std::collections::HashSet::new());
     }
-    let strict: std::collections::HashSet<Uuid> = tenant
-        .db()
-        .read()
+    // Bản vừa commit (như `role_grants`): role vừa bật `requires_mfa` có hiệu lực ngay.
+    let read = tenant.db().read_latest();
+    let strict: std::collections::HashSet<Uuid> = read
         .find::<RoleRow>()
         .filter(RoleRow::ID.is_in(ids.iter().copied()))
         .filter(RoleRow::REQUIRES_MFA.eq(true))
@@ -608,7 +614,7 @@ pub(crate) async fn roles_blocked_by_mfa(
         .into_iter()
         .map(|row| row.id)
         .collect();
-    if strict.is_empty() || has_second_factor(&tenant.db().read(), user_id).await? {
+    if strict.is_empty() || has_second_factor(&read, user_id).await? {
         return Ok(std::collections::HashSet::new());
     }
     Ok(strict)
@@ -620,7 +626,7 @@ pub(crate) async fn roles_blocked_by_mfa(
 /// nhập không qua yếu tố thứ hai từ chối tài khoản này (`auth.passkey_required`): chỉ passkey mở phiên
 /// (phát hiện của đợt rà soát bảo mật 11/2026).
 pub(crate) async fn passkey_required(tenant: &TenantContext, user_id: Uuid) -> Result<bool, Error> {
-    passkey_required_on(&tenant.db().read(), user_id).await
+    passkey_required_on(&tenant.db().read_latest(), user_id).await
 }
 
 /// Như [`passkey_required`], đọc trên `read` (vd transaction ghi của bên gọi: đặt lại mật khẩu, khoá tài khoản).

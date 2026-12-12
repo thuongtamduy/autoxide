@@ -14,8 +14,8 @@ pub(crate) struct Note {
     pub id: Uuid,
     /// Khách sở hữu ghi chú: handle `tenant.db()` tự lọc theo cột này.
     pub tenant_id: TenantKey,
-    /// Nút sở hữu ghi chú; nút gốc = ID của khách. Luôn có giá trị (cột NULL được).
-    pub org_id: Option<Uuid>,
+    /// Nút sở hữu ghi chú; nút gốc = ID của khách. Luôn có giá trị (cột NOT NULL).
+    pub org_id: Uuid,
     pub owner_id: Uuid,
     pub title: String,
     pub body: String,

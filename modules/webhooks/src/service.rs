@@ -30,7 +30,7 @@ mod validate;
 pub(crate) use attempts::Attempt;
 #[cfg(test)]
 pub(crate) use deliveries::REDELIVERS_PER_MINUTE;
-pub(crate) use deliveries::Recovered;
+pub(crate) use deliveries::{DeliveryFilter, Recovered};
 #[cfg(test)]
 pub(crate) use deliveries::{RECOVER_BATCH, TESTS_PER_MINUTE};
 

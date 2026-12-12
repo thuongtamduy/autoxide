@@ -10,6 +10,7 @@ mod entity;
 mod events;
 mod http;
 mod import;
+mod listing;
 mod migration;
 mod permissions;
 mod service;
@@ -21,6 +22,10 @@ mod branch_tests;
 mod flag_tests;
 #[cfg(test)]
 mod import_tests;
+#[cfg(test)]
+mod list_plan_tests;
+#[cfg(test)]
+mod list_tests;
 #[cfg(test)]
 mod share_plan_tests;
 #[cfg(test)]
@@ -40,7 +45,7 @@ use autoxide_kernel::db::trash::Trash;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Subscription;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
-use autoxide_kernel::privacy::PersonalData;
+use autoxide_kernel::privacy::{DataCategory, Keep, PersonalData, RetentionPolicy};
 use autoxide_kernel::tenancy::CrossTenant;
 use autoxide_kernel::unstable::tenancy::Relocation;
 
@@ -78,6 +83,17 @@ impl Module for NotesModule {
         .permissions(permissions::all())
         .events(events::all())
         .translation("vi", include_str!("../locales/vi.json"))
+        // Ghi chú là dữ liệu cá nhân (nội dung người dùng tự viết): khai loại dữ liệu và thời hạn lưu để bản xuất dữ liệu
+        // và danh mục lưu trữ của kernel nói đúng. Ghi chú giữ tới khi người dùng xoá hay tài khoản bị xoá (khi đó
+        // `USER_DELETED` xoá hết); ghi chú trong thùng rác nằm thêm tới hạn của thùng rác rồi mới xoá hẳn.
+        .retention([RetentionPolicy::new(
+            "notes.notes",
+            "Notes (title and text, written by the user): kept until the user deletes them or the account is \
+             deleted. A deleted note stays in the trash, restorable, for `AUTOXIDE_TRASH_RETENTION_DAYS` days \
+             (30 by default) before a daily job deletes it for good.",
+            DataCategory::Basic,
+            Keep::UntilDeleted,
+        )])
         .limits([service::NOTES_LIMIT])
         // Feature flag: tính năng thử nghiệm bật cho vài khách hay một phần người dùng trước (khác gói ở `limits`).
         .flags([service::NOTE_STATS])

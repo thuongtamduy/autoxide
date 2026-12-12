@@ -20,7 +20,7 @@ pub mod config {
     pub use crate::config::env_example::render_env_example;
     pub use crate::config::log::{LogConfig, LogFormat, LogLevel};
     pub use crate::config::manifest::render_config_manifest;
-    pub use crate::config::trace::TraceConfig;
+    pub use crate::config::trace::{TraceConfig, TraceSampler};
 }
 
 /// Choosing the modules of a process (`AUTOXIDE_MODULES`): the list of every module the binary knows and the
@@ -32,7 +32,9 @@ pub mod module {
 /// Serving the HTTP application: listening, the health endpoints, graceful shutdown. The binary builds the app with
 /// `autoxide_kernel::unstable::http::build` and serves it with these.
 pub mod http {
-    pub use crate::http::health::{Draining, health_routes};
+    #[cfg(feature = "testing")]
+    pub use crate::http::health::observe_replica;
+    pub use crate::http::health::{Draining, health_routes, watch_read_replica};
     pub use crate::http::server::{Shutdown, serve, serve_with_limit, shutdown_signal};
 }
 
@@ -138,5 +140,13 @@ pub mod testing {
         url: &str,
     ) -> Result<(), crate::database::DatabaseError> {
         database.serve_reads_from(url).await
+    }
+
+    /// From now on the read replica of `database` does not answer (`Database::ping_read_replica` fails, reads on
+    /// `read()` fail), while the main database works: a replica that died. Applies to every clone. Once per database.
+    pub async fn break_read_replica(
+        database: &Database,
+    ) -> Result<(), crate::database::DatabaseError> {
+        database.break_read_replica().await
     }
 }

@@ -105,9 +105,62 @@ async fn live() -> Data<Health> {
     Health::ok()
 }
 
+/// How often the read replica is asked (see [`watch_read_replica`]).
+const REPLICA_INTERVAL: Duration = Duration::from_secs(5);
+
+/// Starts a background task that asks the read replica (when there is one) every few seconds and records the answer:
+/// gauge `database_read_replica_up` (1 or 0), and one log line when it changes. Runs until `draining` starts.
+///
+/// Outside the request path on purpose: `/health/ready` never waits for the replica, so a replica that hangs (answers
+/// nothing, not even an error) cannot make the probes time out and take every instance out of rotation. Does nothing
+/// without a replica or outside a Tokio runtime.
+pub fn watch_read_replica(database: Database, draining: Draining) {
+    if !database.has_read_replica() {
+        return;
+    }
+    let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+        return;
+    };
+    runtime.spawn(async move {
+        let mut was_up = true;
+        let mut ticks = tokio::time::interval(REPLICA_INTERVAL);
+        // Một lần hỏi chậm không được kéo theo một loạt lần hỏi dồn lại.
+        ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        while !draining.is_draining() {
+            ticks.tick().await;
+            if let Some(up) = observe_replica(&database, READY_TIMEOUT, &mut was_up).await {
+                metrics::gauge!("database_read_replica_up").set(if up { 1.0 } else { 0.0 });
+            }
+        }
+    });
+}
+
+/// One question to the replica (public for tests only): `None` without a replica, else whether it answered within `timeout`. Logs when the
+/// answer differs from `was_up` (and updates it).
+pub async fn observe_replica(
+    database: &Database,
+    timeout: Duration,
+    was_up: &mut bool,
+) -> Option<bool> {
+    let answer = tokio::time::timeout(timeout, database.ping_read_replica())
+        .await
+        .unwrap_or_else(|_| Some(Err(Error::internal("read replica ping timed out"))))?;
+    let up = answer.is_ok();
+    if std::mem::replace(was_up, up) != up {
+        match answer {
+            Ok(()) => tracing::info!("the read replica answers again"),
+            Err(error) => tracing::warn!(
+                error = %error,
+                "the read replica does not answer: reads on it fail until it is back; readiness only follows the main database"
+            ),
+        }
+    }
+    Some(up)
+}
+
 /// Readiness probe: can the service handle requests?
 ///
-/// Checks that the database answers. Stop sending traffic when this fails. While the process
+/// Checks that the main database answers (a separate read replica is not part of it; see the metric `database_read_replica_up`). Stop sending traffic when this fails. While the process
 /// is shutting down (`AUTOXIDE_HTTP_DRAIN_SECONDS`), it fails even though requests are still
 /// handled, so load balancers move traffic away before the server stops accepting connections.
 #[utoipa::path(

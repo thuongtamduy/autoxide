@@ -234,7 +234,8 @@ async fn nhanh_khac_khong_thay_endpoint_va_lan_gui() {
 
         // Lần gửi (thân là event của nhánh): chỉ của endpoint trong phạm vi.
         let all = async |who: &Principal| {
-            let found = service.all_deliveries(&setup.tenant, who, None, None, &page).await;
+            let found =
+                service.all_deliveries(&setup.tenant, who, &Default::default(), &page).await;
             found.unwrap().data.len()
         };
         assert_eq!(all(&south).await, 0);

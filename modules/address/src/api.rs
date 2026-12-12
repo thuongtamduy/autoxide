@@ -90,7 +90,7 @@ pub struct AdministrativeUnit {
 // `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
 #[autoxide_kernel::async_trait]
 pub trait AdministrativeUnits: Send + Sync {
-    /// Provinces of `country` in force on day `as_of` (`YYYY-MM-DD`; `None`: today), by code.
+    /// Provinces of `country` in force on day `as_of` (`YYYY-MM-DD`; `None`: today in Vietnam), by code.
     async fn provinces(
         &self,
         country: &str,
@@ -103,6 +103,12 @@ pub trait AdministrativeUnits: Send + Sync {
         province: &str,
         as_of: Option<&str>,
     ) -> Result<Vec<AdministrativeUnit>, Error>;
-    /// Validates an address and fills in names; errors get the prefix `field` (e.g. `address.` → `address.commune_code`).
-    async fn validate(&self, input: AddressInput, field: &str) -> Result<Address, Vec<FieldError>>;
+    /// Validates an address as of day `as_of` (`YYYY-MM-DD`; `None`: today in Vietnam) and fills in names; errors
+    /// get the prefix `field` (e.g. `address.` → `address.commune_code`). A bad `as_of` is an error on `as_of`.
+    async fn validate(
+        &self,
+        input: AddressInput,
+        field: &str,
+        as_of: Option<&str>,
+    ) -> Result<Address, Vec<FieldError>>;
 }

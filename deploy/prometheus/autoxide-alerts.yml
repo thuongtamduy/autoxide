@@ -124,3 +124,11 @@ groups:
         annotations:
           summary: "More than 20 mails bounced for good in the last hour."
           action: "Check the sender domain (SPF, DKIM, DMARC) and the SMTP account; see docs/RUNBOOK.md, Mail bouncing."
+      - alert: AutoxideReadReplicaDown
+        expr: database_read_replica_up == 0
+        for: 5m
+        labels:
+          severity: warn
+        annotations:
+          summary: "The read replica (DATABASE_READ_URL) of {{ $labels.instance }} does not answer."
+          action: "Reads on the replica fail until it is back; check the replica server and DATABASE_READ_URL, or remove DATABASE_READ_URL to read from the main database; see docs/RUNBOOK.md, Read replica down."

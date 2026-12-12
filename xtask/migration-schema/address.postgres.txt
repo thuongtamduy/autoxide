@@ -56,3 +56,24 @@
     index address_unit_page_idx (country, level, code, id)
     index address_unit_parent_idx (country, level, parent_code, valid_to)
     index address_unit_parent_page_idx (country, level, parent_code, code, id)
+
+## m0002_unit_code_page_index
+~ table address_unit
+    column id uuid NOT NULL
+    column country character varying(2) NOT NULL
+    column level integer NOT NULL
+    column code character varying(10) NOT NULL
+    column name character varying(200) NOT NULL
+    column name_folded character varying(200) NOT NULL
+    column kind character varying(16) NOT NULL
+    column parent_code character varying(10) NULL
+    column valid_from character varying(10) NOT NULL
+    column valid_to character varying(10) NULL
+    column dataset_id uuid NOT NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index address_unit_code_unique (country, code, valid_from)
+    index address_unit_code_page_idx (country, code, id)
+    index address_unit_name_idx (country, name_folded)
+    index address_unit_page_idx (country, level, code, id)
+    index address_unit_parent_idx (country, level, parent_code, valid_to)
+    index address_unit_parent_page_idx (country, level, parent_code, code, id)

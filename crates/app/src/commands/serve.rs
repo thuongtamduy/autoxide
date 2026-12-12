@@ -145,6 +145,7 @@ struct Listeners {
 /// Khởi động mọi thứ và mở port, nhưng chưa nhận request. Tách riêng để test biết
 /// port thật (khi cấu hình port `0`, hệ điều hành chọn một port trống).
 async fn prepare(settings: Settings) -> Result<(Runtime, Listeners), String> {
+    runtime::check_metrics_address(&settings.config)?;
     let startup = settings.startup.clone();
     let prepared = startup::before_start(&settings).await?;
     let runtime = match runtime::start(settings, Migrations::RequireApplied).await {
