@@ -1324,8 +1324,14 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Căn cứ chung của chương.** Nơi lưu và log: core không tự đặt `data_residency`; người vận hành tự đặt hạn giữ log
   đăng nhập / request.
   Căn cứ (do AI rà 08/12/2026): Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 (hiệu lực 01/01/2026; đã đọc bản ký Điều
-  19–24) và NĐ 356/2025/NĐ-CP (hiệu lực 01/01/2026, thay NĐ 13/2023), NĐ 356 sửa Điều 17–20 bởi NĐ 392/2026/NĐ-CP
-  (hiệu lực 15/11/2026). Lưu tại Việt Nam: Luật An ninh mạng 116/2025/QH15 (hiệu lực 01/7/2026) Điều 25 và NĐ
+  19–24) và NĐ 356/2025/NĐ-CP (hiệu lực 01/01/2026, thay NĐ 13/2023). NĐ 392/2026/NĐ-CP (hiệu lực 15/11/2026, Điều
+  48) sửa NĐ 356: Điều 17 (thêm khoản 2a, NĐ 392 Điều 42), Điều 18 khoản 4–6 và Điều 19 khoản 4–6 (hồ sơ đánh giá tác
+  động, Điều 43–44), Điều 20 khoản 3 (Điều 45), Điều 25 khoản 1, 3 (hồ sơ cấp giấy chứng nhận kinh doanh dịch vụ xử lý
+  dữ liệu cá nhân: bỏ bản sao đăng ký doanh nghiệp, nộp qua Cổng dịch vụ công, thẩm định 08 ngày làm việc, bổ sung 11
+  ngày làm việc; Điều 46) và thay cả Điều 26 (cấp lại / cấp đổi gộp một thủ tục, 05 ngày làm việc; Điều 47); không sửa
+  Điều 5, 6. Phần Điều 25–26 (do AI rà 12/12/2026): chỉ đọc bản sao bên thứ ba lawplayer.com/vn/act/vn-congbao-470847
+  (diễn giải, chưa đối chiếu nguyên văn), chưa mở được bản ký số; Điều 25–26 cũ đọc từ bản ký số NĐ 356. Điều 25–26 là
+  thủ tục hành chính của doanh nghiệp kinh doanh dịch vụ xử lý dữ liệu cá nhân, core không làm phần nào. Lưu tại Việt Nam: Luật An ninh mạng 116/2025/QH15 (hiệu lực 01/7/2026) Điều 25 và NĐ
   333/2026/NĐ-CP (hiệu lực 19/8/2026, Công báo số 499) Điều 19–20: doanh nghiệp trong nước lưu tại Việt Nam thông tin
   cá nhân của người dùng tại Việt Nam, doanh nghiệp nước ngoài chỉ khi Bộ trưởng Bộ Công an quyết định; nhật ký hệ
   thống giữ tối thiểu 12 tháng.
