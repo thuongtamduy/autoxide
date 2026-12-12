@@ -6339,7 +6339,7 @@
                 "type": "integer"
               },
               "updated_at": {
-                "description": "When the file was last renamed (its creation time if never). The `ETag` of the file is this version.",
+                "description": "When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the\nfile is this version.",
                 "format": "date-time",
                 "type": "string"
               }
@@ -6867,7 +6867,7 @@
                 "type": "integer"
               },
               "updated_at": {
-                "description": "When the file was last renamed (its creation time if never). The `ETag` of the file is this version.",
+                "description": "When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the\nfile is this version.",
                 "format": "date-time",
                 "type": "string"
               }
@@ -6987,7 +6987,7 @@
                 "type": "integer"
               },
               "updated_at": {
-                "description": "When the file was last renamed (its creation time if never). The `ETag` of the file is this version.",
+                "description": "When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the\nfile is this version.",
                 "format": "date-time",
                 "type": "string"
               }
@@ -7494,7 +7494,7 @@
                 "type": "integer"
               },
               "updated_at": {
-                "description": "When the file was last renamed (its creation time if never). The `ETag` of the file is this version.",
+                "description": "When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the\nfile is this version.",
                 "format": "date-time",
                 "type": "string"
               }
@@ -7684,7 +7684,7 @@
                 "type": "integer"
               },
               "updated_at": {
-                "description": "When the file was last renamed (its creation time if never). The `ETag` of the file is this version.",
+                "description": "When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the\nfile is this version.",
                 "format": "date-time",
                 "type": "string"
               }
@@ -8071,7 +8071,7 @@
                 "type": "integer"
               },
               "updated_at": {
-                "description": "When the file was last renamed (its creation time if never). The `ETag` of the file is this version.",
+                "description": "When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the\nfile is this version.",
                 "format": "date-time",
                 "type": "string"
               }
@@ -8533,7 +8533,7 @@
                 "type": "integer"
               },
               "updated_at": {
-                "description": "When the file was last renamed (its creation time if never). The `ETag` of the file is this version.",
+                "description": "When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the\nfile is this version.",
                 "format": "date-time",
                 "type": "string"
               }
@@ -8597,7 +8597,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Rename a file (the content and its type do not change). The name is cleaned like at upload and becomes the name in `Content-Disposition` on download. Same access as `get_file`.",
+      "description": "Rename a file (the content and its type do not change). The name is cleaned like at upload and becomes the name in `Content-Disposition` on download. Always overwrites the current name (there is no `If-Match`; use `PATCH /api/v1/files/{id}` to guard against a rename made meanwhile). Same access as `get_file`.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A new name for a file.",
@@ -8680,7 +8680,7 @@
                 "type": "integer"
               },
               "updated_at": {
-                "description": "When the file was last renamed (its creation time if never). The `ETag` of the file is this version.",
+                "description": "When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the\nfile is this version.",
                 "format": "date-time",
                 "type": "string"
               }
@@ -8800,7 +8800,7 @@
                 "type": "integer"
               },
               "updated_at": {
-                "description": "When the file was last renamed (its creation time if never). The `ETag` of the file is this version.",
+                "description": "When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the\nfile is this version.",
                 "format": "date-time",
                 "type": "string"
               }
@@ -8983,7 +8983,7 @@
                 "type": "integer"
               },
               "updated_at": {
-                "description": "When the file was last renamed (its creation time if never). The `ETag` of the file is this version.",
+                "description": "When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the\nfile is this version.",
                 "format": "date-time",
                 "type": "string"
               }
@@ -9123,7 +9123,7 @@
                 "type": "integer"
               },
               "updated_at": {
-                "description": "When the file was last renamed (its creation time if never). The `ETag` of the file is this version.",
+                "description": "When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the\nfile is this version.",
                 "format": "date-time",
                 "type": "string"
               }

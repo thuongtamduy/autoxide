@@ -5369,7 +5369,7 @@
                 "type": "integer"
               },
               "updated_at": {
-                "description": "When the file was last renamed (its creation time if never). The `ETag` of the file is this version.",
+                "description": "When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the\nfile is this version.",
                 "format": "date-time",
                 "type": "string"
               }
@@ -12342,7 +12342,7 @@
             "type": "integer"
           },
           "updated_at": {
-            "description": "When the file was last renamed (its creation time if never). The `ETag` of the file is this version.",
+            "description": "When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the\nfile is this version.",
             "format": "date-time",
             "type": "string"
           }
@@ -19352,7 +19352,7 @@
                   "type": "integer"
                 },
                 "updated_at": {
-                  "description": "When the file was last renamed (its creation time if never). The `ETag` of the file is this version.",
+                  "description": "When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the\nfile is this version.",
                   "format": "date-time",
                   "type": "string"
                 }
@@ -29987,7 +29987,7 @@
       },
       "UpdateFileRequest": {
         "additionalProperties": false,
-        "description": "Changes to a file; omitted fields stay as they are.",
+        "description": "Changes to a file.",
         "properties": {
           "name": {
             "description": "New file name, 1 to 255 characters, without `/`, `\\\\`, control or invisible formatting characters (the same\nrule as at upload; surrounding spaces are removed). It becomes the name in `Content-Disposition` when the\nfile is downloaded. The content and its type do not change.",

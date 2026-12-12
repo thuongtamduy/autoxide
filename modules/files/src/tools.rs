@@ -114,7 +114,7 @@ pub(crate) fn all(service: &Arc<FileService>) -> Vec<Tool> {
             move |tenant: TenantContext, principal: Principal, input: ListFilesInput| {
                 let service = list.clone();
                 async move {
-                    let page = input.paging().page()?;
+                    let page = input.paging().page();
                     let filter = crate::filter::FileFilter {
                         owner_id: input.owner_id,
                         q: input.q,
@@ -123,6 +123,7 @@ pub(crate) fn all(service: &Arc<FileService>) -> Vec<Tool> {
                         created_to: input.created_to,
                         scan_status: input.scan_status,
                     };
+                    let page = crate::filter::with_filter_errors(page, &filter)?;
                     let page = service.list(&tenant, &principal, &filter, &page).await?;
                     Ok::<Page<FileResponse>, Error>(page.map(FileResponse::from))
                 }
@@ -200,7 +201,9 @@ pub(crate) fn all(service: &Arc<FileService>) -> Vec<Tool> {
         Tool::new(
             "rename_file",
             "Rename a file (the content and its type do not change). The name is cleaned like at upload and \
-             becomes the name in `Content-Disposition` on download. Same access as `get_file`.",
+             becomes the name in `Content-Disposition` on download. Always overwrites the current name (there is no \
+             `If-Match`; use `PATCH /api/v1/files/{id}` to guard against a rename made meanwhile). Same access as \
+             `get_file`.",
             move |tenant: TenantContext, principal: Principal, input: RenameFileInput| {
                 let service = rename.clone();
                 async move {

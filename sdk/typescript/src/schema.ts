@@ -2003,7 +2003,10 @@ export type Data_FileResponse = {
     sha256: string;
     /** Size in bytes. */
     size: number;
-    /** When the file was last renamed (its creation time if never). The `ETag` of the file is this version. */
+    /**
+     * When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the
+     * file is this version.
+     */
     updated_at: string;
   };
 };
@@ -4435,7 +4438,10 @@ export type FileResponse = {
   sha256: string;
   /** Size in bytes. */
   size: number;
-  /** When the file was last renamed (its creation time if never). The `ETag` of the file is this version. */
+  /**
+   * When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the
+   * file is this version.
+   */
   updated_at: string;
 };
 
@@ -6806,7 +6812,10 @@ export type Page_FileResponse = {
     sha256: string;
     /** Size in bytes. */
     size: number;
-    /** When the file was last renamed (its creation time if never). The `ETag` of the file is this version. */
+    /**
+     * When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the
+     * file is this version.
+     */
     updated_at: string;
   }[];
   pagination: Pagination;
@@ -10471,7 +10480,7 @@ export type UpdateEndpointRequest = {
   url?: string | null;
 };
 
-/** Changes to a file; omitted fields stay as they are. */
+/** Changes to a file. */
 export type UpdateFileRequest = {
   /**
    * New file name, 1 to 255 characters, without `/`, `\\`, control or invisible formatting characters (the same

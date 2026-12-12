@@ -2586,7 +2586,8 @@ type FileResponse {
 	"""
 	size: Int64
 	"""
-	When the file was last renamed (its creation time if never). The `ETag` of the file is this version.
+	When the file last changed: renamed, or its scan result changed (its creation time if never). The `ETag` of the
+	file is this version.
 	"""
 	updated_at: String
 }
@@ -17365,7 +17366,7 @@ input UpdateEndpointRequestInput {
 }
 
 """
-Changes to a file; omitted fields stay as they are.
+Changes to a file.
 """
 input UpdateFileRequestInput {
 	"""
