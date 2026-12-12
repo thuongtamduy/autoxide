@@ -20,7 +20,7 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change, Delivered, EventHandler, Outbox};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::privacy::{PersonalData, deleted_user};
-use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::access::{ShareTarget, Shares};
 use autoxide_kernel::unstable::flags::{FeatureFlags, Flag};
@@ -216,7 +216,7 @@ impl NoteService {
         let note = Note {
             id,
             tenant_id: TenantKey::new(tenant.id()),
-            org_id: Some(org.as_uuid()),
+            org_id: org.as_uuid(),
             owner_id: owner,
             title: title.clone(),
             body,
@@ -240,7 +240,7 @@ impl NoteService {
                 &event,
             )
             .await?;
-        self.sync.changed(transaction, tenant, &NOTES_SYNC, note.id, target(tenant, &note)).await?;
+        self.sync.changed(transaction, tenant, &NOTES_SYNC, note.id, target(&note)).await?;
         Ok(note)
     }
 
@@ -249,25 +249,6 @@ impl NoteService {
         &self,
     ) -> &autoxide_kernel::unstable::entitlement::EntitlementsHandle {
         &self.entitlements
-    }
-
-    /// Một trang ghi chú trong phạm vi `notes.read` của người gọi, mới tạo trước (mặc định).
-    pub(crate) async fn list(
-        &self,
-        tenant: &TenantContext,
-        principal: &Principal,
-        page: &PageRequest,
-    ) -> Result<Page<Note>, Error> {
-        // Phạm vi `notes.read` CỘNG ghi chú được chia sẻ cho người gọi: một câu con có index.
-        let scope = principal.scope_on(
-            tenant,
-            &NOTES_READ,
-            &NOTE_SHARES,
-            Note::ID,
-            Note::ORG_ID,
-            Some(Note::OWNER_ID),
-        )?;
-        tenant.db().read().find::<Note>().filter(scope).page(Note::ID, page).await
     }
 
     /// Ghi chú đã đổi (hay bị xoá) sau con trỏ của `query`, trong phạm vi `notes.read` của người
@@ -315,7 +296,7 @@ impl NoteService {
             .one()
             .await?
             .ok_or_else(|| not_found(id))?;
-        let target = target(tenant, &note);
+        let target = target(&note);
         hidden(principal.require_on(&read, &NOTES_READ, &NOTE_SHARES, id, target).await, id)?;
         Ok(note)
     }
@@ -338,7 +319,7 @@ impl NoteService {
             .one()
             .await?
             .ok_or_else(|| not_found(id))?;
-        writable(principal, &transaction, tenant, &before).await?;
+        writable(principal, &transaction, &before).await?;
         let mut update =
             transaction.update::<Note>().set(Note::UPDATED_AT, now()).filter(Note::ID.eq(id));
         if let Some(title) = &title {
@@ -365,7 +346,7 @@ impl NoteService {
         let change = Change::updated(snapshot(&before), snapshot(&after));
         let event = events::NoteUpdated(change);
         self.outbox.record(&transaction, tenant, actor, events::note_subject(id), &event).await?;
-        self.sync.changed(&transaction, tenant, &NOTES_SYNC, id, target(tenant, &after)).await?;
+        self.sync.changed(&transaction, tenant, &NOTES_SYNC, id, target(&after)).await?;
         transaction.commit().await?;
         Ok(after)
     }
@@ -388,7 +369,7 @@ impl NoteService {
             .one()
             .await?
             .ok_or_else(|| not_found(id))?;
-        writable(principal, &transaction, tenant, &note).await?;
+        writable(principal, &transaction, &note).await?;
         // `trash` chỉ khớp ghi chú còn sống: request khác vừa xoá trước thì 0 dòng.
         let trashed =
             transaction.trash::<Note>(actor.user_id).filter(Note::ID.eq(id)).exec().await?;
@@ -399,7 +380,7 @@ impl NoteService {
         let event = events::NoteDeleted(Change::deleted(snapshot(&note)));
         self.outbox.record(&transaction, tenant, actor, events::note_subject(id), &event).await?;
         // App ngoại tuyến thấy ghi chú trong thùng rác như đã xoá; khôi phục thì nhận lại như ghi chú đổi.
-        self.sync.deleted(&transaction, tenant, &NOTES_SYNC, id, target(tenant, &note)).await?;
+        self.sync.deleted(&transaction, tenant, &NOTES_SYNC, id, target(&note)).await?;
         transaction.commit().await
     }
 
@@ -438,7 +419,7 @@ impl NoteService {
             .one()
             .await?
             .ok_or_else(|| not_found(id))?;
-        writable(principal, &transaction, tenant, &note).await?;
+        writable(principal, &transaction, &note).await?;
         let restored = transaction
             .restore::<Note>()
             .filter(Note::ID.eq(id))
@@ -451,7 +432,7 @@ impl NoteService {
         };
         let event = events::NoteRestored(Change::created(snapshot(&after)));
         self.outbox.record(&transaction, tenant, actor, events::note_subject(id), &event).await?;
-        self.sync.changed(&transaction, tenant, &NOTES_SYNC, id, target(tenant, &after)).await?;
+        self.sync.changed(&transaction, tenant, &NOTES_SYNC, id, target(&after)).await?;
         transaction.commit().await?;
         Ok(after)
     }
@@ -473,7 +454,7 @@ impl NoteService {
             .one()
             .await?
             .ok_or_else(|| not_found(id))?;
-        writable(principal, &transaction, tenant, &note).await?;
+        writable(principal, &transaction, &note).await?;
         let purged = transaction.purge::<Note>().filter(Note::ID.eq(id)).exec().await?;
         if purged == 0 {
             transaction.rollback().await?;
@@ -622,7 +603,7 @@ async fn forget_user(sync: &SyncLog, event: &Delivered) -> Result<Vec<Uuid>, Err
         // App ngoại tuyến của người khác (vd quản lý thấy ghi chú cả nút) nhận dấu xoá; ghi chú trong thùng rác đã
         // có dấu xoá lúc vào thùng rác.
         if note.deleted_at.is_none() {
-            sync.deleted(&transaction, tenant, &NOTES_SYNC, note.id, target(tenant, note)).await?;
+            sync.deleted(&transaction, tenant, &NOTES_SYNC, note.id, target(note)).await?;
         }
         // Chia sẻ của ghi chú đi cùng ghi chú, như xoá vĩnh viễn.
         Shares::forget_object(&transaction, tenant, &NOTE_SHARES, note.id).await?;
@@ -639,7 +620,7 @@ impl ShareTarget for NoteService {
         // `read_latest()`: chia sẻ thường làm ngay sau khi tạo ghi chú; bản sao đọc (`DATABASE_READ_URL`) có thể chưa
         // thấy nó và trả 404 như không có.
         let note = tenant.db().read_latest().find::<Note>().filter(Note::ID.eq(id)).one().await?;
-        Ok(note.map(|note| target(tenant, &note)))
+        Ok(note.map(|note| target(&note)))
     }
 }
 
@@ -652,9 +633,8 @@ impl Notes for NoteService {
 }
 
 /// Đích kiểm quyền của ghi chú: nút và người sở hữu.
-fn target(tenant: &TenantContext, note: &Note) -> OrgTarget {
-    let org = note.org_id.map_or(root_of(tenant.id()), OrgId::from_uuid);
-    OrgTarget::owned(org, Some(note.owner_id))
+fn target(note: &Note) -> OrgTarget {
+    OrgTarget::owned(OrgId::from_uuid(note.org_id), Some(note.owner_id))
 }
 
 pub(crate) fn at(org: OrgId, owner: Uuid) -> OrgTarget {
@@ -666,10 +646,9 @@ pub(crate) fn at(org: OrgId, owner: Uuid) -> OrgTarget {
 async fn writable(
     principal: &Principal,
     transaction: &autoxide_kernel::db::TenantTx,
-    tenant: &TenantContext,
     note: &Note,
 ) -> Result<(), Error> {
-    let target = target(tenant, note);
+    let target = target(note);
     let id = note.id;
     if principal.require_on(transaction, &NOTES_READ, &NOTE_SHARES, id, target).await.is_err()
         && principal.require_on(transaction, &NOTES_WRITE, &NOTE_SHARES, id, target).await.is_err()
