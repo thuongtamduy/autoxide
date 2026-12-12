@@ -5,7 +5,7 @@ Read when: pushing events to another system's `https://` endpoint, building the 
 ## Rules
 
 - Requests are signed `POST`s following [Standard Webhooks](https://www.standardwebhooks.com). Permission
-  `webhooks.manage`; creating, re-pointing and replacing the secret also need a recent sign-in (REST only, not MCP).
+  `webhooks.manage`; creating, re-pointing and replacing the secret also need a recent sign-in (REST and MCP).
 - **Events:** `GET /api/v1/webhooks/events` lists names with payload JSON Schema; subscribe to names or `*`.
   `GET /api/v1/webhooks/events/{name}/example` returns a body exactly as a receiver gets it.
 - **Create:** `POST /api/v1/webhooks` answers the `secret` (`whsec_…`) **once**. Only `https://` URLs to public
@@ -26,14 +26,14 @@ Read when: pushing events to another system's `https://` endpoint, building the 
 - **History:** `GET /api/v1/webhooks/deliveries[?status=failed]`, `…/deliveries/{id}` (exact `payload`, last status,
   first 2048 bytes of `response_body`), `…/deliveries/{id}/attempts` (`duration_ms`, error). Deliveries kept 30 days;
   attempts `AUTOXIDE_WEBHOOKS_KEEP_ATTEMPTS_DAYS` (never longer than their delivery).
-- **Retries:** up to 13 attempts over about two hours, then `failed`. If nothing succeeded for 5 days (tenant setting
+- **Retries:** up to 50 attempts over about a day and a half (waits double from 2 s up to 1 h, with jitter), then `failed`. If nothing succeeded for 5 days (tenant setting
   `webhooks.pause_after_days`, 1–90) after a final failure, the next final failure pauses the endpoint
   (`paused_reason: delivery_failing`, event `webhooks.endpoint_paused`).
 - **Per-endpoint load:** at most `AUTOXIDE_WEBHOOKS_ENDPOINT_CONCURRENCY` (default 2) deliveries to one endpoint are in
   flight at once; the others wait in the queue without using an attempt. After 3 failed attempts in a row (any
   deliveries), the endpoint backs off (5 s, doubling, at most 5 min): its other deliveries wait, and those sent after
-  the wait probe it; a success ends the backoff. A delivery still waiting when its retry window is over (the ~2 hours of
-  13 attempts plus 15 minutes, counted from creation, redelivery or recovery) fails without being sent (`last_error`
+  the wait probe it; a success ends the backoff. A delivery still waiting when its retry window is over (the ~1.5 days of
+  50 attempts plus 15 minutes, counted from creation, redelivery or recovery) fails without being sent (`last_error`
   says so). Deliveries are not ordered: use the event `timestamp`.
 - **Resend:** after fixing the receiver, `PATCH` `"disabled": false`, then `POST /api/v1/webhooks/{id}/recover` with
   `since` (100 per call, `more: true` = call again; 60 calls/hour per address). One delivery:
