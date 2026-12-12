@@ -34,6 +34,8 @@ pub(crate) fn relocation() -> Relocation {
         .follow("auth_recovery_code", "user_id", "auth_user")
         .follow("auth_passkey", "user_id", "auth_user")
         .follow("auth_identity", "user_id", "auth_user")
+        // Dấu "tự đăng ký, chưa xác minh" đi theo tài khoản.
+        .follow("auth_pending_registration", "user_id", "auth_user")
         // Uỷ quyền cấp cho khách con là của khách nguồn.
         .stay(&["auth_delegation"])
         // Tài khoản khẩn cấp do admin của khách nguồn chỉ định: khách mới tự chỉ định lại, không thừa hưởng.
