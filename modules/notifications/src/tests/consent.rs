@@ -25,13 +25,21 @@ const UNDECLARED: NotificationKind = NotificationKind::new(
 )
 .requires_consent("research.survey");
 
-/// Sổ đồng ý giả: khách chỉ khai mục đích [`PURPOSE`]; đồng ý theo người.
+/// Sổ đồng ý giả: khách chỉ khai mục đích [`PURPOSE`]; đồng ý theo (khách, người) — chỉ khách mặc định được ghi, nên
+/// gọi sai khách thì thấy "chưa đồng ý". `failing`: lỗi tạm thời (database của `privacy` hỏng).
 #[derive(Default)]
-struct FakeConsents(Mutex<HashMap<Uuid, bool>>);
+struct FakeConsents {
+    answers: Mutex<HashMap<(TenantId, Uuid), bool>>,
+    failing: std::sync::atomic::AtomicBool,
+}
 
 impl FakeConsents {
     fn set(&self, user: u128, granted: bool) {
-        self.0.lock().unwrap().insert(Uuid::from_u128(user), granted);
+        self.answers.lock().unwrap().insert((DEFAULT_TENANT, Uuid::from_u128(user)), granted);
+    }
+
+    fn fail(&self, failing: bool) {
+        self.failing.store(failing, std::sync::atomic::Ordering::SeqCst);
     }
 }
 
@@ -39,23 +47,26 @@ impl FakeConsents {
 impl Consents for FakeConsents {
     async fn has_consent(
         &self,
-        _tenant: &TenantContext,
+        tenant: &TenantContext,
         user_id: Uuid,
         purpose: &str,
     ) -> Result<bool, Error> {
+        if self.failing.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(Error::internal("privacy database down"));
+        }
         if purpose != PURPOSE {
             return Err(Error::not_found(
                 crate::consent::PURPOSE_NOT_FOUND,
                 "There is no purpose `{id}`.",
             ));
         }
-        Ok(self.0.lock().unwrap().get(&user_id).copied().unwrap_or(false))
+        Ok(self.answers.lock().unwrap().get(&(tenant.id(), user_id)).copied().unwrap_or(false))
     }
 }
 
 async fn consent_fixture(test: &TestDatabase) -> (Fixture, Arc<FakeConsents>) {
     let consents = Arc::new(FakeConsents::default());
-    let fx = fixture_full(test, "20", Some(consents.clone())).await;
+    let fx = fixture_full(test, "20", Some(consents.clone()), true).await;
     fx.notifier.declare(NEWS).unwrap();
     fx.notifier.declare(UNDECLARED).unwrap();
     (fx, consents)
@@ -219,6 +230,133 @@ async fn khong_co_privacy_thi_khong_gui() {
         )
         .requires_consent(PURPOSE);
         assert!(fx.notifier.declare(security).is_err());
+    })
+    .await
+    .unwrap();
+}
+
+/// Email gửi tay của loại cần đồng ý: không nhận cc / bcc (REST và MCP, lỗi gom một lần); tin cũ đã lưu kèm bản sao
+/// bị chặn lúc gửi.
+#[tokio::test]
+async fn email_gui_tay_loai_can_dong_y_khong_co_ban_sao() {
+    TestDatabase::run(async |test| {
+        let (fx, consents) = consent_fixture(test).await;
+        consents.set(2, true);
+        let body = json!({"kind": NEWS.key(), "recipient": {"user_id": Uuid::from_u128(2)}, "cc": ["boss@example.com"],
+                          "bcc": ["hidden@example.com"], "params": {"code": "C"}, "dedupe_key": "copies-1"});
+        let (status, problem) = call(&fx.app, "POST", "/messages/email", "admin", Some(body)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        let errors: Vec<(&str, &str)> = problem["errors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| (e["field"].as_str().unwrap(), e["code"].as_str().unwrap()))
+            .collect();
+        assert_eq!(errors, [("cc", "consent_required"), ("bcc", "consent_required")], "{problem}");
+        let admin = fx.app.mcp("admin").await.unwrap();
+        let input = json!({"kind": NEWS.key(), "user_id": Uuid::from_u128(2), "cc": ["boss@example.com"], "dedupe_key": "copies-2"});
+        let refused = admin
+            .call_tool(autoxide_testkit::tool("notifications.send_notification_email", input))
+            .await;
+        let text = format!("{refused:?}");
+        assert!(text.contains("consent_required"), "{text}");
+
+        // Không bản sao: gửi được.
+        let plain = json!({"kind": NEWS.key(), "recipient": {"user_id": Uuid::from_u128(2)}, "params": {"code": "P"}, "dedupe_key": "plain-1"});
+        let (status, answer) = call(&fx.app, "POST", "/messages/email", "admin", Some(plain)).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        // Dữ liệu cũ: thêm bản sao vào tin đã lưu (như tin xếp hàng trước luật này) → bỏ lúc gửi.
+        let transaction = all_tenants(fx.app.database()).begin_write().await.unwrap();
+        let rows = transaction
+            .find::<crate::entity::Message>()
+            .filter(crate::entity::Message::DEDUPE_KEY.eq("plain-1".to_owned()))
+            .all()
+            .await
+            .unwrap();
+        let mut extras: Value = serde_json::from_str(rows[0].mail_extras.as_deref().unwrap()).unwrap();
+        extras["cc"] = json!(["stranger@example.com"]);
+        transaction
+            .update::<crate::entity::Message>()
+            .set(crate::entity::Message::MAIL_EXTRAS, Some(extras.to_string()))
+            .filter(crate::entity::Message::ID.eq(rows[0].id))
+            .exec()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+        run_jobs(&fx.app).await;
+        assert!(fx.mails.sent().is_empty(), "{:?}", fx.mails.sent());
+        assert_eq!(
+            statuses(&fx.app, "plain-1").await["email"],
+            ("skipped".to_owned(), "no_consent".to_owned())
+        );
+    })
+    .await
+    .unwrap();
+}
+
+/// Lỗi tạm thời của `privacy` lúc gửi: không gửi, thử lại sau; mail tổng hợp đang thử lại mà đồng ý bị rút thì không gửi.
+#[tokio::test]
+async fn loi_tam_thoi_thi_thu_lai_mail_tong_hop_hoi_lai_khi_thu_lai() {
+    TestDatabase::run(async |test| {
+        let (fx, consents) = consent_fixture(test).await;
+        consents.set(2, true);
+        fx.notifier.notify(DEFAULT_TENANT, to_alice(&NEWS, "news-t")).await.unwrap();
+        consents.fail(true);
+        run_jobs(&fx.app).await;
+        assert!(fx.mails.sent().is_empty());
+        assert_eq!(statuses(&fx.app, "news-t").await["email"].0, "queued");
+        consents.fail(false);
+        make_due(&fx.app, "notifications.deliver").await;
+        run_jobs(&fx.app).await;
+        assert_eq!(statuses(&fx.app, "news-t").await["email"].0, "sent");
+
+        // Mail tổng hợp: lần gửi đầu hỏng (mail server), đồng ý bị rút, lần thử lại không gửi.
+        let (status, _) = call(
+            &fx.app,
+            "PUT",
+            "/me/delivery-settings",
+            "alice",
+            Some(json!({"digest": "hourly"})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        fx.notifier.notify(DEFAULT_TENANT, to_alice(&NEWS, "news-r")).await.unwrap();
+        fx.notifier.notify(DEFAULT_TENANT, to_alice(&SHIPPED, "ship-r")).await.unwrap();
+        fx.flaky.fail(true);
+        make_due(&fx.app, "notifications.digest").await;
+        run_jobs(&fx.app).await;
+        let before = fx.mails.sent().len();
+        consents.set(2, false);
+        fx.flaky.fail(false);
+        make_due(&fx.app, "notifications.deliver").await;
+        run_jobs(&fx.app).await;
+        assert_eq!(fx.mails.sent().len(), before, "{:?}", fx.mails.sent());
+        let (_, page) = call(&fx.app, "GET", "/messages?limit=200", "admin", None).await;
+        let digest = page["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["kind"] == "notifications.digest")
+            .cloned()
+            .unwrap();
+        assert_eq!(digest["status"], "skipped", "{digest}");
+        assert_eq!(digest["skip_reason"], "no_consent", "{digest}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Đồng ý được hỏi đúng khách gửi tin: người đã đồng ý ở khách mặc định vẫn là "chưa đồng ý" ở khách khác.
+#[tokio::test]
+async fn dong_y_theo_dung_khach() {
+    TestDatabase::run(async |test| {
+        let (fx, consents) = consent_fixture(test).await;
+        consents.set(2, true);
+        let other = fx.app.tenant("other").await.unwrap();
+        let outcome = fx.notifier.notify(other.id(), to_alice(&NEWS, "news-o")).await.unwrap();
+        assert!(skipped_no_consent(&outcome), "{outcome:?}");
+        let outcome = fx.notifier.notify(DEFAULT_TENANT, to_alice(&NEWS, "news-o")).await.unwrap();
+        assert_eq!(outcome.message_ids.len(), 2, "{outcome:?}");
     })
     .await
     .unwrap();

@@ -131,7 +131,17 @@ impl NotificationsService {
             if changed != ids.len() as u64 {
                 return Err(Error::internal("digest messages changed while being summarized"));
             }
-            let params = json!({"count": rows.len().to_string(), "items": items.join("\n")});
+            let mut params = json!({"count": rows.len().to_string(), "items": items.join("\n")});
+            // Mục đích cần đồng ý của các tin trong mail: job gửi hỏi lại trước mỗi lần gửi (`crate::consent`).
+            let mut purposes: Vec<&str> = rows
+                .iter()
+                .filter_map(|row| self.kinds.get(&row.kind).and_then(|kind| kind.consent))
+                .collect();
+            purposes.sort_unstable();
+            purposes.dedup();
+            if !purposes.is_empty() {
+                params[crate::consent::DIGEST_PURPOSES] = json!(purposes);
+            }
             transaction
                 .insert(Message {
                     id,

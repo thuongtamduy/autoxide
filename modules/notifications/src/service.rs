@@ -200,9 +200,19 @@ fn outcome_of(rows: &[Message]) -> Outcome {
     outcome
 }
 
-/// Các dòng tin của một thông báo (theo khoá chống trùng), đọc trong transaction ghi.
-async fn messages_of(transaction: &TenantTx, dedupe_key: &str) -> Result<Vec<Message>, Error> {
-    transaction.find::<Message>().filter(Message::DEDUPE_KEY.eq(dedupe_key.to_owned())).all().await
+/// Các dòng tin của một thông báo (theo loại và khoá chống trùng: khoá chỉ duy nhất trong một loại), đọc trong
+/// transaction ghi.
+async fn messages_of(
+    transaction: &TenantTx,
+    kind: &str,
+    dedupe_key: &str,
+) -> Result<Vec<Message>, Error> {
+    transaction
+        .find::<Message>()
+        .filter(Message::KIND.eq(kind.to_owned()))
+        .filter(Message::DEDUPE_KEY.eq(dedupe_key.to_owned()))
+        .all()
+        .await
 }
 
 /// Người nhận đã tra: người dùng (nếu có), email, số, ngôn ngữ ưa thích.
@@ -398,17 +408,19 @@ impl NotificationsService {
         }
     }
 
-    /// Kết quả của thông báo mang khoá `dedupe_key` đã ghi trước đó, nếu có (`read_latest`: thấy cả tin vừa ghi bởi
-    /// lần gọi trước, không giữ write lock).
+    /// Kết quả của thông báo loại `kind` mang khoá `dedupe_key` đã ghi trước đó, nếu có (`read_latest`: thấy cả tin vừa
+    /// ghi bởi lần gọi trước, không giữ write lock).
     pub(crate) async fn existing_outcome(
         &self,
         tenant: &TenantContext,
+        kind: &str,
         dedupe_key: &str,
     ) -> Result<Option<Outcome>, Error> {
         let rows = tenant
             .db()
             .read_latest()
             .find::<Message>()
+            .filter(Message::KIND.eq(kind.to_owned()))
             .filter(Message::DEDUPE_KEY.eq(dedupe_key.to_owned()))
             .all()
             .await?;
@@ -439,7 +451,7 @@ impl NotificationsService {
         // Đọc trên kết nối ghi (transaction ngắn): thấy cả tin vừa ghi bởi lần gọi trước.
         let existing = {
             let transaction = tenant.db().begin_write().await?;
-            let rows = messages_of(&transaction, &notification.dedupe_key).await?;
+            let rows = messages_of(&transaction, kind.key(), &notification.dedupe_key).await?;
             transaction.commit().await?;
             rows
         };
@@ -451,7 +463,6 @@ impl NotificationsService {
         if !consented {
             tracing::info!(
                 kind = kind.key(),
-                dedupe_key = notification.dedupe_key.as_str(),
                 "notification skipped: the recipient's consent does not count"
             );
         }
@@ -596,6 +607,7 @@ impl NotificationsService {
                 })
                 .on_conflict_do_nothing([
                     Message::TENANT_ID.key(),
+                    Message::KIND.key(),
                     Message::DEDUPE_KEY.key(),
                     Message::CHANNEL.key(),
                 ])
@@ -637,7 +649,7 @@ impl NotificationsService {
                 }
             }
         }
-        let rows = messages_of(&transaction, &notification.dedupe_key).await?;
+        let rows = messages_of(&transaction, kind.key(), &notification.dedupe_key).await?;
         transaction.commit().await?;
         Ok(outcome_of(&rows))
     }

@@ -162,7 +162,7 @@ pub(crate) const WEBHOOK_PAUSED: NotificationKind = NotificationKind::new(
     NotificationTemplate::new(
         "notifications.webhook_paused",
         "A webhook endpoint was turned off",
-        "The server turned off the webhook endpoint {endpoint} ({origin}), reason: {reason}. Events are no longer          sent to it. Fix the receiving side or its owner, then turn it on again and recover the failed deliveries          in the webhook settings.",
+        "The server turned off the webhook endpoint {endpoint} ({origin}), reason: {reason}. Events are no longer sent to it. Fix the receiving side or its owner, then turn it on again and recover the failed deliveries in the webhook settings.",
         "Webhook endpoint turned off",
     ),
 );
@@ -174,7 +174,7 @@ pub(crate) const FILE_INFECTED: NotificationKind = NotificationKind::new(
     NotificationTemplate::new(
         "notifications.file_infected",
         "Malware found in an uploaded file",
-        "The virus scanner found {threat} in an uploaded file (file {file}) and quarantined it: nobody can          download it. Check who uploaded it, then delete it in the files list. Other infected files in the same          hour are not announced again; look for quarantined files.",
+        "The virus scanner found {threat} in an uploaded file (file {file}) and quarantined it: nobody can download it. Check who uploaded it, then delete it in the files list. Other infected files in the same hour are not announced again; look for quarantined files.",
         "Malware found in a file",
     ),
 );
@@ -186,7 +186,7 @@ pub(crate) const MAIL_SUPPRESSED: NotificationKind = NotificationKind::new(
     NotificationTemplate::new(
         "notifications.mail_suppressed",
         "A mail address was suppressed",
-        "Mail to one of this workspace's addresses is no longer sent, reason: {reason} (record {bounce}). See the          mail suppression list; take the address off only once the cause is fixed. Other addresses suppressed in          the same hour are not announced again.",
+        "Mail to one of this workspace's addresses is no longer sent, reason: {reason} (record {bounce}). See the mail suppression list; take the address off only once the cause is fixed. Other addresses suppressed in the same hour are not announced again.",
         "Mail address suppressed",
     ),
 );

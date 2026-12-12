@@ -103,3 +103,51 @@ async fn su_co_bao_quan_tri_khong_trung_khong_lo_du_lieu() {
     .await
     .unwrap();
 }
+
+/// Khoá chống trùng chỉ duy nhất trong một loại: tin gửi tay loại khác mang đúng khoá của tin sự cố không chặn được
+/// tin sự cố. Sự cố của khách khác chỉ tới khách đó.
+#[tokio::test]
+async fn khoa_chong_trung_theo_loai_va_dung_khach() {
+    TestDatabase::run(async |test| {
+        let fx = fixture_full(test, "20", None, true).await;
+        let tenant = fx.app.default_tenant();
+        let hour = at(10, 0).format("%Y-%m-%dT%H");
+        let admin = Uuid::from_u128(1);
+        let taken = json!({"kind": SHIPPED.key(), "recipient": {"user_id": admin},
+                           "params": {"code": "X"}, "dedupe_key": format!("file_infected:{hour}:{admin}")});
+        let (status, answer) = call(&fx.app, "POST", "/messages", "admin", Some(taken)).await;
+        assert!(status.is_success(), "{status} {answer}");
+        let infected = |tenant: &TenantContext| {
+            Delivered::new(
+                tenant.clone(),
+                "files",
+                "files.file_infected",
+                json!({"file_id": Uuid::now_v7(), "threat": "Eicar-Test-Signature"}),
+            )
+            .occurred_at(at(10, 5))
+        };
+        handle(&fx.app, &infected(&tenant)).await;
+        run_jobs(&fx.app).await;
+        let subjects: Vec<String> = fx.mails.sent().into_iter().map(|mail| mail.subject).collect();
+        assert!(subjects.contains(&"Malware found in an uploaded file".to_owned()), "{subjects:?}");
+
+        // Khách khác: tin nằm ở khách đó, không thêm gì ở khách mặc định.
+        let other = fx.app.tenant("other").await.unwrap();
+        handle(&fx.app, &infected(&other)).await;
+        let count = |tenant: TenantContext| async move {
+            tenant
+                .db()
+                .read_latest()
+                .find::<crate::entity::Message>()
+                .filter(crate::entity::Message::KIND.eq("notifications.file_infected".to_owned()))
+                .all()
+                .await
+                .unwrap()
+                .len()
+        };
+        assert_eq!(count(tenant.clone()).await, 2, "in_app + email ở khách mặc định");
+        assert_eq!(count(other).await, 2, "in_app + email ở khách other");
+    })
+    .await
+    .unwrap();
+}

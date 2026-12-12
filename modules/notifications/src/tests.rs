@@ -140,7 +140,7 @@ struct Fixture {
 }
 
 async fn fixture_with(test: &TestDatabase, per_hour: &str) -> Fixture {
-    fixture_full(test, per_hour, None).await
+    fixture_full(test, per_hour, None, false).await
 }
 
 /// Như [`fixture_with`], kèm sổ đồng ý (`privacy`) giả nếu có.
@@ -148,6 +148,7 @@ async fn fixture_full(
     test: &TestDatabase,
     per_hour: &str,
     consents: Option<Arc<dyn autoxide_privacy::api::Consents>>,
+    other_tenant: bool,
 ) -> Fixture {
     let people = Arc::new(People(HashMap::from([
         (Uuid::from_u128(1), user(1, "admin@example.com")),
@@ -167,6 +168,9 @@ async fn fixture_full(
     let mut builder = TestApp::builder(test);
     if let Some(consents) = consents {
         builder = builder.provide::<dyn autoxide_privacy::api::Consents>(consents);
+    }
+    if other_tenant {
+        builder = builder.tenant("other");
     }
     let app = builder
         .setting("AUTOXIDE_NOTIFICATIONS_PER_RECIPIENT_PER_HOUR", per_hour)

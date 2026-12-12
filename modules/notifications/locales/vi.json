@@ -29,6 +29,7 @@
   "field:must be an https URL of at most 2000 characters": "phải là URL https dài tối đa 2000 ký tự",
   "field:must be an object": "phải là object",
   "field:must be an object of at most 10000 bytes": "phải là object tối đa 10000 byte",
+  "field:must be empty: this kind needs the recipient's consent, and a copy address has no account whose consent can be checked": "phải để trống: loại tin này cần sự đồng ý của người nhận, mà địa chỉ nhận bản sao không có tài khoản để kiểm tra sự đồng ý",
   "field:must be one of {channels}": "phải là một trong {channels}",
   "field:must be one of {values}": "phải là một trong {values}",
   "field:must differ from `quiet_start`": "phải khác `quiet_start`",

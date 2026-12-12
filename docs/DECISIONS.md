@@ -1289,7 +1289,12 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   hợp (đồng ý có thể bị rút trong lúc tin chờ). Không đồng ý → mọi kênh `skipped`, lý do `no_consent` (không lỗi), ghi
   log. Mặc định an toàn cũng là `no_consent`: người nhận là email / số điện thoại thô (không tài khoản giữ sổ đồng ý, không
   kiểm chứng được ai đồng ý), khách chưa khai mục đích (`privacy.purpose_not_found`), máy chủ không chạy `privacy` (lấy
-  bằng `StartContext::later` vì `privacy` đăng ký sau). Dừng ngay lúc rút, chặt hơn hạn 15 ngày của NĐ 356. Không biến
+  bằng `StartContext::later` vì `privacy` đăng ký sau). Lỗi tạm thời của `privacy` → job thử lại, không đoán. Email gửi
+  tay của loại cần đồng ý không nhận cc / bcc (lỗi `consent_required`; lúc gửi cũng chặn tin cũ có bản sao), vì địa chỉ
+  bản sao không có tài khoản để kiểm đồng ý. Mail tổng hợp lưu các mục đích cần đồng ý của tin nó tóm tắt và hỏi lại
+  trước mỗi lần gửi / thử lại; một mục đích không còn tính thì cả mail không gửi (an toàn hơn gửi thiếu). Giới hạn có
+  sẵn: thư đã trao cho module `mail` (hàng đợi của nó) thì rút đồng ý không chặn được thư đó nữa; cửa sổ là vài giây
+  tới lúc `mail` gửi xong hay hết lượt thử của nó. Dừng ngay lúc rút, chặt hơn hạn 15 ngày của NĐ 356. Không biến
   `notifications` thành kênh quảng cáo: vẫn không nhãn quảng cáo hay link từ chối (Luật 91 Điều 28 khoản 3–5).
   Căn cứ (do AI rà 2026-12-12; đã đọc Luật 91/2025/QH15 bản Công báo số 971+972 —
   congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/6/45578/57730-1-2025971-97291-2025-qh15.pdf, hiệu lực 01/01/2026 theo
@@ -1305,6 +1310,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   approval của kernel gắn theo endpoint. Nội dung dựng một lần lúc nhận yêu cầu và gửi đúng bản đó (kể cả thử lại), để
   sửa mẫu sau khi duyệt không đổi được thư. Giới hạn và quyền đọc file kiểm qua `autoxide_mail::api::MailCheck` (một chỗ
   giữ luật, ở module mail) lúc nhận yêu cầu, và mail kiểm lại lúc gửi.
+- **Khoá chống trùng duy nhất theo loại tin** (`(tenant_id, kind, dedupe_key, channel)`, migration
+  `m0003_dedupe_per_kind`): khoá do bên gọi đặt, nên chung một không gian cho mọi loại thì tin loại này giữ trước khoá
+  của loại khác (kể cả loại máy tự gửi) làm tin đó bị coi là đã gửi.
 - **Báo sự cố tới quản trị khách** (`webhooks.endpoint_paused`, `files.file_infected`, `mail.address_suppressed` →
   `TenantAdmins`), vì không ai khác thấy chúng. File nhiễm là `security` (không tắt được); webhook tắt và địa chỉ bị chặn là
   `transactional`. Gom bằng `dedupe_key` theo sự cố và khoảng thời gian tính từ `occurred_at` của event (không phải lúc
