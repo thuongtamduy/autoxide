@@ -1,1 +1,0 @@
-- The `notes` example module's events now declare a payload schema and carry only the note's `id` and `org_id` (no title or body); the activity line no longer names the note.

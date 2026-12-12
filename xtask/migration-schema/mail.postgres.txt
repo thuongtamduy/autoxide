@@ -93,3 +93,23 @@
     column locked_until timestamp with time zone NULL
     UNIQUE index (auto) (tenant_id, key)
     index mail_throttle_window_sweep_idx (window_started_at)
+
+## m0002_message_copies
+~ table mail_messages
+    column id uuid NOT NULL
+    column tenant_id uuid NOT NULL
+    column recipient character varying(320) NOT NULL
+    column recipient_hash character varying(64) NOT NULL
+    column template character varying(100) NULL
+    column status character varying(20) NOT NULL
+    column provider_code character varying(40) NULL
+    column created_at timestamp with time zone NOT NULL
+    column updated_at timestamp with time zone NOT NULL
+    column sent_at timestamp with time zone NULL
+    column copy character varying(10) NOT NULL DEFAULT 'to'::character varying
+    column failure character varying(60) NULL
+    UNIQUE index (auto) (id)
+    index mail_messages_created_at_sweep_idx (created_at)
+    index mail_messages_tenant_id_idx (tenant_id, id)
+    index mail_messages_tenant_recipient_idx (tenant_id, recipient_hash, id)
+    index mail_messages_tenant_status_idx (tenant_id, status, id)

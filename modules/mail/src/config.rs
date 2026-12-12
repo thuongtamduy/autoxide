@@ -92,6 +92,26 @@ pub(crate) const TENANT_PER_HOUR: Setting = Setting::new(
 )
 .with_default("1000");
 
+pub(crate) const MAX_RECIPIENTS: Setting = Setting::new(
+    "AUTOXIDE_MAIL_MAX_RECIPIENTS",
+    "Most recipients of one mail, `to`, `cc` and `bcc` together, 1 to 1000. Each recipient is sent, counted against \
+     the tenant's sending limits and logged on its own.",
+)
+.with_default("50");
+
+pub(crate) const MAX_ATTACHMENTS: Setting = Setting::new(
+    "AUTOXIDE_MAIL_MAX_ATTACHMENTS",
+    "Most files attached to one mail, 0 to 100 (`0`: no attachments).",
+)
+.with_default("10");
+
+pub(crate) const MAX_ATTACHMENT_BYTES: Setting = Setting::new(
+    "AUTOXIDE_MAIL_MAX_ATTACHMENT_BYTES",
+    "Most bytes of all the files attached to one mail together, 0 to 52428800 (50 MiB). Encoding adds about a third \
+     on the wire; many mail servers refuse mail above 10 to 25 MB.",
+)
+.with_default("10485760");
+
 #[derive(Debug, Clone)]
 pub(crate) struct MailConfig {
     /// `None`: ghi mail ra file.
@@ -112,6 +132,16 @@ pub(crate) struct MailConfig {
     pub tenant_per_minute: u32,
     /// `AUTOXIDE_MAIL_TENANT_PER_HOUR` (`0`: tắt).
     pub tenant_per_hour: u32,
+    /// `AUTOXIDE_MAIL_MAX_RECIPIENTS`, `AUTOXIDE_MAIL_MAX_ATTACHMENTS`, `AUTOXIDE_MAIL_MAX_ATTACHMENT_BYTES`.
+    pub limits: Limits,
+}
+
+/// Giới hạn của một thư.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Limits {
+    pub recipients: usize,
+    pub attachments: usize,
+    pub attachment_bytes: u64,
 }
 
 impl MailConfig {
@@ -152,6 +182,15 @@ impl MailConfig {
         let tenant_per_hour = reader.get_with(&TENANT_PER_HOUR, |raw| {
             autoxide_kernel::config::parse_in_range(raw, 0u32, 1_000_000)
         });
+        let recipients = reader.get_with(&MAX_RECIPIENTS, |raw| {
+            autoxide_kernel::config::parse_in_range(raw, 1usize, 1000)
+        });
+        let attachments = reader.get_with(&MAX_ATTACHMENTS, |raw| {
+            autoxide_kernel::config::parse_in_range(raw, 0usize, 100)
+        });
+        let attachment_bytes = reader.get_with(&MAX_ATTACHMENT_BYTES, |raw| {
+            autoxide_kernel::config::parse_in_range(raw, 0u64, 52_428_800)
+        });
         Ok(MailConfig {
             smtp_url: smtp_url?,
             smtp_country: smtp_country?,
@@ -163,6 +202,11 @@ impl MailConfig {
             message_retention_days: message_retention_days?,
             tenant_per_minute: tenant_per_minute?,
             tenant_per_hour: tenant_per_hour?,
+            limits: Limits {
+                recipients: recipients?,
+                attachments: attachments?,
+                attachment_bytes: attachment_bytes?,
+            },
         })
     }
 }
@@ -189,6 +233,10 @@ mod tests {
         assert!(!config.allow_private_networks);
         assert_eq!((config.tenant_per_minute, config.tenant_per_hour), (60, 1000));
         assert_eq!(config.message_retention_days, 90);
+        assert_eq!(
+            (config.limits.recipients, config.limits.attachments, config.limits.attachment_bytes),
+            (50, 10, 10_485_760)
+        );
     }
 
     #[test]

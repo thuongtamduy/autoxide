@@ -6,7 +6,7 @@ Read when: you build a browser front end (React, Vue, Svelte, plain TypeScript) 
 
 - The server must list your page's origin in `AUTOXIDE_HTTP_CORS_ORIGINS` (comma-separated; `*` not for production), e.g. `AUTOXIDE_HTTP_CORS_ORIGINS=http://localhost:5173 ./autoxide demo`. Otherwise the browser says "blocked by CORS policy". More: [Getting started](../GETTING-STARTED.md#calling-the-api-from-a-browser-cors).
 - Credentials go in `Authorization`, never cookies: no `credentials: "include"`.
-- Readable answer headers: `ETag`, `Location`, `Retry-After`, `X-Request-Id`, `Idempotent-Replayed`, `Content-Disposition`, `Content-Range`, `Accept-Ranges`, `Link`, `Deprecation`, `Sunset`, `Mcp-Session-Id`.
+- Readable answer headers: `ETag`, `Location`, `Retry-After`, `X-Request-Id`, `Idempotent-Replayed`, `Content-Disposition`, `Content-Range`, `Accept-Ranges`, `RateLimit`, `RateLimit-Policy`, `Link`, `Deprecation`, `Sunset`, `Mcp-Session-Id`.
 
 ## Client
 

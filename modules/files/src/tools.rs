@@ -46,6 +46,27 @@ pub(crate) struct ListFilesInput {
     count: Option<bool>,
     /// Only the files uploaded by this user. Anyone may pass their own id; another user's id needs `files.manage`.
     owner_id: Option<Uuid>,
+    /// Search words: only files whose name has every word as the start of one of its words, ignoring case and
+    /// accents. Best matches first, then by `order`.
+    q: Option<String>,
+    /// Only files of this media type: a full type (`application/pdf`) or a prefix ending in `/` or `/*` (`image/`).
+    content_type: Option<String>,
+    /// Only files created at or after this time (RFC 3339).
+    created_from: Option<autoxide_kernel::time::Timestamp>,
+    /// Only files created at or before this time (RFC 3339).
+    created_to: Option<autoxide_kernel::time::Timestamp>,
+    /// Only files with this virus scan state: `unscanned`, `pending_scan`, `clean`, `infected` or `scan_failed`.
+    scan_status: Option<String>,
+}
+
+/// A new name for a file.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RenameFileInput {
+    /// Id of the file.
+    id: Uuid,
+    /// New file name, 1 to 255 characters, without `/`, `\\`, control or invisible formatting characters.
+    name: String,
 }
 
 impl ListFilesInput {
@@ -75,20 +96,35 @@ pub(crate) struct FileContent {
 }
 
 pub(crate) fn all(service: &Arc<FileService>) -> Vec<Tool> {
-    let (list, get, read, delete, link) =
-        (service.clone(), service.clone(), service.clone(), service.clone(), service.clone());
+    let (list, get, read, delete, link, rename) = (
+        service.clone(),
+        service.clone(),
+        service.clone(),
+        service.clone(),
+        service.clone(),
+        service.clone(),
+    );
     vec![
         Tool::new(
             "list_files",
-            "List files, newest first; follow `pagination.next_cursor` for more. Your own files; with \
-             `files.manage`, every file of the tenant, and `owner_id` narrows them to one uploader (another \
-             user's id needs `files.manage`).",
+            "List files, newest first (with `q`, best name matches first); follow `pagination.next_cursor` for \
+             more. Your own files; with `files.manage`, every file of the tenant, and `owner_id` narrows them to \
+             one uploader (another user's id needs `files.manage`). Narrow further by name (`q`), media type, \
+             creation time and scan state.",
             move |tenant: TenantContext, principal: Principal, input: ListFilesInput| {
                 let service = list.clone();
                 async move {
-                    let owner_id = input.owner_id;
-                    let page = input.paging().page()?;
-                    let page = service.list(&tenant, &principal, owner_id, &page).await?;
+                    let page = input.paging().page();
+                    let filter = crate::filter::FileFilter {
+                        owner_id: input.owner_id,
+                        q: input.q,
+                        content_type: input.content_type,
+                        created_from: input.created_from,
+                        created_to: input.created_to,
+                        scan_status: input.scan_status,
+                    };
+                    let page = crate::filter::with_filter_errors(page, &filter)?;
+                    let page = service.list(&tenant, &principal, &filter, &page).await?;
                     Ok::<Page<FileResponse>, Error>(page.map(FileResponse::from))
                 }
             },
@@ -162,6 +198,24 @@ pub(crate) fn all(service: &Arc<FileService>) -> Vec<Tool> {
         .read_only()
         // Địa chỉ mang quyền tải: không cache.
         .returns_secret(),
+        Tool::new(
+            "rename_file",
+            "Rename a file (the content and its type do not change). The name is cleaned like at upload and \
+             becomes the name in `Content-Disposition` on download. Always overwrites the current name (there is no \
+             `If-Match`; use `PATCH /api/v1/files/{id}` to guard against a rename made meanwhile). Same access as \
+             `get_file`.",
+            move |tenant: TenantContext, principal: Principal, input: RenameFileInput| {
+                let service = rename.clone();
+                async move {
+                    let file =
+                        service.rename(&tenant, &principal, input.id, &input.name, None).await?;
+                    Ok::<_, Error>(FileResponse::from(file))
+                }
+            },
+        )
+        .idempotent()
+        .requires(FILES_UPLOAD)
+        .or_requires(FILES_MANAGE),
         Tool::new(
             "delete_file",
             "Move a file to the trash; restore it with `restore_file` until the daily purge deletes it for good \

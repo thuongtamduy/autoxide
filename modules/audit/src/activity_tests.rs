@@ -1,7 +1,7 @@
 //! Test của "hoạt động gần đây" theo phạm vi quyền: dòng chỉ hiện cho người đọc được bản ghi gốc (nút của dòng trong
 //! phạm vi permission đọc; độ sâu `own`: dòng do chính người gọi làm), lọc trong câu truy vấn nên trang không thiếu.
 
-use autoxide_kernel::access::{Permission, Scope};
+use autoxide_kernel::access::{Permission, Scope, ScopedPermission};
 use autoxide_kernel::event::{Actor, Delivered, EventHandler, EventInfo};
 use autoxide_kernel::module::Manifest;
 use autoxide_kernel::tenancy::{OrgId, OrgTree, root_of};
@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 // `#[cfg(test)]` trên từng mục: chuỗi của module giả không cần bản dịch (`xtask check` bỏ qua mục test).
 #[cfg(test)]
-const NOTES_READ: Permission = Permission::new("branch.read", "Read notes.").scoped();
+const NOTES_READ: Permission = ScopedPermission::new("branch.read", "Read notes.").permission();
 
 /// Module giả: event về ghi chú của một nút (`org_id` trong `after`).
 struct Branch;

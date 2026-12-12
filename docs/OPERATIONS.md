@@ -444,7 +444,7 @@ Tenant settings replace server settings for one tenant:
   `/api/v1/kernel/tenants/{id}/settings` (`kernel.tenants.read` / `kernel.tenants.manage`). Secret values are stored
   encrypted, never shown. Other servers pick up changes within `AUTOXIDE_TENANCY_CACHE_SECONDS` (10).
 - **Mail links.** `kernel.public_url` replaces scheme and host of every server page address; a link setting gives a
-  whole address (e.g. `https://shop.example/dat-lai-mat-khau?token={token}`) and wins. Hosts allowed: multi-tenant —
+  whole address (e.g. `https://shop.example/reset-password?token={token}`) and wins. Hosts allowed: multi-tenant —
   `https://`, default port, a domain the tenant has **verified now** or the platform host, else `422`
   (`kernel.public_url_not_allowed`, `kernel.link_host_not_allowed`): verify the domain first. Single tenant — the
   platform host or `kernel.public_url`'s; `https://` except `localhost` / `127.0.0.1`. Every placeholder of the
@@ -517,6 +517,7 @@ server):
 | `auth.end_user_registration` | `false` closes end-user sign-up |
 | `auth.password_min_length` | 15–128; only raises the minimum of 15 |
 | `auth.session_days` | 1–365; only shortens `AUTOXIDE_AUTH_REFRESH_TOKEN_DAYS` |
+| `auth.session_max_days` | 1–365; only shortens `AUTOXIDE_AUTH_SESSION_MAX_DAYS` (absolute session lifetime) |
 | `auth.totp_issuer` | Name in authenticator apps (no `:`), instead of `AUTOXIDE_AUTH_TOTP_ISSUER` |
 
 - **Passwords** (NIST SP 800-63B-4): 15–128 characters, not on the built-in list of ~56,000 common or breached

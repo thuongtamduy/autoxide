@@ -1,9 +1,11 @@
-//! Migrations of module `mail`: one, `m0001_create_mail`, which creates every table in its current shape.
+//! Migrations of module `mail`: `m0001_create_mail` creates every table; `m0002_message_copies` logs each recipient of a
+//! mail (to, cc, bcc) and why a mail failed on our side.
 
 mod m0001_create_mail;
+mod m0002_message_copies;
 
 use autoxide_kernel::migration::Migration;
 
 pub(crate) fn all() -> Vec<Box<dyn Migration>> {
-    vec![Box::new(m0001_create_mail::Migration)]
+    vec![Box::new(m0001_create_mail::Migration), Box::new(m0002_message_copies::Migration)]
 }

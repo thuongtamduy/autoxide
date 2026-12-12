@@ -152,7 +152,14 @@ pub(crate) struct SignedOut {
     pub after: Option<EndedSession>,
 }
 
-/// A session ended from the session list.
+/// Payload of `auth.session_expired`.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct SessionExpired {
+    /// The session that reached its lifetime.
+    pub after: EndedSession,
+}
+
+/// A session ended from the session list, or one that reached its lifetime.
 #[derive(Debug, Serialize, Schema)]
 pub(crate) struct EndedSession {
     /// The session's id.

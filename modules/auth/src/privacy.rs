@@ -6,7 +6,7 @@ use std::future::Future;
 use std::sync::Arc;
 
 use autoxide_kernel::error::Error;
-use autoxide_kernel::pagination::{MAX_LIMIT, Order, Page, PageRequest};
+use autoxide_kernel::pagination::{MAX_LIMIT, Order, Page, PageQuery, PageRequest};
 use autoxide_kernel::privacy::PersonalData;
 use autoxide_kernel::tenancy::TenantContext;
 use serde_json::{Value, json};
@@ -124,8 +124,12 @@ where
         items.extend(page.data);
         match page.pagination.next_cursor {
             Some(cursor) => {
-                let cursor = cursor.parse().map_err(Error::internal)?;
-                request = PageRequest::first(MAX_LIMIT, Order::Asc).after(cursor);
+                let query = PageQuery::new(
+                    Some(MAX_LIMIT.to_string()),
+                    Some(cursor),
+                    Some("asc".to_owned()),
+                );
+                request = PageRequest::try_from(query)?;
             }
             None => return Ok(items),
         }

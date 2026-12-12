@@ -1033,5 +1033,6 @@ async fn nguoi_dung_tu_choi_yeu_cau_va_quan_tri_liet_ke_thu_hoi_grant() {
 }
 
 mod approval_session;
+mod grant_lifetime;
 mod grant_revoke;
 mod password_change;

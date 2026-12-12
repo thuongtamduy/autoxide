@@ -118,7 +118,7 @@ pub(crate) struct NewEndpoint {
     pub url: String,
     pub description: String,
     pub events: Vec<String>,
-    /// Nút của endpoint; `None`: nút mặc định của người tạo ([`scope::default_org`]).
+    /// Nút của endpoint; `None`: nút mặc định của người tạo (`Principal::default_unit`).
     pub org_id: Option<Uuid>,
     /// Header tuỳ biến gửi kèm mỗi request (xem `headers`).
     pub headers: BTreeMap<String, String>,
@@ -201,7 +201,7 @@ impl WebhookService {
         principal: &Principal,
         input: NewEndpoint,
     ) -> Result<CreatedEndpoint, Error> {
-        principal.require(&WEBHOOKS_MANAGE)?;
+        principal.may_attempt(&WEBHOOKS_MANAGE)?;
         let checked = self.check(
             Some(&input.url),
             Some(&input.description),
@@ -212,7 +212,7 @@ impl WebhookService {
         let headers = checked.headers.unwrap_or_default();
         let org = match input.org_id {
             Some(org) => OrgId::from_uuid(org),
-            None => scope::default_org(tenant, principal)?,
+            None => principal.default_unit(&WEBHOOKS_MANAGE)?,
         };
         let org_id = (org != root_of(tenant.id())).then_some(org.as_uuid());
         let owner = Owner::of(tenant, org_id, principal)?;
@@ -348,7 +348,7 @@ impl WebhookService {
         changes: EndpointChanges,
         expected: Option<Timestamp>,
     ) -> Result<Endpoint, Error> {
-        principal.require(&WEBHOOKS_MANAGE)?;
+        principal.may_attempt(&WEBHOOKS_MANAGE)?;
         let checked = self.check(
             changes.url.as_deref(),
             changes.description.as_deref(),
@@ -485,7 +485,7 @@ impl WebhookService {
         id: Uuid,
         keep_previous_hours: u32,
     ) -> Result<String, Error> {
-        principal.require(&WEBHOOKS_MANAGE)?;
+        principal.may_attempt(&WEBHOOKS_MANAGE)?;
         if keep_previous_hours > MAX_KEEP_PREVIOUS_HOURS {
             return Err(Error::validation(vec![
                 FieldError::new("keep_previous_hours", "range", "must be from 0 to {max} hours")
@@ -559,7 +559,7 @@ impl WebhookService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<(), Error> {
-        principal.require(&WEBHOOKS_MANAGE)?;
+        principal.may_attempt(&WEBHOOKS_MANAGE)?;
         let transaction = tenant.db().begin_write().await?;
         let row = transaction
             .find::<EndpointRow>()
@@ -633,7 +633,9 @@ async fn visible<D: Executor>(
 ) -> Result<(), Error> {
     match principal.check(db, &WEBHOOKS_MANAGE, scope::target(tenant, org)).await? {
         Decision::Allow => Ok(()),
-        Decision::Missing => Err(principal.require(&WEBHOOKS_MANAGE).err().unwrap_or_else(hidden)),
+        Decision::Missing => {
+            Err(principal.may_attempt(&WEBHOOKS_MANAGE).err().unwrap_or_else(hidden))
+        }
         _ => Err(hidden()),
     }
 }

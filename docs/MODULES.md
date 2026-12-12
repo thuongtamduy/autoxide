@@ -15,7 +15,7 @@ contracts themselves. The core keeps the general ones (mail, SMS, push, file sto
 | Data | SQLite and PostgreSQL from one code base; migrations per module; copy between the two (`autoxide copy`) | [`DEPLOY.md`](DEPLOY.md) |
 | Tenancy | Tenants, settings per tenant and per unit, placements (a tenant on its own database), split and merge, custom domains, plans and feature flags | [`OPERATIONS.md`](OPERATIONS.md#settings-and-state-of-each-tenant), [plans](guides/plans.md), [feature flags](guides/feature-flags.md) |
 | API | REST under `/api/v1` with OpenAPI, one envelope, keyset pagination, `ETag` / `If-Match`, `Idempotency-Key`, errors as RFC 9457 with stable `code` (English or Vietnamese by `Accept-Language`), rate limits | [guides](guides/README.md), [errors](guides/errors.md), [`error-codes.md`](error-codes.md) |
-| Agents | MCP endpoint at `/mcp` (tools, resources, prompts, OAuth sign-in), `/llms.txt`; GraphQL at `/api/v1/graphql` projected from the REST API; real-time events (SSE) | [MCP](guides/mcp.md), [GraphQL](openapi.json), [events](guides/realtime-events.md) |
+| Agents | MCP endpoint at `/mcp` (tools, resources, prompts, OAuth sign-in), `/llms.txt`; GraphQL at `/api/v1/graphql` projected from the REST API; real-time events (SSE) | [MCP](guides/mcp.md), [GraphQL](guides/graphql.md), [events](guides/realtime-events.md) |
 | Background | Job queue and schedules in the database (no Redis), retries with backoff, failed jobs kept (`autoxide jobs`); events through an outbox; API and worker processes (`AUTOXIDE_PROCESS_ROLE`) | [`RUNBOOK.md`](RUNBOOK.md) |
 | Operations | Health checks, logs, metrics, OTLP traces, `autoxide doctor`, backup and restore (scheduled, encrypted, point-in-time), `autoxide upgrade` | [`DEPLOY.md`](DEPLOY.md), [`OPERATIONS.md`](OPERATIONS.md), [`RUNBOOK.md`](RUNBOOK.md) |
 | Tools | Sandbox tenants, bulk import (CSV, Excel), trash (soft delete) | [sandbox](guides/sandbox.md), [import](guides/bulk-import.md), [trash](guides/trash.md) |
@@ -54,6 +54,30 @@ image.
 | `notifications` | [`NOTIFICATIONS.md`](NOTIFICATIONS.md) |
 | `privacy` | [`PRIVACY.md`](PRIVACY.md) |
 | `address` | [`ADDRESS.md`](ADDRESS.md) |
+| `idempotency` | Safe retries with the `Idempotency-Key` header: [below](#idempotency), [retries](guides/web-app.md#saving-errors-retries) |
+
+### Idempotency
+
+Send `Idempotency-Key: <random UUID>` on a `POST`, `PUT`, `PATCH` or `DELETE` (signed-in callers; the SDK adds it to every
+`POST`). The first request runs; sending the same key again with the same request returns the stored response with
+`Idempotent-Replayed: true` and runs nothing. A key is scoped to the tenant, the caller and the API key.
+
+| Situation | Answer |
+| --- | --- |
+| Same key, same request, already finished | The stored response, `Idempotent-Replayed: true` |
+| Same key, first request still running | `409 idempotency_key_in_progress`, `Retry-After: 1`: retry shortly |
+| Same key, different method, path, query, body or `If-Match` | `422 idempotency_key_reused`: use a new key per request |
+| Same key reused by an upload (body too large to compare) | `409 idempotency_key_used_streamed`: check the earlier result or use a new key |
+| Key empty or over 255 characters | `400 idempotency_key_invalid` |
+
+Why a `4xx` is replayed too: the same input would fail the same way, so the stored answer is the truth and a retry
+cannot double-run anything; fix the cause and send a new key. Temporary failures (`5xx`, `429`, `408`, a plan state that
+will pass) are **not** stored, so retrying with the same key runs the command.
+
+Retention: a stored response (body included, so it may hold personal data) is kept one day from the first request, then
+an hourly job removes it. After an account is deleted its stored responses disappear within that day. Listed in the
+retention register as `idempotency.records`. Metrics: `idempotency_requests_total{outcome}` (`started`, `replayed`,
+`in_progress`, `key_reused`, `streamed_conflict`) and `idempotency_records_removed_total` (rows removed by the cleanup job).
 
 `GET /api/v1/kernel/modules` (permission `kernel.modules.read`) lists the modules a server runs, with `stability`.
 Experimental operations carry `"x-stability": "experimental"` in OpenAPI; `docs/mcp-tools.json` has `stability` per tool.
@@ -67,7 +91,7 @@ Experimental operations carry `"x-stability": "experimental"` in OpenAPI; `docs/
 | experimental | off; on when named | Tested on SQLite and PostgreSQL like the rest, but the API **may break between releases** (each change in the changelog). Its data is never deleted by the system, but moving it to a new release may need a manual step (in the upgrade notes). May be removed if unused, or become official. |
 
 - A module is in one tier as a whole. An official module never depends on an experimental one.
-- No module shipped with the core is experimental today; the tier is for modules of your own.
+- No module shipped with the core is experimental; the tier is for modules of your own.
 - **Becoming official:** no open work items; real users; an API unchanged over several releases in a row; for a
   connector to an outside provider, a test run with a real account.
 

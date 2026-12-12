@@ -190,3 +190,45 @@
     UNIQUE index (auto) (id)
     UNIQUE index privacy_purpose_key_unique (tenant_id, key)
     index privacy_purpose_list_idx (tenant_id, id)
+
+## m0003_dossiers
++ table privacy_dossier
+    column tenant_id uuid NOT NULL
+    column id uuid NOT NULL
+    column series_id uuid NOT NULL
+    column version integer NOT NULL
+    column kind character varying(30) NOT NULL
+    column title character varying(200) NOT NULL
+    column status character varying(20) NOT NULL
+    column content text NOT NULL
+    column rule_version character varying(10) NOT NULL
+    column superseded_by uuid NULL
+    column finalized_at timestamp with time zone NULL
+    column submitted_at timestamp with time zone NULL
+    column submission_reference character varying(200) NULL
+    column created_by uuid NULL
+    column created_at timestamp with time zone NOT NULL
+    column updated_at timestamp with time zone NOT NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index privacy_dossier_series_unique (tenant_id, series_id, version)
+    index privacy_dossier_kind_idx (tenant_id, kind, id)
+    index privacy_dossier_list_idx (tenant_id, id)
+    index privacy_dossier_series_idx (tenant_id, series_id, id)
+    index privacy_dossier_status_idx (tenant_id, status, id)
+
+## m0004_controller
++ table privacy_controller
+    column tenant_id uuid NOT NULL
+    column id uuid NOT NULL
+    column name character varying(200) NOT NULL
+    column tax_code character varying(50) NOT NULL
+    column address character varying(500) NOT NULL
+    column representative character varying(200) NOT NULL
+    column contact character varying(500) NOT NULL
+    column protection_unit character varying(500) NOT NULL
+    column protection_contact character varying(500) NOT NULL
+    column updated_by uuid NULL
+    column created_at timestamp with time zone NOT NULL
+    column updated_at timestamp with time zone NOT NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index privacy_controller_tenant_unique (tenant_id)

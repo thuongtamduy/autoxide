@@ -155,7 +155,8 @@ impl AccessTokens {
             sub: user,
             tid: Some(tenant.as_uuid()),
             iat,
-            exp: iat + ttl,
+            // Không sống quá phiên: phiên sắp chạm hạn tuyệt đối thì access token cuối cũng hết cùng lúc.
+            exp: (iat + ttl).min(session.ends_at.as_unix_seconds()),
             auth_time: Some(session.authenticated_at.as_unix_seconds()),
             sid: Some(session.id),
             acr: Some(crate::session::acr(session.multi_factor).to_owned()),
@@ -313,7 +314,10 @@ fn decode_json<T: serde::de::DeserializeOwned>(part: &str) -> Result<T, Error> {
 }
 
 pub(crate) fn invalid_token() -> Error {
-    Error::unauthenticated("auth.invalid_token", "Your sign-in is not valid. Sign in again.")
+    Error::unauthenticated(
+        "auth.invalid_token",
+        "The access token or API key is not valid. Sign in again, or use a valid API key.",
+    )
 }
 
 /// Access token của một phiên đã đăng xuất hay bị thu hồi (đổi mật khẩu, thu hồi phiên, khoá tài
@@ -369,11 +373,21 @@ mod tests {
     }
 
     fn stamp() -> crate::session::Stamp {
-        crate::session::Stamp { id: Uuid::nil(), authenticated_at: now(), multi_factor: false }
+        crate::session::Stamp {
+            id: Uuid::nil(),
+            authenticated_at: now(),
+            multi_factor: false,
+            ends_at: now() + autoxide_kernel::time::Duration::from_days(365),
+        }
     }
 
     pub(super) fn stamp_at(id: Uuid, at: Timestamp) -> crate::session::Stamp {
-        crate::session::Stamp { id, authenticated_at: at, multi_factor: false }
+        crate::session::Stamp {
+            id,
+            authenticated_at: at,
+            multi_factor: false,
+            ends_at: at + autoxide_kernel::time::Duration::from_days(365),
+        }
     }
 
     #[test]

@@ -28,6 +28,8 @@ mod inbox;
 mod kernel_events;
 mod layout;
 mod listeners;
+mod mail_extras;
+mod manual_email;
 mod me;
 mod messages;
 mod migration;
@@ -154,6 +156,8 @@ impl Module for NotificationsModule {
             mobile_push: context
                 .require::<dyn autoxide_kernel::unstable::push::MobilePushSender>()
                 .ok(),
+            files: context.require::<dyn autoxide_files::api::Files>().ok(),
+            mail_check: context.require::<dyn autoxide_mail::api::MailCheck>().ok(),
             templates: context
                 .require::<autoxide_kernel::unstable::template::TemplateEngine>()
                 .map(|engine| (*engine).clone())

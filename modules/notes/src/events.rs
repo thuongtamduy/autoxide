@@ -16,7 +16,7 @@ use uuid::Uuid;
 // Câu "hoạt động gần đây" (`GET /api/v1/audit/activity`): chỉ người đọc được ghi chú (cùng phạm vi `notes.read`) thấy.
 pub(crate) const NOTE_CREATED: EventInfo = EventInfo::of::<NoteCreated>("A note was created.")
     .about_unit()
-    .activity("{actor} created a note", crate::permissions::NOTES_READ);
+    .activity("{actor} created a note", crate::permissions::NOTES_READ.permission());
 pub(crate) const NOTE_UPDATED: EventInfo =
     EventInfo::of::<NoteUpdated>("A note's title or body changed.").about_unit();
 pub(crate) const NOTE_DELETED: EventInfo =

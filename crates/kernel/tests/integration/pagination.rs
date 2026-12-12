@@ -67,6 +67,17 @@ async fn page_of_a(db: &Database, request: &PageRequest) -> Page<Item> {
 }
 
 /// Lật hết các trang theo `next_cursor`; trả về (ID theo thứ tự nhận, số trang).
+/// The request for the page after `cursor` (a `next_cursor`), with the limit and order of `request`.
+fn follow(request: &PageRequest, cursor: String) -> PageRequest {
+    let order = if request.order() == Order::Asc { "asc" } else { "desc" };
+    PageRequest::try_from(autoxide_kernel::pagination::PageQuery::new(
+        Some(request.limit().to_string()),
+        Some(cursor),
+        Some(order.to_owned()),
+    ))
+    .unwrap()
+}
+
 async fn walk(db: &Database, limit: u32, order: Order) -> (Vec<Uuid>, usize) {
     let mut request = PageRequest::first(limit, order);
     let (mut ids, mut pages) = (Vec::new(), 0);
@@ -77,7 +88,7 @@ async fn walk(db: &Database, limit: u32, order: Order) -> (Vec<Uuid>, usize) {
         assert_eq!(page.pagination.limit, limit);
         ids.extend(page.data.iter().map(|row| row.id));
         match page.pagination.next_cursor {
-            Some(cursor) => request = request.after(Uuid::parse_str(&cursor).unwrap()),
+            Some(cursor) => request = follow(&request, cursor),
             None => return (ids, pages),
         }
     }
@@ -149,7 +160,7 @@ async fn dieu_kien_loc_duoc_giu_qua_cac_trang() {
             assert!(page.data.iter().all(|row| row.kind == "a"));
             ids.extend(page.data.iter().map(|row| row.id));
             match page.pagination.next_cursor {
-                Some(cursor) => request = request.after(Uuid::parse_str(&cursor).unwrap()),
+                Some(cursor) => request = follow(&request, cursor),
                 None => break,
             }
         }
@@ -170,8 +181,8 @@ async fn du_lieu_them_giua_chung_khong_lam_trung_hay_sot() {
         let first = page(&db, &PageRequest::first(10, Order::Asc)).await;
         // …rồi có dữ liệu mới được thêm trước khi client lấy trang kế.
         created.extend(insert_items(&db, 3).await);
-        let cursor = Uuid::parse_str(&first.pagination.next_cursor.unwrap()).unwrap();
-        let second = page(&db, &PageRequest::first(10, Order::Asc).after(cursor)).await;
+        let cursor = first.pagination.next_cursor.clone().unwrap();
+        let second = page(&db, &follow(&PageRequest::first(10, Order::Asc), cursor)).await;
 
         let seen: Vec<Uuid> = first.data.iter().chain(&second.data).map(|row| row.id).collect();
         // Mọi dòng xuất hiện đúng một lần, theo thứ tự tạo, gồm cả dòng mới.
@@ -182,8 +193,8 @@ async fn du_lieu_them_giua_chung_khong_lam_trung_hay_sot() {
         // sang trang sau thành trùng (lỗi kinh điển của pagination kiểu OFFSET).
         let first = page(&db, &PageRequest::first(10, Order::Desc)).await;
         insert_items(&db, 4).await;
-        let cursor = Uuid::parse_str(&first.pagination.next_cursor.unwrap()).unwrap();
-        let second = page(&db, &PageRequest::first(10, Order::Desc).after(cursor)).await;
+        let cursor = first.pagination.next_cursor.clone().unwrap();
+        let second = page(&db, &follow(&PageRequest::first(10, Order::Desc), cursor)).await;
         let mut expected = created.clone();
         expected.reverse();
         let seen: Vec<Uuid> = first.data.iter().chain(&second.data).map(|row| row.id).collect();

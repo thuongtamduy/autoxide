@@ -114,6 +114,25 @@ pub(crate) struct PlatformNoticeQueued {
     pub category: String,
 }
 
+/// Payload of `notifications.email_requested`: counts and ids only — no address (blind copies above all).
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct EmailRequested {
+    /// The email message of the send log (`GET /api/v1/notifications/messages/{id}`).
+    pub message_id: Uuid,
+    /// The notification kind.
+    pub kind: String,
+    /// Number of main recipients (always 1).
+    pub to: usize,
+    /// Number of copy recipients.
+    pub cc: usize,
+    /// Number of blind copy recipients.
+    pub bcc: usize,
+    /// Ids of the attached files (module `files`).
+    pub attachments: Vec<Uuid>,
+    /// Why the email will not be sent (see `NotificationSkipReason`); `null` when it is queued.
+    pub skipped: Option<String>,
+}
+
 /// Payload of `notifications.inbox_received`.
 #[derive(Debug, Serialize, Schema)]
 pub(crate) struct InboxReceived {
@@ -201,6 +220,7 @@ events! {
     BRANDING_UPDATED, BrandingUpdated, "notifications.branding_updated", "The branding of the tenant's HTML emails changed.";
     PUSH_SUBSCRIPTION_ADDED, PushSubscriptionAdded, "notifications.push_subscription_added", "A browser or a mobile device was registered for push notifications (`id`, `user_id`, `channel`).";
     PUSH_SUBSCRIPTION_REMOVED, PushSubscriptionRemoved, "notifications.push_subscription_removed", "A browser or a mobile device stopped getting push notifications (`id`, `user_id`, `channel`, `reason`).";
+    EMAIL_REQUESTED, EmailRequested, "notifications.email_requested", "Someone asked for a notification email with copies or attachments (`message_id`, `kind`, the number of `to`, `cc` and `bcc` recipients, `attachments`, `skipped`). Never carries an address.";
     PLATFORM_NOTICE_QUEUED, PlatformNoticeQueued, "notifications.platform_notice_queued", "Platform staff queued a notice to the admins of every tenant (`notice_id`, `category`).";
 }
 

@@ -1,30 +1,14 @@
 # Autoxide
 
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/18018/badge)](https://www.bestpractices.dev/projects/18018)
+
 **English** · [Tiếng Việt](README.vi.md)
 
-<<<<<<< HEAD
-Autoxide is an open-source backend core written in Rust: the core and a set of foundation
-modules. You write the business modules of your product on top of it. It runs on **both SQLite and
-PostgreSQL** from a single code base, exposes a REST API described by OpenAPI, and is designed
-to be used by AI agents as well as by people.
-
-It is a foundation for new products. It is not tied to any company or industry:
-the core contains no business concepts — those belong to your modules.
-
-**What you get.** A multi-tenant core (tenants, organisation trees, settings per tenant and per unit),
-accounts and permissions (passwords, two-step sign-in, passkeys, API keys, OpenID Connect, SCIM), a REST
-API with its OpenAPI contract, an MCP endpoint so AI agents work with the same permissions as people, a
-GraphQL view of the same API, and a job queue, events, webhooks, files, mail, security and transactional
-notifications, audit, personal data compliance (consents, data subject requests, breach register), backup and
-restore — plus the official list of Vietnamese administrative units.
-There is no business module (no catalog, orders, posts or payments): the core gives you the contracts
-and the tools to write them ([`docs/MODULE_GUIDE.md`](docs/MODULE_GUIDE.md)).
-=======
 Open-source backend core in Rust: a multi-tenant kernel plus foundation modules (accounts and permissions,
 organizations, files, mail, notifications, webhooks, audit, personal data compliance, Vietnamese administrative units).
-One code base on **SQLite and PostgreSQL**; REST with OpenAPI, MCP for AI agents, GraphQL. No business modules: you
-write those. Full list: [`docs/MODULES.md`](docs/MODULES.md).
->>>>>>> origin/develop
+One code base on **SQLite and PostgreSQL**; REST with OpenAPI, MCP and GraphQL, usable by AI agents as well as people.
+Not tied to any company or industry: the core has no business concepts and no business modules — you write those.
+Full list: [`docs/MODULES.md`](docs/MODULES.md).
 
 ## Try it in one command
 

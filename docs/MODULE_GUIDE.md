@@ -130,7 +130,7 @@ module code is the same either way. Classify every table:
   `tenant_id` in a filter, and an insert for another tenant is refused. `api` trait methods take `&TenantContext`.
 - Enqueue jobs with `JobQueue::enqueue(…, tenant, …)` in the change's transaction; a sweep of every tenant uses
   `enqueue_database` and `job.all_tenants("reason")`.
-- Anything else that crosses tenants goes through `TenantDirectory` (experimental) with a reason declared in
+- Anything else that crosses tenants goes through `TenantDirectory` (unstable tier) with a reason declared in
   `Manifest::cross_tenant`:
 
   ```rust
@@ -176,9 +176,9 @@ of one unit carries `org_id`; permissions reach it with a scope: `own`, `unit`, 
 - **Column**: `org_id` with an index `(tenant_id, org_id, id)`; existing rows: `UPDATE … SET org_id = tenant_id`.
 - **Permission**: scoped — only a scoped permission can be given for less than the whole tenant. Declare it as
   `ScopedPermission::new("shop.read", "…")` (listed with `.permission()`): it has no `require`, so "holds it
-  somewhere" does not compile; a handler may refuse early with `principal.may_attempt(&SHOP_WRITE)?`. The older form
-  `Permission::new("notes.read", "…").scoped()` (still used by `notes`) compiles with `require`; either way the
-  service checks the record's unit (rule `scoped-check`).
+  somewhere" does not compile; a handler may refuse early with `principal.may_attempt(&SHOP_WRITE)?`, and the
+  service checks the record's unit (rule `scoped-check`, which also refuses a unit-level permission typed
+  `Permission`).
 - **List**: `principal.scope(&NOTES_READ, Note::ORG_ID, Some(Note::OWNER_ID))?` as a filter (`None` when there is no
   owner column; `own` then means `unit`).
 - **One record**: `principal.require_at(read, &NOTES_READ, OrgTarget::owned(org, owner))` (or `unowned(org)`); answer
@@ -278,7 +278,7 @@ and registered with `context.routes(…)`. A module declares only the tail; it i
   (reaches outside systems), `.titled("…")`, `.requires_approval_for_agent()`.
 - Lists take `PageInput` and return `Page<T>` (`pagination`). Return typed values (`Schema` structs, `Page<T>`,
   `mcp::Deleted`), never `json!` — the `outputSchema` comes from the type (rule `mcp-tool-contract`).
-- Background work: `.runs_in_background(Background::new(…))` (experimental). Missing plain fields:
+- Background work: `.runs_in_background(Background::new(…))` (unstable tier). Missing plain fields:
   `.asks_for(&["title"], "…")` — never for a password, key or payment detail.
 - **Resources** (`context.mcp_resource`): `McpResource::text(…, include_str!("guide.md"))` or
   `McpResource::schema::<T>`, named `autoxide://<module>/<path>`. **Prompts** (`context.prompt`): `Prompt::new(…)`
@@ -380,7 +380,7 @@ to writes); a foundation module returns `true` from `Manifest::always_enabled`. 
   }
   ```
 
-  Release when the record goes away. Holds expire (`AUTOXIDE_PLANS_HOLD_MINUTES`); a daily job resets usage from the
+  Release when the record goes away. A hold that is never confirmed expires after 15 minutes; a daily job resets usage from the
   `UsageCounter` registered with `context.usage_counter`.
 - Limit with parts (`.per("unit type")`): `reserve_part` after the shared hold; implement `UsageCounter::count_parts`.
 - Metered (`Limit::metered`): `record_usage(tenant, &LIMIT, quantity, reference)`; over quota `429 quota_exhausted`.
@@ -400,7 +400,7 @@ Device batches go through `POST /api/v1/kernel/sync/batch` with no extra code. E
   (`ACME_…`) elsewhere.
 - **Jobs**: handlers with `context.job`, recurring ones in `Manifest::schedules`, enqueue with `JobQueue`. Handlers
   are retried, so they must be safe to run twice.
-- **Body limits** above the default: `Manifest::body_limits` (experimental).
+- **Body limits** above the default: `Manifest::body_limits` (unstable tier).
 - **Client configuration** (`context.client_config`, `ClientSection`): shown without sign-in at
   `GET /api/v1/kernel/client-config` — never a secret.
 - **Doctor checks** (`context.check`): read-only probes for what an installer can get wrong (`modules/files/src/doctor.rs`).
@@ -482,7 +482,7 @@ for AI agents; [`examples/external-module`](../examples/external-module) is its 
 `--core-path <checkout>` (a local Autoxide instead of the tag).
 
 - **Dependencies**: `autoxide`, `autoxide-kernel` and `autoxide-testkit` from git, **all at the same tag** (two tags
-  give two kernels whose types do not match). The core crates are not on crates.io yet.
+  give two kernels whose types do not match). The core crates are not published on crates.io.
 - **`Cargo.lock`**: a git dependency does not bring the core's lock. Copy the tag's `Cargo.lock` before the first
   build, run `cargo update --workspace` once, commit it. Until then `--locked` checks stop with `[cargo-lock]`.
 - **Copy** the example's lints, profile, `clippy.toml` and `.cargo/config.toml` (bundled SQLite with
@@ -506,10 +506,8 @@ for AI agents; [`examples/external-module`](../examples/external-module) is its 
 - **Run**: `acme migrate up`, then `acme serve` (`AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL` / `…_PASSWORD` create the first
   administrator, who holds your permissions too). SQLite under `./data` by default; `DATABASE_URL=postgres://…` for
   PostgreSQL. `acme config`, `acme doctor`, `acme openapi`, `acme mcp-manifest` as for the official binary.
-- **Build time**: the first `./check.sh` compiles the core twice (tests and server) — about 10–15 minutes on 4 cores
-  (measured December 2026: 664 s, `target/` 3.6 GB); later builds 4 s, tests 8 s. Keep `target/` (CI caches it with
-  `Swatinem/rust-cache`). A release build or `sccache` does not speed up a first build; `opt-level = 1` for libraries
-  made the first run about 18 minutes for tests about a second faster.
+- **Build time**: the first `./check.sh` compiles the core twice (tests and server) — about 10–15 minutes on 4 cores,
+  `target/` about 4 GB; later builds take seconds. Keep `target/` (CI caches it with `Swatinem/rust-cache`).
 - **Checks**: `cargo autoxide check [<dir>]` runs the source rules and builds each module alone (rule
   `compile-alone`); `./check.sh` runs it with format, lints and tests on SQLite, and on PostgreSQL when
   `POSTGRES_URL` is set. Install the command from the tag you build on.

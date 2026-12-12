@@ -3,6 +3,8 @@
 
 mod breaches;
 mod consent;
+mod controller;
+mod dossiers;
 mod reconsent;
 mod requests;
 
@@ -22,7 +24,7 @@ pub(crate) const BOB: u128 = 0xb0b;
 /// Nhân sự bảo vệ dữ liệu: mọi permission `privacy.*` ở nút gốc.
 pub(crate) const DPO: u128 = 0xd90;
 
-pub(crate) const ALL: [&str; 8] = [
+pub(crate) const ALL: [&str; 10] = [
     "privacy.purposes.manage",
     "privacy.consents.read",
     "privacy.consents.record",
@@ -31,6 +33,8 @@ pub(crate) const ALL: [&str; 8] = [
     "privacy.requests.export",
     "privacy.breaches.read",
     "privacy.breaches.manage",
+    "privacy.dossiers.read",
+    "privacy.dossiers.manage",
 ];
 
 pub(crate) async fn app(test: &TestDatabase) -> TestApp {

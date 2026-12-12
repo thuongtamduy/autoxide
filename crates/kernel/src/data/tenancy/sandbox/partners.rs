@@ -122,14 +122,23 @@ impl PartnerGuard {
     }
 }
 
-/// The email in `Ada <ada@example.com>` or `ada@example.com`, lowercase.
+/// The email in `Ada <ada@example.com>` or `ada@example.com`, lowercase; `None` unless it is a plain valid address
+/// (`crate::values::email::is_valid`) with nothing after the closing `>`.
+// Chặt: địa chỉ lạ (vd `"<owner@shop.example>"@evil.com` — local part trong nháy) thì bộ gửi thư có thể hiểu thành MỘT
+// ĐỊA CHỈ KHÁC địa chỉ lớp này tách ra; không tách được chắc chắn thì coi là không được phép (giữ thư lại).
 fn address_of(to: &str) -> Option<String> {
     let raw = match (to.rfind('<'), to.rfind('>')) {
-        (Some(start), Some(end)) if start < end => &to[start + 1..end],
-        _ => to,
+        (Some(start), Some(end)) if start < end => {
+            if !to[end + 1..].trim().is_empty() {
+                return None;
+            }
+            &to[start + 1..end]
+        }
+        (None, None) => to,
+        _ => return None,
     };
-    let email = raw.trim().to_lowercase();
-    email.contains('@').then_some(email)
+    let email = crate::values::email::normalize(raw);
+    crate::values::email::is_valid(&email).then_some(email)
 }
 
 /// Records a simulated partner call in the fake mailbox.
@@ -264,13 +273,33 @@ impl Mailer for GuardedMailer {
         // Như các đối tác khác, tra sổ khách: ngữ cảnh dựng tay cho khách không có trong sổ bị từ chối
         // (`tenant_not_found`), không gửi thật.
         let sandbox = tenant.is_sandbox() || self.guard.sandbox(tenant.id()).await?.is_some();
-        if !sandbox || self.guard.mail_allowed(tenant, &mail.to).await? {
+        if !sandbox {
             return self.inner.send(tenant, mail).await;
         }
+        // Thư chỉ ra ngoài khi MỌI người nhận (to, cc, bcc) đều được phép: một người nhận lạ là giữ cả thư — gửi riêng
+        // phần được phép thì người nhận thật thấy thư thiếu người, còn bỏ lặng lẽ người lạ thì người thử không biết.
+        let mut allowed = true;
+        for recipient in mail.recipients() {
+            if !self.guard.mail_allowed(tenant, recipient).await? {
+                allowed = false;
+                break;
+            }
+        }
+        if allowed {
+            return self.inner.send(tenant, mail).await;
+        }
+        // Hộp thư giả ghi `to` và `cc` (người nhận đều thấy) nhưng chỉ ĐẾM `bcc`: địa chỉ bcc không lộ cho ai đọc hộp
+        // thư giả, như nó không lộ trong thư thật.
         let message = HeldMessage::new(HeldChannel::Mail, "mail", HeldReason::RecipientNotAllowed)
             .recipient(mail.to.clone())
             .subject(mail.subject.clone())
-            .body(json!({"text": mail.text, "html": mail.html.is_some()}));
+            .body(json!({
+                "text": mail.text,
+                "html": mail.html.is_some(),
+                "cc": mail.cc,
+                "bcc_count": mail.bcc.len(),
+                "attachments": mail.attachments,
+            }));
         hold_back(tenant, message).await
     }
 }
@@ -284,5 +313,8 @@ mod tests {
         assert_eq!(address_of("Ada <Ada@Example.com>").as_deref(), Some("ada@example.com"));
         assert_eq!(address_of(" bob@example.com ").as_deref(), Some("bob@example.com"));
         assert_eq!(address_of("not an address"), None);
+        // Local part trong nháy: bộ gửi thư hiểu là một địa chỉ ở evil.com — không bao giờ coi là owner@shop.example.
+        assert_eq!(address_of("\"<owner@shop.example>\"@evil.com"), None);
+        assert_eq!(address_of("Owner <owner@shop.example> x@evil.com"), None);
     }
 }

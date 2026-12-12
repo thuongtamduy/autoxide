@@ -290,7 +290,7 @@
     },
     {
       "default": "30",
-      "description": "How long a refresh token stays valid, in days (1 to 365). Each refresh issues a new one with a fresh lifetime; a session left unused this long must sign in again. A tenant may shorten it for itself with the setting `auth.session_days` at its root unit.",
+      "description": "How long a refresh token stays valid, in days (1 to 365). Each refresh issues a new one with a fresh lifetime, never past AUTOXIDE_AUTH_SESSION_MAX_DAYS; a session left unused this long must sign in again. A tenant may shorten it for itself with the setting `auth.session_days` at its root unit.",
       "name": "AUTOXIDE_AUTH_REFRESH_TOKEN_DAYS",
       "old_names": [],
       "required": false,
@@ -305,6 +305,15 @@
       "required": false,
       "secret": false,
       "tier": "stable"
+    },
+    {
+      "default": "30",
+      "description": "Longest a sign-in session lasts, in days (1 to 365), counted from the sign-in that started it, however often it is refreshed. After that the person signs in again. 30 follows NIST SP 800-63B-4 at AAL1; use 1 for AAL2 (24 hours). A tenant may shorten it for itself with the setting `auth.session_max_days` at its root unit.",
+      "name": "AUTOXIDE_AUTH_SESSION_MAX_DAYS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
     },
     {
       "default": "15",
@@ -1075,6 +1084,33 @@
       "default": "3",
       "description": "Hard bounces after which mail to an address is suppressed for that tenant, 1 to 20. Counted: the receiving server refuses the recipient address itself with enhanced status 5.1.1, 5.1.2, 5.1.3, 5.1.6 or 5.1.10, at most once per 24 hours (a burst of failures counts once). Not counted: sender-side errors (5.1.7, 5.1.8), a disabled mailbox (5.2.1), full mailbox (5.2.2), message too big (5.2.3), replies without an enhanced status. A tenant's administrator lists and releases suppressed addresses at `/api/v1/mail/bounces`.",
       "name": "AUTOXIDE_MAIL_HARD_BOUNCE_LIMIT",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "10",
+      "description": "Most files attached to one mail, 0 to 100 (`0`: no attachments).",
+      "name": "AUTOXIDE_MAIL_MAX_ATTACHMENTS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "10485760",
+      "description": "Most bytes of all the files attached to one mail together, 0 to 52428800 (50 MiB). Encoding adds about a third on the wire; many mail servers refuse mail above 10 to 25 MB.",
+      "name": "AUTOXIDE_MAIL_MAX_ATTACHMENT_BYTES",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "50",
+      "description": "Most recipients of one mail, `to`, `cc` and `bcc` together, 1 to 1000. Each recipient is sent, counted against the tenant's sending limits and logged on its own.",
+      "name": "AUTOXIDE_MAIL_MAX_RECIPIENTS",
       "old_names": [],
       "required": false,
       "secret": false,

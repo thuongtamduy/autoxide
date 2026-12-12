@@ -8,7 +8,7 @@ use autoxide_kernel::time::Timestamp;
 use serde::Serialize;
 use uuid::Uuid;
 
-use crate::entity::{Breach, Purpose, Request};
+use crate::entity::{Breach, Controller, Dossier, Purpose, Request};
 
 /// What a purpose looked like.
 #[derive(Debug, Clone, Serialize, Schema)]
@@ -123,6 +123,56 @@ impl From<&Breach> for BreachSnapshot {
     }
 }
 
+/// What a dossier version looked like (without its content).
+#[derive(Debug, Clone, Serialize, Schema)]
+pub(crate) struct DossierSnapshot {
+    pub id: Uuid,
+    /// Id of version 1; shared by every version of the dossier.
+    pub series_id: Uuid,
+    pub version: i32,
+    pub kind: String,
+    pub status: String,
+    pub rule_version: String,
+    pub superseded_by: Option<Uuid>,
+    pub finalized_at: Option<Timestamp>,
+    pub submitted_at: Option<Timestamp>,
+}
+
+impl From<&Dossier> for DossierSnapshot {
+    fn from(dossier: &Dossier) -> Self {
+        DossierSnapshot {
+            id: dossier.id,
+            series_id: dossier.series_id,
+            version: dossier.version,
+            kind: dossier.kind.clone(),
+            status: dossier.status.clone(),
+            rule_version: dossier.rule_version.clone(),
+            superseded_by: dossier.superseded_by,
+            finalized_at: dossier.finalized_at,
+            submitted_at: dossier.submitted_at,
+        }
+    }
+}
+
+/// What the legal-entity profile looked like (without its text: only the organisation's name).
+#[derive(Debug, Clone, Serialize, Schema)]
+pub(crate) struct ControllerSnapshot {
+    pub id: Uuid,
+    /// The organisation's name as in the profile.
+    pub name: String,
+    pub updated_at: Timestamp,
+}
+
+impl From<&Controller> for ControllerSnapshot {
+    fn from(controller: &Controller) -> Self {
+        ControllerSnapshot {
+            id: controller.id,
+            name: controller.name.clone(),
+            updated_at: controller.updated_at,
+        }
+    }
+}
+
 /// A deadline is near or passed.
 #[derive(Debug, Clone, Serialize, Schema)]
 pub(crate) struct Deadline {
@@ -157,6 +207,10 @@ event!(RequestDeadline, Deadline, "privacy.request_deadline");
 event!(BreachRecorded, Change<BreachSnapshot>, "privacy.breach_recorded");
 event!(BreachUpdated, Change<BreachSnapshot>, "privacy.breach_updated");
 event!(BreachDeadline, Deadline, "privacy.breach_deadline");
+event!(DossierCreated, Change<DossierSnapshot>, "privacy.dossier_created");
+event!(DossierUpdated, Change<DossierSnapshot>, "privacy.dossier_updated");
+event!(DossierDeleted, Change<DossierSnapshot>, "privacy.dossier_deleted");
+event!(ControllerUpdated, Change<ControllerSnapshot>, "privacy.controller_updated");
 
 pub(crate) fn all() -> Vec<EventInfo> {
     vec![
@@ -194,6 +248,21 @@ pub(crate) fn all() -> Vec<EventInfo> {
             "A notification about a personal data breach is close to its legal deadline, or past it (`overdue`).",
         )
         .about_tenant(),
+        EventInfo::of::<DossierCreated>(
+            "A processing register or impact assessment dossier was started, or a new version of one was drafted.",
+        )
+        .about_tenant(),
+        EventInfo::of::<DossierUpdated>(
+            "A dossier draft changed, was completed (`final`), was filed with the authority (`submitted`) or was \
+             replaced by a newer version (`superseded_by`).",
+        )
+        .about_tenant(),
+        EventInfo::of::<DossierDeleted>("A dossier draft was discarded.").about_tenant(),
+        EventInfo::of::<ControllerUpdated>(
+            "The tenant's legal-entity profile for personal data protection was set or changed. Dossiers already \
+             completed keep the copy they were made with.",
+        )
+        .about_tenant(),
     ]
 }
 
@@ -207,4 +276,12 @@ pub(crate) fn request_subject(id: Uuid) -> Option<String> {
 
 pub(crate) fn breach_subject(id: Uuid) -> Option<String> {
     Some(format!("privacy.breach:{id}"))
+}
+
+pub(crate) fn dossier_subject(id: Uuid) -> Option<String> {
+    Some(format!("privacy.dossier:{id}"))
+}
+
+pub(crate) fn controller_subject(id: Uuid) -> Option<String> {
+    Some(format!("privacy.controller:{id}"))
 }

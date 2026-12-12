@@ -282,9 +282,19 @@ async fn danh_sach_theo_trang() {
 
         let first =
             users.list(&tenant, None, None, &PageRequest::first(2, Order::Asc)).await.unwrap();
-        let cursor: Uuid = first.pagination.next_cursor.as_deref().unwrap().parse().unwrap();
+        let cursor = first.pagination.next_cursor.clone().unwrap();
         let second = users
-            .list(&tenant, None, None, &PageRequest::first(2, Order::Asc).after(cursor))
+            .list(
+                &tenant,
+                None,
+                None,
+                &PageRequest::try_from(autoxide_kernel::pagination::PageQuery::new(
+                    Some("2".into()),
+                    Some(cursor),
+                    Some("asc".into()),
+                ))
+                .unwrap(),
+            )
             .await
             .unwrap();
 

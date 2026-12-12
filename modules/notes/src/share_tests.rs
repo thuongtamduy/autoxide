@@ -459,7 +459,7 @@ async fn key_chi_ban_ghi_dong_o_moi_duong_khac() {
         let bounded = owner.bounded_by(&tenant, &limit, &catalog).await.unwrap().via_api_key(KEY);
         assert!(bounded.has_record_fence());
         let read = tenant.db().read();
-        let target = autoxide_kernel::access::OrgTarget::new(tree.a, Some(Uuid::from_u128(1)));
+        let target = autoxide_kernel::access::OrgTarget::owned(tree.a, Some(Uuid::from_u128(1)));
         let read_permission = &crate::permissions::NOTES_READ;
         assert_eq!(
             bounded.check(&read, read_permission, target).await.unwrap(),

@@ -1,5 +1,5 @@
-//! Dọn theo hạn lưu (job `notifications.purge`, chạy hằng ngày, một job cho cả database): xoá địa chỉ và tham số
-//! của nhật ký gửi cũ; xoá dòng hộp thư quá hạn và tin đã xong quá [`DONE_RETENTION_DAYS`] ngày. Tin người nhận đã
+//! Dọn theo hạn lưu (job `notifications.purge`, chạy hằng ngày, một job cho cả database): xoá địa chỉ, tham số, cc /
+//! bcc / đính kèm của nhật ký gửi cũ; xoá dòng hộp thư quá hạn và tin đã xong quá [`DONE_RETENTION_DAYS`] ngày. Tin người nhận đã
 //! lưu (`saved`) được giữ. Chạy lại vô hại: chỉ so cột thời gian của từng dòng.
 
 use std::sync::Arc;
@@ -55,6 +55,9 @@ async fn purge(
             .set(Message::ADDRESS, None)
             .set(Message::PARAMS, "{}".to_owned())
             .set(Message::LINK, None)
+            // Đủ cho `mail_extras`: cột chỉ có ở tin email không bị bỏ qua, mà tin đó luôn có địa chỉ; nơi xoá địa chỉ
+            // khác (xoá tài khoản) xoá cả cột trong cùng câu lệnh.
+            .set(Message::MAIL_EXTRAS, None)
             .filter(Message::CREATED_AT.lt(at - Duration::from_days(config.retention_days)))
             .filter(Message::ADDRESS.is_not_null())
             .exec()

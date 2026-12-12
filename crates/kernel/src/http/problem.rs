@@ -57,25 +57,55 @@ pub(super) async fn normalize(response: Response) -> Response {
         return Error::validation(vec![query_problem(rest)]).into_response();
     }
 
+    // Tham số trong đường dẫn sai kiểu (vd `id` không phải UUID): giữ tên, giá trị và lý do thành tham số của lỗi
+    // để bản dịch vẫn nêu đúng chỗ sai. Vẫn đi đường chung bên dưới để giữ header của response gốc.
+    let error = match path_rejection(&detail).filter(|_| status == StatusCode::BAD_REQUEST) {
+        Some((name, value, reason)) => Error::new(
+            ErrorKind::BadRequest,
+            "invalid_path_parameter",
+            "Invalid URL: the path parameter `{name}` has the invalid value `{value}`: {reason}",
+        )
+        .with_param("name", name)
+        .with_param("value", value)
+        .with_param("reason", reason),
+        None => {
+            let kind =
+                if status.is_server_error() { ErrorKind::Internal } else { ErrorKind::BadRequest };
+            Error::new(kind, code_for(status), detail.clone())
+        }
+    };
     let problem = Problem {
-        type_uri: crate::response::problem_type(code_for(status)),
+        type_uri: crate::response::problem_type(error.code()),
         title: status.canonical_reason().unwrap_or("Error").to_owned(),
         status: status.as_u16(),
-        code: code_for(status).to_owned(),
-        detail: detail.clone(),
+        code: error.code().to_owned(),
+        detail: error.message(),
         errors: Vec::new(),
         reason: None,
         current: None,
     };
     // Gắn lỗi tương ứng vào extensions, như mọi lỗi khác: lớp chọn ngôn ngữ dịch theo
     // `code` của nó. (Loại lỗi ở đây không quyết định gì: trạng thái giữ như response.)
-    let kind = if status.is_server_error() { ErrorKind::Internal } else { ErrorKind::BadRequest };
-    parts.extensions.insert(Arc::new(Error::new(kind, code_for(status), detail)));
+    parts.extensions.insert(Arc::new(error));
     // Giữ các header khác của response gốc (vd `allow` của lỗi 405).
     parts.headers.remove(header::CONTENT_LENGTH);
     parts.headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(PROBLEM_CONTENT_TYPE));
     let body = serde_json::to_vec(&problem).unwrap_or_default();
     Response::from_parts(parts, Body::from(body))
+}
+
+/// `(name, value, reason)` from the sentence axum's `Path` writes when a path parameter cannot be parsed:
+/// "Invalid URL: Cannot parse `id` with value `xyz`: UUID parsing failed…" (several parameters or a struct), or
+/// "Invalid URL: Cannot parse `xyz` to a `u32`" (one bare value: its name is not known, so it reads `path`).
+fn path_rejection(text: &str) -> Option<(String, String, String)> {
+    let rest = text.strip_prefix("Invalid URL: Cannot parse `")?;
+    if let Some((name, rest)) = rest.split_once("` with value `") {
+        let (value, reason) = rest.split_once("`: ")?;
+        return (!name.is_empty()).then(|| (name.to_owned(), value.to_owned(), reason.to_owned()));
+    }
+    let (value, kind) = rest.split_once("` to a `")?;
+    let kind = kind.strip_suffix('`')?;
+    Some(("path".to_owned(), value.to_owned(), format!("expected a `{kind}`")))
 }
 
 /// The beginning of the sentence axum's `Query` writes when it cannot read the query string.
@@ -196,5 +226,19 @@ mod standard_error_body_tests {
         let plain = (StatusCode::BAD_REQUEST, "oops").into_response();
         let changed = normalize(plain).await;
         assert!(is_problem(&changed));
+    }
+
+    #[test]
+    fn loi_tham_so_duong_dan_giu_ten_va_gia_tri() {
+        let text = "Invalid URL: Cannot parse `id` with value `xyz`: UUID parsing failed: invalid character";
+        assert_eq!(
+            path_rejection(text),
+            Some(("id".into(), "xyz".into(), "UUID parsing failed: invalid character".into()))
+        );
+        assert_eq!(
+            path_rejection("Invalid URL: Cannot parse `xyz` to a `u32`"),
+            Some(("path".into(), "xyz".into(), "expected a `u32`".into()))
+        );
+        assert_eq!(path_rejection("Invalid URL: wrong number of path arguments"), None);
     }
 }
