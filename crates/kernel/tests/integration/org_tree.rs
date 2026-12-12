@@ -342,6 +342,7 @@ async fn permission_khong_scoped_co_hieu_luc_toan_khach() {
         // Permission scoped thì giữ đúng nút.
         let scoped = member(ann, &READ, tree.a1, Scope::Unit);
         assert_eq!(scoped.default_unit(&READ).unwrap(), tree.a1);
+        assert_eq!(scoped.grant_map().unwrap()[READ.name()], [Grant::new(tree.a1, Scope::Unit)]);
         assert!(principal.require(&SETTINGS).is_ok() && scoped.require(&READ).is_ok());
     })
     .await

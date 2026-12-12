@@ -80,24 +80,41 @@ fn check_crate(files: &[(String, Source)]) -> Vec<Violation> {
     let mut scoped = BTreeSet::new();
     // Hằng khai kiểu `ScopedPermission`: không được qua `require` / `has` bằng cách lách kiểu.
     let mut typed = BTreeSet::new();
-    for (file, source) in files {
-        for (name, untyped, at) in scoped_declarations(&source.code) {
-            if !untyped {
-                typed.insert(name.clone());
-            }
-            if untyped && !file.starts_with(DEFINITIONS) {
-                violations.push(Violation {
-                    rule: RULE,
-                    location: format!("{file}:{}", source.line_of(at)),
-                    message: format!(
-                        "`{name}` is a unit-level permission typed `Permission`: declare it \
-                         `const {name}: ScopedPermission = ScopedPermission::new(..)`, which has no `require` / `has`, \
-                         and list it with `.permission()`"
-                    ),
-                });
-            }
-            scoped.insert(name);
+    let declared: Vec<(&String, &Source, String, Declared, usize)> = files
+        .iter()
+        .flat_map(|(file, source)| {
+            scoped_declarations(&source.code)
+                .into_iter()
+                .map(move |(name, how, at)| (file, source, name, how, at))
+        })
+        .collect();
+    // Hằng theo nút khai trực tiếp; bí danh (`X.permission()`) chỉ theo nút khi trỏ tới một hằng trong số này.
+    let direct: BTreeSet<&str> = declared
+        .iter()
+        .filter(|(.., how, _)| !matches!(how, Declared::Alias(_)))
+        .map(|(_, _, name, ..)| name.as_str())
+        .collect();
+    for (file, source, name, how, at) in &declared {
+        let untyped = match how {
+            Declared::Typed => false,
+            Declared::Untyped => true,
+            Declared::Alias(base) if direct.contains(base.as_str()) => true,
+            Declared::Alias(_) => continue,
+        };
+        if !untyped {
+            typed.insert(name.clone());
+        } else if !file.starts_with(DEFINITIONS) {
+            violations.push(Violation {
+                rule: RULE,
+                location: format!("{file}:{}", source.line_of(*at)),
+                message: format!(
+                    "`{name}` is a unit-level permission typed `Permission`: declare it \
+                     `const {name}: ScopedPermission = ScopedPermission::new(..)`, which has no `require` / `has`, \
+                     and list it with `.permission()`"
+                ),
+            });
         }
+        scoped.insert(name.clone());
     }
     let (helpers, mut covered) = node_helpers(files);
     for (_, source) in files {
@@ -151,11 +168,25 @@ fn check_crate(files: &[(String, Source)]) -> Vec<Violation> {
     violations
 }
 
-/// Hằng permission theo nút khai trong `code`: (tên, mang kiểu `Permission` thay vì `ScopedPermission`, vị trí).
-fn scoped_declarations(code: &str) -> Vec<(String, bool, usize)> {
+/// Cách một hằng permission theo nút được khai.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Declared {
+    /// `ScopedPermission`.
+    Typed,
+    /// Kiểu `Permission` dựng từ `ScopedPermission::new(..)`.
+    Untyped,
+    /// Kiểu `Permission` lấy từ một hằng khác (`X.permission()`, `X.into()`): theo nút nếu hằng đó theo nút.
+    Alias(String),
+}
+
+/// Hằng permission (có thể) theo nút khai trong `code`: (tên, cách khai, vị trí).
+fn scoped_declarations(code: &str) -> Vec<(String, Declared, usize)> {
     let mut found = Vec::new();
-    for at in find_word(code, "const") {
-        let rest = &code[at + "const".len()..];
+    let starts = find_word(code, "const").into_iter().map(|at| (at, "const"));
+    for (at, keyword) in
+        starts.chain(find_word(code, "static").into_iter().map(|at| (at, "static")))
+    {
+        let rest = &code[at + keyword.len()..];
         let Some(colon) = rest.find(':') else { continue };
         let name = rest[..colon].trim();
         if name.is_empty() || !name.bytes().all(is_ident_byte) {
@@ -166,9 +197,21 @@ fn scoped_declarations(code: &str) -> Vec<(String, bool, usize)> {
         let Some((kind, value)) = declaration.split_once('=') else { continue };
         let compact: String = value.chars().filter(|c| !c.is_whitespace()).collect();
         match kind.trim() {
-            "ScopedPermission" => found.push((name.to_owned(), false, at)),
+            "ScopedPermission" => found.push((name.to_owned(), Declared::Typed, at)),
             "Permission" if compact.contains("ScopedPermission::new(") => {
-                found.push((name.to_owned(), true, at))
+                found.push((name.to_owned(), Declared::Untyped, at))
+            }
+            // `const X: Permission = SCOPED.permission();` (hay `.into()`): lách kiểu nếu `SCOPED` theo nút.
+            "Permission" => {
+                let base = compact
+                    .strip_suffix(".permission()")
+                    .or_else(|| compact.strip_suffix(".into()"))
+                    .map(|base| base.rsplit("::").next().unwrap_or(base).trim_start_matches('&'));
+                if let Some(base) =
+                    base.filter(|base| !base.is_empty() && base.bytes().all(is_ident_byte))
+                {
+                    found.push((name.to_owned(), Declared::Alias(base.to_owned()), at));
+                }
             }
             _ => {}
         }
@@ -326,7 +369,9 @@ mod tests {
 
     const PERMISSIONS: &str = "pub const READ: ScopedPermission = ScopedPermission::new(\"n.read\", \"R.\");\n\
                                pub const OLD: Permission = ScopedPermission::new(\"n.old\", \"O.\")\n    .permission();\n\
-                               pub const PLAIN: Permission = Permission::new(\"n.plain\", \"P.\");\n";
+                               pub const PLAIN: Permission = Permission::new(\"n.plain\", \"P.\");\n\
+                               pub const ALIAS: Permission = READ.permission();\n\
+                               pub const OTHER: Permission = PLAIN.into();\n";
 
     #[test]
     fn chi_kiem_co_o_dau_do_bi_bao() {
@@ -336,11 +381,14 @@ mod tests {
             run(&[("modules/n/src/perms.rs", PERMISSIONS), ("modules/n/src/service.rs", service)]);
         // Hằng theo nút mang kiểu `Permission` (lách kiểu): báo ở chỗ khai.
         assert!(found.contains(&(RULE, "modules/n/src/perms.rs:2".to_owned())), "{found:?}");
+        // Bí danh của hằng theo nút cũng là lách kiểu; bí danh của hằng thường thì không.
+        assert!(found.contains(&(RULE, "modules/n/src/perms.rs:5".to_owned())), "{found:?}");
+        assert!(!found.contains(&(RULE, "modules/n/src/perms.rs:6".to_owned())), "{found:?}");
         assert!(found.contains(&(RULE, "modules/n/src/service.rs:2".to_owned())), "{found:?}");
         assert!(found.contains(&(RULE, "modules/n/src/service.rs:3".to_owned())), "{found:?}");
         assert_eq!(
             found.iter().filter(|(rule, _)| *rule == RULE).count(),
-            3,
+            4,
             "PLAIN is not scoped: {found:?}"
         );
     }
