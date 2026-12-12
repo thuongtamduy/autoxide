@@ -18,6 +18,7 @@ use uuid::Uuid;
 
 use crate::api::{Channel, NotificationKind, SkipReason};
 use crate::entity::{DeviceToken as DeviceRow, Inbox, Message, PushSubscription};
+use crate::mail_extras::MailExtras;
 use crate::service::{DEFAULT_COUNTRY_CODE, NotificationsService, now};
 use crate::templates::Rendered;
 
@@ -184,6 +185,9 @@ impl NotificationsService {
         let mail = Mail::new(address.clone(), subject, text)
             .html(html)
             .dedupe_key(format!("notifications:{}", row.id));
+        // Bản sao và đính kèm của email gửi tay: module `mail` kiểm giới hạn của nó và đọc file bằng quyền người gọi
+        // (lỗi kiểm tra là lỗi vĩnh viễn: tin `failed`, không gửi).
+        let mail = MailExtras::load(row.mail_extras.as_deref())?.apply(mail);
         mailer.send(tenant, mail).await?;
         Ok(Sent::Done(None))
     }

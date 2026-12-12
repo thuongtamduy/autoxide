@@ -5882,6 +5882,27 @@ class Operations:
             self._call('post', '/api/v1/notifications/messages', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
+    def notifications_send_notification_email(
+        self,
+        *,
+        body: NotificationEmailRequest,
+        idempotency_key: str | None = None,
+    ) -> NotificationOutcome | dict[str, Any]:
+        """`POST /api/v1/notifications/messages/email`: Send a notification by email with copies and attachments.
+
+        Requires `notifications.send`. Sends only the `email` channel of the kind, to one user or address,
+        with `cc`, `bcc` and attached files read with your rights (when queued and again when sent: a file
+        you can no longer view fails the message). Copies go only with the recipient's email: when it is
+        skipped (preference off, no address), nobody gets it. Limits on recipients and attachments are the
+        `mail` module's (`AUTOXIDE_MAIL_MAX_*`): a message over them fails with `validation_failed`.
+        `dedupe_key` is shared with `POST /messages`: a key already used there sends nothing new.
+        An AI agent's call waits for a person's approval (202, see `x-approval`).
+        """
+        return cast(
+            'NotificationOutcome | dict[str, Any]',
+            self._call('post', '/api/v1/notifications/messages/email', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
     def notifications_send_platform_notice(
         self,
         *,
