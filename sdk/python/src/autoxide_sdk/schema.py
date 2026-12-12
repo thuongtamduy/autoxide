@@ -4669,7 +4669,7 @@ class NotificationEmailRequest(TypedDict):
     #: Copy recipients (email addresses), shown to every recipient.
     cc: NotRequired[list[str]]
 
-    #: Required: sending again with the same key sends nothing new.
+    #: Required, unique within the kind: sending the same kind again with the same key sends nothing new.
     dedupe_key: str
 
     #: Key of a declared kind that has the `email` channel (`GET /kinds`).
@@ -4832,7 +4832,7 @@ class NotificationMessage(TypedDict):
 class NotificationOutcome(TypedDict):
     """What `notify` did."""
 
-    #: Messages queued for delivery (or already queued with the same `dedupe_key`).
+    #: Messages queued for delivery (or already queued with the same kind and `dedupe_key`).
     message_ids: list[str]
 
     #: Channels not used.
@@ -4919,7 +4919,8 @@ class NotificationRecipient(TypedDict):
 class NotificationRequest(TypedDict):
     """A notification to send."""
 
-    #: Required: sending again with the same key sends nothing new.
+    #: Required, unique within the kind: sending the same kind again with the same key sends nothing new; the same
+    #: key with another kind is a new notification.
     dedupe_key: str
 
     #: Key of a declared kind (`GET /kinds`).

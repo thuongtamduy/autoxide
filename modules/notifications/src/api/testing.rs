@@ -1,7 +1,7 @@
 //! Shared fake notification sender for other modules' tests (feature `testing`, declared only in
 //! `[dev-dependencies]`).
 //!
-//! Behaves like the real `notifications` in the way other modules rely on: the same `dedupe_key` does not
+//! Behaves like the real `notifications` in the way other modules rely on: the same kind and `dedupe_key` does not
 //! create a second message. It sends nothing and does not validate declared kinds: it only remembers, so
 //! tests can read back.
 //!
@@ -22,7 +22,7 @@ use super::{Notification, NotificationKind, Notifier, Outcome};
 struct State {
     /// Keys of the declared kinds, in order.
     kinds: Vec<String>,
-    /// Messages created (one per `dedupe_key`).
+    /// Messages created (one per kind and `dedupe_key`).
     sent: Vec<Notification>,
     /// Every `notify` call, including duplicate keys.
     calls: Vec<Notification>,
@@ -45,7 +45,7 @@ impl FakeNotifier {
         FakeNotifier::default()
     }
 
-    /// Messages created, in order: calling again with the same `dedupe_key` adds no message, as in `notifications`.
+    /// Messages created, in order: calling again with the same kind and `dedupe_key` adds no message, as in `notifications`.
     pub fn sent(&self) -> Vec<Notification> {
         lock(&self.state).sent.clone()
     }
@@ -83,7 +83,11 @@ impl Notifier for FakeNotifier {
     async fn notify(&self, _: TenantId, notification: Notification) -> Result<Outcome, Error> {
         let mut state = lock(&self.state);
         state.calls.push(notification.clone());
-        if !state.sent.iter().any(|old| old.dedupe_key == notification.dedupe_key) {
+        if !state
+            .sent
+            .iter()
+            .any(|old| old.kind == notification.kind && old.dedupe_key == notification.dedupe_key)
+        {
             state.sent.push(notification);
         }
         Ok(Outcome::default())

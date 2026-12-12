@@ -38,7 +38,7 @@ kinds cannot require consent; plain transactional kinds never ask.
 2. Channels = the kind's, minus those the person turned off (security ignores preferences), minus those without an
    address (account email, phone, push subscriptions), minus those with no provider on the server. Each recipient gets
    at most `AUTOXIDE_NOTIFICATIONS_PER_RECIPIENT_PER_HOUR` (20) transactional notifications per hour.
-3. One message per channel goes to the send log with a delivery job, in one transaction. The same `dedupe_key` returns
+3. One message per channel goes to the send log with a delivery job, in one transaction. The same kind and `dedupe_key` returns
    the same messages and sends nothing new: retry safely.
 4. The job re-reads the message, renders it (tenant template, else translation, else English) and hands it to the
    provider. Temporary errors retry with backoff, up to 10 runs; permanent errors (and a temporary one on the last run)

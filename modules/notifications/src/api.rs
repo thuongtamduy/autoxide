@@ -270,7 +270,8 @@ pub struct Notification {
     pub link: Option<String>,
     /// Language (`vi`, `en`); `None`: the user's preferred language, English if none.
     pub locale: Option<String>,
-    /// Required: calling again with the same key does not create a second message (e.g. the ID of the event that caused it).
+    /// Required, unique within the kind: calling again with the same kind and key does not create a second message
+    /// (e.g. the ID of the event that caused it); the same key with another kind is a new notification.
     pub dedupe_key: String,
     /// Why the recipient gets it; `None`: derived from the kind and the recipient (see [`Reason`]).
     pub reason: Option<Reason>,
@@ -358,7 +359,7 @@ pub struct Skipped {
 #[schema(as = NotificationOutcome)]
 #[non_exhaustive]
 pub struct Outcome {
-    /// Messages queued for delivery (or already queued with the same `dedupe_key`).
+    /// Messages queued for delivery (or already queued with the same kind and `dedupe_key`).
     pub message_ids: Vec<Uuid>,
     /// Channels not used.
     pub skipped: Vec<Skipped>,
@@ -374,7 +375,7 @@ pub trait Notifier: Send + Sync {
     fn declare(&self, kind: NotificationKind) -> Result<(), Error>;
 
     /// Records the messages (one row per channel) + the send job in `notifications`' own transaction. Do NOT
-    /// call inside another module's write transaction. The same `dedupe_key` → returns the existing messages
-    /// and creates no more. A kind not declared → `notifications.kind_unknown`.
+    /// call inside another module's write transaction. The same kind and `dedupe_key` → returns the existing
+    /// messages and creates no more (the key is unique within a kind only). A kind not declared → `notifications.kind_unknown`.
     async fn notify(&self, tenant: TenantId, notification: Notification) -> Result<Outcome, Error>;
 }
