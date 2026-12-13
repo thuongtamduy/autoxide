@@ -5,10 +5,11 @@
 - Module `auth`: SCIM `PATCH` checks its body before reading the resource, applies its operations outside the write
   transaction (the last of three tries under the lock, so concurrent writes never fail it), matches entries in linear
   time and limits entries per request (`members` ≤ 1000, `emails` and other list values ≤ 100) and in the result
-  (`members` ≤ 10 000, `emails` ≤ 100), and the work of many small operations on a large group; beyond is
-  `400 invalidValue`.
+  (`members` ≤ 10 000, `emails` ≤ 100), and the work of an operation on a large list (entries walked times filter
+  clauses, and bytes copied into entries by a sub-attribute or filtered write); beyond is `400 invalidValue`.
 - Module `auth`: in a guardrailed tenant, a permission the guardrail cuts from a person counts as theirs, when
   checking who may give, delegate or edit a role or act on another account, only if their own lasting roles hold it:
   an administrator can again manage other administrators (session or SCIM token), while someone whose role holds
   everything inside a narrow guardrail cannot act on administrators nor give permissions outside the guardrail (a
-  delegation counted those as held).
+  delegation counted those as held). Approving a role activation follows the same rule; delegating the `admin` role
+  needs all permissions, not only every permission known today.

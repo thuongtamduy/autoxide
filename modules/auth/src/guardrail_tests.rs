@@ -247,9 +247,9 @@ async fn tach_khach_dang_bi_rao_khach_moi_van_bi_rao() {
     .unwrap();
 }
 
-/// Duyệt kích hoạt role xét theo quyền SAU RÀO của người duyệt: khách cha rào khách con bỏ `auth.users.read` thì admin
-/// khách con (vẫn còn `auth.roles.manage` nên kernel cho bấm duyệt) không mở được role mang `auth.users.read` cho người
-/// khác — lần kích hoạt bị từ chối, người xin không có quyền đó.
+/// Duyệt kích hoạt role theo cùng luật với gán role: khách cha rào khách con bỏ `auth.users.read`; admin thật của khách
+/// con (quyền lâu dài toàn quyền, vẫn còn `auth.roles.manage`) duyệt được role mang `auth.users.read` — như gán thẳng
+/// role đó — nhưng rào vẫn cắt quyền đó của người xin.
 #[tokio::test]
 async fn duyet_kich_hoat_role_theo_quyen_sau_rao() {
     TestDatabase::run(async |test| {
@@ -340,12 +340,13 @@ async fn duyet_kich_hoat_role_theo_quyen_sau_rao() {
         }
         let path = format!("/me/role-activations/{}", pending["data"]["id"].as_str().unwrap());
         let (_, seen) = call(&app, "GET", &path, &ada, None).await;
+        assert_eq!(seen["data"]["status"], "active", "admin thật duyệt được: {seen}");
+        let (status, refused) = call(&app, "GET", "/users", &ada, None).await;
         assert_eq!(
-            seen["data"]["status"], "rejected",
-            "người duyệt bị rào không mở được role: {seen}"
+            (status, refused["reason"].as_str()),
+            (StatusCode::FORBIDDEN, Some("outside_guardrail")),
+            "rào vẫn cắt quyền của người xin: {refused}"
         );
-        let (status, _) = call(&app, "GET", "/users", &ada, None).await;
-        assert_eq!(status, StatusCode::FORBIDDEN);
     })
     .await
     .unwrap();

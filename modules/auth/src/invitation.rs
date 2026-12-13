@@ -191,7 +191,8 @@ impl Invitations {
                     .with_param("max", 200),
             );
         }
-        let read = &tenant.db().read();
+        // Bản vừa commit: kết quả (quyền người mời, role, nút) quyết một lần ghi.
+        let read = &tenant.db().read_latest();
         let target = OrgTarget::unowned(OrgId::from_uuid(org_id));
         if let Some(actor) = principal {
             // Lúc nhận, quyền người mời được đọc lại ở khách này: người vào bằng uỷ quyền / hỗ trợ không mời được.

@@ -92,29 +92,44 @@ impl PatchBody {
     }
 }
 
-/// Tổng số phần tử của các danh sách mà các lệnh của một request phải duyệt (mỗi lệnh lên một danh sách duyệt nó một
-/// lần): nhiều lệnh nhỏ trên nhóm lớn tốn CPU theo tích hai số đó, trần này chặn tích. Nhóm 10 000 người nhận 200 lệnh.
+/// Ngân sách công việc của một request: tổng (số phần tử của danh sách × số mệnh đề bộ lọc, tối thiểu một) mà các lệnh
+/// phải duyệt. Nhiều lệnh nhỏ, hay bộ lọc nhiều mệnh đề, trên nhóm lớn tốn CPU theo tích các số đó; trần này chặn tích.
+/// Nhóm 10 000 người nhận 200 lệnh một mệnh đề.
 const MAX_SCANNED: usize = 2_000_000;
 
+/// Ngân sách byte chép vào phần tử của danh sách: lệnh ghi thuộc tính con (`members.display`, `emails.value`) hay theo
+/// bộ lọc chép `value` vào mọi phần tử khớp, nên bộ nhớ tăng theo (kích thước `value` × số phần tử), không theo thân
+/// request. Tính theo cận trên (mọi phần tử của danh sách).
+const MAX_WRITTEN: usize = 2_000_000;
+
 /// Áp thân PATCH đã kiểm `body` lên `resource` (khoá chữ thường). `immutable`: thuộc tính không được đổi (`id`) — lệnh
-/// chạm tới là `mutability`. `limits`: như [`PatchBody::parse`]; số phần tử của bản kết quả vượt `total` là
-/// `invalidValue`.
+/// chạm tới là `mutability`. `limits`: như [`PatchBody::parse`]; số phần tử của bản kết quả vượt `total`, hay công
+/// việc vượt [`MAX_SCANNED`] / [`MAX_WRITTEN`], là `invalidValue` — kiểm TRƯỚC khi áp từng lệnh.
 pub(crate) fn apply(
     resource: &mut Value,
     body: &PatchBody,
     immutable: &[&str],
     limits: &[ItemLimit],
 ) -> Result<(), ScimError> {
-    let mut scanned = 0usize;
-    let mut scan = |resource: &Value, path: &Path| -> Result<(), ScimError> {
-        if let Some(Value::Array(items)) = resource.get(&path.attribute) {
-            scanned = scanned.saturating_add(items.len());
-            if scanned > MAX_SCANNED {
-                return Err(ScimError::invalid_value(format!(
-                    "Too many operations on `{}` for its size; put the entries into fewer operations.",
-                    path.attribute
-                )));
-            }
+    let (mut scanned, mut written) = (0usize, 0usize);
+    let mut scan = |resource: &Value,
+                    path: &Path,
+                    value: Option<&Value>|
+     -> Result<(), ScimError> {
+        let Some(Value::Array(items)) = resource.get(&path.attribute) else { return Ok(()) };
+        let clauses = path.filter.as_ref().map_or(1, Filter::clauses).max(1);
+        scanned = scanned.saturating_add(items.len().saturating_mul(clauses));
+        if (path.sub.is_some() || path.filter.is_some())
+            && let Some(value) = value
+        {
+            let size = value.to_string().len();
+            written = written.saturating_add(size.saturating_mul(items.len()));
+        }
+        if scanned > MAX_SCANNED || written > MAX_WRITTEN {
+            return Err(ScimError::invalid_value(format!(
+                "Too much work on `{}` for its size; put the entries into fewer, simpler operations.",
+                path.attribute
+            )));
         }
         Ok(())
     };
@@ -141,7 +156,7 @@ pub(crate) fn apply(
                 };
                 for (key, value) in map {
                     let path = Path::parse(&key)?;
-                    scan(resource, &path)?;
+                    scan(resource, &path, Some(&value))?;
                     apply_one(resource, &kind, &path, Some(value), immutable)?;
                 }
             }
@@ -158,7 +173,7 @@ pub(crate) fn apply(
                         "Operations[{index}]: `{kind}` needs a `value`."
                     )));
                 }
-                scan(resource, &path)?;
+                scan(resource, &path, value.as_ref())?;
                 apply_one(resource, &kind, &path, value, immutable)?;
             }
             _ => {
@@ -795,6 +810,34 @@ mod tests {
         assert_eq!(small["members"].as_array().unwrap().len(), 9_200);
         let refused = run(&mut group.clone(), &ops(1000), &["id"], LIMITS).unwrap_err();
         assert_eq!(refused.body()["scimType"], "invalidValue");
+        assert!(started.elapsed() < std::time::Duration::from_secs(2), "{:?}", started.elapsed());
+    }
+
+    #[test]
+    fn bo_loc_nhieu_menh_de_va_thuoc_tinh_con_co_tran() {
+        const LIMITS: &[ItemLimit] =
+            &[ItemLimit { attribute: "members", per_request: 1000, total: 10_000 }];
+        let existing: Vec<Value> =
+            (0..10_000).map(|index| json!({"value": format!("m{index}")})).collect();
+        let group = lowercase_keys(json!({"displayName": "All", "members": existing}));
+        let started = std::time::Instant::now();
+        // 200 lệnh, mỗi lệnh bộ lọc 87 mệnh đề `or`: tích vượt ngân sách, bị từ chối trước khi duyệt hết.
+        let filter =
+            (0..87).map(|index| format!("value eq \"x{index}\"")).collect::<Vec<_>>().join(" or ");
+        let ops: Vec<Value> = (0..200)
+            .map(|_| json!({"op": "remove", "path": format!("members[{filter}]")}))
+            .collect();
+        let refused = run(&mut group.clone(), &patch(json!(ops)), &["id"], LIMITS).unwrap_err();
+        assert_eq!(refused.body()["scimType"], "invalidValue");
+        // Ghi thuộc tính con chép `value` vào mọi phần tử: 100 KB × 10 000 bị từ chối, chuỗi ngắn thì được.
+        let big = "x".repeat(100_000);
+        let body = patch(json!([{"op": "replace", "path": "members.display", "value": big}]));
+        let refused = run(&mut group.clone(), &body, &["id"], LIMITS).unwrap_err();
+        assert_eq!(refused.body()["scimType"], "invalidValue");
+        let body = patch(json!([{"op": "replace", "path": "members.display", "value": "Staff"}]));
+        let mut small = group.clone();
+        run(&mut small, &body, &["id"], LIMITS).unwrap();
+        assert_eq!(small["members"][9_999]["display"], "Staff");
         assert!(started.elapsed() < std::time::Duration::from_secs(2), "{:?}", started.elapsed());
     }
 }

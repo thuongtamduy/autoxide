@@ -144,9 +144,9 @@ impl DelegationService {
             return Err(Error::validation(problems));
         }
         // Uỷ quyền trao quyền của role ở khách con cho mọi người giữ role đó: người cấp phải có mọi permission của role ở
-        // gốc khách mình, ít nhất rộng bằng role cho (như khi gán role), không thì 403 `auth.role_beyond_you`. Phần nằm
-        // ngoài rào của khách mình coi như có: không ai trong khách có nó, và rào của khách con đã gồm rào này nên nó
-        // không lọt sang (admin của khách có rào vẫn uỷ quyền được role `admin`).
+        // gốc khách mình, ít nhất rộng bằng role cho (như khi gán role), không thì 403 `auth.role_beyond_you`. Phần bị rào
+        // của khách mình cắt chỉ tính khi quyền lâu dài của chính người cấp giữ nó (`covers_role`): admin thật của khách
+        // có rào vẫn uỷ quyền được role `admin`.
         let parent_root = root_of(parent.id());
         let row = DelegationRow {
             tenant_id: TenantKey::new(parent.id()),
@@ -246,9 +246,15 @@ impl DelegationService {
             }
         };
         match granted {
-            Some((true, _)) => self.catalog.iter().all(|permission| {
-                covers(permission.name(), autoxide_kernel::access::Scope::Tenant)
-            }),
+            // Role `admin` phủ cả permission thêm sau: người cấp phải toàn quyền (quyền lâu dài, khi bị rào cắt), không
+            // chỉ có từng permission của danh mục hiện tại.
+            Some((true, _)) => {
+                (principal.has_all_permissions()
+                    || unrailed.is_some_and(Principal::has_all_permissions))
+                    && self.catalog.iter().all(|permission| {
+                        covers(permission.name(), autoxide_kernel::access::Scope::Tenant)
+                    })
+            }
             Some((false, rules)) => rules.grants.iter().all(|(name, scope)| covers(name, *scope)),
             None => false,
         }

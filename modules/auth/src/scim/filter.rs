@@ -245,6 +245,16 @@ impl Parser {
 impl Filter {
     /// Phần tử JSON `item` (một phần tử của thuộc tính nhiều giá trị, khoá chữ thường) có khớp
     /// không. Chuỗi so không phân biệt hoa thường (`type`, `value` của email đều caseExact=false).
+    /// Số mệnh đề (so sánh, `pr`) của bộ lọc: chi phí xét một phần tử.
+    pub(crate) fn clauses(&self) -> usize {
+        match self {
+            Filter::And(left, right) | Filter::Or(left, right) => {
+                left.clauses().saturating_add(right.clauses())
+            }
+            Filter::Compare { .. } | Filter::Present { .. } => 1,
+        }
+    }
+
     pub(crate) fn matches(&self, item: &Value) -> bool {
         match self {
             Filter::And(left, right) => left.matches(item) && right.matches(item),

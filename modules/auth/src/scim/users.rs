@@ -322,7 +322,7 @@ impl ScimService {
 
     /// Ghi thân mới do `change` dựng, trong transaction khoá dòng tài khoản. `uses_current` (PATCH): `change` dựng từ bản
     /// hiện tại — dựng NGOÀI transaction trên bản vừa commit, trong transaction chỉ so bản đó còn đúng rồi ghi; đổi giữa
-    /// chừng thì dựng lại, và lần thử cuối ([`patch::ATTEMPTS`]) dựng ngay dưới khoá (CPU đã có trần), nên ghi đồng thời
+    /// chừng thì dựng lại, và lần thử cuối ([`patch::ATTEMPTS`]) dựng ngay dưới khoá (CPU và bộ nhớ của PATCH đã có trần trong `patch`), nên ghi đồng thời
     /// không làm request thất bại. Không `uses_current` (PUT): dựng một lần, ghi thẳng.
     async fn update_user(
         &self,

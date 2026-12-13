@@ -485,7 +485,8 @@ impl ProviderService {
             .default_org_id
             .unwrap_or_else(|| autoxide_kernel::tenancy::root_of(tenant.id()).as_uuid());
         let roles = BTreeSet::from([role]);
-        let read = tenant.db().read();
+        // Bản vừa commit: kiểm role mặc định quyết một lần ghi.
+        let read = tenant.db().read_latest();
         let problems = crate::role::grant_problems(
             &read,
             tenant,
