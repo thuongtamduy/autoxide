@@ -657,7 +657,8 @@ impl NotificationsService {
         source: Source,
     ) -> Result<Content, Error> {
         let db = tenant.db();
-        let read = db.read();
+        // Test-send gửi thư thật từ bản này: đọc bản vừa commit (bản sao đọc có thể chưa có bản nháp vừa lưu).
+        let read = db.read_latest();
         match source {
             Source::Draft => read
                 .find::<TemplateDraft>()

@@ -10,6 +10,8 @@ use super::*;
 
 /// Số dòng dựng sẵn: đủ lớn để Postgres thích index hơn quét cả bảng.
 const ROWS: usize = 5000;
+/// Số dòng nhật ký của một khách khác.
+const OTHER_ROWS: usize = 45_000;
 
 #[tokio::test]
 async fn nhat_ky_va_hop_thu_di_theo_index_khong_sap_lai() {
@@ -26,35 +28,33 @@ async fn nhat_ky_va_hop_thu_di_theo_index_khong_sap_lai() {
         let now = Timestamp::now();
         let statuses = ["queued", "batched", "sent", "failed", "skipped", "canceled"];
         let channels = ["email", "sms", "web_push", "in_app", "mobile_push"];
+        let message = |index: usize, tenant_id: TenantKey| crate::entity::Message {
+            id: Uuid::now_v7(),
+            tenant_id,
+            kind: format!("shop.kind_{}", index % 20),
+            category: "transactional".to_owned(),
+            reason: "activity".to_owned(),
+            channel: channels[index % channels.len()].to_owned(),
+            user_id: Some(Uuid::from_u128(1 + (index % 50) as u128)),
+            address: None,
+            locale: "en".to_owned(),
+            params: "{}".to_owned(),
+            link: None,
+            status: statuses[index % statuses.len()].to_owned(),
+            skip_reason: String::new(),
+            attempts: 0,
+            provider_reference: None,
+            error_code: None,
+            dedupe_key: format!("key-{index}"),
+            created_at: now,
+            sent_at: None,
+            deliver_after: None,
+            mail_extras: None,
+        };
         let tx = tenant.db().begin_write().await.unwrap();
         for index in 0..ROWS {
             let user = Uuid::from_u128(1 + (index % 50) as u128);
-            tx.insert(crate::entity::Message {
-                id: Uuid::now_v7(),
-                tenant_id: TenantKey::new(tenant.id()),
-                kind: format!("shop.kind_{}", index % 20),
-                category: "transactional".to_owned(),
-                reason: "activity".to_owned(),
-                channel: channels[index % channels.len()].to_owned(),
-                user_id: Some(user),
-                address: None,
-                locale: "en".to_owned(),
-                params: "{}".to_owned(),
-                link: None,
-                status: statuses[index % statuses.len()].to_owned(),
-                skip_reason: String::new(),
-                attempts: 0,
-                provider_reference: None,
-                error_code: None,
-                dedupe_key: format!("key-{index}"),
-                created_at: now,
-                sent_at: None,
-                deliver_after: None,
-                mail_extras: None,
-            })
-            .exec()
-            .await
-            .unwrap();
+            tx.insert(message(index, TenantKey::new(tenant.id()))).exec().await.unwrap();
             tx.insert(crate::entity::Inbox {
                 id: Uuid::now_v7(),
                 tenant_id: TenantKey::new(tenant.id()),
@@ -76,6 +76,17 @@ async fn nhat_ky_va_hop_thu_di_theo_index_khong_sap_lai() {
             .unwrap();
         }
         tx.commit().await.unwrap();
+        // Phần lớn nhật ký thuộc khách khác: quét khoá chính rồi lọc `tenant_id` khi đó tốn hơn, nên kế hoạch phải
+        // dùng index bắt đầu bằng `tenant_id` (một khách duy nhất thì quét khoá chính cũng rẻ, test không bắt được
+        // index thiếu).
+        let other = TenantKey::new(autoxide_kernel::tenancy::TenantId::from_uuid(Uuid::now_v7()));
+        // tenant-scope: dựng dữ liệu của một khách khác trong test.
+        let everyone = all_tenants(app.database()).begin_write().await.unwrap();
+        for chunk in 0..OTHER_ROWS / 500 {
+            let rows = (0..500).map(|offset| message(ROWS + chunk * 500 + offset, other));
+            everyone.insert_many(rows).exec().await.unwrap();
+        }
+        everyone.commit().await.unwrap();
         let database = all_tenants(app.database());
         if test.backend() == DatabaseBackend::Postgres {
             let tx = database.begin_write().await.unwrap();
@@ -85,16 +96,63 @@ async fn nhat_ky_va_hop_thu_di_theo_index_khong_sap_lai() {
         }
 
         let user = Uuid::from_u128(2);
-        for (who, uri, table) in [
-            ("admin", "/messages?limit=20".to_owned(), "notifications_messages"),
-            ("admin", "/messages?limit=20&status=failed".to_owned(), "notifications_messages"),
-            ("admin", "/messages?limit=20&kind=shop.kind_3".to_owned(), "notifications_messages"),
-            ("admin", "/messages?limit=20&channel=sms".to_owned(), "notifications_messages"),
-            ("admin", format!("/messages?limit=20&user_id={user}"), "notifications_messages"),
-            ("alice", "/me/inbox?limit=20".to_owned(), "notifications_inbox"),
-            ("alice", "/me/inbox?limit=20&state=done".to_owned(), "notifications_inbox"),
-            ("alice", "/me/inbox?limit=20&state=saved".to_owned(), "notifications_inbox"),
-            ("alice", "/me/inbox?limit=20&state=all".to_owned(), "notifications_inbox"),
+        // Index mong đợi: danh sách message phải dùng đúng index lọc + id (khoá chính không tính: sắp theo id mà lọc
+        // tenant thì quét khoá chính của mọi khách); hộp thư chỉ cần một index của bảng.
+        for (who, uri, table, index) in [
+            (
+                "admin",
+                "/messages?limit=20".to_owned(),
+                "notifications_messages",
+                "notifications_messages_page_idx",
+            ),
+            (
+                "admin",
+                "/messages?limit=20&status=failed".to_owned(),
+                "notifications_messages",
+                "notifications_messages_status_page_idx",
+            ),
+            (
+                "admin",
+                "/messages?limit=20&kind=shop.kind_3".to_owned(),
+                "notifications_messages",
+                "notifications_messages_kind_page_idx",
+            ),
+            (
+                "admin",
+                "/messages?limit=20&channel=sms".to_owned(),
+                "notifications_messages",
+                "notifications_messages_channel_page_idx",
+            ),
+            (
+                "admin",
+                format!("/messages?limit=20&user_id={user}"),
+                "notifications_messages",
+                "notifications_messages_user_idx",
+            ),
+            (
+                "alice",
+                "/me/inbox?limit=20".to_owned(),
+                "notifications_inbox",
+                "notifications_inbox_",
+            ),
+            (
+                "alice",
+                "/me/inbox?limit=20&state=done".to_owned(),
+                "notifications_inbox",
+                "notifications_inbox_",
+            ),
+            (
+                "alice",
+                "/me/inbox?limit=20&state=saved".to_owned(),
+                "notifications_inbox",
+                "notifications_inbox_",
+            ),
+            (
+                "alice",
+                "/me/inbox?limit=20&state=all".to_owned(),
+                "notifications_inbox",
+                "notifications_inbox_",
+            ),
         ] {
             let url = format!("/api/v1/notifications{uri}");
             let (answer, statements) = app.statements(app.get(&url).token(who).send()).await;
@@ -114,7 +172,7 @@ async fn nhat_ky_va_hop_thu_di_theo_index_khong_sap_lai() {
                 "{message}"
             );
             assert!(
-                steps.iter().any(|line| line.contains("_idx") || line.contains("_pkey")),
+                steps.iter().any(|line| line.contains(index) && line.contains("_idx")),
                 "{message}"
             );
             assert!(

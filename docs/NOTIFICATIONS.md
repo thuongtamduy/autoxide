@@ -134,16 +134,20 @@ Not valid: a bare array, a map such as `{"email": false}`, or `kind` /
 
 `POST /messages` and `POST /messages/email` (`notifications.send`; not for [server-only](#server-only-kinds) kinds).
 With `notifications.send` alone a manual notification reaches only users of the tenant (`user_id`, `tenant_admins`);
-a raw recipient `email` or `phone`, and any `cc` / `bcc`, also needs `notifications.email_external` (403
-`permission_denied` otherwise, nothing recorded) — the same over REST and MCP. Send log `GET /messages[/{id}]` (`notifications.messages.read`),
-`POST /messages/{id}/retry` (`notifications.send`). `POST /platform-notices` (`notifications.platform_notices.send`,
+a raw recipient `email` or `phone`, and any `cc` / `bcc`, also needs `notifications.send_external` (403
+`permission_denied` otherwise, nothing recorded) — the same over REST and MCP. Send log `GET /messages[/{id}]` (`notifications.messages.read`;
+each filter `status`, `kind`, `channel`, `user_id` alone follows its own index, while combined filters have no index of
+their own and read more rows), `POST /messages/{id}/retry` (`notifications.send`, plus `notifications.send_external`
+for a manual message to a raw address or with `cc` / `bcc`). `POST /platform-notices` (`notifications.platform_notices.send`,
 platform staff): to the inbox and email of every active admin of every tenant, in the background 50 tenants at a time,
 never twice; `category` `transactional` (admins may turn it off) or `security`.
 
-Every endpoint has an MCP tool with the same permission, input and paging (list in
-[`guides/mcp.md`](guides/mcp.md)), except publishing, unpublishing and rolling back a template, which stay REST only
+Every endpoint has an MCP tool with the same permission, input and paging (full list with permissions:
+[`mcp-tools.json`](mcp-tools.json)), except publishing, unpublishing and rolling back a template, which stay REST only
 so a person publishes what customers receive. `delete_notification_template_draft` and `send_notification_email`
-refuse an AI agent's call; ask for a person's approval over REST.
+refuse an AI agent's call; ask for a person's approval over REST. A tool declares at most two permissions, so
+`get_notification_branding` needs `notifications.templates.read` or `notifications.branding.manage` (REST also
+accepts `notifications.templates.manage`).
 
 ## Built-in notifications
 

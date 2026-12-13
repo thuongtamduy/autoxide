@@ -5933,7 +5933,8 @@ class Operations:
     ) -> Page_NotificationMessage:
         """`GET /api/v1/notifications/messages`: List the send log.
 
-        Requires `notifications.messages.read` (it shows addresses).
+        Requires `notifications.messages.read` (it shows addresses). Each filter alone follows its own index; combined
+        filters have no index of their own and read more rows.
         """
         return cast(
             'Page_NotificationMessage',
@@ -6067,7 +6068,8 @@ class Operations:
     ) -> NotificationMessage:
         """`POST /api/v1/notifications/messages/{id}/retry`: Send a failed message again.
 
-        Requires `notifications.send`. For a `failed` message (e.g. after the provider account was fixed): it goes
+        Requires `notifications.send`, plus `notifications.send_external` for a message sent by hand to a raw address or
+        with `cc` / `bcc`. For a `failed` message (e.g. after the provider account was fixed): it goes
         back to `queued` and is delivered in the background. A message still waiting (`queued`, `batched`) is
         returned unchanged, so calling again is harmless.
         """
@@ -6102,7 +6104,7 @@ class Operations:
     ) -> NotificationOutcome:
         """`POST /api/v1/notifications/messages`: Send a notification.
 
-        Requires `notifications.send`; a raw `email` or `phone` recipient also needs `notifications.email_external` (a
+        Requires `notifications.send`; a raw `email` or `phone` recipient also needs `notifications.send_external` (a
         `user_id` or `tenant_admins` does not). Channels without
         preference, address or provider are skipped and listed in `skipped`. Delivery runs in
         the background; follow it with `GET /messages/{id}`.
@@ -6120,7 +6122,7 @@ class Operations:
     ) -> NotificationOutcome | dict[str, Any]:
         """`POST /api/v1/notifications/messages/email`: Send a notification by email with copies and attachments.
 
-        Requires `notifications.send`, and `notifications.email_external` for a raw `email` recipient, `cc` or `bcc`
+        Requires `notifications.send`, and `notifications.send_external` for a raw `email` recipient, `cc` or `bcc`
         (a `user_id` alone does not). Sends only the `email` channel of the kind, to one user or address, with
         `cc`, `bcc` and attached files read with your rights. Every input problem is reported at once, including
         files you cannot view and the `mail` module's limits (`AUTOXIDE_MAIL_MAX_*`). The subject and text are

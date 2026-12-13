@@ -296,7 +296,7 @@ pub(crate) fn all(service: &Arc<NotificationsService>) -> Vec<Tool> {
         Tool::new(
             "send_notification",
             "Send a notification of a declared kind to one recipient (user, email, phone or every \
-             admin). A raw `email` or `phone` also needs `notifications.email_external`. Always pass a \
+             admin). A raw `email` or `phone` also needs `notifications.send_external`. Always pass a \
              `dedupe_key`: retrying with it (same kind) sends nothing new.",
             move |tenant: TenantContext, principal: Principal, input: SendInput| {
                 let service = send.clone();
@@ -328,7 +328,7 @@ pub(crate) fn all(service: &Arc<NotificationsService>) -> Vec<Tool> {
             "send_notification_email",
             "Send a notification of a declared kind by email only, to one user or address, with `cc`, \
              `bcc` and attached files (ids of the `files` module that you can view). Always pass a \
-             `dedupe_key` (unique within the kind). A raw `email`, `cc` or `bcc` also needs `notifications.email_external`. A kind that needs the recipient's consent takes no `cc` or `bcc` \
+             `dedupe_key` (unique within the kind). A raw `email`, `cc` or `bcc` also needs `notifications.send_external`. A kind that needs the recipient's consent takes no `cc` or `bcc` \
              (error `consent_required` on those fields). An AI agent is refused here: ask for a person's approval with \
              `POST /api/v1/notifications/messages/email`.",
             move |tenant: TenantContext, principal: Principal, input: SendEmailInput| {
@@ -387,7 +387,8 @@ pub(crate) fn all(service: &Arc<NotificationsService>) -> Vec<Tool> {
             "Send a `failed` message of the send log again (e.g. after the provider account was \
              fixed). A message still waiting is returned unchanged; a sent, skipped or canceled one \
              cannot be sent again (`notifications.message_not_retryable`). A message sent by hand of a \
-             kind only the server sends is refused (422, error `automatic` on `kind`).",
+             kind only the server sends is refused (422, error `automatic` on `kind`). A manual message \
+             to a raw address or with `cc` / `bcc` also needs `notifications.send_external`.",
             move |tenant: TenantContext, principal: Principal, input: RetryInput| {
                 let service = retry.clone();
                 async move {

@@ -1,5 +1,5 @@
 //! Đọc dẫn tới quyết định gửi đọc bản vừa commit (`read_latest`), không bản sao đọc có thể trễ: bản đọc bị đóng băng
-//! (`TestDatabase::freeze_reads`) mà tuỳ chọn vừa tắt, thiết bị vừa đăng ký, mẫu vừa xuất bản, thương hiệu vừa đổi vẫn
+//! (`TestDatabase::freeze_reads`) mà tuỳ chọn vừa tắt, thiết bị vừa đăng ký, mẫu vừa xuất bản, bản nháp vừa lưu (gửi thử), thương hiệu vừa đổi vẫn
 //! có hiệu lực ngay ở lần gửi kế tiếp. Cả SQLite và Postgres.
 
 use super::*;
@@ -60,6 +60,15 @@ async fn quyet_dinh_gui_doc_ban_vua_commit() {
         let mail = mails.iter().find(|mail| mail.subject.starts_with("Fresh")).unwrap_or_else(|| panic!("{mails:?}"));
         assert_eq!(mail.subject, "Fresh DH001");
         assert!(mail.html.as_deref().unwrap_or_default().contains("Fresh footer"), "{mail:?}");
+
+        // Gửi thử bản nháp vừa lưu sau khi đóng băng: thư thử mang bản nháp đó.
+        let draft = json!({"subject": "Next {{ code }}", "body_text": "Next {{ code }}."});
+        let (status, body) = call(&fx.app, "PUT", &format!("{template}/draft"), "admin", Some(draft)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let (status, body) = call(&fx.app, "POST", &format!("{template}/test-send"), "admin", Some(json!({}))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let mail = fx.mails.sent().pop().unwrap();
+        assert!(mail.subject.starts_with("[Test] Next"), "{mail:?}");
     })
     .await
     .unwrap();

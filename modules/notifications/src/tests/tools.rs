@@ -172,10 +172,11 @@ async fn tool_quan_tri_giong_rest() {
         assert_eq!(mcp["data"], set["data"]);
         let (status, _) = call(&fx.app, "GET", "/branding", "alice", None).await;
         assert_eq!(status, StatusCode::FORBIDDEN);
-        assert_eq!(
-            failed(&alice, "notifications.get_notification_branding", json!({})).await,
-            "permission_denied"
-        );
+        // Không có quyền: tool không hiện trong danh sách, gọi thẳng thì bị từ chối.
+        let name = "notifications.get_notification_branding";
+        assert!(!alice.list_all_tools().await.unwrap().iter().any(|tool| tool.name == name));
+        assert!(admin.list_all_tools().await.unwrap().iter().any(|tool| tool.name == name));
+        assert_ne!(failed(&alice, "notifications.get_notification_branding", json!({})).await, "");
 
         // Thông báo của nền tảng.
         let staff = fx.app.mcp("staff").await.unwrap();

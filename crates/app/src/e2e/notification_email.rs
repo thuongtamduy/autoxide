@@ -18,7 +18,7 @@ const ADA: u128 = 0xada;
 const ADA_PERMISSIONS: [&str; 4] = [
     "files.upload",
     "notifications.send",
-    "notifications.email_external",
+    "notifications.send_external",
     "notifications.messages.read",
 ];
 
@@ -187,7 +187,7 @@ async fn thu_hoi_quyen_giua_chung_thi_khong_gui() {
                 Uuid::from_u128(ADA),
                 [
                     "notifications.send",
-                    "notifications.email_external",
+                    "notifications.send_external",
                     "notifications.messages.read",
                 ]
                 .map(str::to_owned),

@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use crate::api::{Channel, Notification, Outcome, Reason, Recipient};
 use crate::entity::Message;
-use crate::permissions::{EMAIL_EXTERNAL, MESSAGES_READ, SEND};
+use crate::permissions::{MESSAGES_READ, SEND, SEND_EXTERNAL};
 use crate::service::{DELIVER_ATTEMPTS, Deliver, NotificationsService, kind_unknown};
 
 /// Bộ lọc nhật ký gửi.
@@ -40,14 +40,29 @@ pub(crate) fn message_not_retryable(status: &str) -> Error {
 }
 
 /// Gửi tay tới địa chỉ thô (`external`: email hay số điện thoại người nhận, cc, bcc) cần thêm
-/// `notifications.email_external`; tới người dùng của khách (theo id) hay mọi quản trị viên thì không. Kiểm trên đầu vào
+/// `notifications.send_external`; tới người dùng của khách (theo id) hay mọi quản trị viên thì không. Kiểm trên đầu vào
 /// thô, trước mọi tra cứu (như `notifications.send`).
 pub(crate) fn require_external(principal: &Principal, external: bool) -> Result<(), Error> {
-    if external { principal.require(&EMAIL_EXTERNAL) } else { Ok(()) }
+    if external { principal.require(&SEND_EXTERNAL) } else { Ok(()) }
+}
+
+/// Tin gửi tay tới địa chỉ thô: không có người nhận trong khách mà có địa chỉ, hay email có cc / bcc. Cột phần thêm
+/// không đọc được thì coi như có (chặt hơn là an toàn hơn).
+fn sent_outside(row: &Message) -> bool {
+    if row.reason != Reason::Manual.as_str() {
+        return false;
+    }
+    if row.user_id.is_none() && row.address.is_some() {
+        return true;
+    }
+    match crate::mail_extras::MailExtras::load(row.mail_extras.as_deref()) {
+        Ok(extras) => !extras.cc.is_empty() || !extras.bcc.is_empty(),
+        Err(_) => true,
+    }
 }
 
 impl NotificationsService {
-    /// Gửi theo yêu cầu của người gọi: `notifications.send` (và `notifications.email_external` khi người nhận là địa
+    /// Gửi theo yêu cầu của người gọi: `notifications.send` (và `notifications.send_external` khi người nhận là địa
     /// chỉ thô). Permission được kiểm TRƯỚC khi tra loại.
     pub(crate) async fn send_manual(
         &self,
@@ -144,6 +159,9 @@ impl NotificationsService {
             .one()
             .await?
             .ok_or_else(crate::service::message_not_found)?;
+        // Gửi lại tin gửi tay tới địa chỉ thô cũng là gửi ra ngoài khách: cần quyền như lúc gửi lần đầu (kể cả tin ghi
+        // trước khi có permission này). Kiểm trước mọi thay đổi.
+        require_external(principal, sent_outside(&row))?;
         match row.status.as_str() {
             // Tin gửi tay của loại nay chỉ máy chủ gửi (ghi trước khi loại bị chặn gửi tay): không gửi lại, để thư
             // mang lời hệ thống với nội dung người gửi tự đặt không đi ra lần nữa.

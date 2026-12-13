@@ -58,7 +58,7 @@ const fn template(
 
 const ADMIN_PERMISSIONS: &[&str] = &[
     "notifications.send",
-    "notifications.email_external",
+    "notifications.send_external",
     "notifications.messages.read",
     "notifications.templates.manage",
     "notifications.branding.manage",
