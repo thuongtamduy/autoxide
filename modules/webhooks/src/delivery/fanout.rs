@@ -98,7 +98,9 @@ impl Fanout {
         if !endpoint.wants(&event.name) {
             return Ok(None);
         }
-        let verdict = self.owners.decide(tenant, &endpoint, &event.name, event.org_id()).await?;
+        let read = tenant.db().read();
+        let verdict =
+            self.owners.decide(&read, tenant, &endpoint, &event.name, event.org_id()).await?;
         match verdict {
             Verdict::Deliver => Ok(Some(endpoint)),
             Verdict::Skip | Verdict::Pause(_) if disabled => Ok(None),

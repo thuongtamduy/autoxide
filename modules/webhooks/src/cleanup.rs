@@ -137,6 +137,10 @@ impl Cleanup {
     /// có cột, hay do máy chủ bản cũ ghi xong trong lúc nâng cấp dần. Mốc là lần thử cuối (không có thì lúc tạo). Đi
     /// một lượt theo khoá chính trong khoảng `id` (UUIDv7) của lần gửi còn giữ mà đã đủ cũ — mỗi lô đi tiếp từ `id`
     /// cuối của lô trước, không quét lại.
+    ///
+    /// Bước chuyển tiếp: gỡ được (cùng lời gọi trong `run`) khi mọi bản đang chạy đều đã ghi `body_kept_since` lúc
+    /// xong — tức sau bản phát hành có cột này cộng [`KEEP_DELIVERIES_DAYS`] ngày (dòng cũ hơn đã bị xoá), và từ 1.x
+    /// không còn nâng cấp nhảy từ bản trước cột.
     async fn remove_unmarked_bodies(&self, all: &AllTenants<'_>) -> Result<u64, Error> {
         let before = now() - Duration::from_days(self.keep_bodies_days);
         // Lần thử cuối (hay lúc tạo) trước `before` thì lúc tạo cũng trước đó: cận trên của `id`. Cận dưới: lần gửi

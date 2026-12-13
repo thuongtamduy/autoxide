@@ -316,10 +316,16 @@ const WINDOW_OVER: &str =
     "not sent: the retry window ended while the delivery waited for the endpoint; redeliver it";
 
 impl Sender {
-    /// Endpoint `target` còn nhận lần gửi `row` không. Endpoint không đổi từ lúc lần gửi được quyết định (cùng
-    /// `updated_at`; dòng ghi trước khi có cột: không đổi sau lúc tạo) thì quyết định lúc đó còn đúng — không tra gì
-    /// thêm (đường nóng). Đổi rồi: event phải còn trong danh sách của endpoint và chủ hiện tại phải được nhận nó
-    /// (`Owners::decide`, như lúc ghi). Lần gửi thử (`webhooks.test`, không mang dữ liệu) luôn được.
+    /// Endpoint `target` còn nhận lần gửi `row` không. Lần gửi tự động (chưa ai gửi lại / mở lại: `retry_from` NULL)
+    /// mà endpoint không đổi từ lúc lần gửi được quyết định (cùng `updated_at`) thì quyết định lúc đó còn đúng —
+    /// không tra gì thêm (đường nóng). Còn lại — endpoint đã đổi, hay lần gửi được mở lại bằng tay (gửi lại, gửi lại
+    /// cả loạt, gửi lại lần bỏ qua, đưa job về từ dead-letter: chủ có thể đã mất quyền từ lúc ghi) — xét lại: event
+    /// phải còn trong danh sách của endpoint và chủ hiện tại phải được nhận nó (`Owners::decide`, đọc bản mới nhất).
+    /// Lần gửi thử (`webhooks.test`, không mang dữ liệu) luôn được.
+    ///
+    /// Giới hạn trong lúc nâng cấp dần (dòng ghi trước khi có cột `endpoint_version` / `event_org_id`, hay do máy chủ
+    /// bản cũ ghi): coi là không đổi khi endpoint không sửa sau `created_at` — đồng hồ hai máy chủ lệch nhau thì phép
+    /// so này có thể sai trong cỡ độ lệch đó; endpoint nhánh không biết nút của event thì không gửi (verdict `Skip`).
     async fn still_wanted(
         &self,
         tenant: &TenantContext,
@@ -330,7 +336,8 @@ impl Sender {
             Some(version) => version == target.updated_at,
             None => target.updated_at <= row.created_at,
         };
-        if unchanged || row.event_name == crate::service::TEST_EVENT {
+        let by_hand = row.retry_from.is_some();
+        if (unchanged && !by_hand) || row.event_name == crate::service::TEST_EVENT {
             return Ok(true);
         }
         let endpoint = Endpoint::from_row(target.clone())?;
@@ -338,7 +345,9 @@ impl Sender {
             return Ok(false);
         }
         let org = row.event_org_id.map(autoxide_kernel::tenancy::OrgId::from_uuid);
-        let verdict = self.owners.decide(tenant, &endpoint, &row.event_name, org).await?;
+        let db = tenant.db();
+        let latest = db.read_latest();
+        let verdict = self.owners.decide(&latest, tenant, &endpoint, &row.event_name, org).await?;
         Ok(verdict == Verdict::Deliver)
     }
 
