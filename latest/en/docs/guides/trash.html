@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>The trash: soft delete in a module - Autoxide documentation v0.0.4</title>
+        <title>The trash: soft delete in a module - Autoxide documentation v0.0.5</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-de9d6fa1.js";
+            window.path_to_searchindex_js = "../../searchindex-c84c4c63.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../../toc-ec7d97f8.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.4</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.5</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -201,7 +201,7 @@ the module reports (<code>notes.title_taken</code>). Tenant split / merge compar
 <tr><th>Step</th><th>What</th><th><code>notes</code> reference</th></tr>
 </thead>
 <tbody>
-<tr><td>1. Migration</td><td><code>Table::soft_delete()</code> (nullable <code>deleted_at</code>, <code>deleted_by</code>); <code>.live_only()</code> on list and unique indexes; one <code>.trashed_only()</code> index for the trash list and purge; <code>HelperTable::Jobs</code> if the module has no job queue</td><td><code>src/migration/m0001_create_note.rs</code></td></tr>
+<tr><td>1. Migration</td><td><code>Table::soft_delete()</code> (nullable <code>deleted_at</code>, <code>deleted_by</code>); <code>.live_only()</code> on list and unique indexes; one <code>.trashed_only()</code> index for the trash list and purge; <code>HelperTable::Jobs</code> if the module has no job queue</td><td><code>src/migration/m0001_create_note.rs</code> (table, <code>HelperTable::Jobs</code>, <code>soft_delete</code>); <code>m0002_org_required_and_list_indexes.rs</code> (current indexes)</td></tr>
 <tr><td>2. Record</td><td><code>#[record(…, soft_delete)]</code> with <code>deleted_at: Option&lt;Timestamp&gt;</code>, <code>deleted_by: Option&lt;Uuid&gt;</code></td><td><code>src/entity.rs</code></td></tr>
 <tr><td>3. Service</td><td><code>tx.trash</code> (0 rows → 404), <code>tx.restore</code>, <code>tx.purge</code> in the write transaction; trash list with <code>.only_deleted()</code></td><td><code>src/service.rs</code></td></tr>
 <tr><td>4. Purge job</td><td><code>impl autoxide_kernel::db::trash::Purge</code> (re-check in the transaction that each row is still trashed before <code>trashed_before</code>); <code>.schedules([Trash::schedule(…)])</code> and <code>.cross_tenant([…])</code> in <code>manifest</code>; <code>context.job(trash.purge_job::&lt;R&gt;(…))</code> in <code>start</code></td><td><code>src/service.rs</code>, <code>src/lib.rs</code></td></tr>
@@ -231,7 +231,7 @@ against quotas until purged, so restoring needs no new reservation and cannot ov
 <h2 id="personal-data"><a class="header" href="#personal-data">Personal data</a></h2>
 <p>Trashed rows are still personal data: include them in the export (with <code>deleted_at</code>); deleting an account deletes
 them (<code>delete</code> matches trashed rows). See <code>export_notes</code> and <code>forget_user</code> in
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.4/modules/notes/src/service.rs"><code>modules/notes/src/service.rs</code></a>.</p>
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/modules/notes/src/service.rs"><code>modules/notes/src/service.rs</code></a>.</p>
 
                     </main>
 

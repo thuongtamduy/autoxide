@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Bulk import: CSV and Excel files - Autoxide documentation v0.0.4</title>
+        <title>Bulk import: CSV and Excel files - Autoxide documentation v0.0.5</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-de9d6fa1.js";
+            window.path_to_searchindex_js = "../../searchindex-c84c4c63.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../../toc-ec7d97f8.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.4</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.5</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -182,9 +182,11 @@
 <p>A module declares an <strong>importer</strong> (key <code>&lt;module&gt;.&lt;kind&gt;</code>, columns, permission); the core keeps the file, reads it in
 the background, checks every row, writes in batches and reports progress and row errors. No official module of the
 release binary declares one, so <code>GET /api/v1/kernel/imports/importers</code> answers <code>"data": []</code> on a standard server. The
-examples use <code>notes.notes</code> of the sample module <code>notes</code>: to try them, build from source
-(<a href="../DEPLOY.html#building-from-source"><code>DEPLOY.md</code></a>) with <code>notes</code> registered in <code>all()</code> of <code>crates/app/src/modules.rs</code>
-(and <code>autoxide-notes</code> moved to <code>[dependencies]</code> in <code>crates/app/Cargo.toml</code>).</p>
+examples use <code>notes.notes</code> of the sample module <code>notes</code>, which is a teaching example: not in the release binary or the
+image, and the examples need a source build. To try them, build from source
+(<a href="../DEPLOY.html#building-from-source"><code>DEPLOY.md</code></a>) after adding <code>autoxide_notes::module()</code> to <code>all()</code> of
+<code>crates/app/src/modules.rs</code> and moving <code>autoxide-notes</code> to <code>[dependencies]</code> in <code>crates/app/Cargo.toml</code>
+(<a href="../MODULES.html"><code>MODULES.md</code></a>); no <code>AUTOXIDE_MODULES</code> change is needed (the default <code>official</code> includes it there).</p>
 <h2 id="rules"><a class="header" href="#rules">Rules</a></h2>
 <ul>
 <li><strong>Flow:</strong> <code>POST /api/v1/kernel/imports?importer=…</code> with the raw file as body (not multipart), or <code>&amp;file_id=…</code> for a

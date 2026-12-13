@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Personal data compliance (privacy) - Autoxide documentation v0.0.4</title>
+        <title>Personal data compliance (privacy) - Autoxide documentation v0.0.5</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-de9d6fa1.js";
+            window.path_to_searchindex_js = "../searchindex-c84c4c63.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-ec7d97f8.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.4</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.5</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -213,9 +213,21 @@ Changing a purpose’s <code>key</code> also ends every consent to it: publish a
 </span>let consents = context.require::&lt;dyn autoxide_privacy::api::Consents&gt;()?;
 if consents.has_consent(&amp;tenant, user_id, "marketing.email").await? { /* send */ }
 <span class="boring">}</span></code></pre>
-<p><code>has_consent</code> answers exactly <code>effective</code> above.</p>
+<p><code>has_consent</code> answers exactly <code>effective</code> above, which is also <code>false</code> while a <code>restrict</code> / <code>object</code> request is in
+force for the purpose (see <a href="#restriction-and-objection">Restriction and objection</a>). Processing that does not rest
+on consent asks <code>is_restricted(&amp;tenant, user_id, key)</code> instead.</p>
 <p>Ongoing processing subscribes to <code>privacy.consent_recorded</code> and stops when
-<code>autoxide_privacy::api::withdrawal(&amp;event)</code> returns the person and purpose.</p>
+<code>autoxide_privacy::api::withdrawal(&amp;event)</code> returns the person and purpose; it also subscribes to
+<code>privacy.processing_restricted</code> / <code>privacy.processing_resumed</code> (<code>autoxide_privacy::api::restriction(&amp;event)</code>).</p>
+</li>
+<li>
+<p>Consent must come freely from the person themselves (Law 91/2025, Article 9, clauses 1–2). When the account is
+locked out because someone else may have held it (<code>auth.access_revoked</code> with reason <code>locked_out</code>: the mailbox owner
+claimed an account a stranger registered with their address, reported “this was not me”, or SCIM changed the
+email), every consent in force that was recorded before that moment is <strong>voided</strong>: the history gains a withdrawal
+with <code>channel: "voided"</code> (recorded by the system, <code>evidence</code> naming the event), the current answer becomes <code>false</code>
+and <code>privacy.consent_recorded</code> is emitted. No history entry is removed. Consents recorded after the lock-out stay,
+even when the event arrives late. Runs while the module is on (a turned-off module only handles account deletion).</p>
 </li>
 </ol>
 <h2 id="data-subject-requests"><a class="header" href="#data-subject-requests">Data subject requests</a></h2>
@@ -243,7 +255,37 @@ the withdrawal). <code>access</code> / <code>provide</code> are answered with th
 <code>privacy.requests.export</code>, audited; an AI agent’s call waits for a person’s approval).</p>
 <p><code>delete</code> is carried out by deleting the account (<code>DELETE /api/v1/auth/users/{id}</code> or <code>DELETE /api/v1/auth/me</code>): the
 <code>auth.user_deleted</code> event closes the person’s open requests (<code>delete</code> → <code>completed</code>, others → <code>cancelled</code>), erases
-their free text and drops their current consents. The consent history stays, holding only the person’s id.</p>
+their free text (every request’s <code>resolution</code> becomes “The account and its data were deleted.” and
+<code>subject_deleted_at</code> is set) and drops their current consents. The consent history stays, holding only the person’s id. Other
+modules erase their own part on the same event; <code>mail</code>, for instance, deletes the mail log entries and bounce records
+linked to the account (a sender links them with <code>Mail::to_user</code>), keeping only an address’s spam complaint or manual
+suppression — the person’s own refusal of mail — unlinked from the account. The event carries the id only, so no email
+address lingers in event payloads, webhook deliveries or the audit log.</p>
+<p>Closing a <code>delete</code> request stores <strong>evidence</strong> on it (in the <code>privacy.request_updated</code> event and the person’s export):
+closed by the account deletion → <code>{"account_deleted": {"event_id": …}}</code> (the <code>auth.user_deleted</code> event, kept in the
+audit log); closed by staff as <code>completed</code> → <code>{"confirmed": {"by", "checked_at", "remaining": {module: entries}}}</code>,
+what the person’s export still held then outside <code>privacy</code> (a partial deletion is allowed; the remainder is on record).</p>
+<h3 id="restriction-and-objection"><a class="header" href="#restriction-and-objection">Restriction and objection</a></h3>
+<p>A <code>restrict</code> or <code>object</code> request is in force <strong>from the moment it is recorded</strong>, not when it is closed — stricter than
+the decree’s 15-day deadline, so processing the person refused does not continue while staff work on it:</p>
+<ul>
+<li>it covers its purpose, or every purpose when it names none;</li>
+<li><code>has_consent</code> answers <code>false</code> and <code>is_restricted</code> <code>true</code>; <code>effective</code> in the consent lists follows;</li>
+<li><code>privacy.processing_restricted</code> is recorded at once;</li>
+<li>rejecting it, or its cancellation when the account is deleted, lifts it and records <code>privacy.processing_resumed</code>;
+completing it keeps it in force until staff <strong>lift</strong> it: <code>POST /requests/{id}/lift</code> (MCP tool
+<code>privacy.lift_privacy_restriction</code>, <code>privacy.requests.manage</code>, an AI agent’s call waits for a person’s approval)
+with a <code>reason</code> (the person withdrew it, its legal basis ended). The status becomes <code>lifted</code>, with <code>lifted_at</code>,
+<code>lifted_by</code> and <code>lift_reason</code>, and <code>privacy.processing_resumed</code> is recorded; calling it again returns the request
+unchanged. Only a completed <code>restrict</code> / <code>object</code> request can be lifted (<code>409 privacy.request_not_completed</code>,
+<code>409 privacy.request_not_restricting</code>), and not once the person’s account was deleted (<code>subject_deleted_at</code> set;
+<code>409 privacy.request_subject_deleted</code>: nothing is left to resume, and no new free text is stored about them);</li>
+<li>a later <strong>consent</strong> to a purpose lifts it for that purpose only (the latest wish wins); a withdrawal lifts nothing.
+“Later” compares when the request was recorded (not a past <code>received_at</code>) with when the consent was recorded; the
+same millisecond counts as restricted.</li>
+</ul>
+<p>After an upgrade, <code>restrict</code> / <code>object</code> requests completed before it count too: they block the purpose until the
+person consents again.</p>
 <h2 id="breach-register"><a class="header" href="#breach-register">Breach register</a></h2>
 <p>Staff (<code>privacy.breaches.manage</code>) record a breach (<code>POST /breaches</code>) with what the authority notification must say
 (Decree 356/2025, Article 28): description, data kinds, numbers affected, possible consequences, measures, contact.
@@ -334,7 +376,7 @@ Reading purposes, answering for yourself and sending your own requests need only
 <tr><td><code>privacy.consents.read</code></td><td>Read anyone’s consents and history</td></tr>
 <tr><td><code>privacy.consents.record</code></td><td>Record a consent given on another channel</td></tr>
 <tr><td><code>privacy.requests.read</code></td><td>Read every request</td></tr>
-<tr><td><code>privacy.requests.manage</code></td><td>Record, handle, extend, close requests</td></tr>
+<tr><td><code>privacy.requests.manage</code></td><td>Record, handle, extend, close requests; lift a completed restriction or objection</td></tr>
 <tr><td><code>privacy.requests.export</code></td><td>Export all the data of an <code>access</code> / <code>provide</code> request’s subject (sensitive: step-up when the tenant asks for it)</td></tr>
 <tr><td><code>privacy.breaches.read</code></td><td>Read the breach register</td></tr>
 <tr><td><code>privacy.breaches.manage</code></td><td>Record and update breaches and notifications</td></tr>

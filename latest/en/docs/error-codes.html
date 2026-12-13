@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Error codes - Autoxide documentation v0.0.4</title>
+        <title>Error codes - Autoxide documentation v0.0.5</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-de9d6fa1.js";
+            window.path_to_searchindex_js = "../searchindex-c84c4c63.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-ec7d97f8.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.4</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.5</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -290,6 +290,8 @@
 <tr><td><a id="kernel.connection_untestable"></a><code>kernel.connection_untestable</code></td><td><a href="#status-404">404</a></td><td>Setting <code>{name}</code> belongs to no partner connection that can be tested.</td></tr>
 <tr><td><a id="kernel.data_key_changed"></a><code>kernel.data_key_changed</code></td><td><a href="#status-409">409</a></td><td>The key changed while it was being retired (another server or <code>autoxide keys rotate-kek</code>); retry.</td></tr>
 <tr><td><a id="kernel.database_newer"></a><code>kernel.database_newer</code></td><td><a href="#status-409">409</a></td><td>the database was migrated by a newer Autoxide than this program ({version}): module <code>{module}</code> has {count} migration(s) this program does not know (first: {first}); run the newer program, or go back with that newer program (<code>autoxide rollback --to {version}</code>, or restore the backup taken before the upgrade), then use this one</td></tr>
+<tr><td><a id="kernel.dead_delivery_not_found"></a><code>kernel.dead_delivery_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no failed event delivery <code>{id}</code>; list them with <code>GET /api/v1/kernel/dead-letter/events</code>.</td></tr>
+<tr><td><a id="kernel.dead_job_not_found"></a><code>kernel.dead_job_not_found</code></td><td><a href="#status-404">404</a></td><td>Module <code>{module}</code> has no job <code>{id}</code> that failed for good; list them with <code>GET /api/v1/kernel/dead-letter/jobs?module={module}</code>.</td></tr>
 <tr><td><a id="kernel.export_link_invalid"></a><code>kernel.export_link_invalid</code></td><td><a href="#status-404">404</a></td><td>This download link is wrong, was replaced by a newer one, or has expired. Ask for a new link.</td></tr>
 <tr><td><a id="kernel.export_needs_tenant_access"></a><code>kernel.export_needs_tenant_access</code></td><td><a href="#status-403">403</a></td><td>Exporting the data of another tenant needs access to that tenant: get a support access grant in force for it, then call with the header <code>Autoxide-Tenant: {tenant}</code>.</td></tr>
 <tr><td><a id="kernel.export_not_cancellable"></a><code>kernel.export_not_cancellable</code></td><td><a href="#status-409">409</a></td><td>The data export is <code>{status}</code>: only a <code>pending</code> or <code>running</code> export can be cancelled.</td></tr>
@@ -458,6 +460,7 @@
 </thead>
 <tbody>
 <tr><td><a id="address.country_unsupported"></a><code>address.country_unsupported</code></td><td><a href="#status-422">422</a></td><td>There is no list of administrative units for country <code>{country}</code> yet.</td></tr>
+<tr><td><a id="address.import_older"></a><code>address.import_older</code></td><td><a href="#status-409">409</a></td><td>This list is in force from {effective_from}, earlier than the list in use ({newest}). Import lists in date order.</td></tr>
 <tr><td><a id="address.import_unreadable"></a><code>address.import_unreadable</code></td><td><a href="#status-400">400</a></td><td>Cannot read <code>{file}</code>: {reason}.</td></tr>
 <tr><td><a id="address.unit_not_found"></a><code>address.unit_not_found</code></td><td><a href="#status-404">404</a></td><td>No administrative unit has this code.<br>There is no administrative unit with code <code>{code}</code>.</td></tr>
 </tbody>
@@ -496,6 +499,7 @@
 <tr><td><a id="auth.email_already_verified"></a><code>auth.email_already_verified</code></td><td><a href="#status-409">409</a></td><td>This email address is already verified.</td></tr>
 <tr><td><a id="auth.email_change_throttled"></a><code>auth.email_change_throttled</code></td><td><a href="#status-429">429</a></td><td>Too many email change requests for this account. Wait {seconds} seconds, then try again.</td></tr>
 <tr><td><a id="auth.email_taken"></a><code>auth.email_taken</code></td><td><a href="#status-409">409</a></td><td>A user with the email <code>{email}</code> already exists. Use another email, or sign in with this one.</td></tr>
+<tr><td><a id="auth.email_verification_required"></a><code>auth.email_verification_required</code></td><td><a href="#status-403">403</a></td><td>Confirm your email address first (the link in the verification mail; ask for a new one with <code>POST /api/v1/auth/me/email/verification</code>), then try again.</td></tr>
 <tr><td><a id="auth.emergency_admin_only"></a><code>auth.emergency_admin_only</code></td><td><a href="#status-403">403</a></td><td>Only an administrator holding every permission marks emergency accounts.</td></tr>
 <tr><td><a id="auth.emergency_needs_admin"></a><code>auth.emergency_needs_admin</code></td><td><a href="#status-409">409</a></td><td>An emergency account must hold the built-in <code>admin</code> role at the root unit; give it that role first.</td></tr>
 <tr><td><a id="auth.end_user_not_found"></a><code>auth.end_user_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no end-user account <code>{id}</code>.</td></tr>
@@ -523,6 +527,7 @@
 <tr><td><a id="auth.invitation_not_pending"></a><code>auth.invitation_not_pending</code></td><td><a href="#status-409">409</a></td><td>Invitation <code>{id}</code> was already accepted or revoked.</td></tr>
 <tr><td><a id="auth.invitation_sign_in_required"></a><code>auth.invitation_sign_in_required</code></td><td><a href="#status-409">409</a></td><td>This email already has an account: sign in, then accept the invitation.</td></tr>
 <tr><td><a id="auth.last_admin"></a><code>auth.last_admin</code></td><td><a href="#status-409">409</a></td><td>This change would leave no active user with the <code>admin</code> role, and nobody could manage the system any more. Give the <code>admin</code> role to another user first.</td></tr>
+<tr><td><a id="auth.login_busy"></a><code>auth.login_busy</code></td><td><a href="#status-429">429</a></td><td>Other sign-in attempts for this email are still being checked. Wait {seconds} seconds, then try again.</td></tr>
 <tr><td><a id="auth.login_link_disabled"></a><code>auth.login_link_disabled</code></td><td><a href="#status-404">404</a></td><td>Signing in with a link is not turned on on this server (AUTOXIDE_AUTH_LOGIN_LINK).</td></tr>
 <tr><td><a id="auth.login_link_invalid"></a><code>auth.login_link_invalid</code></td><td><a href="#status-401">401</a></td><td>This sign-in link is wrong, already used or expired; ask for a new one.</td></tr>
 <tr><td><a id="auth.login_link_passkey_required"></a><code>auth.login_link_passkey_required</code></td><td><a href="#status-403">403</a></td><td>This account’s email is not verified yet and a passkey is its only second step for a role requiring two-step sign-in: sign in with the passkey.</td></tr>
@@ -606,6 +611,7 @@
 <tr><td><a id="auth.token_expired"></a><code>auth.token_expired</code></td><td><a href="#status-401">401</a></td><td>Your session has expired. Sign in again.</td></tr>
 <tr><td><a id="auth.user_disabled"></a><code>auth.user_disabled</code></td><td><a href="#status-403">403</a></td><td>This account is disabled. Ask an administrator to enable it.</td></tr>
 <tr><td><a id="auth.user_not_found"></a><code>auth.user_not_found</code></td><td><a href="#status-404">404</a></td><td>User <code>{id}</code> does not exist.</td></tr>
+<tr><td><a id="auth.verification_sign_in_required"></a><code>auth.verification_sign_in_required</code></td><td><a href="#status-403">403</a></td><td>This link confirms a new email address for an account: sign in to that account, then open the link again.</td></tr>
 <tr><td><a id="auth.view_as_consent_end_user_only"></a><code>auth.view_as_consent_end_user_only</code></td><td><a href="#status-403">403</a></td><td>Only an end user allows support to view their own account.</td></tr>
 <tr><td><a id="auth.view_as_consent_invalid"></a><code>auth.view_as_consent_invalid</code></td><td><a href="#status-403">403</a></td><td>The consent code is wrong, used or expired. Ask the end user for a new one.</td></tr>
 <tr><td><a id="auth.view_as_consent_required"></a><code>auth.view_as_consent_required</code></td><td><a href="#status-403">403</a></td><td>Viewing as an end user needs the 6-digit code they made in their account (“Allow support to view my account”); send it as <code>consent_code</code>.</td></tr>
@@ -635,7 +641,7 @@
 <tr><td><a id="files.range_not_satisfiable"></a><code>files.range_not_satisfiable</code></td><td><a href="#status-416">416</a></td><td>The requested range is outside the content, which is {size} bytes long.</td></tr>
 <tr><td><a id="files.scan_failed"></a><code>files.scan_failed</code></td><td><a href="#status-409">409</a></td><td>File <code>{id}</code> could not be scanned for viruses, so it cannot be downloaded. Someone with <code>files.manage</code> can scan it again.</td></tr>
 <tr><td><a id="files.scan_pending"></a><code>files.scan_pending</code></td><td><a href="#status-409">409</a></td><td>File <code>{id}</code> is being scanned for viruses. Try again in a moment.</td></tr>
-<tr><td><a id="files.scan_unavailable"></a><code>files.scan_unavailable</code></td><td><a href="#status-409">409</a></td><td>No virus scanner is configured (AUTOXIDE_FILES_SCAN_CLAMD_ADDRESS), so files cannot be scanned.</td></tr>
+<tr><td><a id="files.scan_unavailable"></a><code>files.scan_unavailable</code></td><td><a href="#status-409">409</a></td><td>No virus scanner is configured (a scanner module, or AUTOXIDE_FILES_SCAN_CLAMD_ADDRESS), so files cannot be scanned.</td></tr>
 <tr><td><a id="files.share_link_expired"></a><code>files.share_link_expired</code></td><td><a href="#status-410">410</a></td><td>This share link has expired; ask whoever shared it for a new one.</td></tr>
 <tr><td><a id="files.share_link_not_found"></a><code>files.share_link_not_found</code></td><td><a href="#status-404">404</a></td><td>This share link does not exist.</td></tr>
 <tr><td><a id="files.share_link_revoked"></a><code>files.share_link_revoked</code></td><td><a href="#status-410">410</a></td><td>This share link was revoked; ask whoever shared it for a new one.</td></tr>
@@ -653,6 +659,7 @@
 <tr><td><a id="files.upload_link_invalid"></a><code>files.upload_link_invalid</code></td><td><a href="#status-403">403</a></td><td>This upload address is not valid. Get a fresh one with <code>GET /api/v1/files/uploads/{id}/parts</code>.</td></tr>
 <tr><td><a id="files.upload_mismatch"></a><code>files.upload_mismatch</code></td><td><a href="#status-422">422</a></td><td>The uploaded content does not match what was declared: {detail}. The upload failed and its content was removed; start a new upload with the right file.</td></tr>
 <tr><td><a id="files.upload_not_found"></a><code>files.upload_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no upload <code>{id}</code> of yours.</td></tr>
+<tr><td><a id="files.upload_too_large_for_tool"></a><code>files.upload_too_large_for_tool</code></td><td><a href="#status-413">413</a></td><td>The content is larger than {max} bytes, the most a tool takes. Upload it with <code>files.start_upload</code>.</td></tr>
 <tr><td><a id="files.variant_not_found"></a><code>files.variant_not_found</code></td><td><a href="#status-404">404</a></td><td>File <code>{id}</code> has no thumbnail of size {size}. See <code>GET /api/v1/files/{id}/variants</code> for the sizes it has.</td></tr>
 </tbody>
 </table>
@@ -715,7 +722,7 @@
 <tr><td><a id="notifications.push_subscription_not_found"></a><code>notifications.push_subscription_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no such push subscription of yours.</td></tr>
 <tr><td><a id="notifications.recipient_unknown"></a><code>notifications.recipient_unknown</code></td><td><a href="#status-422">422</a></td><td>There is no user with this id in the tenant.</td></tr>
 <tr><td><a id="notifications.template_draft_not_found"></a><code>notifications.template_draft_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no draft for this template; save one with <code>PUT …/draft</code> first.</td></tr>
-<tr><td><a id="notifications.template_locked"></a><code>notifications.template_locked</code></td><td><a href="#status-422">422</a></td><td>This message always uses its default text and cannot be replaced with a custom template: a security message carries a secret code or link.</td></tr>
+<tr><td><a id="notifications.template_locked"></a><code>notifications.template_locked</code></td><td><a href="#status-422">422</a></td><td>This message always uses its default text and cannot be replaced with a custom template: it is a security message (it carries a secret code or link) or a notice written by the platform.</td></tr>
 <tr><td><a id="notifications.template_not_published"></a><code>notifications.template_not_published</code></td><td><a href="#status-404">404</a></td><td>This template has no published version in use; the default text applies.</td></tr>
 <tr><td><a id="notifications.template_version_not_found"></a><code>notifications.template_version_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no such published version of this template (only the last 20 are kept).</td></tr>
 <tr><td><a id="notifications.test_address_unverified"></a><code>notifications.test_address_unverified</code></td><td><a href="#status-422">422</a></td><td>Your email is not verified; a test email only goes to your own verified address.</td></tr>
@@ -780,8 +787,11 @@
 <tr><td><a id="privacy.request_already_extended"></a><code>privacy.request_already_extended</code></td><td><a href="#status-409">409</a></td><td>Request <code>{id}</code> was already extended once; the law allows one extension.</td></tr>
 <tr><td><a id="privacy.request_closed"></a><code>privacy.request_closed</code></td><td><a href="#status-409">409</a></td><td>Request <code>{id}</code> is closed and cannot change.</td></tr>
 <tr><td><a id="privacy.request_kind_mismatch"></a><code>privacy.request_kind_mismatch</code></td><td><a href="#status-409">409</a></td><td>Request <code>{id}</code> is not a request to see or receive data; only those are answered with an export.</td></tr>
+<tr><td><a id="privacy.request_not_completed"></a><code>privacy.request_not_completed</code></td><td><a href="#status-409">409</a></td><td>Request <code>{id}</code> is <code>{status}</code>. Only a completed restriction or objection is lifted; close an open one as <code>rejected</code> instead.</td></tr>
 <tr><td><a id="privacy.request_not_found"></a><code>privacy.request_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no request <code>{id}</code>.</td></tr>
+<tr><td><a id="privacy.request_not_restricting"></a><code>privacy.request_not_restricting</code></td><td><a href="#status-409">409</a></td><td>Request <code>{id}</code> is not a request to restrict or object to processing; only those can be lifted.</td></tr>
 <tr><td><a id="privacy.request_overdue"></a><code>privacy.request_overdue</code></td><td><a href="#status-409">409</a></td><td>Request <code>{id}</code> is past its deadline; its deadline can no longer be moved later.</td></tr>
+<tr><td><a id="privacy.request_subject_deleted"></a><code>privacy.request_subject_deleted</code></td><td><a href="#status-409">409</a></td><td>The account of the subject of request <code>{id}</code> was deleted; there is no processing to resume.</td></tr>
 </tbody>
 </table>
 </div>
@@ -792,8 +802,10 @@
 <tr><th>Code</th><th>HTTP</th><th>Message</th></tr>
 </thead>
 <tbody>
+<tr><td><a id="webhooks.delivery_body_removed"></a><code>webhooks.delivery_body_removed</code></td><td><a href="#status-409">409</a></td><td>Delivery <code>{id}</code> can no longer be sent: its body was removed after <code>AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS</code> days.</td></tr>
 <tr><td><a id="webhooks.delivery_in_progress"></a><code>webhooks.delivery_in_progress</code></td><td><a href="#status-409">409</a></td><td>Delivery <code>{id}</code> is still being sent or retried; wait until it succeeds or fails.</td></tr>
 <tr><td><a id="webhooks.delivery_not_found"></a><code>webhooks.delivery_not_found</code></td><td><a href="#status-404">404</a></td><td>No webhook delivery <code>{id}</code>.</td></tr>
+<tr><td><a id="webhooks.delivery_skipped"></a><code>webhooks.delivery_skipped</code></td><td><a href="#status-409">409</a></td><td>Delivery <code>{id}</code> was skipped while its endpoint was turned off; send the skipped deliveries again with <code>POST /api/v1/webhooks/{endpoint_id}/replay-skipped</code>.</td></tr>
 <tr><td><a id="webhooks.endpoint_disabled"></a><code>webhooks.endpoint_disabled</code></td><td><a href="#status-409">409</a></td><td>Webhook <code>{id}</code> is turned off; turn it on (<code>PATCH</code> with <code>disabled: false</code>) first.</td></tr>
 <tr><td><a id="webhooks.endpoint_limit_exceeded"></a><code>webhooks.endpoint_limit_exceeded</code></td><td><a href="#status-403">403</a></td><td>The tenant already keeps {max} webhook endpoints, the most its plan allows. Delete one (paused and turned-off endpoints count too) or move to a bigger plan.</td></tr>
 <tr><td><a id="webhooks.endpoint_not_found"></a><code>webhooks.endpoint_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no webhook <code>{id}</code>.</td></tr>

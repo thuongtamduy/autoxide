@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Notifications - Autoxide documentation v0.0.4</title>
+        <title>Notifications - Autoxide documentation v0.0.5</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-de9d6fa1.js";
+            window.path_to_searchindex_js = "../searchindex-c84c4c63.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-ec7d97f8.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.4</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.5</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -193,8 +193,15 @@ something the person did: on unless turned off);</li>
 <li><strong>channels</strong> it may use: <code>email</code>, <code>sms</code>, <code>web_push</code>, <code>in_app</code>, <code>mobile_push</code>;</li>
 <li><strong>default texts</strong>: title, body, short text (SMS, push) in English with <code>{name}</code> places; Vietnamese in the declaring
 module’s <code>locales/vi.json</code>;</li>
-<li>optionally a <strong>consent purpose</strong> (<code>consent_purpose</code> in <code>GET /kinds</code>): see below.</li>
+<li>optionally a <strong>consent purpose</strong> (<code>consent_purpose</code> in <code>GET /kinds</code>): see below;</li>
+<li>whether it is <strong>server-only</strong> (<code>server_only</code> in <code>GET /kinds</code>): see below.</li>
 </ul>
+<h3 id="server-only-kinds"><a class="header" href="#server-only-kinds">Server-only kinds</a></h3>
+<p>Only the server sends a server-only kind (the declaring module calls <code>Notifier::notify</code> when the event happens). The
+manual send endpoints (<code>POST /messages</code>, <code>POST /messages/email</code>) and MCP tools refuse it (422, error <code>automatic</code> on
+<code>kind</code>), and <code>POST /messages/{id}/retry</code> refuses a message of it that was sent by hand. Every <code>security</code> kind is
+server-only; declare any other kind whose text speaks for the system with <code>.server_only()</code>, so a holder of
+<code>notifications.send</code> cannot send that text with their own link. Every kind of this module is server-only.</p>
 <h3 id="kinds-that-need-consent"><a class="header" href="#kinds-that-need-consent">Kinds that need consent</a></h3>
 <p>A transactional kind declared with <code>.requires_consent("marketing.email")</code> reaches only users whose consent to that
 purpose of the <a href="PRIVACY.html"><code>privacy</code> module</a> counts (<code>Consents::has_consent</code>: given, not withdrawn, purpose on, notice
@@ -241,6 +248,10 @@ are not in the core; tests use fakes). <strong>No provider → channel off</stro
 <code>channel_disabled</code>, not an error, never retried; other channels go as usual.</li>
 <li>Push secrets (browser <code>auth</code> key, device tokens) are stored encrypted; tokens are never returned. A subscription or
 token the push service reports gone (or rejects) is removed at once; a device token failing 10 times in a row too.</li>
+<li>When <code>auth</code> locks an account out because someone else may have held it (<code>auth.access_revoked</code>, reason
+<code>locked_out</code>, e.g. the mailbox owner takes back an account a stranger signed up first) its browser subscriptions and
+device tokens are removed, and its preferences and delivery settings go back to the defaults; with reason
+<code>recovered</code> (reset by email) only the push channels are removed.</li>
 </ul>
 <h2 id="for-people-inbox-and-preferences"><a class="header" href="#for-people-inbox-and-preferences">For people: inbox and preferences</a></h2>
 <ul>
@@ -255,9 +266,30 @@ recipient.</li>
 <code>names=notifications.*</code>: <code>notifications.inbox_received</code> (<code>id</code>, <code>kind</code>, <code>category</code>, <code>reason</code>; read the text via
 <code>GET /me/inbox</code>), <code>notifications.inbox_updated</code> (<code>id</code>, <code>read</code>, <code>done</code>, <code>saved</code>, from any device),
 <code>notifications.inbox_all_read</code> (<code>changed</code>). Only to you, no permission needed, not audited, not sent to webhooks.</li>
-<li><strong>Preferences</strong>: <code>PUT /me/preferences</code> <code>{"items": [{"target": "category:transactional", "channel": "email", "enabled": false}]}</code>; target <code>kind:&lt;key&gt;</code> or <code>category:&lt;name&gt;</code>, a kind setting beats its category; turning off a
-security kind → <code>notifications.preference_locked</code>.</li>
+<li><strong>Preferences</strong>: see <a href="#preferences">Preferences</a> below.</li>
 </ul>
+<h3 id="preferences"><a class="header" href="#preferences">Preferences</a></h3>
+<p><code>GET /me/preferences</code> lists every kind with each of its channels (<code>enabled</code>, <code>locked</code>), paged. <code>PUT /me/preferences</code>
+changes some of them in one transaction and returns how many were saved (<code>{"data": {"saved": 2}}</code>); read the result
+with <code>GET /me/preferences</code>. Body: an object with <code>items</code>
+(1 to 200), each item exactly <code>target</code>, <code>channel</code>, <code>enabled</code> (other fields → 422):</p>
+<ul>
+<li><code>target</code>: <code>kind:&lt;key&gt;</code> (one kind, e.g. <code>kind:notifications.job_finished</code>) or <code>category:&lt;name&gt;</code> (<code>transactional</code> or
+<code>security</code>). A kind setting beats its category setting; no setting → on.</li>
+<li><code>channel</code>: <code>email</code>, <code>sms</code>, <code>web_push</code>, <code>in_app</code> or <code>mobile_push</code>.</li>
+<li><code>enabled</code>: <code>true</code> or <code>false</code>. Turning off a <code>security</code> kind or category → <code>notifications.preference_locked</code>.</li>
+</ul>
+<pre><code class="language-bash">curl -X PUT "$BASE/api/v1/notifications/me/preferences" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{
+    "items": [
+      {"target": "category:transactional", "channel": "email", "enabled": false},
+      {"target": "kind:notifications.job_finished", "channel": "in_app", "enabled": true}
+    ]
+  }'
+</code></pre>
+<p>Not valid: a bare array, a map such as <code>{"email": false}</code>, or <code>kind</code> /
+<code>category</code> as separate fields — the target is one string with its prefix.</p>
 <h3 id="quiet-hours-and-email-digest"><a class="header" href="#quiet-hours-and-email-digest">Quiet hours and email digest</a></h3>
 <p><code>PUT /me/delivery-settings</code> (replaces every field; omitted → default):
 <code>{"quiet_start": "22:00", "quiet_end": "07:00", "time_zone": "Asia/Ho_Chi_Minh", "digest": "daily"}</code></p>
@@ -270,10 +302,21 @@ until they end (<code>deliver_after</code> in the send log). Email and inbox are
 <li><code>time_zone</code> (IANA): default the account’s, else UTC. Security notifications are never held.</li>
 </ul>
 <h2 id="for-admins"><a class="header" href="#for-admins">For admins</a></h2>
-<p><code>POST /messages</code> (<code>notifications.send</code>), send log <code>GET /messages[/{id}]</code> (<code>notifications.messages.read</code>),
-<code>POST /messages/{id}/retry</code> (<code>notifications.send</code>). <code>POST /platform-notices</code> (<code>notifications.platform_notices.send</code>,
+<p><code>POST /messages</code> and <code>POST /messages/email</code> (<code>notifications.send</code>; not for <a href="#server-only-kinds">server-only</a> kinds).
+With <code>notifications.send</code> alone a manual notification reaches only users of the tenant (<code>user_id</code>, <code>tenant_admins</code>);
+a raw recipient <code>email</code> or <code>phone</code>, and any <code>cc</code> / <code>bcc</code>, also needs <code>notifications.send_external</code> (403
+<code>permission_denied</code> otherwise, nothing recorded) — the same over REST and MCP. Send log <code>GET /messages[/{id}]</code> (<code>notifications.messages.read</code>;
+each filter <code>status</code>, <code>kind</code>, <code>channel</code>, <code>user_id</code> alone follows its own index, while combined filters have no index of
+their own and read more rows), <code>POST /messages/{id}/retry</code> (<code>notifications.send</code>, plus <code>notifications.send_external</code>
+for a manual message to a raw address or with <code>cc</code> / <code>bcc</code>). <code>POST /platform-notices</code> (<code>notifications.platform_notices.send</code>,
 platform staff): to the inbox and email of every active admin of every tenant, in the background 50 tenants at a time,
 never twice; <code>category</code> <code>transactional</code> (admins may turn it off) or <code>security</code>.</p>
+<p>Every endpoint has an MCP tool with the same permission, input and paging (full list with permissions:
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/docs/mcp-tools.json"><code>mcp-tools.json</code></a>), except publishing, unpublishing and rolling back a template, which stay REST only
+so a person publishes what customers receive. <code>delete_notification_template_draft</code> and <code>send_notification_email</code>
+refuse an AI agent’s call; ask for a person’s approval over REST. A tool declares at most two permissions, so
+<code>get_notification_branding</code> needs <code>notifications.templates.read</code> or <code>notifications.branding.manage</code> (REST also
+accepts <code>notifications.templates.manage</code>).</p>
 <h2 id="built-in-notifications"><a class="header" href="#built-in-notifications">Built-in notifications</a></h2>
 <p>Sent on events of the official modules, in the event’s tenant only; an event delivered twice never notifies twice.</p>
 <div class="table-wrapper">
@@ -301,15 +344,17 @@ held, so a legal deadline, access request or malware is not missed.</li>
 email address, file name or content. Repeats in the same window are folded into the first notice, which says so. The password mail carries no token or password.</li>
 <li>“Every admin” = active users holding the <code>admin</code> role; a person holding only the <code>privacy.*</code> or
 <code>auth.support_access.approve</code> permissions without being admin does not get them.</li>
-<li>These kinds, <code>notifications.digest</code> and <code>notifications.platform_security_notice</code> are server-only: <code>POST /messages</code>
-and the MCP tool refuse them (422, error <code>automatic</code> on <code>kind</code>), so nobody can fake a “password changed” email with
-their own link.</li>
+<li>These kinds, <code>notifications.digest</code>, <code>notifications.platform_notice</code> and <code>notifications.platform_security_notice</code>
+are <a href="#server-only-kinds">server-only</a>: nobody can fake a “password changed” email or a platform notice with their
+own link.</li>
 </ul>
 <h2 id="templates-written-by-the-tenant"><a class="header" href="#templates-written-by-the-tenant">Templates written by the tenant</a></h2>
 <p>Per kind, channel and language (<code>/templates/{kind}/{channel}/{locale}</code>: draft, publish, versions, rollback, preview,
 test-send; <code>/branding</code>), in the shared template engine’s syntax (<code>{{ code }}</code>, <code>{% if %}</code>, <code>{% for %}</code>, filters
 <code>money</code>, <code>number</code>, <code>date</code>).</p>
 <ul>
+<li>Not every kind takes a template: <code>security</code> kinds and <code>notifications.platform_notice</code> (written by platform staff)
+always use the default text (<code>notifications.template_locked</code>).</li>
 <li>Templates are untrusted: no files, no network, limits on size, steps and output (<code>template.limit_exceeded</code>), every
 value in HTML escaped.</li>
 <li>Fields: <code>subject</code> (email subject, push and inbox title), <code>body_text</code> (email text part, inbox), <code>body_html</code> (email

@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Access control - Autoxide documentation v0.0.4</title>
+        <title>Access control - Autoxide documentation v0.0.5</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-de9d6fa1.js";
+            window.path_to_searchindex_js = "../searchindex-c84c4c63.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-ec7d97f8.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.4</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.5</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -233,7 +233,9 @@ memberships cannot give themselves roles or change their conditions (403 <code>a
 effective guardrail is the intersection along the path from the root; nothing outside it can be granted in the child,
 <code>admin</code> included (<code>reason: outside_guardrail</code>). Applies to sessions, API keys, delegation, support access and a
 view-as viewer (re-checked per request). Single-tenant installs have none. Granting a delegation needs the right to
-give its role (403 <code>auth.role_beyond_you</code>).</p>
+give its role (403 <code>auth.role_beyond_you</code>). The platform tenant never delegates (422, field code
+<code>auth.delegation_from_platform</code>): its staff enter through §3. A child tenant may revoke a delegation it received with
+the same <code>DELETE /api/v1/auth/delegations/{id}</code> (<code>auth.delegations.manage</code> in the child); events go to both tenants.</p>
 <h3 id="api-keys-and-scope"><a class="header" href="#api-keys-and-scope">API keys and scope</a></h3>
 <p>Create / use / revoke / rate limits: <a href="guides/api-keys.html"><code>guides/api-keys.md</code></a>.</p>
 <ul>
@@ -267,8 +269,8 @@ personal data, which OAuth clients — never recently authenticated — must sti
 access, role activation); changing the support access mode; opening view-as; any agent command approval (the agent is
 never asked); settings <code>auth.step_up</code>, <code>auth.step_up_permissions</code>, <code>auth.api_keys.require_approval</code>, provider
 connections, <code>kernel.public_url</code>, <code>auth.link.*</code>, <code>auth.passkey_rp_id</code>; another user’s first password
-(<code>PUT /users/{id}/password</code>), turning off their MFA (<code>DELETE /users/{id}/mfa</code>), enabling a disabled account
-(<code>PATCH /users/{id}</code>); creating a webhook endpoint or changing its <code>url</code> / <code>events</code> (<code>webhooks.manage</code> is
+(<code>PUT /users/{id}/password</code>), turning off their MFA (<code>DELETE /users/{id}/mfa</code>), deleting their account
+(<code>DELETE /users/{id}</code>), enabling a disabled account (<code>PATCH /users/{id}</code>, <code>PATCH /end-users/{id}</code>); creating a webhook endpoint or changing its <code>url</code> / <code>events</code> (<code>webhooks.manage</code> is
 <code>sensitive_data</code>). An automation rule never does these (403 <code>step_up_not_automatable</code>). Protect exports or reads by
 adding their permissions to <code>auth.step_up_permissions</code>.</p>
 <p><strong>Giving high-risk access</strong> asks too (error names <code>auth.roles.grant</code>). High-risk role: <code>admin</code>, or holding a
@@ -328,7 +330,7 @@ requests (role activation, support access) need a person of the same tenant, ent
 requester (403 <code>kernel.approval_self</code>), checked against the approver’s permissions at decision time (that request’s
 guardrail and membership conditions applied).</p>
 <h2 id="3-platform-staff-entering-a-tenants-data"><a class="header" href="#3-platform-staff-entering-a-tenants-data">3. Platform staff entering a tenant’s data</a></h2>
-<p>Only through a <strong>support grant</strong>: <code>basis = support</code>, or <code>legal_request</code> for an authority’s order. Mode per tenant
+<p>Only through a <strong>support grant</strong> (never a delegation, see §2 Guardrails): <code>basis = support</code>, or <code>legal_request</code> for an authority’s order. Mode per tenant
 (table <code>auth_support_policy</code>):</p>
 <div class="table-wrapper">
 <table>

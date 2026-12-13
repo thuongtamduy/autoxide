@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Runbook - Autoxide documentation v0.0.4</title>
+        <title>Runbook - Autoxide documentation v0.0.5</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-de9d6fa1.js";
+            window.path_to_searchindex_js = "../searchindex-c84c4c63.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-ec7d97f8.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.4</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.5</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -192,7 +192,7 @@ backups copied off their storage and a restore practised (<a href="OPERATIONS.ht
 can sign in as platform staff and one can run <code>autoxide</code> on the server; <code>AUTOXIDE_SECRET_KEY</code> and
 <code>AUTOXIDE_AUTH_TOKEN_SECRET</code> stored outside the repository and the backups.</p>
 <h2 id="alerts"><a class="header" href="#alerts">Alerts</a></h2>
-<p>Each rule in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.4/deploy/prometheus/autoxide-alerts.yml"><code>deploy/prometheus/autoxide-alerts.yml</code></a> has an <code>action</code>
+<p>Each rule in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/deploy/prometheus/autoxide-alerts.yml"><code>deploy/prometheus/autoxide-alerts.yml</code></a> has an <code>action</code>
 annotation. Thresholds are starting points: tune them after a few weeks.</p>
 <div class="table-wrapper">
 <table>
@@ -204,6 +204,7 @@ annotation. Thresholds are starting points: tune them after a few weeks.</p>
 <tr><td><code>AutoxideSlowP95</code></td><td>p95 of a route slow for 10 min</td><td><a href="#slow-requests-and-database-connections">Slow requests and database connections</a></td></tr>
 <tr><td><code>AutoxideDbPoolExhausted</code></td><td>a pool 90% in use</td><td><a href="#slow-requests-and-database-connections">Slow requests and database connections</a></td></tr>
 <tr><td><code>AutoxideJobsStuck</code>, <code>AutoxideEventsBacklog</code></td><td>a job waiting over 10 min, events not delivered for 5 min</td><td><a href="#stuck-queue-and-dead-letter-queue">Stuck queue and dead-letter queue</a></td></tr>
+<tr><td><code>AutoxideReadReplicaDown</code></td><td><code>database_read_replica_up</code> is 0 for 5 min</td><td><a href="#read-replica-down">Read replica down</a></td></tr>
 <tr><td><code>AutoxideDeadLetterGrowing</code></td><td><code>jobs_dead</code> / <code>events_dead</code> rising</td><td><a href="#stuck-queue-and-dead-letter-queue">Stuck queue and dead-letter queue</a></td></tr>
 <tr><td><code>AutoxideBackupTooOld</code>, <code>AutoxideBackupFailed</code>, <code>AutoxideBackupLeftOutTables</code></td><td>no recent good backup, a failed run, tables left out</td><td><a href="#backups">Backups</a></td></tr>
 <tr><td><code>AutoxideRateLimitedClients</code></td><td>rate-limited requests above 1/s for 15 min</td><td><a href="#mass-revocation-of-api-keys-and-sessions">Mass revocation</a></td></tr>
@@ -258,18 +259,29 @@ PostgreSQL: <code>SELECT relname, pg_size_pretty(pg_total_relation_size(relid)) 
 <li><strong>Fix:</strong> free or add disk first. Finished jobs and delivered events are removed after 7 days by themselves; on
 PostgreSQL <code>VACUUM</code> a table after deleting much from it.</li>
 </ul>
+<h2 id="read-replica-down"><a class="header" href="#read-replica-down">Read replica down</a></h2>
+<p><code>AutoxideReadReplicaDown</code>: the instance asks its read replica (<code>DATABASE_READ_URL</code>) every few seconds and it does not
+answer. <code>/health/ready</code> still follows the main database only, so the instance keeps receiving traffic; requests that read
+from the replica fail until it is back. Check the replica server and that <code>DATABASE_READ_URL</code> is right; to run without
+it, unset <code>DATABASE_READ_URL</code> and restart (reads then use the main database). <code>autoxide doctor</code> reports the same as
+<code>read_replica</code>.</p>
 <h2 id="stuck-queue-and-dead-letter-queue"><a class="header" href="#stuck-queue-and-dead-letter-queue">Stuck queue and dead-letter queue</a></h2>
 <ol>
 <li><strong>A worker runs?</strong> At least one process with <code>AUTOXIDE_PROCESS_ROLE</code> <code>all</code> or <code>worker</code>: its <code>/health/ready</code> and logs.</li>
 <li><strong>Which module?</strong> <code>jobs_pending</code>, <code>jobs_oldest_pending_seconds</code> by <code>module</code> and <code>database</code>, or
 <code>curl -H "Authorization: Bearer $TOKEN" "$API/api/v1/kernel/ops/backlog"</code> (<code>kernel.ops.read</code>).</li>
 <li><strong>Multi-tenant:</strong> a database being migrated (<code>503 tenant_maintenance</code>) waits for <code>autoxide migrate up --all</code>.</li>
-<li><strong>Jobs that gave up:</strong> <code>autoxide jobs failed [--module &lt;module&gt;] [--limit &lt;n&gt;]</code> shows the last error. Fix the cause
-(SMTP password, partner down) <strong>before</strong> <code>autoxide jobs retry &lt;module&gt; &lt;id&gt;</code>.</li>
-<li><strong>Events that gave up:</strong> logs say <code>event delivery failed</code>. Each <code>kernel_event_deliveries</code> row with <code>failed_at</code> is one
-subscriber module that never got one event (<code>last_error</code>). After fixing,
-<code>UPDATE kernel_event_deliveries SET failed_at = NULL, attempts = 0 WHERE id = '&lt;id&gt;';</code> retries that module only. A
-<code>&lt;module&gt;_events</code> row with <code>failed_at</code> could not be read at all (damaged payload, tenant gone).</li>
+<li><strong>Jobs that gave up:</strong> <code>GET /api/v1/kernel/dead-letter/jobs?module=&lt;module&gt;</code> (<code>kernel.jobs.read</code>; MCP
+<code>kernel.list_dead_jobs</code>) lists a tenant’s failed jobs with the last error. Fix the cause (SMTP password, partner
+down) <strong>before</strong> <code>POST /api/v1/kernel/dead-letter/jobs/&lt;module&gt;/&lt;id&gt;/retry</code> (<code>kernel.jobs.manage</code>; MCP
+<code>kernel.retry_dead_job</code>). Platform staff reach another tenant with the <code>Autoxide-Tenant</code> header. Jobs of a whole
+database (no tenant), or every tenant at once: <code>autoxide jobs failed [--module &lt;module&gt;] [--limit &lt;n&gt;]</code> and
+<code>autoxide jobs retry &lt;module&gt; &lt;id&gt;</code>.</li>
+<li><strong>Events that gave up:</strong> logs say <code>event delivery failed</code>. <code>GET /api/v1/kernel/dead-letter/events</code>
+(<code>kernel.jobs.read</code>; MCP <code>kernel.list_dead_event_deliveries</code>) lists each event one subscriber module never got,
+with <code>last_error</code>. After fixing, <code>POST /api/v1/kernel/dead-letter/events/&lt;id&gt;/retry</code> (<code>kernel.jobs.manage</code>; MCP
+<code>kernel.retry_dead_event_delivery</code>) delivers it to that module only, from its first attempt. A <code>&lt;module&gt;_events</code> row
+with <code>failed_at</code> could not be read at all (damaged payload, tenant gone).</li>
 <li><strong>Still behind with a healthy worker:</strong> raise <code>AUTOXIDE_JOBS_CONCURRENCY</code> or add workers.</li>
 </ol>
 <h2 id="backups"><a class="header" href="#backups">Backups</a></h2>
@@ -399,7 +411,7 @@ in your own process at once. Find what was reached with the audit log
 <h2 id="after-the-incident"><a class="header" href="#after-the-incident">After the incident</a></h2>
 <p>Within a week: what happened and when, how it was found, what was done, the cost, what changes (an alert, a check, a
 step here). Fix this page where reality differed. A vulnerability in Autoxide goes through
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.4/.github/SECURITY.md"><code>SECURITY.md</code></a>, not a public issue.</p>
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/.github/SECURITY.md"><code>SECURITY.md</code></a>, not a public issue.</p>
 
                     </main>
 

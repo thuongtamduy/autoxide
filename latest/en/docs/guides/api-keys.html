@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>API keys for programs and AI agents - Autoxide documentation v0.0.4</title>
+        <title>API keys for programs and AI agents - Autoxide documentation v0.0.5</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-de9d6fa1.js";
+            window.path_to_searchindex_js = "../../searchindex-c84c4c63.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../../toc-ec7d97f8.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.4</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.5</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -192,6 +192,13 @@ counted (unless its address is already over the address limit: <code>429</code>)
 <li>Administrators with <code>auth.api_keys.manage</code>: <code>GET /api/v1/auth/all-api-keys</code> (<code>user_id=</code> filter, never secrets) and
 <code>DELETE /api/v1/auth/all-api-keys/{id}</code> revoke anyone’s key, e.g. when it leaks.</li>
 </ul>
+<h2 id="rate-limits-for-scripts-and-benchmarks"><a class="header" href="#rate-limits-for-scripts-and-benchmarks">Rate limits for scripts and benchmarks</a></h2>
+<p>A loop that calls the API as fast as it can meets <code>429 rate_limited</code> almost at once: by default one client address may
+make 600 requests a minute (burst 60) and one API key 120 a minute (burst 30), <code>Retry-After</code> says how long to wait, and
+the <code>RateLimit</code> header shows what is left. For a script: pace it below the limit and wait <code>Retry-After</code> on a <code>429</code>.
+For a benchmark or an import on your own server, raise the limits in the server’s configuration
+(<code>AUTOXIDE_HTTP_RATE_LIMIT_PER_MINUTE</code>, <code>AUTOXIDE_HTTP_RATE_LIMIT_API_KEY_PER_MINUTE</code>, and the <code>…_BURST</code> pair; <code>0</code>
+turns a limit off) and restart; leave the defaults on a server other people use.</p>
 <h2 id="service-accounts"><a class="header" href="#service-accounts">Service accounts</a></h2>
 <p>Use one when a program must keep working whoever leaves the team: the key belongs to the service account, not to a
 person.</p>
@@ -213,6 +220,9 @@ permission must be held by both. There is no MCP tool for it.</li>
   --json '{"email":"admin@example.com","password":"correct horse battery staple"}'
 # save: TOKEN=.data.access_token
 </code></pre>
+<p>Without <code>uuidgen</code> (a minimal container, Windows Git Bash), use <code>$(cat /proc/sys/kernel/random/uuid)</code> on Linux,
+<code>$(python3 -c 'import uuid; print(uuid.uuid4())')</code> anywhere Python is installed, or <code>[guid]::NewGuid()</code> in PowerShell:
+any random UUID works as the <code>Idempotency-Key</code>, a new one for each new request.</p>
 <!-- example: create-key -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/auth/api-keys" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
   --json '{"name":"Reporting script","permissions":["auth.roles.read"],"current_password":"correct horse battery staple"}'

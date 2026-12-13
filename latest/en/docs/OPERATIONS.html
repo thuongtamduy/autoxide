@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Operating Autoxide - Autoxide documentation v0.0.4</title>
+        <title>Operating Autoxide - Autoxide documentation v0.0.5</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-de9d6fa1.js";
+            window.path_to_searchindex_js = "../searchindex-c84c4c63.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-ec7d97f8.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.4</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.5</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -179,7 +179,7 @@
                     <main>
                         <h1 id="operating-autoxide"><a class="header" href="#operating-autoxide">Operating Autoxide</a></h1>
 <p>Configuration and operations after <a href="DEPLOY.html">installing</a>. Incidents: <a href="RUNBOOK.html"><code>RUNBOOK.md</code></a>. Every setting, with
-its default: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.4/.env.example"><code>.env.example</code></a>; <code>autoxide config</code> shows the current values (secrets hidden) and every
+its default: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/.env.example"><code>.env.example</code></a>; <code>autoxide config</code> shows the current values (secrets hidden) and every
 problem at once; <code>autoxide doctor</code> checks the whole installation.</p>
 <ul>
 <li><a href="#settings-worth-knowing">Settings worth knowing</a></li>
@@ -197,7 +197,7 @@ problem at once; <code>autoxide doctor</code> checks the whole installation.</p>
 </ul>
 <h2 id="settings-worth-knowing"><a class="header" href="#settings-worth-knowing">Settings worth knowing</a></h2>
 <p>The stable settings (names, meaning and defaults covered by the <a href="COMPATIBILITY.html#configuration">compatibility policy</a>).
-Every other setting is advanced and may change in a minor release; all are in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.4/docs/config.json"><code>docs/config.json</code></a> with
+Every other setting is advanced and may change in a minor release; all are in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/docs/config.json"><code>docs/config.json</code></a> with
 their tier.</p>
 <div class="table-wrapper">
 <table>
@@ -216,7 +216,7 @@ their tier.</p>
 <tr><td><code>AUTOXIDE_AUTH_PASSWORD_RESET_URL</code>, <code>AUTOXIDE_AUTH_EMAIL_VERIFICATION_URL</code></td><td>Mail links to your own pages</td></tr>
 <tr><td><code>AUTOXIDE_AUTH_PASSKEY_RP_ID</code>, <code>AUTOXIDE_AUTH_PASSKEY_ORIGINS</code></td><td>Passkey sign-in for your domain</td></tr>
 <tr><td><code>AUTOXIDE_PROCESS_ROLE</code></td><td><code>api</code> / <code>worker</code>: API and background work in separate processes</td></tr>
-<tr><td><code>AUTOXIDE_HTTP_METRICS</code></td><td>Prometheus <code>/metrics</code> (<a href="#monitoring">monitoring</a>)</td></tr>
+<tr><td><code>AUTOXIDE_HTTP_METRICS</code> with <code>AUTOXIDE_HTTP_METRICS_ADDRESS</code></td><td>Prometheus <code>/metrics</code> on its own address (<a href="#monitoring">monitoring</a>)</td></tr>
 <tr><td><code>OTEL_EXPORTER_OTLP_ENDPOINT</code></td><td>Traces to an OpenTelemetry collector (OTLP/HTTP, <code>http://</code> only: run it next to the server)</td></tr>
 </tbody>
 </table>
@@ -317,7 +317,7 @@ GRANT TEMPORARY ON DATABASE autoxide TO autoxide;
 <p>Keep <code>DATABASE_URL</code> on the owner role. <code>permission denied for table …</code> on a read: a table made by another role; rerun
 the <code>GRANT SELECT ON ALL TABLES</code> line.</p>
 <h3 id="kubernetes"><a class="header" href="#kubernetes">Kubernetes</a></h3>
-<p><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.4/deploy/kubernetes/autoxide.yaml"><code>deploy/kubernetes/autoxide.yaml</code></a>: an upgrade <code>Job</code>, a two-pod <code>Deployment</code>, a
+<p><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/deploy/kubernetes/autoxide.yaml"><code>deploy/kubernetes/autoxide.yaml</code></a>: an upgrade <code>Job</code>, a two-pod <code>Deployment</code>, a
 <code>Service</code> and an HTTPS <code>Ingress</code>; commands to create the secret, apply and update are at its top.</p>
 <ul>
 <li>PostgreSQL outside the file; files on S3, mail on SMTP: pods keep nothing on disk.</li>
@@ -326,7 +326,14 @@ the <code>GRANT SELECT ON ALL TABLES</code> line.</p>
 refuses without a good one from the last 30 hours. Pods refuse to start while a migration is pending, so old pods
 serve until the <code>Job</code> ends.</li>
 <li>Probes, a 15-second drain and <code>terminationGracePeriodSeconds: 60</code> give rolling updates without dropped requests.</li>
-<li><code>AUTOXIDE_HTTP_RATE_LIMIT_STORE=database</code>; <code>AUTOXIDE_HTTP_CLIENT_IP_HEADER</code> with one trusted proxy (the ingress).</li>
+<li><code>AUTOXIDE_HTTP_RATE_LIMIT_STORE=database</code>; <code>AUTOXIDE_HTTP_CLIENT_IP_HEADER</code> with <code>AUTOXIDE_HTTP_TRUSTED_PROXY_COUNT=1</code>
+(the ingress controller), and a <code>NetworkPolicy</code> that lets only the ingress controller reach the pods, so no other pod
+can forge the header. <code>AUTOXIDE_HTTP_TRUSTED_PROXIES=&lt;pod CIDR&gt;</code> is the alternative: it also trusts <code>Forwarded</code> /
+<code>X-Forwarded-Host</code> from that range, and ingress-nginx does not remove a client’s <code>Forwarded</code> by default, so use it only
+when the ingress strips both (see <a href="#reverse-proxy-and-client-addresses">Reverse proxy</a>).</li>
+<li>The first administrator and the reference data come from <code>AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL</code> /
+<code>AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD</code> (in the <code>Secret</code>) and <code>AUTOXIDE_STARTUP_TASKS=address.import</code>; without them a
+fresh install has no account and no provinces. Change the password after the first sign-in.</li>
 <li>Pods run as <code>10001</code> without extra privileges.</li>
 <li>Separate workers: copy the <code>Deployment</code> with <code>AUTOXIDE_PROCESS_ROLE=worker</code> (no <code>Service</code>), set <code>api</code> on the first.</li>
 </ul>
@@ -766,14 +773,22 @@ through their module’s API, as for units that mean more than a label. The targ
 tenant active or suspended. One transaction per table; a unique-key clash names the table to fix by hand.</p>
 <h2 id="monitoring"><a class="header" href="#monitoring">Monitoring</a></h2>
 <p><code>AUTOXIDE_HTTP_METRICS=true</code> with <code>AUTOXIDE_HTTP_METRICS_ADDRESS</code> (<code>127.0.0.1:9090</code> on a machine, <code>0.0.0.0:9090</code> in a
-container, published to Prometheus only): <code>/metrics</code> has no authentication. Without an address it is on the API port —
-block it in the proxy (Caddy: <code>respond /metrics 404</code>). <code>AUTOXIDE_OTEL_METRICS=true</code> / <code>AUTOXIDE_OTEL_LOGS=true</code> also send
+container, published to Prometheus only): <code>/metrics</code> has no authentication, so <code>AUTOXIDE_HTTP_METRICS=true</code> without
+<code>AUTOXIDE_HTTP_METRICS_ADDRESS</code> stops <code>autoxide serve</code> at start with an error that says so (<code>autoxide doctor</code> reports it too); <code>/metrics</code> is never
+served on the public API port. <code>AUTOXIDE_OTEL_METRICS=true</code> / <code>AUTOXIDE_OTEL_LOGS=true</code> also send
 metrics and logs to the OTLP collector.</p>
+<p>Traces: <code>OTEL_TRACES_SAMPLER</code> (<code>always_on</code>, <code>always_off</code>, <code>traceidratio</code>, and the <code>parentbased_</code> forms; default
+<code>parentbased_always_on</code>) with <code>OTEL_TRACES_SAMPLER_ARG</code> (the fraction for <code>traceidratio</code>, for example <code>0.1</code>) record
+only some traces on a busy server; <code>OTEL_EXPORTER_OTLP_HEADERS</code> (<code>api-key=…,tenant=prod</code>) adds headers, such as the key a
+hosted backend asks for, to every export. These are the standard OpenTelemetry variables.</p>
+<p>Readiness: <code>/health/ready</code> follows the main database only. A read replica (<code>DATABASE_READ_URL</code>) that stops answering
+does not take every server out of rotation, and a hanging one cannot slow the probes: a background task asks it every
+5 seconds and sets the gauge <code>database_read_replica_up</code> (1 or 0) with one warning in the log when it changes; reads that go to the replica fail until it is back, and the alert <code>AutoxideReadReplicaDown</code> watches that gauge.</p>
 <p>Shipped files:</p>
 <ul>
-<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.4/deploy/prometheus/autoxide-alerts.yml"><code>deploy/prometheus/autoxide-alerts.yml</code></a>: alert rules, each with an <code>action</code>
+<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/deploy/prometheus/autoxide-alerts.yml"><code>deploy/prometheus/autoxide-alerts.yml</code></a>: alert rules, each with an <code>action</code>
 annotation; what to do: <a href="RUNBOOK.html#alerts">RUNBOOK.md</a>. Add to <code>rule_files</code>, route with Alertmanager.</li>
-<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.4/deploy/grafana/autoxide-dashboard.json"><code>deploy/grafana/autoxide-dashboard.json</code></a>: Grafana dashboard (Import).</li>
+<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/deploy/grafana/autoxide-dashboard.json"><code>deploy/grafana/autoxide-dashboard.json</code></a>: Grafana dashboard (Import).</li>
 </ul>
 <p>Besides <code>http_requests_total</code> and <code>http_request_duration_seconds</code>, worker processes update backlog gauges every
 <code>AUTOXIDE_METRICS_BACKLOG_SECONDS</code> (30), labelled <code>database</code> and <code>module</code> (past <code>AUTOXIDE_METRICS_MAX_DATABASE_LABELS</code>,

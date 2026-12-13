@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Webhooks: sending events to other systems - Autoxide documentation v0.0.4</title>
+        <title>Webhooks: sending events to other systems - Autoxide documentation v0.0.5</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-de9d6fa1.js";
+            window.path_to_searchindex_js = "../../searchindex-c84c4c63.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../../toc-ec7d97f8.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.4</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.5</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -182,7 +182,8 @@
 <h2 id="rules"><a class="header" href="#rules">Rules</a></h2>
 <ul>
 <li>Requests are signed <code>POST</code>s following <a href="https://www.standardwebhooks.com">Standard Webhooks</a>. Permission
-<code>webhooks.manage</code>; creating, re-pointing and replacing the secret also need a recent sign-in (REST only, not MCP).</li>
+<code>webhooks.manage</code>; creating, re-pointing, turning on, replacing the secret and replaying skipped deliveries also
+need a recent sign-in (REST and MCP).</li>
 <li><strong>Events:</strong> <code>GET /api/v1/webhooks/events</code> lists names with payload JSON Schema; subscribe to names or <code>*</code>.
 <code>GET /api/v1/webhooks/events/{name}/example</code> returns a body exactly as a receiver gets it.</li>
 <li><strong>Create:</strong> <code>POST /api/v1/webhooks</code> answers the <code>secret</code> (<code>whsec_…</code>) <strong>once</strong>. Only <code>https://</code> URLs to public
@@ -200,21 +201,35 @@ trusting the body; reject old timestamps; dedupe on <code>webhook-id</code> (ret
 <code>AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS</code>, do slow work afterwards.</li>
 <li><strong>Test:</strong> <code>POST /api/v1/webhooks/{id}/test</code> sends <code>webhooks.test</code> (no data) to that endpoint only, audited
 (<code>webhooks.test_sent</code>); 10/minute per target address (<code>scheme://host:port</code>), then <code>429 webhooks.rate_limited</code>.</li>
-<li><strong>History:</strong> <code>GET /api/v1/webhooks/deliveries[?status=failed]</code>, <code>…/deliveries/{id}</code> (exact <code>payload</code>, last status,
-first 2048 bytes of <code>response_body</code>), <code>…/deliveries/{id}/attempts</code> (<code>duration_ms</code>, error). Deliveries kept 30 days;
-attempts <code>AUTOXIDE_WEBHOOKS_KEEP_ATTEMPTS_DAYS</code> (never longer than their delivery).</li>
-<li><strong>Retries:</strong> up to 13 attempts over about two hours, then <code>failed</code>. If nothing succeeded for 5 days (tenant setting
+<li><strong>History:</strong> <code>GET /api/v1/webhooks/deliveries[?status=failed]</code> (<code>from</code> / <code>to</code> by creation time), <code>…/deliveries/{id}</code>
+(exact <code>payload</code>, last status, first 2048 bytes of <code>response_body</code>), <code>…/deliveries/{id}/attempts</code> (<code>duration_ms</code>,
+error). Deliveries kept 30 days; attempts <code>AUTOXIDE_WEBHOOKS_KEEP_ATTEMPTS_DAYS</code> (never longer than their delivery).
+The body (<code>payload</code>, may hold personal data) and <code>response_body</code> are removed <code>AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS</code>
+(default 7, 1–30) days after the delivery ended (succeeded, failed, sandboxed or skipped); status, HTTP status and
+times stay. A delivery without its body cannot be sent again (<code>409 webhooks.delivery_body_removed</code>).</li>
+<li><strong>Retries:</strong> up to 50 attempts over about a day and a half (waits double from 2 s up to 1 h, with jitter), then <code>failed</code>. If nothing succeeded for 5 days (tenant setting
 <code>webhooks.pause_after_days</code>, 1–90) after a final failure, the next final failure pauses the endpoint
 (<code>paused_reason: delivery_failing</code>, event <code>webhooks.endpoint_paused</code>).</li>
 <li><strong>Per-endpoint load:</strong> at most <code>AUTOXIDE_WEBHOOKS_ENDPOINT_CONCURRENCY</code> (default 2) deliveries to one endpoint are in
 flight at once; the others wait in the queue without using an attempt. After 3 failed attempts in a row (any
 deliveries), the endpoint backs off (5 s, doubling, at most 5 min): its other deliveries wait, and those sent after
-the wait probe it; a success ends the backoff. A delivery still waiting when its retry window is over (the ~2 hours of
-13 attempts plus 15 minutes, counted from creation, redelivery or recovery) fails without being sent (<code>last_error</code>
+the wait probe it; a success ends the backoff. A delivery still waiting when its retry window is over (the ~1.5 days of
+50 attempts plus 15 minutes, counted from creation, redelivery or recovery) fails without being sent (<code>last_error</code>
 says so). Deliveries are not ordered: use the event <code>timestamp</code>.</li>
 <li><strong>Resend:</strong> after fixing the receiver, <code>PATCH</code> <code>"disabled": false</code>, then <code>POST /api/v1/webhooks/{id}/recover</code> with
 <code>since</code> (100 per call, <code>more: true</code> = call again; 60 calls/hour per address). One delivery:
 <code>POST …/deliveries/{id}/redeliver</code> (60/minute per address). Both keep the body and <code>webhook-id</code>.</li>
+<li><strong>Changed endpoint:</strong> a delivery is sent only if the endpoint, as it is when sending, still takes it. After the
+endpoint changed (new owner, events, URL, turned on), every delivery recorded before the change (pending retries,
+resent, recovered or replayed ones) is checked again against its current <code>events</code> and its current owner’s access to
+the event (a unit’s endpoint: the event’s unit). One that no longer qualifies ends <code>failed</code> without a request
+(<code>last_error</code> says so).</li>
+<li><strong>Turned off / paused:</strong> events an endpoint would have received while turned off (by a person or by the server) are
+kept as <code>skipped</code> deliveries, not sent, during the first <code>AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS</code> days it is off;
+after that nothing is recorded. After turning it on, <code>POST /api/v1/webhooks/{id}/replay-skipped</code> queues those
+whose body is still kept, oldest first (100 per call, <code>more: true</code> = call again; shares the 60 calls/hour of
+<code>recover</code>). Each is queued once, even when called again or at the same time; it needs a recent sign-in, and an AI
+agent needs a person’s approval. Audited as <code>webhooks.deliveries_recovered</code> with <code>status: skipped</code>.</li>
 <li><strong>Secret rotation:</strong> <code>POST /api/v1/webhooks/{id}/secret</code> returns a new secret once. <code>keep_previous_hours</code> (≤ 72)
 keeps signing with the old one too (two signatures, new first); without it the old one stops at once — use that
 for a leak.</li>
