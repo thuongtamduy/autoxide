@@ -1,4 +1,5 @@
-//! A keyset page over `a OR id IN (keys)` as two index-driven halves (`Cond::either`, `Find::page_keyed`).
+//! A keyset page over `a OR id IN (keys)` as two index-driven halves (`Cond::either`, `Find::page_keyed`,
+//! `Find::page_by_keyed`).
 
 // Với `… WHERE x AND (a OR id IN (khoá)) ORDER BY id DESC LIMIT n`, database không đi được index theo thứ tự trang
 // qua OR: SQLite đọc và sắp MỌI dòng thấy được rồi mới lấy `n` (danh sách ghi chú "của mình hay được chia": 3,4 ms ở
@@ -70,6 +71,21 @@ fn keyed<R: Record>(keys: Keys, tenant: Option<sea_query::Expr>) -> SelectStatem
     }
     debug_assert_eq!(table, R::TABLE);
     keyed
+}
+
+// `SELECT * FROM (<hợp hai nhánh>) AS split ORDER BY <cột…>`: database sắp lại hợp hai nhánh theo đúng collation
+// của nó (cột chọn ra mang tên cột của bảng, nên `ORDER BY` gọi tên trần).
+pub(super) fn ordered(
+    union: SelectStatement,
+    columns: &[&'static str],
+    direction: sea_query::Order,
+) -> SelectStatement {
+    let mut outer = Query::select();
+    outer.column(Asterisk).from_subquery(union, Alias::new("split"));
+    for column in columns {
+        outer.order_by(Alias::new(*column), direction.clone());
+    }
+    outer
 }
 
 // Dòng của hai nhánh theo thứ tự trang, mỗi khoá một lần, tối đa `keep` dòng.

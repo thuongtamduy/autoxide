@@ -95,6 +95,100 @@ async fn sap_xep_va_tim_theo_tieu_de() {
     .unwrap();
 }
 
+/// Người dùng chỉ thấy ghi chú của mình cộng ghi chú được chia: trang theo `title` / `updated` chạy hai nhánh (của mình
+/// / được chia) rồi gộp. Đọc hết mọi trang (trang nhỏ, cả hai chiều) phải ra đúng các ghi chú thấy được, đúng thứ tự
+/// của danh sách cả khách, không lặp, không sót — kể cả ghi chú nằm ở CẢ HAI nhánh (của mình và cũng được chia cho
+/// mình) và tiêu đề trùng giữa hai người (thứ tự do `id` quyết).
+#[tokio::test]
+async fn trang_hai_nhanh_theo_cot_sap_khong_lap_khong_sot() {
+    TestDatabase::run(async |test| {
+        let root = root_of(DEFAULT_TENANT);
+        let full = [("notes.read", Scope::Tenant), ("notes.write", Scope::Tenant)];
+        let app = TestApp::builder(test)
+            .member("ada", 0xada, root, &[("notes.read", Scope::Own), ("notes.write", Scope::Own)])
+            .member("carol", 0xca, root, &full)
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let make = async |who: &str, title: &str| {
+            let (status, made) = rest(&app, "POST", "", who, Some(json!({"title": title}))).await;
+            assert_eq!(status, StatusCode::CREATED, "{made}");
+            made["data"]["id"].as_str().unwrap().to_owned()
+        };
+        let share = async |note: &str| {
+            let body = json!({
+                "object_kind": "notes.note", "object_id": note,
+                "subject_kind": "user", "subject_id": uuid::Uuid::from_u128(0xada), "relation": "viewer",
+            });
+            let shared = app.post("/api/v1/kernel/shares").token("carol").json(body).send().await.unwrap();
+            assert_eq!(shared.status_code().as_u16(), 201, "{}", shared.json());
+        };
+        let mut visible = Vec::new();
+        // Tiêu đề chữ thường, khác nhau ở chữ đầu (cùng thứ tự trên mọi collation); một số trùng giữa hai người.
+        for (index, title) in ["k", "c", "m", "a", "f", "q", "h"].iter().enumerate() {
+            let note = make("ada", title).await;
+            // Ghi chú của Ada cũng được chia cho Ada: nằm ở cả hai nhánh.
+            if index % 2 == 0 {
+                share(&note).await;
+            }
+            visible.push(note);
+        }
+        for (index, title) in ["b", "c", "d", "f", "j", "k", "n", "p", "r", "s"].iter().enumerate() {
+            let note = make("carol", title).await;
+            if index % 3 != 1 {
+                share(&note).await;
+                visible.push(note);
+            }
+        }
+        // Sửa vài ghi chú: thứ tự theo lúc sửa khác thứ tự tạo.
+        for note in [&visible[3], &visible[9], &visible[0]] {
+            let (status, body) =
+                rest(&app, "PATCH", &format!("/{note}"), "carol", Some(json!({"body": "x"}))).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+        }
+
+        for query in ["sort=title", "sort=title&order=desc", "sort=updated", "sort=updated&order=asc"] {
+            // Kỳ vọng: danh sách cả khách (một câu, không tách) cùng cách sắp, giữ ghi chú Ada thấy được.
+            let (status, all) = rest(&app, "GET", &format!("?limit=100&{query}"), "carol", None).await;
+            assert_eq!(status, StatusCode::OK, "{all}");
+            let expected: Vec<String> = all["data"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|note| note["id"].as_str().unwrap().to_owned())
+                .filter(|id| visible.contains(id))
+                .collect();
+            assert_eq!(expected.len(), visible.len(), "{query}");
+            for limit in [1, 2, 3, 5] {
+                let mut seen = Vec::new();
+                let mut cursor: Option<String> = None;
+                loop {
+                    let mut uri = format!("?limit={limit}&{query}");
+                    if let Some(cursor) = &cursor {
+                        uri.push_str(&format!("&cursor={cursor}"));
+                    }
+                    let (status, page) = rest(&app, "GET", &uri, "ada", None).await;
+                    assert_eq!(status, StatusCode::OK, "{page}");
+                    let data = page["data"].as_array().unwrap();
+                    assert!(data.len() <= limit, "{query} {limit}: {page}");
+                    seen.extend(data.iter().map(|note| note["id"].as_str().unwrap().to_owned()));
+                    match page["pagination"]["next_cursor"].as_str() {
+                        Some(next) => cursor = Some(next.to_owned()),
+                        None => break,
+                    }
+                }
+                assert_eq!(seen, expected, "{query} limit={limit}");
+            }
+            // `count=true` đếm mỗi ghi chú một lần.
+            let (_, page) = rest(&app, "GET", &format!("?count=true&{query}"), "ada", None).await;
+            assert_eq!(page["pagination"]["total"], visible.len(), "{page}");
+        }
+    })
+    .await
+    .unwrap();
+}
+
 /// `%`, `_` trong `q` khớp đúng chính nó (không là ký tự đại diện của LIKE); `sort` hay `q` sai thì lỗi nói rõ.
 #[tokio::test]
 async fn tim_kiem_thoat_ky_tu_dai_dien_va_bao_loi() {
@@ -189,7 +283,7 @@ async fn tool_update_note_kiem_phien_ban_nhu_if_match() {
         assert_eq!(stale.is_error, Some(true));
         let stale = stale.structured_content.unwrap();
         assert_eq!(stale["code"], "precondition_failed", "{stale}");
-        // REST với `If-Match` cũ: cùng mã.
+        // REST với `If-Match` cũ: cùng mã, cùng bản hiện tại (`current`); `ETag` của REST là `version` của MCP.
         let answer = app
             .request(Method::PATCH, &format!("/api/v1/notes/{id}"))
             .token("ada")
@@ -199,7 +293,13 @@ async fn tool_update_note_kiem_phien_ban_nhu_if_match() {
             .await
             .unwrap();
         assert_eq!(answer.status_code(), StatusCode::PRECONDITION_FAILED);
-        assert_eq!(answer.json()["code"], "precondition_failed");
+        let problem = answer.json();
+        assert_eq!(problem["code"], "precondition_failed");
+        assert_eq!(problem["current"]["body"], "from phone", "{problem}");
+        assert_eq!(stale["current"], problem["current"], "{stale}");
+        assert_eq!(stale["version"], current.as_str(), "{stale}");
+        let etag = answer.header("etag");
+        assert_eq!(etag.trim_matches('"'), current.as_str());
         // `version` của ghi chú là `ETag` của REST.
         let (_, read) = rest(&app, "GET", &format!("/{id}"), "ada", None).await;
         assert_eq!(read["data"]["body"], "from phone");
