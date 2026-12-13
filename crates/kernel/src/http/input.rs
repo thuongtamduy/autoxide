@@ -96,6 +96,14 @@ where
 /// ([`ValidJson`](super::ValidJson)) and an MCP tool input are checked before the handler runs; every failing field
 /// is reported at once (`validation_failed`).
 pub trait Validate {
+    /// The most items any JSON array of this input may hold: every array of the body (nested arrays one by one,
+    /// arrays inside free-form JSON values too), checked before the input is read, so a handler or service never
+    /// loops over more. Over it: `422 too_many_items`, naming the array. The default is
+    /// [`DEFAULT_MAX_ITEMS`](super::DEFAULT_MAX_ITEMS); an input that needs longer arrays (a bulk import) declares
+    /// its own with `#[validate(max_items = N)]` on the struct, and its OpenAPI operation shows `x-max-items: N`.
+    /// Applies to a [`ValidJson`](super::ValidJson) body and to MCP tool arguments alike.
+    const MAX_ITEMS: usize = super::DEFAULT_MAX_ITEMS;
+
     /// Checks the value; the error lists every invalid field.
     fn check(&self) -> Result<(), Error>;
 }

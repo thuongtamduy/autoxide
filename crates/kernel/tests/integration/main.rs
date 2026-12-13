@@ -61,6 +61,7 @@ mod idempotency_plan;
 mod idempotency_slots;
 mod idempotency_streamed;
 mod imports;
+mod item_limit;
 mod job;
 mod job_claim;
 mod job_defer;
