@@ -391,6 +391,22 @@ async fn duyet_kich_hoat_role_theo_quyen_sau_rao() {
         let path = format!("/me/role-activations/{}", bob_pending["data"]["id"].as_str().unwrap());
         let (_, seen) = call(&app, "GET", &path, &bob_token, None).await;
         assert_eq!(seen["data"]["status"], "rejected", "{seen}");
+        // Lý do ghi trong event kết thúc lần kích hoạt (audit): người duyệt không có quyền đó, không phải bị từ chối tay.
+        let rows: Vec<(String,)> = child
+            .db()
+            .read()
+            .sql("SELECT payload FROM auth_events WHERE tenant_id = :tenant AND name = 'auth.role_activation_ended'")
+            .all()
+            .await
+            .unwrap();
+        let bob_id = bob_pending["data"]["id"].as_str().unwrap();
+        let reasons: Vec<serde_json::Value> = rows
+            .iter()
+            .map(|(raw,)| serde_json::from_str::<Value>(raw).unwrap()["after"].clone())
+            .filter(|after| after["activation_id"] == bob_id)
+            .map(|after| after["reason"].clone())
+            .collect();
+        assert_eq!(reasons, [json!("approver_out_of_scope")], "{rows:?}");
     })
     .await
     .unwrap();

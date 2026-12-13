@@ -539,6 +539,17 @@ impl RoleService {
         // hoặc gỡ role cấm permission nhạy cảm: người trao vừa xác nhận lại (step-up). Dòng giữ nguyên y hệt không tính.
         let root = root_of(tenant.id()).as_uuid();
         let changed = changed_pairs(&held, &wanted, &conditions_of, &eligible_of, root);
+        // Membership thêm hay đổi phải ở nút còn hoạt động (nút và các nút cha): nút lưu trữ / tạm dừng → `org_frozen`,
+        // như lời mời. Dòng giữ nguyên hay bị gỡ ở nút đó thì được (gỡ chỉ làm yếu).
+        let frozen_check: BTreeSet<Uuid> = changed.iter().map(|(org, _)| *org).collect();
+        for org in frozen_check {
+            if let Err(error) =
+                OrgTree::ensure_writable(&transaction, tenant.id(), OrgId::from_uuid(org)).await
+            {
+                transaction.rollback().await?;
+                return Err(error);
+            }
+        }
         let given: BTreeSet<Uuid> = changed.iter().map(|(_, role)| *role).collect();
         let taken = take.iter().map(|(_, role)| *role);
         if let Err(error) = self.require_fresh_grant(&transaction, actor, given, taken).await {

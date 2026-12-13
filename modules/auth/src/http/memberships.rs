@@ -248,7 +248,7 @@ async fn get_user_memberships(
     responses(
         (status = 200, description = "The user's memberships after the change.", body = Data<Vec<MembershipResponse>>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `auth.roles.manage` (code `permission_denied`), or a membership given has a role with permissions you do not have as widely, or a membership taken away has a role you could not give or that bans a permission you do not have (code `auth.role_beyond_you`; for a role given, `errors` names it), or you changed or removed the conditions on your own membership (code `auth.own_conditions`), or you turned a role you are only eligible for into a lasting one for yourself (code `auth.own_eligible_role`).", body = Problem),
+        (status = 403, description = "Missing permission `auth.roles.manage` (code `permission_denied`), or a membership given has a role with permissions you do not have as widely, or a membership taken away has a role you could not give or that bans a permission you do not have (code `auth.role_beyond_you`; for a role given, `errors` names it), or you changed or removed the conditions on your own membership (code `auth.own_conditions`), or you turned a role you are only eligible for into a lasting one for yourself (code `auth.own_eligible_role`), or a membership you add or change is at a unit that is not active (code `org_frozen`; keeping or removing one there is fine).", body = Problem),
         (status = 404, description = "No user has this id; code `auth.user_not_found`.", body = Problem),
         (status = 409, description = "The change would leave no active admin; code `auth.last_admin`.", body = Problem),
         (status = 422, description = "A unit or role is unknown, outside your scope, or listed twice, or a condition is malformed (`memberships[i].conditions.…`: an IP range, a day, a time or a time zone); see `errors`. Checked before the 403 for a role beyond you.", body = Problem),
@@ -484,6 +484,82 @@ mod tests {
             };
             assert_eq!(warning(branch), Some(json!(["notes.read"])), "{set}");
             assert_eq!(warning(root), Some(json!([])), "{set}");
+        })
+        .await
+        .unwrap();
+    }
+
+    /// Nút ngừng hoạt động: không thêm hay đổi membership ở đó (`org_frozen`), nhưng giữ nguyên hay gỡ membership có
+    /// sẵn ở đó thì được. Cả SQLite và Postgres.
+    #[tokio::test]
+    async fn membership_o_nut_ngung_hoat_dong() {
+        TestDatabase::run(async |test| {
+            let (app, services) = app(test).await;
+            let tenant = &services.tenant;
+            let input = NewUser {
+                email: "boss@example.com".to_owned(),
+                name: "Boss".to_owned(),
+                password: Some(PASSWORD.to_owned()),
+            };
+            services.users.create_with_roles(tenant, Actor::system(), input, true).await.unwrap();
+            let admin = bearer(&app, "boss@example.com", PASSWORD).await;
+            let (branch, other) =
+                (OrgId::from_uuid(uuid::Uuid::now_v7()), OrgId::from_uuid(uuid::Uuid::now_v7()));
+            let write =
+                autoxide_testkit::all_tenants(&services.database).begin_write().await.unwrap();
+            let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
+            OrgTree::insert(&write, DEFAULT_TENANT, branch, root, 8).await.unwrap();
+            OrgTree::insert(&write, DEFAULT_TENANT, other, root, 8).await.unwrap();
+            write.commit().await.unwrap();
+            let (_, _, role) = call(
+                &app,
+                "POST",
+                "/roles",
+                Some(&admin),
+                Some(json!({"name": "reader", "permissions": ["notes.read"]})),
+            )
+            .await;
+            let role = role["data"]["id"].clone();
+            let (_, _, users) = call(&app, "GET", "/users?limit=100", Some(&admin), None).await;
+            let ada = users["data"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|user| user["email"] == "ada@example.com")
+                .map(|user| user["id"].as_str().unwrap().to_owned())
+                .unwrap();
+            let path = format!("/users/{ada}/memberships");
+            let at = |orgs: &[OrgId]| {
+                let list: Vec<_> = orgs
+                    .iter()
+                    .map(|org| json!({"org_id": org.as_uuid(), "role_ids": [role.clone()]}))
+                    .collect();
+                json!({"memberships": list})
+            };
+            let (status, _, set) =
+                call(&app, "PUT", &path, Some(&admin), Some(at(&[branch]))).await;
+            assert_eq!(status, StatusCode::OK, "{set}");
+            let write =
+                autoxide_testkit::all_tenants(&services.database).begin_write().await.unwrap();
+            OrgTree::set_writable(&write, DEFAULT_TENANT, branch, false).await.unwrap();
+            OrgTree::set_writable(&write, DEFAULT_TENANT, other, false).await.unwrap();
+            write.commit().await.unwrap();
+            // Thêm ở nút đã khoá: từ chối, không đổi gì.
+            let (status, _, refused) =
+                call(&app, "PUT", &path, Some(&admin), Some(at(&[branch, other]))).await;
+            assert_eq!(
+                (status, refused["code"].as_str()),
+                (StatusCode::FORBIDDEN, Some("org_frozen")),
+                "{refused}"
+            );
+            // Giữ nguyên membership ở nút đã khoá và thêm ở gốc: được; gỡ nó: được.
+            let root_org = OrgId::from_uuid(DEFAULT_TENANT.as_uuid());
+            let (status, _, kept) =
+                call(&app, "PUT", &path, Some(&admin), Some(at(&[branch, root_org]))).await;
+            assert_eq!(status, StatusCode::OK, "{kept}");
+            let (status, _, removed) =
+                call(&app, "PUT", &path, Some(&admin), Some(at(&[root_org]))).await;
+            assert_eq!(status, StatusCode::OK, "{removed}");
         })
         .await
         .unwrap();
