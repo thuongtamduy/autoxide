@@ -147,16 +147,16 @@ impl Prompt {
         self.tools.iter().map(Tool::name).collect()
     }
 
-    /// Permissions of every tool the prompt leads to (each tool: one or two alternative permissions).
+    /// Permissions of every tool the prompt leads to (each tool: its permissions joined by ` or `).
     pub fn tool_permissions(&self) -> Vec<String> {
         self.tools
             .iter()
-            .filter_map(|tool| match (tool.permission(), tool.alternative()) {
-                (Some(permission), Some(alternative)) => {
-                    Some(format!("{} or {}", permission.name(), alternative.name()))
-                }
-                (Some(permission), None) => Some(permission.name().to_owned()),
-                _ => None,
+            .filter(|tool| tool.permission().is_some())
+            .map(|tool| {
+                tool.permissions()
+                    .map(|permission| permission.name())
+                    .collect::<Vec<_>>()
+                    .join(" or ")
             })
             .collect()
     }

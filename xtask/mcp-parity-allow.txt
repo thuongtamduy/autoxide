@@ -3,7 +3,6 @@
 # Chỉ giảm: có tool / khớp permission rồi thì gate nhắc xoá dòng.
 
 # Tool và REST cùng việc nhưng tập permission chưa giống nhau: thống nhất rồi xoá dòng (gate nhắc khi đã khớp). Dòng ở đây ghi rõ bên nào hẹp hơn.
-permission notifications.get_notification_branding # tool chỉ khai được hai permission (kernel `Tool` có một `or_requires`), REST nhận ba (thêm notifications.templates.manage): tool hẹp hơn REST, không rộng hơn; mở rộng khi kernel cho nhiều permission thay thế
 
 # Operation REST chưa có tool MCP.
 rest-only DELETE /api/v1/auth/me # tự quản tài khoản / bí mật của chính người dùng (mật khẩu, MFA, passkey, phiên): cố ý chỉ REST trong phiên đăng nhập, agent không có việc ở đây

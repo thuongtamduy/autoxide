@@ -28414,7 +28414,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Show the branding of the tenant's HTML emails (name, logo, colors, footer); defaults when never set. Needs `notifications.templates.read` or `notifications.branding.manage`.",
+      "description": "Show the branding of the tenant's HTML emails (name, logo, colors, footer); defaults when never set.",
       "input_schema": {
         "additionalProperties": false,
         "description": "The tool takes no arguments.",
@@ -28470,6 +28470,7 @@
       },
       "permissions": [
         "notifications.templates.read",
+        "notifications.templates.manage",
         "notifications.branding.manage"
       ],
       "stability": "official",

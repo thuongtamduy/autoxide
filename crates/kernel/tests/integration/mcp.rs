@@ -570,17 +570,34 @@ async fn khai_tool_sai_bi_tu_choi() {
     .unwrap();
 }
 
-/// Tool có permission thay thế: có một trong hai là thấy và gọi được.
+/// Tool có nhiều permission thay thế (như REST `permission = [a, b, c]`): có một trong số đó là thấy và gọi được,
+/// không có cái nào thì bị từ chối `permission_denied`.
 #[test]
 fn permission_thay_the() {
     let own = Permission::new("notes.write_own", "Write own notes.");
+    let draft = Permission::new("notes.draft", "Write drafts.");
     let noop = |_: TenantContext, _: Principal, _: NoInput| async move { Ok(()) };
-    let tool = Tool::new("edit", "x", noop).requires(NOTES_WRITE).or_requires(own);
+    let tool = Tool::new("edit", "x", noop)
+        .requires(NOTES_WRITE)
+        .or_requires(own)
+        .or_requires(draft)
+        .or_requires(own);
     let with = |permission: &str| Principal::new(Uuid::nil(), [permission.to_owned()]);
-    assert!(tool.allows(&with("notes.write")));
-    assert!(tool.allows(&with("notes.write_own")));
+    for permission in ["notes.write", "notes.write_own", "notes.draft"] {
+        assert!(tool.allows(&with(permission)), "{permission}");
+        tool.authorize(&with(permission)).unwrap();
+    }
     assert!(!tool.allows(&with("notes.read")));
-    assert_eq!(tool.alternative().map(|permission| permission.name()), Some("notes.write_own"));
+    assert_eq!(tool.authorize(&with("notes.read")).unwrap_err().code(), "permission_denied");
+    // Khai trùng chỉ giữ một lần; thứ tự giữ như lúc khai.
+    assert_eq!(
+        tool.alternatives().iter().map(|permission| permission.name()).collect::<Vec<_>>(),
+        ["notes.write_own", "notes.draft"]
+    );
+    assert_eq!(
+        tool.permissions().map(|permission| permission.name()).collect::<Vec<_>>(),
+        ["notes.write", "notes.write_own", "notes.draft"]
+    );
 }
 
 /// Tool cần duyệt: agent gọi thì bị từ chối `approval_required`, người thì chạy.

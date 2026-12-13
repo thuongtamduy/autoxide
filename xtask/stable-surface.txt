@@ -170,6 +170,7 @@ autoxide_kernel::mcp::McpResource
 autoxide_kernel::mcp::NoInput
 autoxide_kernel::mcp::PageInput
 autoxide_kernel::mcp::Deleted
+autoxide_kernel::mcp::language
 
 # ---- cấu hình, bản dịch ----
 autoxide_kernel::config::Setting

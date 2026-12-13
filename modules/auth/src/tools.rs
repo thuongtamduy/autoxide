@@ -324,7 +324,7 @@ fn roles(state: &Arc<HttpState>) -> Vec<Tool> {
                 async move {
                     let role =
                         state.roles.create(&tenant, Actor::from(&principal), input.into()).await?;
-                    Ok::<_, Error>(RoleResponse::saved(role, &state.roles, autoxide_kernel::i18n::Language::En))
+                    Ok::<_, Error>(RoleResponse::saved(role, &state.roles, autoxide_kernel::mcp::language()))
                 }
             },
         )
@@ -353,7 +353,7 @@ fn roles(state: &Arc<HttpState>) -> Vec<Tool> {
                     };
                     let role =
                         state.roles.update_as(&tenant, &principal, input.id, role, None).await?;
-                    Ok::<_, Error>(RoleResponse::saved(role, &state.roles, autoxide_kernel::i18n::Language::En))
+                    Ok::<_, Error>(RoleResponse::saved(role, &state.roles, autoxide_kernel::mcp::language()))
                 }
             },
         )
@@ -521,7 +521,7 @@ fn users(state: &Arc<HttpState>) -> Vec<Tool> {
                     let page = natural_page(input.limit, input.cursor, input.order, input.count)?;
                     PermissionResponse::page(
                         &state.roles,
-                        autoxide_kernel::i18n::Language::En,
+                        autoxide_kernel::mcp::language(),
                         &page,
                     )
                 }

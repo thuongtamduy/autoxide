@@ -651,10 +651,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `version` (chuỗi để gửi lại trong tham số `version`), cùng nguồn `Error::current`.
 - **Ngôn ngữ của lời gọi MCP** (`Accept-Language` của request MCP, như REST) đi qua `task_local` của kernel
   (`mcp.rs`), vì tool không có chỗ nhận ngôn ngữ ở chữ ký. Ngoại lệ có chủ đích của "không `task_local!`" (mục Nền đa khách):
-  khách vẫn là tham số tường minh.
+  khách vẫn là tham số tường minh. Module đọc nó bằng `autoxide_kernel::mcp::language()` (đường ổn định trong
+  `xtask/stable-surface.txt`): tool trả câu chữ theo ngôn ngữ người gọi như REST cùng việc.
 - **Gate `mcp-parity`** (`xtask/src/mcp_parity.rs`, đọc `docs/openapi.json` và `docs/mcp-tools.json`): mỗi operation REST
   (không công khai, không phải SCIM của IdP) có tool cùng việc, và tool với operation nhận ĐÚNG cùng tập permission
-  (`x-permissions` và `Tool::requires` + `or_requires` đều nghĩa "bất kỳ một"). "Cùng việc" theo tên (`<module>_<tên>` ↔
+  (`x-permissions` và `Tool::requires` + `or_requires` — gọi được nhiều lần, mỗi lần một permission thay thế — đều nghĩa "bất kỳ một"). "Cùng việc" theo tên (`<module>_<tên>` ↔
   `<module>.<tên>`) hay cặp khai tay ở `xtask/mcp-parity-pairs.txt` khi tên khác nhau. Ngoại lệ ở
   `xtask/mcp-parity-allow.txt` (`rest-only`, `permission`), chỉ giảm. Tool được hẹp hơn REST, không bao giờ rộng hơn (kernel
   `Tool` chỉ khai `requires` + một `or_requires`, nên REST nhận ba permission thì tool chỉ nhận hai).

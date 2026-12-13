@@ -298,3 +298,44 @@ async fn tool_tao_api_key_chan_tai_khoan_chua_xac_minh() {
     .await
     .unwrap();
 }
+
+/// Tool `auth` trả câu chữ theo `Accept-Language` của lời gọi MCP, như REST cùng việc: client nói `vi` thì mô tả
+/// permission là tiếng Việt, không nói thì tiếng Anh.
+#[tokio::test]
+async fn tool_tra_loi_theo_ngon_ngu_nguoi_goi() {
+    TestDatabase::run(async |test| {
+        use crate::api::{Accounts, NewAccount};
+        use crate::http::test_support::{PASSWORD, app, bearer};
+        let (app, services) = app(test).await;
+        let root = NewAccount {
+            email: "root@example.com".to_owned(),
+            name: "Root".to_owned(),
+            password: Some(PASSWORD.to_owned()),
+            admin: true,
+        };
+        Accounts::create(services.users.as_ref(), &services.tenant, root).await.unwrap();
+        let token = bearer(&app, "root@example.com", PASSWORD).await;
+        let token = token.trim_start_matches("Bearer ");
+        let describe = async |client: &autoxide_testkit::mcp::McpClient| {
+            let input = json!({"limit": 200});
+            let answer = client
+                .call_tool(autoxide_testkit::tool("auth.list_permissions", input))
+                .await
+                .unwrap();
+            let page = answer.structured_content.unwrap();
+            let item = page["data"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|item| item["name"] == "auth.roles.read")
+                .cloned();
+            item.unwrap()["description"].as_str().unwrap().to_owned()
+        };
+        let english = app.mcp(token).await.unwrap();
+        assert!(describe(&english).await.starts_with("See roles"));
+        let vietnamese = app.mcp(token).await.unwrap().with_header("accept-language", "vi");
+        assert!(describe(&vietnamese).await.starts_with("Xem role"));
+    })
+    .await
+    .unwrap();
+}
