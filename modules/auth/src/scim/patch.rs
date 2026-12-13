@@ -129,10 +129,33 @@ pub(crate) fn apply(
     immutable: &[&str],
     limits: &[ItemLimit],
 ) -> Result<(), ScimError> {
-    let (mut scanned, mut written) = (0usize, 0usize);
-    let mut scan = |resource: &Value,
-                    path: &Path,
-                    value: Option<&Value>|
+    apply_counted(resource, body, immutable, limits, &mut Work::default())
+}
+
+/// Công việc một lần áp đã làm: số lệnh đã áp và ngân sách đã tiêu ([`MAX_SCANNED`], [`MAX_WRITTEN`]) — số đo cố định,
+/// không phụ thuộc máy, cho test kiểm rằng request vượt trần dừng trước khi làm việc nặng.
+#[derive(Debug, Default, Clone, Copy)]
+pub(crate) struct Work {
+    /// Lệnh (hay khoá của lệnh không `path`) đã áp xong.
+    pub applied: usize,
+    /// Đơn vị ngân sách duyệt đã nhận (không gồm lệnh bị từ chối).
+    pub scanned: usize,
+    /// Byte chép đã nhận (không gồm lệnh bị từ chối).
+    pub written: usize,
+}
+
+/// Như [`apply`], ghi công việc đã làm vào `work`.
+pub(crate) fn apply_counted(
+    resource: &mut Value,
+    body: &PatchBody,
+    immutable: &[&str],
+    limits: &[ItemLimit],
+    work: &mut Work,
+) -> Result<(), ScimError> {
+    let scan = |work: &mut Work,
+                resource: &Value,
+                path: &Path,
+                value: Option<&Value>|
      -> Result<(), ScimError> {
         let Some(Value::Array(items)) = resource.get(&path.attribute) else { return Ok(()) };
         let item_units = items
@@ -148,7 +171,8 @@ pub(crate) fn apply(
                     .saturating_add(items.len().saturating_mul(literal_units))
             }
         };
-        scanned = scanned.saturating_add(cost);
+        let scanned = work.scanned.saturating_add(cost);
+        let mut written = work.written;
         if (path.sub.is_some() || path.filter.is_some())
             && let Some(value) = value
         {
@@ -161,6 +185,7 @@ pub(crate) fn apply(
                 path.attribute
             )));
         }
+        (work.scanned, work.written) = (scanned, written);
         Ok(())
     };
     for (index, operation) in body.operations.iter().enumerate() {
@@ -186,8 +211,9 @@ pub(crate) fn apply(
                 };
                 for (key, value) in map {
                     let path = Path::parse(&key)?;
-                    scan(resource, &path, Some(&value))?;
+                    scan(work, resource, &path, Some(&value))?;
                     apply_one(resource, &kind, &path, Some(value), immutable)?;
+                    work.applied += 1;
                 }
             }
             ("remove", None) => {
@@ -203,8 +229,9 @@ pub(crate) fn apply(
                         "Operations[{index}]: `{kind}` needs a `value`."
                     )));
                 }
-                scan(resource, &path, value.as_ref())?;
+                scan(work, resource, &path, value.as_ref())?;
                 apply_one(resource, &kind, &path, value, immutable)?;
+                work.applied += 1;
             }
             _ => {
                 return Err(ScimError::bad(
@@ -578,8 +605,21 @@ enum Identity {
     Whole(String),
 }
 
+// Đếm số lần so / dựng khoá phần tử trong test: số đo cố định cho "tuyến tính, không so từng cặp" (không đo giờ).
+#[cfg(test)]
+thread_local! {
+    pub(super) static COMPARED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+fn compared() {
+    COMPARED.with(|count| count.set(count.get() + 1));
+}
+
 /// Như so hai [`identity`] nhưng không cấp phát: cho một phần tử so với cả danh sách.
 fn same_item(left: &Value, right: &Value) -> bool {
+    #[cfg(test)]
+    compared();
     match (left.get("value"), right.get("value")) {
         (Some(Value::String(left)), Some(Value::String(right))) => left.eq_ignore_ascii_case(right),
         (Some(left), Some(right)) => left == right,
@@ -588,6 +628,8 @@ fn same_item(left: &Value, right: &Value) -> bool {
 }
 
 fn identity(item: &Value) -> Identity {
+    #[cfg(test)]
+    compared();
     match item.get("value") {
         Some(Value::String(text)) => Identity::Text(text.to_ascii_lowercase()),
         Some(value) => Identity::Value(canonical(value)),
