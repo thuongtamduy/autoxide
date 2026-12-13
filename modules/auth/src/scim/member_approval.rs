@@ -32,6 +32,8 @@ impl ScimService {
         crate::access::require_home_account(principal)?;
         // Duyệt để luật của nhóm cấp role qua SCIM: cần tính năng gói như token SCIM.
         self.entitlements.require_feature(tenant.id(), &super::SCIM_FEATURE).await?;
+        // Rào của khách đọc TRƯỚC transaction ghi (database nền tảng): không chờ nó trong lúc giữ khoá.
+        let rail = self.guardrails.allowed(tenant.id()).await?;
         let transaction = tenant.db().begin_write().await?;
         // Khoá dòng nhóm như khi ghi thành viên hay luật: mọi lần đổi của một nhóm nối đuôi nhau.
         let found = transaction
@@ -106,7 +108,8 @@ impl ScimService {
         // Người bảo lãnh tài khoản (và email của nó) cũ không cấp được role của nhóm: người duyệt nhận bảo lãnh, và mọi
         // cửa vào cũ — kể cả do email người cũ đặt — bị thu hồi trong CÙNG transaction, dưới khoá dòng người dùng (đổi
         // email qua SCIM cũng khoá dòng này).
-        let vouched = self.take_vouch(&transaction, tenant, principal, user_id, &pairs).await?;
+        let vouched =
+            self.take_vouch(&transaction, tenant, &rail, principal, user_id, &pairs).await?;
         let event = events::ScimGroupUpdated::MemberApproved(events::ScimMemberApproved {
             before: events::WaitingScimMember { member: user_id, added_by: row.added_by },
             after: events::ApprovedScimMember {
@@ -140,6 +143,7 @@ impl ScimService {
         &self,
         transaction: &TenantTx,
         tenant: &TenantContext,
+        rail: &crate::guardrail::Allowed,
         principal: &autoxide_kernel::access::Principal,
         user_id: Uuid,
         pairs: &[(Uuid, Uuid)],
@@ -153,7 +157,7 @@ impl ScimService {
         if link.created_by == Some(principal.user_id()) {
             return Ok(false);
         }
-        let voucher = self.authority_of(tenant, link.created_by).await?;
+        let voucher = self.authority_at(tenant, link.created_by, None, Some(rail)).await?;
         let mut covered = true;
         for pair in pairs {
             if !crate::role::grantable(

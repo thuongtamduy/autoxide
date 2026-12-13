@@ -45,7 +45,11 @@ impl OidcService {
         // không "bao" người có nó ở cả khách. Thêm luật "giữ được" của membership như SCIM (`require_creator_covers`):
         // người cấu hình phải cấp được từng (nút, role) tài khoản đang giữ — luật đó còn kiểm role `admin` chỉ người toàn
         // quyền mới cấp được. Lệnh cấm của tài khoản đích chỉ làm nó yếu đi, không cần bao.
-        if !crate::role::covers_all(&latest, tenant, self.roles.catalog(), &actor, &target).await? {
+        // Gộp vào tài khoản đang giữ quyền là tác động lên người giữ (`Reach::Hold`): permission ngoài rào coi như có.
+        let hold = crate::role::Reach::Hold;
+        if !crate::role::covers_all(&latest, tenant, self.roles.catalog(), &actor, &target, hold)
+            .await?
+        {
             return Ok(false);
         }
         use crate::role::entity::UserRoleRow;
@@ -60,12 +64,11 @@ impl OidcService {
             .collect();
         for (org_id, role_id) in held {
             let roles = std::collections::BTreeSet::from([role_id]);
-            let problems = crate::role::grant_problems(
+            let problems = crate::role::held_problems(
                 &latest,
                 tenant,
                 self.roles.catalog(),
                 &actor,
-                "",
                 org_id,
                 &roles,
             )

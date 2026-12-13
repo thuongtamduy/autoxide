@@ -19,6 +19,44 @@ pub(crate) async fn grant_problems<H: Handle<Access = InTenant> + autoxide_kerne
     org_id: Uuid,
     roles: &BTreeSet<Uuid>,
 ) -> Result<Vec<FieldError>, Error> {
+    grant_problems_as(connection, tenant, catalog, actor, field, org_id, roles, Reach::Give).await
+}
+
+/// Như [`grant_problems`] cho việc tác động lên người ĐANG giữ các role `roles` ở `org_id` (khoá, xoá, đổi email, nhận
+/// về tài khoản — không cấp thêm gì): permission nằm ngoài rào của khách coi như có ([`Reach::Hold`]).
+pub(crate) async fn held_problems<H: Handle<Access = InTenant> + autoxide_kernel::db::Executor>(
+    connection: &H,
+    tenant: &TenantContext,
+    catalog: &PermissionCatalog,
+    actor: &Principal,
+    org_id: Uuid,
+    roles: &BTreeSet<Uuid>,
+) -> Result<Vec<FieldError>, Error> {
+    grant_problems_as(connection, tenant, catalog, actor, "", org_id, roles, Reach::Hold).await
+}
+
+/// Việc đang kiểm "bao được": cấp / nới quyền, hay tác động lên người đang giữ quyền (gỡ role, khoá, xoá, đổi email).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Reach {
+    /// Cấp hay nới: người làm phải THẬT có permission đó, đủ rộng. Permission nằm ngoài rào của khách (guardrail) thì
+    /// không ai trong khách có, nên không ai cấp được — không thì role cấp nó nằm chờ, có hiệu lực ngay khi rào nới.
+    Give,
+    /// Tác động lên người đang giữ (gỡ role, khoá, xoá, đổi email): permission nằm ngoài rào coi như có — không ai trong
+    /// khách dùng được nó, nên người giữ không mạnh hơn người làm; không thì rào làm cả khách không ai khoá được admin.
+    Hold,
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn grant_problems_as<H: Handle<Access = InTenant> + autoxide_kernel::db::Executor>(
+    connection: &H,
+    tenant: &TenantContext,
+    catalog: &PermissionCatalog,
+    actor: &Principal,
+    field: &str,
+    org_id: Uuid,
+    roles: &BTreeSet<Uuid>,
+    reach: Reach,
+) -> Result<Vec<FieldError>, Error> {
     let mut problems = Vec::new();
     let root = root_of(tenant.id());
     let org = OrgId::from_uuid(org_id);
@@ -62,14 +100,11 @@ pub(crate) async fn grant_problems<H: Handle<Access = InTenant> + autoxide_kerne
         }
         let covers = if row.all_permissions {
             // Role `admin` phủ mọi thứ cho cả khách: chỉ người toàn quyền (trong rào của khách), không bị rào nút, cấp được.
-            covers_everything(catalog, actor)
+            covers_everything(catalog, actor, reach)
         } else {
-            grants
-                .remove(&row.id)
-                .unwrap_or_default()
-                .grants
-                .iter()
-                .all(|(permission, scope)| actor_covers(actor, org, &chain, permission, *scope))
+            grants.remove(&row.id).unwrap_or_default().grants.iter().all(|(permission, scope)| {
+                actor_covers(actor, org, &chain, permission, *scope, reach)
+            })
         };
         if !covers {
             problems.push(
@@ -372,6 +407,30 @@ pub(crate) async fn require_grantable<
     Ok(())
 }
 
+/// `authority` bao được từng cặp (nút, role) `held` người bị tác động đang giữ (khoá, xoá, đổi email bằng token SCIM):
+/// như cấp role đó ([`grant_problems`], gồm luật `admin`), nhưng permission ngoài rào coi như có ([`Reach::Hold`]); nút /
+/// role không còn trong khách không tính. Không thì 403 `auth.role_beyond_you`.
+pub(crate) async fn require_held_covered<
+    H: Handle<Access = InTenant> + autoxide_kernel::db::Executor,
+>(
+    connection: &H,
+    tenant: &TenantContext,
+    catalog: &PermissionCatalog,
+    authority: &Principal,
+    held: &[(Uuid, Uuid)],
+) -> Result<(), Error> {
+    for (org_id, role_id) in held {
+        let roles = BTreeSet::from([*role_id]);
+        let problems =
+            held_problems(connection, tenant, catalog, authority, *org_id, &roles).await?;
+        if problems.iter().any(|problem| problem.code != "unknown") {
+            tracing::warn!(%role_id, %org_id, "action on a holder beyond the authority refused");
+            return Err(role_beyond_you(*org_id, *role_id));
+        }
+    }
+    Ok(())
+}
+
 /// `authority` cấp (`giving`) hay gỡ được role `role_id` ở nút `org_id` không. Gỡ thì nút / role
 /// không còn trong khách được coi là gỡ được (không còn quyền gì để gỡ).
 ///
@@ -386,8 +445,11 @@ pub(crate) async fn grantable<H: Handle<Access = InTenant> + autoxide_kernel::db
     giving: bool,
 ) -> Result<bool, Error> {
     let roles = BTreeSet::from([role_id]);
+    // Gỡ là tác động lên người đang giữ: permission ngoài rào coi như có. Cấp thì không.
+    let reach = if giving { Reach::Give } else { Reach::Hold };
     let problems =
-        grant_problems(connection, tenant, catalog, authority, "", org_id, &roles).await?;
+        grant_problems_as(connection, tenant, catalog, authority, "", org_id, &roles, reach)
+            .await?;
     if problems.iter().any(|problem| giving || problem.code != "unknown") {
         return Ok(false);
     }
@@ -409,10 +471,11 @@ pub(crate) async fn covers_all<H: Handle<Access = InTenant> + autoxide_kernel::d
     catalog: &PermissionCatalog,
     actor: &Principal,
     target: &Principal,
+    reach: Reach,
 ) -> Result<bool, Error> {
     if target.has_all_permissions() {
-        // Như gán role `admin`: chỉ người toàn quyền (trong rào của khách), không bị rào nút.
-        return Ok(covers_everything(catalog, actor));
+        // Như gán role `admin`: chỉ người toàn quyền, không bị rào nút.
+        return Ok(covers_everything(catalog, actor, reach));
     }
     let Some(map) = target.grant_map() else { return Ok(true) };
     let root = root_of(tenant.id());
@@ -427,7 +490,7 @@ pub(crate) async fn covers_all<H: Handle<Access = InTenant> + autoxide_kernel::d
                     chains.entry(grant.org).or_insert(chain)
                 }
             };
-            if !actor_covers(actor, grant.org, chain, permission, grant.scope) {
+            if !actor_covers(actor, grant.org, chain, permission, grant.scope, reach) {
                 return Ok(false);
             }
         }
@@ -444,7 +507,7 @@ pub(crate) fn covers_at_root(
     permission: &str,
     needed: Scope,
 ) -> bool {
-    actor_covers(actor, root, &[root], permission, needed)
+    actor_covers(actor, root, &[root], permission, needed, Reach::Give)
 }
 
 /// `actor` bỏ được lệnh cấm `permission` không. Cấm có hiệu lực ở cả khách (thắng mọi role, mọi nút), nên
@@ -454,7 +517,7 @@ pub(crate) fn covers_at_root(
 /// cấm đó — không thì không ai trong khách gỡ được role ấy.
 fn lifts_ban(actor: &Principal, root: OrgId, permission: &str) -> bool {
     actor.outside_guardrail(permission)
-        || actor_covers(actor, root, &[root], permission, Scope::Tenant)
+        || actor_covers(actor, root, &[root], permission, Scope::Tenant, Reach::Give)
 }
 
 pub(crate) fn role_beyond_you(org_id: impl ToString, role_id: impl ToString) -> Error {
@@ -488,7 +551,7 @@ pub(crate) fn rules_beyond(
     for (permission, scope) in &before.grants {
         let now = after.grants.iter().find(|(new, _)| new == permission).map(|(_, new)| *new);
         let narrowed = now.is_none_or(|new| rank(new) < rank(*scope));
-        if narrowed && !actor_covers(actor, root, &[root], permission, *scope) {
+        if narrowed && !actor_covers(actor, root, &[root], permission, *scope, Reach::Give) {
             return Some(permission.clone());
         }
     }
@@ -512,7 +575,7 @@ fn opens_beyond(
     for (permission, scope) in &after.grants {
         let had = before.grants.iter().find(|(old, _)| old == permission).map(|(_, old)| *old);
         let widened = had.is_none_or(|old| scope_rank(*scope) > scope_rank(old));
-        if widened && !actor_covers(actor, root, &[root], permission, *scope) {
+        if widened && !actor_covers(actor, root, &[root], permission, *scope, Reach::Give) {
             return Some(permission.clone());
         }
     }
@@ -543,11 +606,11 @@ fn actor_covers(
     chain: &[OrgId],
     permission: &str,
     needed: Scope,
+    reach: Reach,
 ) -> bool {
-    // Permission nằm ngoài rào của khách (guardrail khách cấp trên đặt) thì không ai trong khách dùng được: người
-    // được gán / bị tác động có nó cũng không mạnh hơn người gán (như `lifts_ban`, uỷ quyền). Không thì rào làm cả
-    // khách không ai gán, gỡ hay khoá được người giữ role có permission đó — kể cả admin.
-    if actor.outside_guardrail(permission) {
+    // Tác động lên người đang giữ ([`Reach::Hold`]): permission nằm ngoài rào của khách (guardrail khách cấp trên đặt)
+    // không ai trong khách dùng được, nên người giữ không mạnh hơn người làm (như `lifts_ban`). Cấp thì không áp.
+    if reach == Reach::Hold && actor.outside_guardrail(permission) {
         // Rào nút của API key vẫn áp như với permission thường.
         return actor.fence().is_none_or(|fence| needed != Scope::Tenant && chain.contains(&fence));
     }
@@ -569,20 +632,21 @@ fn actor_covers(
     held.iter().any(|grant| grant_covers(*grant, target, chain, needed))
 }
 
-/// `actor` có MỌI permission của danh mục `catalog` ở độ sâu `tenant`, không bị rào nút (API key gắn nút) — bao được
-/// role `admin` / người toàn quyền. Permission nằm ngoài rào của khách coi như có (không ai trong khách có nó), nên
-/// quản trị viên của khách bị rào vẫn bao được quản trị viên khác.
-fn covers_everything(catalog: &PermissionCatalog, actor: &Principal) -> bool {
+/// `actor` bao được role `admin` / người toàn quyền: có MỌI permission, không bị rào nút (API key gắn nút). Cấp
+/// ([`Reach::Give`]): phải thật có mọi permission, kể cả permission thêm sau. Tác động lên người đang giữ
+/// ([`Reach::Hold`]): mọi permission của danh mục `catalog` ở độ sâu `tenant`, permission ngoài rào coi như có — quản
+/// trị viên của khách bị rào vẫn khoá, xoá được quản trị viên khác.
+fn covers_everything(catalog: &PermissionCatalog, actor: &Principal, reach: Reach) -> bool {
     if actor.fence().is_some() {
         return false;
     }
-    if actor.has_all_permissions() {
-        return true;
+    if actor.has_all_permissions() || reach == Reach::Give {
+        return actor.has_all_permissions();
     }
     let root = root_of(actor.tenant_id());
-    catalog
-        .iter()
-        .all(|permission| actor_covers(actor, root, &[root], permission.name(), Scope::Tenant))
+    catalog.iter().all(|permission| {
+        actor_covers(actor, root, &[root], permission.name(), Scope::Tenant, Reach::Hold)
+    })
 }
 
 /// Một grant của người gán (`held`) có bao được grant độ sâu `needed` ở nút `target` không.

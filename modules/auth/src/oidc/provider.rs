@@ -244,6 +244,9 @@ impl ProviderService {
         // Nhà cung cấp tự liên kết tài khoản theo quyền của người cấu hình,
         // không theo phạm vi key: API key không được thêm hay sửa nó (pentest 2026-11).
         crate::access::require_session(principal)?;
+        // Người cấu hình được ghi lại và quyền của họ ở khách này quyết việc tự liên kết: người vào bằng uỷ quyền / hỗ
+        // trợ không có tài khoản ở đây.
+        crate::access::require_home_account(principal)?;
         let mut problems = Vec::new();
         let slug = input.slug.trim().to_ascii_lowercase();
         problems.extend(check_slug(&slug));
@@ -331,6 +334,7 @@ impl ProviderService {
         changes: ProviderChanges,
     ) -> Result<Provider, Error> {
         crate::access::require_session(principal)?;
+        crate::access::require_home_account(principal)?;
         let before = self.get(tenant, id).await?;
         let mut row = before.clone();
         if let Some(name) = changes.name {

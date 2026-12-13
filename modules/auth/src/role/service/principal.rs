@@ -323,7 +323,16 @@ impl RoleService {
             return Err(crate::user::user_not_found(target));
         }
         let target = self.principal(tenant, target).await?;
-        if super::grants::covers_all(&read, tenant, &self.catalog, actor, &target).await? {
+        if super::grants::covers_all(
+            &read,
+            tenant,
+            &self.catalog,
+            actor,
+            &target,
+            super::grants::Reach::Hold,
+        )
+        .await?
+        {
             return Ok(());
         }
         Err(target_has_more_permissions())

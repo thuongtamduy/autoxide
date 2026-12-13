@@ -654,7 +654,8 @@ async fn rao_khach_cha_ap_ca_token_scim_cua_khach_con() {
 
 /// Khách con bị rào (bỏ một permission): quản trị viên của nó vẫn tác động được lên quản trị viên khác và người giữ
 /// role có permission ngoài rào — bằng phiên và bằng token SCIM (permission ngoài rào không ai trong khách dùng được,
-/// nên coi như có khi so "bao được"). Lời mời gửi trước khi rào bỏ `auth.invitations.manage` thì không nhận được nữa.
+/// nên coi như có khi so "bao được"); nhưng không ai cấp được permission ngoài rào hay role `admin`. Lời mời gửi trước
+/// khi rào bỏ `auth.invitations.manage` thì không nhận được nữa.
 #[tokio::test]
 async fn rao_khong_chan_quan_tri_tac_dong_len_quan_tri_khac() {
     use crate::scim::tests::{scim, scim_token, user_body};
@@ -683,7 +684,7 @@ async fn rao_khong_chan_quan_tri_tac_dong_len_quan_tri_khac() {
         let mid = admin_of(&services, &app, &parent, "parent").await;
         let young = admin_of(&services, &app, &child, "child").await;
         let token = scim_token(&app, &format!("Bearer {young}"), Some("child")).await;
-        // Hai tài khoản do SCIM tạo: một thành quản trị viên, một giữ role có `auth.roles.manage`.
+        // Hai tài khoản do SCIM tạo: một thành quản trị viên, một giữ role có `auth.delegations.manage` (rào sẽ bỏ nó).
         let (_, boss2) =
             scim(&app, "POST", "/Users", &token, Some(user_body("boss2@child.example", "b2")))
                 .await;
@@ -695,7 +696,7 @@ async fn rao_khong_chan_quan_tri_tac_dong_len_quan_tri_khac() {
         crate::role::grant_admin(&write, &child, boss2.parse().unwrap()).await.unwrap();
         write.commit().await.unwrap();
         let role =
-            json!({"name": "role-admin", "permissions": ["auth.roles.manage", "auth.roles.read"]});
+            json!({"name": "role-admin", "permissions": ["auth.delegations.manage", "auth.roles.read"]});
         let (status, role) = call(&app, "POST", "/roles", &young, Some(role)).await;
         assert_eq!(status, StatusCode::CREATED, "{role}");
         let body = json!({"role_ids": [role["data"]["id"]]});
@@ -718,7 +719,7 @@ async fn rao_khong_chan_quan_tri_tac_dong_len_quan_tri_khac() {
         while worker.run_once().await.unwrap() > 0 {}
         let invitation = crate::read_only_tests::link_token(&services);
 
-        // Rào bỏ `auth.roles.manage` và `auth.invitations.manage`, giữ phần còn lại của việc quản trị tài khoản.
+        // Rào bỏ `auth.delegations.manage` và `auth.invitations.manage`, giữ việc quản trị tài khoản và role.
         let rail = format!("/guardrails/{}", child.id().as_uuid());
         let kept = [
             "auth.scim.manage",
@@ -727,6 +728,7 @@ async fn rao_khong_chan_quan_tri_tac_dong_len_quan_tri_khac() {
             "auth.users.manage",
             "auth.read_personal",
             "auth.roles.read",
+            "auth.roles.manage",
         ];
         let (status, set) =
             call(&app, "PUT", &rail, &mid, Some(json!({"max_permissions": kept}))).await;
@@ -739,6 +741,29 @@ async fn rao_khong_chan_quan_tri_tac_dong_len_quan_tri_khac() {
             let (status, answer) =
                 scim(&app, "PATCH", &format!("/Users/{user}"), &token, Some(off.clone())).await;
             assert_eq!(status, StatusCode::OK, "SCIM khoá {user}: {answer}");
+        }
+        // Nhưng CẤP thì vẫn chặt: không ai trong khách cấp được permission ngoài rào hay role `admin` (role đó sẽ có
+        // hiệu lực khi rào nới).
+        let outside = json!({"name": "outside", "permissions": ["auth.delegations.manage"]});
+        let (status, outside) = call(&app, "POST", "/roles", &young, Some(outside)).await;
+        assert_eq!(status, StatusCode::CREATED, "{outside}");
+        let (_, roles) = call(&app, "GET", "/roles?limit=100", &young, None).await;
+        let admin_role = roles["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|role| role["all_permissions"] == true)
+            .map(|role| role["id"].clone())
+            .unwrap();
+        for role in [outside["data"]["id"].clone(), admin_role] {
+            let body = json!({"role_ids": [role]});
+            let (status, refused) =
+                call(&app, "PUT", &format!("/users/{lead}/roles"), &young, Some(body)).await;
+            assert_eq!(
+                (status, refused["code"].as_str()),
+                (StatusCode::FORBIDDEN, Some("auth.role_beyond_you")),
+                "{refused}"
+            );
         }
         let (status, ended) =
             call(&app, "DELETE", &format!("/users/{boss2}/sessions"), &young, None).await;

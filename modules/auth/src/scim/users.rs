@@ -473,13 +473,13 @@ impl ScimService {
             .into_iter()
             .map(|row| (row.org_id.unwrap_or(root), row.role_id))
             .collect();
-        crate::role::require_grantable(
+        // Tác động lên người đang giữ các role đó (không cấp gì): permission ngoài rào của khách coi như có.
+        crate::role::require_held_covered(
             connection,
             tenant,
             self.roles.catalog(),
             &creator,
             &held,
-            &[],
         )
         .await?;
         Ok(())
