@@ -2,11 +2,10 @@
 # chưa có tool MCP) hay `permission <tool> # lý do` (tool và REST cùng việc nhưng đòi permission khác nhau). Lý do bắt buộc.
 # Chỉ giảm: có tool / khớp permission rồi thì gate nhắc xoá dòng.
 
-# Tool hẹp hơn REST: người chỉ có `kernel.data.export` (không có `kernel.tenants.operate`) làm được qua MCP điều REST không cho. Cần chỉnh tool
-# (phiên kernel) hay chỉnh REST; ghi tạm để gate chạy, rút khi sửa.
-permission kernel.cancel_tenant_export # tool chỉ đòi kernel.data.export, REST đòi thêm kernel.tenants.operate
-permission kernel.export_tenant # tool chỉ đòi kernel.data.export, REST đòi thêm kernel.tenants.operate
-permission kernel.get_tenant_export # tool chỉ đòi kernel.data.export, REST đòi thêm kernel.tenants.operate
+# Permission của tool và REST đang được thống nhất (phiên kernel); xoá các dòng dưới khi gate báo đã khớp.
+permission kernel.cancel_tenant_export # đang thống nhất với REST
+permission kernel.export_tenant # đang thống nhất với REST
+permission kernel.get_tenant_export # đang thống nhất với REST
 
 # Operation REST chưa có tool MCP.
 rest-only DELETE /api/v1/auth/me # tự quản tài khoản / bí mật của chính người dùng (mật khẩu, MFA, passkey, phiên): cố ý chỉ REST trong phiên đăng nhập, agent không có việc ở đây
