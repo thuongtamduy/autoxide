@@ -66,18 +66,30 @@ audit log. CPU = server user + system time per request. SQLite is one file on th
 
 Login: ~5% (SQLite) answered 429 by login throttling (one email hammered) — expected. No other failure, no `ERROR`
 log line. Against 09/12 (a different load of the shared machine): no hot path slower by more than the spread, except
-the SQLite inbox (4 996 → 2 766 req/s, 0.71 → 1.28 ms): most likely the 09/12 run read an inbox that was not yet full (the script
-did not wait for the 60 notifications until 12/12); a full page of 50 costs the same as the units list.
+the SQLite inbox (4 996 → 2 766 req/s, 0.71 → 1.28 ms). **That is not a code regression:** the code of 11/12
+(`23c437a8`, the commit that added the 09/12 table; `6493c494` is no longer in the history) built and run the same
+day, the same way, on this machine gives the same inbox as today's (SQLite, SQLite, mean of 2 interleaved rounds):
 
-`GET /webhooks`: before the fix 638 req/s, 5.3 ms CPU (SQLite) and 1 140 req/s (PostgreSQL) on the same machine.
+| Build | `GET /notifications/me/inbox` req/s | `GET /webhooks` req/s | `POST /organizations/units` req/s |
+| --- | ---: | ---: | ---: |
+| `23c437a8` (11/12) | 3 140 | 850 | 659 |
+| `bee0ad3` (`develop` before the fix) | 2 998 | 629 | 676 |
+| `bee0ad3` + fix | 2 836 | 811 | 676 |
+
+So the 09/12 inbox figure (4 996) is not reproducible here; why the machine or the data gave it then is unknown (the
+script waited for a full inbox only from 12/12, which would make the old figure come from a smaller response, but that
+is a guess, not measured).
 
 **Why `GET /webhooks` was the slowest list.** The page shows each endpoint's latest delivery. The old query was
 `MAX(created_at) … GROUP BY endpoint_id` over the endpoints of the page: the index read is covering but it still reads
 *every* delivery of those endpoints, so the cost grew with the delivery history (7 600 rows ≈ 1.6 ms; a production
-tenant has millions) — and the second query read full delivery rows (request bodies). Now one `UNION ALL` takes
-`ORDER BY created_at DESC LIMIT 1` per endpoint (one index seek each), then the rows by primary key: cost follows the
-page, not the history. The SQLite request is still 4.2 ms against 1.3 ms for the units list; the remaining difference
-is not explained (statements are 3 either way, endpoint rows are wider and the response is 24 KB against 13 KB).
+tenant has millions) — and the second query read full delivery rows. Now `Find::newest_per` (kernel) runs one `UNION
+ALL` with `ORDER BY created_at DESC LIMIT 1` per endpoint, one index seek each, and returns the rows: the page costs 2
+statements and its cost follows the page, not the history. Same machine, interleaved: 629 → 811 req/s (+29%; SQLite
+CPU 5.5 → 4.6 ms; PostgreSQL ~1 140 → 1 524 req/s). `develop` had also become ~25% slower than `23c437a8` on this path;
+the fix brings it back to about that level, and the remaining gap (~0.4 ms: it reads 7 600 deliveries seeded instead of
+6 600, plus changes between the two commits) is not pinned down. The SQLite request is still ~4.5 ms against 1.3 ms for the units
+list; that difference is not explained either (endpoint rows are wider, the response is 24 KB against 13 KB).
 
 **Why `POST /organizations/units` is slower than other writes.** Not a bug. Idempotency key: −22% (SQLite) / −7%
 (PostgreSQL) on `PATCH` (987 vs 1 263 / 1 027 vs 1 107 req/s). The rest is by design: a create takes the tenant-wide
@@ -98,7 +110,7 @@ Lists run the same count at 5 and 50 rows: **no N+1**.
 | `GET /auth/me` (access token) | 3 | 1 |
 | `GET /auth/me` (API key) | 4 | 1 |
 | `GET /auth/users`, `/organizations/units` | 3 | 1 |
-| `GET /webhooks` | 4 | 1 |
+| `GET /webhooks` | 3 | 1 |
 | `GET /notifications/me/inbox`, `/audit` | 2 | 1 |
 | `POST /organizations/units` with `Idempotency-Key` | 16 | 1 |
 | same key replayed | 3 | 1 |
