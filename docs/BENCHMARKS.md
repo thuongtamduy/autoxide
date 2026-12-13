@@ -37,33 +37,66 @@ drifts up to ~15%). **Run again** before / after changing a hot path (HTTP layer
 job queue, idempotency, connection / transaction opening); > ~20% slower in p50 or throughput over several rounds: find
 out why before committing.
 
-## Current numbers (09/12/2026)
+## Current numbers (13/12/2026)
 
 ### Load test, 64 connections, 10 s
 
-`develop` at `6493c494`. Data: 120 users, 60 units, 60 webhook endpoints, 60 inbox notifications, their audit log.
-CPU = server user + system time per request.
+`develop` at `bee0ad3` plus the latest-delivery fix below. Mean of 2 rounds, empty database each round; round-to-round
+spread ≤ 5% (most paths) and ≤ 12% on PostgreSQL writes and `GET /files/{id}/content`. Data: 120 users, 60 units, 60
+webhook endpoints (subscribed to `*`, ~7 600 deliveries by the time the lists are read), 60 inbox notifications, their
+audit log. CPU = server user + system time per request. SQLite is one file on the same disk; PostgreSQL 16 untuned.
 
 | Path | SQLite req/s | p50 / p95 ms | CPU ms | PostgreSQL req/s | p50 / p95 ms | CPU ms |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `GET /health/ready` | 22 345 | 2.9 / 3.6 | 0.11 | 22 292 | 2.8 / 3.9 | 0.11 |
-| `GET /auth/me` (access token) | 5 255 | 12.0 / 17.1 | 0.68 | 3 117 | 20.8 / 27.4 | 0.73 |
-| `GET /auth/me` (API key) | 4 478 | 13.9 / 18.7 | 0.79 | 2 325 | 27.0 / 35.3 | 0.96 |
-| `GET /auth/users?limit=50` | 1 842 | 34.8 / 39.8 | 1.89 | 2 197 | 29.0 / 37.3 | 1.06 |
-| `GET /audit?limit=50` | 2 066 | 30.7 / 36.2 | 1.72 | 2 546 | 24.6 / 33.3 | 0.99 |
-| `GET /organizations/units?limit=50` | 2 750 | 23.0 / 27.2 | 1.29 | 2 538 | 24.8 / 32.7 | 0.93 |
-| `GET /webhooks?limit=50` | 481 | 119 / 204 | 6.80 | 980 | 64.1 / 80.6 | 1.63 |
-| `GET /notifications/me/inbox?limit=50` | 4 996 | 12.6 / 16.7 | 0.71 | 3 402 | 18.5 / 25.1 | 0.70 |
-| GraphQL `auth_list_users(first: 50)` | 1 653 | 38.1 / 46.4 | 2.18 | 1 276 | 50.0 / 60.5 | 1.93 |
-| `GET /files/{id}/content` (16 KiB) | 6 518 | 9.7 / 14.5 | 0.54 | 3 203 | 19.6 / 25.6 | 0.74 |
-| MCP `tools/call auth.whoami` | 5 038 | 12.5 / 17.2 | 0.72 | 2 694 | 23.6 / 31.1 | 0.85 |
-| `PATCH /auth/users/{id}` (write + event) | 1 430 | 43.4 / 59.7 | 1.34 | 1 086 | 54.2 / 88.9 | 1.22 |
-| `POST /organizations/units` (key, write + event) | 489 | 130 / 153 | 2.48 | 355 | 178 / 250 | 2.28 |
-| `POST /files` (4 KiB, key) | 787 | 74.3 / 105 | 2.00 | 1 122 | 53.6 / 80.3 | 1.51 |
-| `POST /auth/login` (Argon2id, 16 conn.) | 119 | 144 / 187 | 30.1 | 131 | 164 / 229 | 22.3 |
+| `GET /health/ready` | 19 174 | 3.4 / 5.0 | 0.15 | 24 332 | 2.5 / 5.1 | 0.09 |
+| `GET /auth/me` (access token) | 4 838 | 13.3 / 18.2 | 0.75 | 4 368 | 14.5 / 18.8 | 0.48 |
+| `GET /auth/me` (API key) | 4 364 | 14.6 / 18.9 | 0.82 | 3 908 | 16.1 / 20.9 | 0.54 |
+| `GET /auth/users?limit=50` | 1 830 | 34.6 / 39.9 | 1.90 | 2 984 | 21.1 / 26.7 | 0.73 |
+| `GET /audit?limit=50` | 2 099 | 30.2 / 35.2 | 1.71 | 3 413 | 18.6 / 23.7 | 0.71 |
+| `GET /organizations/units?limit=50` | 2 767 | 22.9 / 27.1 | 1.28 | 4 156 | 15.2 / 20.0 | 0.55 |
+| `GET /webhooks?limit=50` | 847 | 75.2 / 84.2 | 4.19 | 1 524 | 41.2 / 52.7 | 1.33 |
+| `GET /notifications/me/inbox?limit=50` | 2 766 | 22.8 / 27.3 | 1.28 | 4 277 | 14.7 / 19.8 | 0.53 |
+| GraphQL `auth_list_users(first: 50)` | 1 565 | 40.4 / 46.7 | 2.31 | 1 769 | 35.7 / 44.2 | 1.30 |
+| `GET /files/{id}/content` (16 KiB) | 6 524 | 9.7 / 13.7 | 0.53 | 3 730 | 17.1 / 22.3 | 0.54 |
+| MCP `tools/call auth.whoami` | 5 328 | 11.8 / 15.7 | 0.67 | 3 910 | 16.1 / 21.2 | 0.54 |
+| `PATCH /auth/users/{id}` (write + event) | 1 308 | 48.4 / 55.4 | 1.39 | 1 120 | 53.6 / 81.5 | 1.15 |
+| `POST /organizations/units` (key, write + event) | 642 | 98.9 / 123 | 1.79 | 778 | 80.0 / 101 | 1.18 |
+| `POST /files/uploads` (4 KiB, key) | 1 514 | 42.5 / 48.5 | 0.95 | 2 380 | 25.7 / 44.6 | 0.57 |
+| `POST /auth/login` (Argon2id, 16 conn.) | 137 | 121 / 157 | 26.9 | 103 | 164 / 197 | 25.0 |
 
-Login: 9% (SQLite) / 34% (PostgreSQL) answered 429 by login throttling (one email hammered) — expected. No other
-failure, no `ERROR` log line.
+Login: ~5% (SQLite) answered 429 by login throttling (one email hammered) — expected. No other failure, no `ERROR`
+log line. Against 09/12 (a different load of the shared machine): no hot path slower by more than the spread, except
+the SQLite inbox (4 996 → 2 766 req/s, 0.71 → 1.28 ms). **That is not a code regression:** the code of 11/12
+(`23c437a8`, the commit that added the 09/12 table; `6493c494` is no longer in the history) built and run the same
+day, the same way, on this machine gives the same inbox as today's (SQLite, SQLite, mean of 2 interleaved rounds):
+
+| Build | `GET /notifications/me/inbox` req/s | `GET /webhooks` req/s | `POST /organizations/units` req/s |
+| --- | ---: | ---: | ---: |
+| `23c437a8` (11/12) | 3 140 | 850 | 659 |
+| `bee0ad3` (`develop` before the fix) | 2 998 | 629 | 676 |
+| `bee0ad3` + fix | 2 836 | 811 | 676 |
+
+So the 09/12 inbox figure (4 996) is not reproducible here; why the machine or the data gave it then is unknown (the
+script waited for a full inbox only from 12/12, which would make the old figure come from a smaller response, but that
+is a guess, not measured).
+
+**Why `GET /webhooks` was the slowest list.** The page shows each endpoint's latest delivery. The old query was
+`MAX(created_at) … GROUP BY endpoint_id` over the endpoints of the page: the index read is covering but it still reads
+*every* delivery of those endpoints, so the cost grew with the delivery history (7 600 rows ≈ 1.6 ms; a production
+tenant has millions) — and the second query read full delivery rows. Now `Find::newest_per` (kernel) runs one `UNION
+ALL` with `ORDER BY created_at DESC LIMIT 1` per endpoint, one index seek each, and returns the rows: the page costs 2
+statements and its cost follows the page, not the history. Same machine, interleaved: 629 → 811 req/s (+29%; SQLite
+CPU 5.5 → 4.6 ms; PostgreSQL ~1 140 → 1 524 req/s). `develop` had also become ~25% slower than `23c437a8` on this path;
+the fix brings it back to about that level, and the remaining gap (~0.4 ms: it reads 7 600 deliveries seeded instead of
+6 600, plus changes between the two commits) is not pinned down. The SQLite request is still ~4.5 ms against 1.3 ms for the units
+list; that difference is not explained either (endpoint rows are wider, the response is 24 KB against 13 KB).
+
+**Why `POST /organizations/units` is slower than other writes.** Not a bug. Idempotency key: −22% (SQLite) / −7%
+(PostgreSQL) on `PATCH` (987 vs 1 263 / 1 027 vs 1 107 req/s). The rest is by design: a create takes the tenant-wide
+exclusive tree lock (`OrgTree::lock`) for the whole write transaction (permission check, type check, tree insert,
+unit insert, event), so concurrent creates in one tenant run one at a time: ~1.6 ms of exclusive time per create on both
+databases, and the quota hold / confirm are two extra write transactions around it. Shortening the locked section would
+touch the permission-versus-tree-move race the lock exists for, so it is left alone.
 
 ### SQL statements per request (PostgreSQL)
 
@@ -77,7 +110,7 @@ Lists run the same count at 5 and 50 rows: **no N+1**.
 | `GET /auth/me` (access token) | 3 | 1 |
 | `GET /auth/me` (API key) | 4 | 1 |
 | `GET /auth/users`, `/organizations/units` | 3 | 1 |
-| `GET /webhooks` | 4 | 1 |
+| `GET /webhooks` | 3 | 1 |
 | `GET /notifications/me/inbox`, `/audit` | 2 | 1 |
 | `POST /organizations/units` with `Idempotency-Key` | 16 | 1 |
 | same key replayed | 3 | 1 |

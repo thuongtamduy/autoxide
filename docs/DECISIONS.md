@@ -212,6 +212,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `Tx::lock_key`. Ngoài module, SQL viết tay chỉ cho lệnh bộ dựng không biểu diễn được, vd Postgres `CREATE` /
   `DROP DATABASE` trong helper test của testkit.
   Vì: chữ trong câu SQL không được trình biên dịch kiểm như bộ dựng truy vấn, nên không hứa SemVer.
+  Thiếu hình dạng truy vấn trong bộ dựng thì thêm vào kernel, không viết `.sql(` trong module: "dòng mới nhất mỗi
+  khoá" là `Find::newest_per` (một `UNION ALL`, mỗi khoá một lần tra index `ORDER BY … DESC LIMIT 1`; kernel gắn
+  `tenant_id` từng nhánh; `webhooks` dùng cho lần gửi mới nhất mỗi endpoint).
   Giới hạn: chốt từ chối câu đổi trạng thái phiên (`db/sql/session.rs`) chỉ bắt sớm lỗi người viết module, không phải
   ranh giới bảo mật.
 - **Xoá mềm / thùng rác dùng chung** (record khai `soft_delete`; áp cho `notes`, `files`): đọc mặc định bỏ dòng đã xoá;
