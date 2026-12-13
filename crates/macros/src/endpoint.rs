@@ -383,9 +383,8 @@ pub(crate) fn expand(args: TokenStream, function: ItemFn) -> syn::Result<TokenSt
     let inputs = &function.sig.inputs;
     let output = &function.sig.output;
     let path_struct = format_ident!("__path_{}", name);
-    let max_items = json_body_type(&function).map(|body| {
-        quote!(.__max_items(<#body as ::autoxide_kernel::http::Validate>::MAX_ITEMS))
-    });
+    let max_items = json_body_type(&function)
+        .map(|body| quote!(.__max_items(<#body as ::autoxide_kernel::http::Validate>::MAX_ITEMS)));
     Ok(quote! {
         #function
 

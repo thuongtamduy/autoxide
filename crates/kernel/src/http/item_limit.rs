@@ -85,7 +85,10 @@ pub(crate) fn check_bytes(bytes: &[u8], max: usize) -> Result<(), Error> {
                 count_item(&mut stack, bytes, max)?;
                 index += 1;
                 while bytes.get(index).is_some_and(|&byte| {
-                    !matches!(byte, b',' | b']' | b'}' | b':' | QUOTE | b' ' | b'\t' | b'\n' | b'\r')
+                    !matches!(
+                        byte,
+                        b',' | b']' | b'}' | b':' | QUOTE | b' ' | b'\t' | b'\n' | b'\r'
+                    )
                 }) {
                     index += 1;
                 }
@@ -259,7 +262,8 @@ mod tests {
         let ok = format!("{}{}", "[".repeat(MAX_DEPTH - 1), "]".repeat(MAX_DEPTH - 1));
         assert!(serde_json::from_str::<Value>(&ok).is_ok());
         // Mảng quá trần ở tầng sâu nhất serde nhận vẫn bị đếm.
-        let inner = format!("{}{}{}", "[".repeat(MAX_DEPTH - 2), array(4), "]".repeat(MAX_DEPTH - 2));
+        let inner =
+            format!("{}{}{}", "[".repeat(MAX_DEPTH - 2), array(4), "]".repeat(MAX_DEPTH - 2));
         assert!(serde_json::from_str::<Value>(&inner).is_ok());
         assert!(check_bytes(inner.as_bytes(), 3).is_err());
     }
