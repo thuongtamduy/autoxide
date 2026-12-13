@@ -90,6 +90,8 @@ impl Module for FilesModule {
         )
         // Module nền: không gói nào tắt được.
         .always_enabled()
+        // Máy quét virus do module khác cắm vào (`api::Scanner`): có thì dùng, không có thì như cũ.
+        .optional::<dyn api::Scanner>()
         .limits([service::STORAGE_LIMIT])
         .migrations(migration::all)
         .records([
@@ -171,21 +173,19 @@ impl Module for FilesModule {
         service.link_limits = config.links;
         service.thumbnails = config.thumbnails.clone();
         service.trash = context.kernel()?;
-        if let Some(scan) = &config.scan {
-            tracing::info!(address = %scan.address, "uploaded files are scanned for viruses with clamd");
-            let scanner: Arc<dyn scan::Scanner> =
-                Arc::new(scan::Clamd { address: scan.address.clone() });
+        if let Some(scanner) =
+            scan::choose_scanner(context.optional::<dyn api::Scanner>()?, &config.scan)?
+        {
+            tracing::info!(scanner = %scanner.describe(), "uploaded files are scanned for viruses");
             context.check(autoxide_kernel::unstable::doctor::Check::new(
                 "virus_scanner",
-                "The virus scanner (clamd) answers.",
+                "The virus scanner answers.",
                 Arc::new(scan::ScannerProbe { scanner: scanner.clone() }),
             ))?;
-            service.scanning = Some(scan::Scanning { scanner, timeout: scan.timeout });
+            service.scanning = Some(scan::Scanning { scanner, timeout: config.scan.timeout });
         }
         // Một lần quét chạy tới hạn cấu hình (gửi cả file); cho job thêm một phút để ghi kết quả.
-        let scan_limit =
-            config.scan.as_ref().map_or(std::time::Duration::from_secs(300), |scan| scan.timeout)
-                + std::time::Duration::from_secs(60);
+        let scan_limit = config.scan.timeout + std::time::Duration::from_secs(60);
         let trash = service.trash.clone();
         context.usage_counter(&service::STORAGE_LIMIT, Arc::new(service::StorageCounter))?;
         let service = Arc::new(service);

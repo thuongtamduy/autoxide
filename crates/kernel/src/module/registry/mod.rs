@@ -3,6 +3,7 @@
 //! with modules (the `Module` trait, `StartContext`) is in `module.rs`.
 
 mod contributed;
+mod order;
 mod resource_events;
 mod sandbox;
 mod start;

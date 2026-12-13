@@ -9,6 +9,23 @@ use crate::error::Error;
 
 use super::Later;
 
+/// A trait named in a manifest (`Manifest::provides` / `Manifest::optional`): its identity and its name for
+/// messages.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Contract {
+    pub(crate) id: TypeId,
+    pub(crate) name: &'static str,
+}
+
+impl Contract {
+    pub(crate) fn of<T>() -> Self
+    where
+        T: ?Sized + 'static,
+    {
+        Contract { id: TypeId::of::<T>(), name: std::any::type_name::<T>() }
+    }
+}
+
 /// A contributor entry: the contributing module and the `Arc<T>` stored as `dyn Any`.
 type Contribution = (&'static str, Box<dyn Any + Send + Sync>);
 
@@ -28,6 +45,9 @@ pub(super) struct Apis {
     contributed: HashMap<TypeId, Vec<Contribution>>,
     /// The filling of [`Later`] handles, run once after every module has started.
     pending: Vec<PendingFill>,
+    /// Traits a module asked for with `optional` and did not find, with that module: publishing one later is an
+    /// error (the provider did not declare `Manifest::provides`, so it started too late).
+    missed: HashMap<TypeId, &'static str>,
 }
 
 /// One filling of a [`Later`] handle: receives the complete trait registry.
@@ -43,6 +63,13 @@ impl Apis {
             return Err(Error::internal(format!(
                 "module `{module}` provides `{contract}`, but module `{owner}` already does; \
                  a contract has exactly one provider"
+            )));
+        }
+        if let Some(user) = self.missed.get(&TypeId::of::<T>()) {
+            return Err(Error::internal(format!(
+                "module `{module}` provides `{contract}`, which module `{user}` uses if present and has \
+                 already started without; declare `Manifest::provides::<{contract}>()` in `{module}` so it \
+                 starts first"
             )));
         }
         self.provided.insert(TypeId::of::<T>(), (module, Box::new(api)));
@@ -122,6 +149,23 @@ impl Apis {
             .get(&TypeId::of::<T>())
             .and_then(|(_, api)| api.downcast_ref::<Arc<T>>())
             .cloned()
+    }
+
+    /// `T` if a module published it; remembers a miss so a later publication is reported (see `missed`).
+    pub(super) fn optional<T>(&mut self, module: &'static str) -> Option<Arc<T>>
+    where
+        T: ?Sized + Send + Sync + 'static,
+    {
+        let found = self.get::<T>();
+        if found.is_none() {
+            self.missed.entry(TypeId::of::<T>()).or_insert(module);
+        }
+        found
+    }
+
+    /// The module that published the trait with identity `id`, if any.
+    pub(super) fn provider_by_id(&self, id: TypeId) -> Option<&'static str> {
+        self.provided.get(&id).map(|(module, _)| *module)
     }
 
     /// The module that published `T`, if any.

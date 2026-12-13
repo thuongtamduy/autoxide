@@ -441,7 +441,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="files.range_not_satisfiable"></a>`files.range_not_satisfiable` | [416](#status-416) | The requested range is outside the content, which is {size} bytes long. |
 | <a id="files.scan_failed"></a>`files.scan_failed` | [409](#status-409) | File `{id}` could not be scanned for viruses, so it cannot be downloaded. Someone with `files.manage` can scan it again. |
 | <a id="files.scan_pending"></a>`files.scan_pending` | [409](#status-409) | File `{id}` is being scanned for viruses. Try again in a moment. |
-| <a id="files.scan_unavailable"></a>`files.scan_unavailable` | [409](#status-409) | No virus scanner is configured (AUTOXIDE_FILES_SCAN_CLAMD_ADDRESS), so files cannot be scanned. |
+| <a id="files.scan_unavailable"></a>`files.scan_unavailable` | [409](#status-409) | No virus scanner is configured (a scanner module, or AUTOXIDE_FILES_SCAN_CLAMD_ADDRESS), so files cannot be scanned. |
 | <a id="files.share_link_expired"></a>`files.share_link_expired` | [410](#status-410) | This share link has expired; ask whoever shared it for a new one. |
 | <a id="files.share_link_not_found"></a>`files.share_link_not_found` | [404](#status-404) | This share link does not exist. |
 | <a id="files.share_link_revoked"></a>`files.share_link_revoked` | [410](#status-410) | This share link was revoked; ask whoever shared it for a new one. |

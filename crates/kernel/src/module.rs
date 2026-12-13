@@ -154,6 +154,8 @@ pub struct StartContext<'a> {
     tenancy: &'a crate::tenancy::DatabaseRegistry,
     /// The cross-tenant reasons the module declares (`Manifest::cross_tenant`), for its `TenantDirectory`.
     cross_tenant: Vec<crate::tenancy::CrossTenant>,
+    /// The traits the module uses if present (`Manifest::optional`), checked by [`StartContext::optional`].
+    optional: Vec<apis::Contract>,
     org_settings: &'a crate::tenancy::OrgSettingCatalog,
     entitlements: &'a crate::entitlement::EntitlementsHandle,
     /// Feature flags of every module (`Manifest::flags`); the kernel module attaches the service at its start.
@@ -428,6 +430,30 @@ impl StartContext<'_> {
         T: ?Sized + Send + Sync + 'static,
     {
         self.apis.require(self.module)
+    }
+
+    /// The trait `T` if an enabled module publishes it, `None` otherwise - the module then runs without it:
+    /// `let scanner = context.optional::<dyn Scanner>()?;`
+    ///
+    /// The module declares [`Manifest::optional::<T>`](Manifest::optional) (an error otherwise), and the provider
+    /// declares [`Manifest::provides::<T>`](Manifest::provides): the kernel then starts the provider first, whatever
+    /// the registration order. Unlike [`require`](Self::require) nothing is named in `Manifest::depends_on`, and
+    /// unlike [`later`](Self::later) the answer is final at `start`.
+    pub fn optional<T>(&mut self) -> Result<Option<Arc<T>>, Error>
+    where
+        T: ?Sized + Send + Sync + 'static,
+    {
+        let wanted = std::any::TypeId::of::<T>();
+        if !self.optional.iter().any(|contract| contract.id == wanted) {
+            return Err(Error::internal(format!(
+                "module `{}` asks for `{}` with `optional` but does not declare \
+                 `Manifest::optional::<{}>()`",
+                self.module,
+                std::any::type_name::<T>(),
+                std::any::type_name::<T>()
+            )));
+        }
+        Ok(self.apis.optional(self.module))
     }
 
     /// A handle to the trait `T` published by any module - including one registered AFTER.
