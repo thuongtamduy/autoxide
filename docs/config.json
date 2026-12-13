@@ -47,7 +47,7 @@
     },
     {
       "default": null,
-      "description": "Directory where signed checkpoints of every tenant's audit chain are written every 15 minutes (absolute path): put it on storage that whoever can write to the database cannot rewrite (another machine, a write-once mount). Unset: no checkpoint, unless a connector module provides another store.",
+      "description": "Directory where signed checkpoints of every tenant's audit chain are written every 15 minutes (absolute path): put it on storage that whoever can write to the database cannot rewrite (another machine, a write-once mount). Unset: no checkpoint, unless a connector module provides another store; setting both is a startup error.",
       "name": "AUTOXIDE_AUDIT_ANCHOR_DIR",
       "old_names": [],
       "required": false,

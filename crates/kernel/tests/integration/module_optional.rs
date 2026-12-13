@@ -182,3 +182,94 @@ async fn khai_provides_ma_khong_cong_bo_la_loi() {
     .await
     .unwrap();
 }
+
+/// Hợp đồng do một module đăng ký giữa hai bên công bố (như `OrgDirectory` của `organizations`).
+trait Directory: Send + Sync {}
+
+struct Dir;
+
+impl Directory for Dir {}
+
+/// Công bố `dyn Directory`, không khai `provides` (cách `require` thường dùng).
+struct Organizations;
+
+impl Module for Organizations {
+    fn manifest(&self) -> Manifest {
+        Manifest::new("organizations", "")
+    }
+
+    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
+        context.provide::<dyn Directory>(Arc::new(Dir))
+    }
+}
+
+/// Hỏi `dyn Directory` bằng `require(…).ok()` (như `auth` hỏi `organizations`).
+struct Auth(Log);
+
+impl Module for Auth {
+    fn manifest(&self) -> Manifest {
+        Manifest::new("auth", "")
+    }
+
+    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
+        let found = context.require::<dyn Directory>().ok().is_some();
+        self.0.lock().unwrap().push(format!("auth:{found}"));
+        Ok(())
+    }
+}
+
+/// Bên cung cấp `dyn Scanner` cần `auth`: được kéo lên trước bên dùng, kéo cả `auth` theo.
+struct NeedsAuth(Log);
+
+impl Module for NeedsAuth {
+    fn manifest(&self) -> Manifest {
+        Manifest::new("scanner", "").depends_on(["auth"]).provides::<dyn Scanner>()
+    }
+
+    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
+        self.0.lock().unwrap().push("scanner".to_owned());
+        context.provide::<dyn Scanner>(Arc::new(Fake))
+    }
+}
+
+/// Kéo bên cung cấp lên trước làm `auth` start trước `organizations` (đăng ký trước nó): `auth` hỏi hụt rồi
+/// `organizations` mới công bố. Không được chạy thiếu im lặng: lỗi khởi động nêu cả hai module và cách sửa.
+#[tokio::test]
+async fn require_hut_roi_moi_co_ben_cung_cap_la_loi_khoi_dong() {
+    TestDatabase::run(async |database| {
+        let db = connect(database).await;
+        let log = Log::default();
+        let modules: Vec<Box<dyn Module>> = vec![
+            user(&log),
+            Box::new(Organizations),
+            Box::new(Auth(log.clone())),
+            Box::new(NeedsAuth(log.clone())),
+        ];
+        let error = Modules::new(modules).unwrap().start(&db).unwrap_err().to_string();
+        assert!(error.contains("module `organizations` failed to start"), "{error}");
+        assert!(error.contains("module `auth` asked for with `require`"), "{error}");
+        assert!(error.contains("`Manifest::depends_on` of `auth`"), "{error}");
+        assert_eq!(*log.lock().unwrap(), ["auth:false", "scanner", "user:fake"]);
+    })
+    .await
+    .unwrap();
+}
+
+/// Cùng các module, bên cung cấp không cần `auth`: thứ tự đăng ký giữ nguyên, `auth` thấy `organizations`.
+#[tokio::test]
+async fn require_ok_khong_doi_khi_thu_tu_dang_ky_dung() {
+    TestDatabase::run(async |database| {
+        let db = connect(database).await;
+        let log = Log::default();
+        let modules: Vec<Box<dyn Module>> =
+            vec![Box::new(Organizations), Box::new(Auth(log.clone())), user(&log), provider(&log)];
+        Modules::new(modules).unwrap().start(&db).unwrap();
+        assert_eq!(*log.lock().unwrap(), ["auth:true", "provider", "user:fake"]);
+        // Không ai công bố thì `require(…).ok()` vẫn là `None`, không lỗi.
+        let log = Log::default();
+        Modules::new(vec![Box::new(Auth(log.clone())) as _]).unwrap().start(&db).unwrap();
+        assert_eq!(*log.lock().unwrap(), ["auth:false"]);
+    })
+    .await
+    .unwrap();
+}

@@ -12,7 +12,6 @@ use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_kernel::unstable::storage::ByteStream;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use bytes::Bytes;
 use futures_util::TryStreamExt as _;
 use serde_json::Value;
 
@@ -27,8 +26,21 @@ struct Fake {
 impl Scanner for Fake {
     async fn scan(&self, content: ByteStream) -> Result<ScanVerdict, ScanError> {
         self.calls.fetch_add(1, Ordering::SeqCst);
-        let chunks: Vec<Bytes> = content.try_collect().await.map_err(ScanError::Retry)?;
-        let text = String::from_utf8_lossy(&chunks.concat()).into_owned();
+        // Đọc theo luồng như máy quét thật: chỉ giữ đoạn đang xét cùng đuôi ngắn của đoạn trước (dấu hiệu nằm vắt
+        // qua hai đoạn vẫn thấy), không gom cả file vào RAM.
+        let mut content = content;
+        let mut text = String::new();
+        let mut seen = String::new();
+        while let Some(chunk) = content.try_next().await.map_err(ScanError::Retry)? {
+            let window = format!("{}{}", tail(&text), String::from_utf8_lossy(&chunk));
+            for marker in ["VIRUS", "BROKEN", "HUGE"] {
+                if window.contains(marker) && !seen.contains(marker) {
+                    seen.push_str(marker);
+                }
+            }
+            text = window;
+        }
+        let text = seen;
         if text.contains("VIRUS") {
             Ok(ScanVerdict::Infected("Test-Signature".to_owned()))
         } else if text.contains("BROKEN") {
@@ -47,6 +59,12 @@ impl Scanner for Fake {
     fn describe(&self) -> String {
         "fake scanner".to_owned()
     }
+}
+
+/// Vài ký tự cuối của `text` (đủ dài cho dấu hiệu dài nhất).
+fn tail(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    chars[chars.len().saturating_sub(8)..].iter().collect()
 }
 
 /// Module ở "repo khác" cắm máy quét giả.

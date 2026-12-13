@@ -45,9 +45,17 @@ pub(super) struct Apis {
     contributed: HashMap<TypeId, Vec<Contribution>>,
     /// The filling of [`Later`] handles, run once after every module has started.
     pending: Vec<PendingFill>,
-    /// Traits a module asked for with `optional` and did not find, with that module: publishing one later is an
-    /// error (the provider did not declare `Manifest::provides`, so it started too late).
-    missed: HashMap<TypeId, &'static str>,
+    /// Traits a module asked for (`require` or `optional`) and did not find, with that module and how it asked:
+    /// publishing one later is an error - that module already started without it, so it would run short without
+    /// anyone knowing. A `Mutex` because `require` only borrows `&self`.
+    missed: std::sync::Mutex<HashMap<TypeId, Miss>>,
+}
+
+/// A module that asked for a trait not published yet, and how it asked.
+#[derive(Clone, Copy)]
+struct Miss {
+    module: &'static str,
+    optional: bool,
 }
 
 /// One filling of a [`Later`] handle: receives the complete trait registry.
@@ -65,12 +73,23 @@ impl Apis {
                  a contract has exactly one provider"
             )));
         }
-        if let Some(user) = self.missed.get(&TypeId::of::<T>()) {
-            return Err(Error::internal(format!(
-                "module `{module}` provides `{contract}`, which module `{user}` uses if present and has \
-                 already started without; declare `Manifest::provides::<{contract}>()` in `{module}` so it \
-                 starts first"
-            )));
+        if let Some(miss) = self.miss_of(TypeId::of::<T>()) {
+            let user = miss.module;
+            return Err(Error::internal(if miss.optional {
+                format!(
+                    "module `{module}` provides `{contract}`, which module `{user}` uses if present and has \
+                     already started without; declare `Manifest::provides::<{contract}>()` in `{module}` so it \
+                     starts first"
+                )
+            } else {
+                format!(
+                    "module `{module}` provides `{contract}`, which module `{user}` asked for with `require` \
+                     and has already started without (it may run without it, unnoticed); make `{user}` start \
+                     after `{module}`: name `{module}` in `Manifest::depends_on` of `{user}`, or declare \
+                     `Manifest::optional::<{contract}>()` in `{user}` and `Manifest::provides::<{contract}>()` \
+                     in `{module}`"
+                )
+            }));
         }
         self.provided.insert(TypeId::of::<T>(), (module, Box::new(api)));
         Ok(())
@@ -158,9 +177,19 @@ impl Apis {
     {
         let found = self.get::<T>();
         if found.is_none() {
-            self.missed.entry(TypeId::of::<T>()).or_insert(module);
+            self.record_miss(TypeId::of::<T>(), Miss { module, optional: true });
         }
         found
+    }
+
+    fn record_miss(&self, id: TypeId, miss: Miss) {
+        if let Ok(mut missed) = self.missed.lock() {
+            missed.entry(id).or_insert(miss);
+        }
+    }
+
+    fn miss_of(&self, id: TypeId) -> Option<Miss> {
+        self.missed.lock().ok().and_then(|missed| missed.get(&id).copied())
     }
 
     /// The module that published the trait with identity `id`, if any.
@@ -191,11 +220,17 @@ impl Apis {
         {
             required.insert((module, provider));
         }
-        self.get().ok_or_else(|| {
+        let found = self.get();
+        if found.is_none() {
+            // Kể cả khi bên gọi bỏ qua lỗi (`.ok()`): module nào công bố `T` về sau thì báo lỗi khởi động, không để
+            // module này chạy thiếu mà không ai biết.
+            self.record_miss(TypeId::of::<T>(), Miss { module, optional: false });
+        }
+        found.ok_or_else(|| {
             Error::internal(format!(
-                "module `{module}` requires `{}`, which no enabled module registered before it \
-                 provides. The providing module must be registered before `{module}`, be named \
-                 in `Manifest::depends_on` of `{module}`, and not be left out by AUTOXIDE_MODULES",
+                "module `{module}` requires `{}`, which no enabled module started before it provides. \
+                 Name the providing module in `Manifest::depends_on` of `{module}` (it then starts \
+                 first) and do not leave it out with AUTOXIDE_MODULES",
                 std::any::type_name::<T>()
             ))
         })

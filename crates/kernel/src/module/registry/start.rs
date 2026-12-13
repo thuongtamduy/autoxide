@@ -1,4 +1,4 @@
-//! Starts every module in registration order and collects what they registered (split out of `mod.rs` by
+//! Starts every module in start order (`order.rs`) and collects what they registered (split out of `mod.rs` by
 //! responsibility, code moved only).
 
 use super::{ModuleError, Modules};
@@ -6,7 +6,8 @@ use crate::database::Database;
 use crate::module::{Apis, StartContext};
 
 impl Modules {
-    /// Starts each module in registration order, in single-tenant mode on `database`. If a module fails, it
+    /// Starts each module in start order (registration order, each module after the modules it needs), in
+    /// single-tenant mode on `database`. If a module fails, it
     /// stops and reports that module's name.
     pub fn start(&mut self, database: &Database) -> Result<(), ModuleError> {
         self.start_in(&crate::tenancy::DatabaseRegistry::single(database.clone()))

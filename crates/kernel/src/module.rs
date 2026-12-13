@@ -111,8 +111,9 @@ pub trait Module: Send + Sync {
     /// Starts the module: builds its service (with the database taken from `context`), publishes traits for
     /// other modules to use ([`StartContext::provide`]) and fetches traits of other modules
     /// ([`StartContext::require`]), then registers what needs the service: routes ([`StartContext::routes`]),
-    /// MCP tools, subscriptions, jobs… Called once, after `configure`, in registration order - a module must be
-    /// registered AFTER the modules it needs.
+    /// MCP tools, subscriptions, jobs… Called once, after `configure`, in start order: registration order, except
+    /// that the modules named in `Manifest::depends_on` and the providers of traits used if present
+    /// (`Manifest::optional`) start first.
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
         let _ = context;
         Ok(())
@@ -423,8 +424,13 @@ impl StartContext<'_> {
         self.apis.provide(self.module, api)
     }
 
-    /// Fetches a trait published by a module registered BEFORE:
+    /// Fetches a trait published by a module that started BEFORE - name it in
+    /// [`Manifest::depends_on`](Manifest::depends_on) so it does:
     /// `let users = context.require::<dyn UserDirectory>()?;`
+    ///
+    /// Not found is an error. For a trait the module can do without, use [`optional`](Self::optional), not
+    /// `require(…).ok()`: if a module publishes `T` after this one asked and did not find it, the start fails
+    /// (this module would otherwise run without it, unnoticed).
     pub fn require<T>(&self) -> Result<Arc<T>, Error>
     where
         T: ?Sized + Send + Sync + 'static,
@@ -456,11 +462,12 @@ impl StartContext<'_> {
         Ok(self.apis.optional(self.module))
     }
 
-    /// A handle to the trait `T` published by any module - including one registered AFTER.
+    /// A handle to the trait `T` published by any module - including one that starts AFTER.
     /// The kernel fills it after every module has started; read it with
     /// [`Later::get`] while serving, not in `start`. No module publishes it (disabled, not installed) ->
-    /// `None`. Use it when `require` is not possible because of the registration order (a module registered
-    /// earlier asking one registered later).
+    /// `None`. Use it only when the trait is read while serving and the two modules need each other (a cycle:
+    /// `mail` and `files`, `notifications` and `privacy`), so neither can start first. Otherwise use
+    /// [`require`](Self::require) (needed) or [`optional`](Self::optional) (used if present).
     pub fn later<T>(&mut self) -> Later<T>
     where
         T: ?Sized + Send + Sync + 'static,

@@ -511,6 +511,9 @@ impl JobHandler for ScanFile {
     }
 }
 
+/// Hạn chờ PING của bước kiểm.
+const PING_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// Bước kiểm của `autoxide doctor`: máy quét trả lời PING.
 pub(crate) struct ScannerProbe {
     pub scanner: Arc<dyn Scanner>,
@@ -519,7 +522,11 @@ pub(crate) struct ScannerProbe {
 #[autoxide_kernel::async_trait]
 impl Probe for ScannerProbe {
     async fn probe(&self) -> Finding {
-        match self.scanner.ping().await {
+        // Hạn riêng cho PING: máy quét treo không được làm `autoxide doctor` treo theo.
+        let answer = tokio::time::timeout(PING_LIMIT, self.scanner.ping())
+            .await
+            .unwrap_or_else(|_| Err(Error::internal("no answer within 10 seconds")));
+        match answer {
             Ok(()) => Finding::ok(format!("The virus scanner ({}) answers.", self.scanner.describe())),
             Err(error) => Finding::failed(format!(
                 "the virus scanner ({}) does not answer: {error}",

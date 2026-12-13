@@ -325,7 +325,7 @@ impl AuditService {
         let keys = chain.keys.for_tenant(tenant);
         // Checkpoint đọc TRƯỚC khi mở snapshot (như bước kiểm của doctor): checkpoint ghi trong lúc snapshot mở có thể ở
         // số thứ tự snapshot chưa thấy — so nó sẽ báo nhầm "chuỗi bị cắt".
-        let anchor = chain.anchors.get()?;
+        let anchor = chain.anchors.get();
         let latest = match &anchor {
             Some(anchor) => anchor.latest(tenant.id()).await?,
             None => None,

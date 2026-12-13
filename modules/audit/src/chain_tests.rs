@@ -162,8 +162,8 @@ pub(crate) fn probe_through(
     anchor: Option<Arc<crate::anchor::DirectoryAnchor>>,
 ) -> ChainProbe {
     let anchors = crate::anchor::Anchors {
-        connector: autoxide_kernel::module::Later::ready(None),
-        directory: anchor,
+        store: anchor
+            .map(|anchor| anchor as Arc<dyn autoxide_kernel::unstable::security::AuditAnchor>),
     };
     ChainProbe { tenants, keys, anchors, late: crate::anchor::LATE }
 }

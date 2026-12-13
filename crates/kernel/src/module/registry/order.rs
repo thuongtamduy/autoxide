@@ -152,4 +152,15 @@ mod tests {
         assert!(error.contains("`files` -> `clamav` -> `files`"), "{error}");
         assert!(!error.contains("notes"), "{error}");
     }
+
+    // Vòng chỉ qua dịch vụ tuỳ chọn: mỗi bên cung cấp thứ bên kia dùng nếu có.
+    #[test]
+    fn vong_qua_dich_vu_tuy_chon_bi_bao_ro_ten() {
+        let modules = vec![
+            Manifest::new("files", "Files.").optional::<dyn Scanner>().provides::<dyn Other>(),
+            Manifest::new("clamav", "ClamAV.").provides::<dyn Scanner>().optional::<dyn Other>(),
+        ];
+        let error = order(modules).unwrap_err();
+        assert!(error.contains("`files` -> `clamav` -> `files`"), "{error}");
+    }
 }

@@ -106,12 +106,21 @@ pub trait Files: Send + Sync {
 /// - [`ScanError::Refused`]: `scan_failed` at once.
 ///
 /// A scan may run more than once for the same file (retries, rescans): keep it free of side effects.
+///
+/// Rules for an implementation:
+///
+/// - Read `content` as a stream, chunk by chunk, and pass it on: never collect it in memory (files go up to
+///   `AUTOXIDE_FILES_MAX_BYTES`, several GiB).
+/// - Never block the thread (no blocking I/O, no long computation outside `tokio::task::spawn_blocking`): the time
+///   limits only stop code that awaits.
+/// - The contract uses [`ByteStream`] from `autoxide_kernel::unstable::storage`, so the crate needs the kernel's
+///   `unstable` feature; that type may change in a minor release.
 #[autoxide_kernel::async_trait]
 pub trait Scanner: Send + Sync {
     /// Scans `content`, the whole file, read to the end.
     async fn scan(&self, content: ByteStream) -> Result<ScanVerdict, ScanError>;
 
-    /// Checks that the scanner answers (`autoxide doctor`).
+    /// Checks that the scanner answers (`autoxide doctor`, at most 10 seconds).
     async fn ping(&self) -> Result<(), Error>;
 
     /// What and where the scanner is, for logs and `autoxide doctor` (e.g. `clamd at 127.0.0.1:3310`). No secrets.
