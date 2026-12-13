@@ -10,7 +10,9 @@ Who may do what. Limits of what exists: [Known limits](#6-known-limits). Every e
   future ones too; not editable or deletable; assigned only at the root unit).
 - **Membership**: roles for a user at a node of the organization tree. A *scoped* permission takes a depth: `own`
   (records you own; read anywhere, but create / move / change / delete only at this node and below), `unit`,
-  `subtree`, `tenant`. Unscoped permissions are granted only at `tenant`.
+  `subtree`, `tenant`. Unscoped permissions are granted only at `tenant`. A kind of record with no owner acts at
+  `own` as at `unit`: webhook endpoints are a unit's configuration, so `webhooks.manage` at `own` manages every
+  endpoint of that unit (the person an endpoint answers to is not its owner in this sense).
 - The access token carries identity only: roles, denies, conditions and key limits load per request, so changes apply
   to the next request.
 - Every endpoint declares `x-permissions` or `x-public` in OpenAPI; a gate test checks it (no token → 401, no
