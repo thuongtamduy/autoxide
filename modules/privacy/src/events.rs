@@ -74,6 +74,10 @@ pub(crate) struct RequestSnapshot {
     /// `remaining`: the modules whose part of the person's data export still held entries then, with their count).
     #[schema(value_type = Option<Object>)]
     pub evidence: Option<serde_json::Value>,
+    /// When a completed restriction or objection was lifted (status `lifted`).
+    pub lifted_at: Option<Timestamp>,
+    /// The staff member who lifted it.
+    pub lifted_by: Option<Uuid>,
 }
 
 impl From<&Request> for RequestSnapshot {
@@ -93,6 +97,8 @@ impl From<&Request> for RequestSnapshot {
             responded_at: request.responded_at,
             closed_at: request.closed_at,
             evidence: request.evidence.as_deref().and_then(|text| serde_json::from_str(text).ok()),
+            lifted_at: request.lifted_at,
+            lifted_by: request.lifted_by,
         }
     }
 }

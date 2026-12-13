@@ -88,7 +88,8 @@ mod tests {
             migrator.up(&database).await.unwrap();
             // Lùi các migration sau `m0001_create_kernel` trước (không chạm bảng khoá): mỗi lần `down` dưới đây lùi đúng
             // `m0001`, nơi kiểm khoá còn lại.
-            let later = crate::ops::builtin::migrations().len() - 1;
+            // Đếm theo danh sách của migrator (gồm bước nâng cấp bảng phụ `h0001_…` kernel chèn sau `m0001`).
+            let later = migrator.names().len() - 1;
             let steps = u32::try_from(later).unwrap();
             assert_eq!(migrator.down(&database, "kernel", steps).await.unwrap().len(), later);
             let write = database.write();

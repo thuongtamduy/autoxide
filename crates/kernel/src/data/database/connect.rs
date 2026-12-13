@@ -233,6 +233,28 @@ pub(super) fn write_options(config: &DatabaseConfig) -> ConnectOptions {
     options
 }
 
+// Thư mục chứa file SQLite (thư mục cha của đường dẫn đã giải mã `%xx`, đúng chỗ sqlx sẽ mở file). Thư mục MỚI chỉ
+// người chạy tiến trình vào được (`0700`) ngay lúc tạo — không có khoảnh khắc nào người khác trên máy đọc được tên
+// file hay file `-wal` mới tạo; thư mục có sẵn giữ nguyên quyền (người cài có thể cố ý chia cho nhóm). Windows: như
+// `create_dir_all` (quyền theo ACL của thư mục cha). Gọi hệ thống file đồng bộ trong hàm async: chỉ chạy một lần lúc
+// khởi động, trước khi phục vụ request nào.
+pub(super) fn create_sqlite_directory(url: &DatabaseUrl) -> Result<(), DatabaseError> {
+    let Some(path) = url.sqlite_path().and_then(|path| percent_decoded(&path)) else {
+        return Ok(());
+    };
+    let Some(directory) = path.parent() else { return Ok(()) };
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(directory).map_err(|error| {
+        DatabaseError(format!(
+            "cannot create directory `{}` for the SQLite file: {error}",
+            directory.display()
+        ))
+    })
+}
+
 // Giải mã `%xx` như `percent_decode_str(…).decode_utf8()` mà sqlx dùng: `%` không theo sau bởi hai chữ số hex giữ
 // nguyên. Kết quả không phải UTF-8 thì `None` (sqlx cũng từ chối URL đó). Tự viết vài dòng thay vì khai thư viện.
 fn percent_decoded(path: &std::path::Path) -> Option<std::path::PathBuf> {
@@ -395,6 +417,38 @@ mod tests {
         assert_eq!(mode(&spaced), 0o600);
         assert!(!encoded.exists(), "no file at the undecoded path");
         database.close().await.unwrap();
+    }
+
+    // Thư mục dữ liệu mới tạo: `0700` từng cấp ngay lúc tạo; thư mục có sẵn giữ quyền; `%xx` giải mã trước khi tạo.
+    #[tokio::test]
+    async fn thu_muc_du_lieu_moi_chi_chu_so_huu_vao_duoc() {
+        let dir = std::env::temp_dir().join(format!("autoxide-dirmode-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let _cleanup = RemoveOnDrop(dir.clone());
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let open = async |file: &std::path::Path| {
+            let url = format!("sqlite://{}", file.display());
+            let source = crate::config::ConfigSource::from_pairs([("DATABASE_URL", url.as_str())]);
+            let mut reader = crate::config::ConfigReader::new(&source);
+            let config = DatabaseConfig::read(&mut reader);
+            let (config, _) = reader.finish(config).unwrap();
+            Database::connect(&config).await.unwrap()
+        };
+
+        let database = open(&dir.join("data/main/app.sqlite")).await;
+        database.close().await.unwrap();
+        assert_eq!(mode(&dir.join("data")), 0o700);
+        assert_eq!(mode(&dir.join("data/main")), 0o700);
+        assert_eq!(mode(&dir), 0o755);
+        assert!(dir.join("data/main/app.sqlite").exists());
+
+        // `%20` là dấu cách: thư mục tạo ở đường dẫn đã giải mã, không ở chỗ có `%20`.
+        let database = open(&dir.join("with%20space/app.sqlite")).await;
+        database.close().await.unwrap();
+        assert_eq!(mode(&dir.join("with space")), 0o700);
+        assert!(dir.join("with space/app.sqlite").exists());
+        assert!(!dir.join("with%20space").exists(), "no directory at the undecoded path");
     }
 
     struct RemoveOnDrop(std::path::PathBuf);

@@ -47,7 +47,7 @@
     },
     {
       "default": null,
-      "description": "Directory where signed checkpoints of every tenant's audit chain are written every 15 minutes (absolute path): put it on storage that whoever can write to the database cannot rewrite (another machine, a write-once mount). Unset: no checkpoint, unless a connector module provides another store.",
+      "description": "Directory where signed checkpoints of every tenant's audit chain are written every 15 minutes (absolute path): put it on storage that whoever can write to the database cannot rewrite (another machine, a write-once mount). Unset: no checkpoint, unless a connector module provides another store; setting both is a startup error.",
       "name": "AUTOXIDE_AUDIT_ANCHOR_DIR",
       "old_names": [],
       "required": false,
@@ -605,7 +605,7 @@
     },
     {
       "default": null,
-      "description": "Scan every uploaded file for viruses with ClamAV: the `host:port` where clamd listens on TCP (`TCPSocket` in clamd.conf). A file cannot be downloaded until it is found clean; infected files are quarantined. Unset: files are not scanned (`scan_status` is `unscanned`) and can be downloaded as soon as they are uploaded. Set clamd's StreamMaxLength at least as large as the biggest file you accept.",
+      "description": "Scan every uploaded file for viruses with ClamAV: the `host:port` where clamd listens on TCP (`TCPSocket` in clamd.conf). A file cannot be downloaded until it is found clean; infected files are quarantined. Unset, and no enabled module provides a scanner (`autoxide_files::api::Scanner`): files are not scanned (`scan_status` is `unscanned`) and can be downloaded as soon as they are uploaded. Do not set it when a module provides a scanner. Set clamd's StreamMaxLength at least as large as the biggest file you accept.",
       "name": "AUTOXIDE_FILES_SCAN_CLAMD_ADDRESS",
       "old_names": [],
       "required": false,
@@ -805,6 +805,15 @@
       "default": null,
       "description": "`max-age` of the `Strict-Transport-Security` header, in seconds (0 to 63072000): browsers then refuse plain HTTP to this host for that long. When unset, it is `31536000` (one year) when AUTOXIDE_HTTP_PUBLIC_URL starts with `https://` (a production server reached over HTTPS), and `0` otherwise (development, or no public URL). `0` sends no such header: set it to turn HSTS off.",
       "name": "AUTOXIDE_HTTP_HSTS_SECONDS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "true",
+      "description": "Also serve HTTP/2 without TLS (h2c) on the API port, next to HTTP/1.1 (`true` or `false`). Set `false` to serve HTTP/1.1 only when a reverse proxy in front of Autoxide talks HTTP/1.1 to it (the usual case: nginx, most load balancers): a client that opens an HTTP/2 connection is then refused, and the server keeps no HTTP/2 state per connection. WebSocket over HTTP/1.1 works either way.",
+      "name": "AUTOXIDE_HTTP_HTTP2",
       "old_names": [],
       "required": false,
       "secret": false,
@@ -1064,7 +1073,7 @@
     },
     {
       "default": "30",
-      "description": "Account mails (email verification, password reset, sign-in link, invitation) one tenant may send per minute, 0 to 1000000 (`0`: no limit per minute). They use this budget instead of AUTOXIDE_MAIL_TENANT_PER_MINUTE, so a burst of other mail does not hold them back past the expiry of their link; more wait in the queue.",
+      "description": "Account mails (email verification, password reset, sign-in link) one tenant may send per minute, 0 to 1000000 (`0`: no limit per minute). They use this budget instead of AUTOXIDE_MAIL_TENANT_PER_MINUTE, so a burst of other mail does not hold them back past the expiry of their link; more wait in the queue.",
       "name": "AUTOXIDE_MAIL_ACCOUNT_PER_MINUTE",
       "old_names": [],
       "required": false,
@@ -1534,6 +1543,15 @@
       "default": "30",
       "description": "How many days the history of each attempt to send a webhook (time, HTTP status, duration, short error) is kept, 1 to 30. Deliveries themselves are kept 30 days, and their attempts go with them.",
       "name": "AUTOXIDE_WEBHOOKS_KEEP_ATTEMPTS_DAYS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "7",
+      "description": "How many days the body of a webhook delivery (the event payload, which may hold personal data) and the start of the receiver's answer are kept once the delivery no longer needs them, 1 to 30: after it succeeded, failed for good or was skipped while its endpoint was turned off. The delivery itself (status, HTTP status, times) is kept 30 days. A delivery whose body was removed can no longer be sent again, and skipped deliveries can be replayed only within this many days.",
+      "name": "AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS",
       "old_names": [],
       "required": false,
       "secret": false,

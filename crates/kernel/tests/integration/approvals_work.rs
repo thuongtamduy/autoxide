@@ -658,6 +658,15 @@ async fn nguoi_duyet_phai_phu_pham_vi_cua_agent() {
             .unwrap();
         assert_eq!(reject.status_code(), StatusCode::FORBIDDEN, "{}", reject.json());
         assert_eq!(reject.json()["code"], "kernel.approval_out_of_scope");
+        // Lý do trống: kiểm quyền vẫn đi trước (403, không phải 422).
+        let blank = app
+            .post(&format!("/api/v1/kernel/approvals/{wide}/reject"))
+            .token("manager")
+            .json(json!({"reason": "  "}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(blank.json()["code"], "kernel.approval_out_of_scope", "{}", blank.json());
 
         // Key agent gắn nhánh (fence): dù chủ key có permission cả khách, agent chỉ với tới nhánh — quản lý cả nhánh
         // duyệt được; quản lý chỉ một đơn vị (không cả nhánh) thì không.

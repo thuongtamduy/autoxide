@@ -1098,6 +1098,7 @@ class ConnectionWebhook(TypedDict):
 class ConsentRecordResponse(TypedDict):
     """One entry of the consent history. Entries are never changed or removed."""
 
+    #: Same values as the current consent's `channel`.
     channel: str
 
     #: Proof attached by staff (a document number, a call recording id).
@@ -1141,7 +1142,9 @@ class ConsentRequest(TypedDict):
 class ConsentStateResponse(TypedDict):
     """A person's latest answer to a purpose, and whether it counts now."""
 
-    #: Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`.
+    #: Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`;
+    #: `voided`: the system withdrew a consent recorded before the account was locked out, as someone else may have
+    #: given it.
     channel: str
 
     #: The consent counts now, the same answer other modules get before processing data: the latest answer is a
@@ -2122,6 +2125,13 @@ class Data_NotificationOutcome(TypedDict):
     data: NotificationOutcome
 
 
+class Data_NotificationPreferencesSaved(TypedDict):
+    """Envelope of a single result."""
+
+    #: What was saved.
+    data: NotificationPreferencesSaved
+
+
 class Data_NotificationPushSubscription(TypedDict):
     """Envelope of a single result."""
 
@@ -2266,7 +2276,7 @@ class Data_ReceivedPartResponse(TypedDict):
 class Data_RecoverResponse(TypedDict):
     """Envelope of a single result."""
 
-    #: What `recover` queued.
+    #: What `recover` or `replay-skipped` queued.
     data: RecoverResponse
 
 
@@ -2544,12 +2554,6 @@ class Data_Vec_MembershipResponse(TypedDict):
     data: list[MembershipResponse]
 
 
-class Data_Vec_NotificationKindPreference(TypedDict):
-    """Envelope of a single result."""
-
-    data: list[NotificationKindPreference]
-
-
 class Data_Vec_RoleResponse(TypedDict):
     """Envelope of a single result."""
 
@@ -2744,16 +2748,19 @@ class DeliveryDetailResponse(TypedDict):
     #: HTTP status of the last answer; `null` when there was none.
     response_status: NotRequired[int | None]
 
-    #: `pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up) or `sandboxed`
+    #: `pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up), `sandboxed`
     #: (in a sandbox, to a URL not listed in `kernel.sandbox.webhook_urls`: kept in the sandbox
-    #: message box, not sent).
+    #: message box, not sent) or `skipped` (the endpoint was turned off when the event happened: not sent; see
+    #: `POST /api/v1/webhooks/{id}/replay-skipped`).
     status: str
 
-    #: The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`).
-    payload: dict[str, Any]
+    #: The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`); `null` once removed,
+    #: `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days (7 by default) after the delivery succeeded, failed for good or was
+    #: skipped.
+    payload: NotRequired[dict[str, Any] | None]
 
     #: The first 2048 bytes of the body the endpoint answered with on the last attempt (as text); `null` when it
-    #: answered nothing or could not be reached.
+    #: answered nothing, could not be reached, or once removed with `payload`.
     response_body: NotRequired[str | None]
 
 
@@ -2782,9 +2789,10 @@ class DeliveryResponse(TypedDict):
     #: HTTP status of the last answer; `null` when there was none.
     response_status: NotRequired[int | None]
 
-    #: `pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up) or `sandboxed`
+    #: `pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up), `sandboxed`
     #: (in a sandbox, to a URL not listed in `kernel.sandbox.webhook_urls`: kept in the sandbox
-    #: message box, not sent).
+    #: message box, not sent) or `skipped` (the endpoint was turned off when the event happened: not sent; see
+    #: `POST /api/v1/webhooks/{id}/replay-skipped`).
     status: str
 
 
@@ -3671,6 +3679,13 @@ class LastDelivery(TypedDict):
     #: `pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up) or `sandboxed`
     #: (kept in the sandbox message box) — the same values as a delivery's `status`.
     status: str
+
+
+class LiftRequest(TypedDict):
+    """Why a completed restriction or objection is lifted."""
+
+    #: Why processing may resume (e.g. the subject withdrew the request); 1 to 1000 characters.
+    reason: str
 
 
 class LimitStatus(TypedDict):
@@ -4644,8 +4659,10 @@ class NotificationBrandingRequest(TypedDict):
     #: `#rrggbb`; default `#f4f5f7`.
     background_color: NotRequired[str | None]
 
+    #: Shown at the top of every email when there is no logo.
     brand_name: NotRequired[str | None]
 
+    #: Footer line of every email (e.g. the address of the business).
     footer_text: NotRequired[str | None]
 
     #: An https URL.
@@ -4934,8 +4951,10 @@ class NotificationOutcome(TypedDict):
 class NotificationPreferenceChange(TypedDict):
     """One change of your choices."""
 
+    #: `email`, `sms`, `web_push`, `in_app` or `mobile_push`.
     channel: str
 
+    #: `true`: you get it on this channel; `false`: you do not (not allowed for security notifications).
     enabled: bool
 
     #: `kind:<key>` (one kind) or `category:<security|transactional>` (every kind of it).
@@ -4946,6 +4965,13 @@ class NotificationPreferencesRequest(TypedDict):
     """Changes of your choices."""
 
     items: list[NotificationPreferenceChange]
+
+
+class NotificationPreferencesSaved(TypedDict):
+    """What was saved."""
+
+    #: Number of choices saved (one per item). Read the result with `GET /me/preferences`.
+    saved: int
 
 
 class NotificationPushKeys(TypedDict):
@@ -6018,13 +6044,16 @@ class PlatformNotice(TypedDict):
 class PlatformNoticeRequest(TypedDict):
     """A notice from the platform to the admins of every tenant."""
 
+    #: Text of the notice.
     body: str
 
     #: `transactional` (admins may turn it off) or `security` (always delivered).
     category: str
 
+    #: Page opened from the notice: an http(s) URL or a path.
     link: NotRequired[str | None]
 
+    #: Title of the notice (inbox title, email subject).
     title: str
 
 
@@ -6381,13 +6410,13 @@ class RecoverRequest(TypedDict):
 
 
 class RecoverResponse(TypedDict):
-    """What `recover` queued."""
+    """What `recover` or `replay-skipped` queued."""
 
-    #: `true` when more failed deliveries are left (at most 100 are queued per call): call again with the same
-    #: `since`.
+    #: `true` when more deliveries are left (at most 100 are queued per call): call again (with the same `since` for
+    #: `recover`).
     more: bool
 
-    #: How many failed deliveries are `pending` again.
+    #: How many deliveries are `pending` again.
     queued: int
 
 
@@ -6673,6 +6702,15 @@ class RequestResponse(TypedDict):
     #: `access`, `provide`, `rectify`, `delete`, `restrict`, `object`, `withdraw_consent` or `protect`.
     kind: str
 
+    #: Why it was lifted.
+    lift_reason: NotRequired[str | None]
+
+    #: When a completed `restrict` / `object` request was lifted (`POST /api/v1/privacy/requests/{id}/lift`).
+    lifted_at: NotRequired[str | None]
+
+    #: Who lifted it.
+    lifted_by: NotRequired[str | None]
+
     purpose_id: NotRequired[str | None]
 
     received_at: str
@@ -6687,8 +6725,12 @@ class RequestResponse(TypedDict):
     #: Effective date of the deadline rules used (`GET /api/v1/privacy/rules`).
     rule_version: str
 
-    #: `received`, `in_progress`, `completed`, `rejected`, or `cancelled` (the account was deleted first).
+    #: `received`, `in_progress`, `completed`, `rejected`, `cancelled` (the account was deleted first), or `lifted` (a
+    #: completed `restrict` / `object` request was lifted later).
     status: str
+
+    #: When the subject's account was deleted; such a request can no longer be lifted.
+    subject_deleted_at: NotRequired[str | None]
 
     #: A processor or third party must act too (longer deadline).
     third_parties: bool

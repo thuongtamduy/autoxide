@@ -873,6 +873,7 @@ export type ConnectionWebhook = {
 
 /** One entry of the consent history. Entries are never changed or removed. */
 export type ConsentRecordResponse = {
+  /** Same values as the current consent's `channel`. */
   channel: string;
   /** Proof attached by staff (a document number, a call recording id). */
   evidence?: string | null;
@@ -907,7 +908,11 @@ export type ConsentRequest = {
 
 /** A person's latest answer to a purpose, and whether it counts now. */
 export type ConsentStateResponse = {
-  /** Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`. */
+  /**
+   * Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`;
+   * `voided`: the system withdrew a consent recorded before the account was locked out, as someone else may have
+   * given it.
+   */
   channel: string;
   /**
    * The consent counts now, the same answer other modules get before processing data: the latest answer is a
@@ -1714,7 +1719,11 @@ export type Data_ConnectionTest = {
 export type Data_ConsentStateResponse = {
   /** A person's latest answer to a purpose, and whether it counts now. */
   data: {
-    /** Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`. */
+    /**
+     * Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`;
+     * `voided`: the system withdrew a consent recorded before the account was locked out, as someone else may have
+     * given it.
+     */
     channel: string;
     /**
      * The consent counts now, the same answer other modules get before processing data: the latest answer is a
@@ -1905,11 +1914,15 @@ export type Data_DelegationResponse = {
 export type Data_DeliveryDetailResponse = {
   /** One delivery with what was sent and the start of the last answer. */
   data: DeliveryResponse & {
-    /** The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`). */
-    payload: Record<string, unknown>;
+    /**
+     * The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`); `null` once removed,
+     * `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days (7 by default) after the delivery succeeded, failed for good or was
+     * skipped.
+     */
+    payload?: Record<string, unknown> | null;
     /**
      * The first 2048 bytes of the body the endpoint answered with on the last attempt (as text); `null` when it
-     * answered nothing or could not be reached.
+     * answered nothing, could not be reached, or once removed with `payload`.
      */
     response_body?: string | null;
   };
@@ -1933,9 +1946,10 @@ export type Data_DeliveryResponse = {
     /** HTTP status of the last answer; `null` when there was none. */
     response_status?: number | null;
     /**
-     * `pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up) or `sandboxed`
+     * `pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up), `sandboxed`
      * (in a sandbox, to a URL not listed in `kernel.sandbox.webhook_urls`: kept in the sandbox
-     * message box, not sent).
+     * message box, not sent) or `skipped` (the endpoint was turned off when the event happened: not sent; see
+     * `POST /api/v1/webhooks/{id}/replay-skipped`).
      */
     status: string;
   };
@@ -2762,6 +2776,15 @@ export type Data_NotificationOutcome = {
 };
 
 /** Envelope of a single result. */
+export type Data_NotificationPreferencesSaved = {
+  /** What was saved. */
+  data: {
+    /** Number of choices saved (one per item). Read the result with `GET /me/preferences`. */
+    saved: number;
+  };
+};
+
+/** Envelope of a single result. */
 export type Data_NotificationPushSubscription = {
   /** A registered browser. */
   data: {
@@ -3111,14 +3134,14 @@ export type Data_ReceivedPartResponse = {
 
 /** Envelope of a single result. */
 export type Data_RecoverResponse = {
-  /** What `recover` queued. */
+  /** What `recover` or `replay-skipped` queued. */
   data: {
     /**
-     * `true` when more failed deliveries are left (at most 100 are queued per call): call again with the same
-     * `since`.
+     * `true` when more deliveries are left (at most 100 are queued per call): call again (with the same `since` for
+     * `recover`).
      */
     more: boolean;
-    /** How many failed deliveries are `pending` again. */
+    /** How many deliveries are `pending` again. */
     queued: number;
   };
 };
@@ -3204,6 +3227,12 @@ export type Data_RequestResponse = {
     id: string;
     /** `access`, `provide`, `rectify`, `delete`, `restrict`, `object`, `withdraw_consent` or `protect`. */
     kind: string;
+    /** Why it was lifted. */
+    lift_reason?: string | null;
+    /** When a completed `restrict` / `object` request was lifted (`POST /api/v1/privacy/requests/{id}/lift`). */
+    lifted_at?: string | null;
+    /** Who lifted it. */
+    lifted_by?: string | null;
     purpose_id?: string | null;
     received_at: string;
     resolution?: string | null;
@@ -3212,8 +3241,13 @@ export type Data_RequestResponse = {
     responded_at?: string | null;
     /** Effective date of the deadline rules used (`GET /api/v1/privacy/rules`). */
     rule_version: string;
-    /** `received`, `in_progress`, `completed`, `rejected`, or `cancelled` (the account was deleted first). */
+    /**
+     * `received`, `in_progress`, `completed`, `rejected`, `cancelled` (the account was deleted first), or `lifted` (a
+     * completed `restrict` / `object` request was lifted later).
+     */
     status: string;
+    /** When the subject's account was deleted; such a request can no longer be lifted. */
+    subject_deleted_at?: string | null;
     /** A processor or third party must act too (longer deadline). */
     third_parties: boolean;
     updated_at: string;
@@ -4071,15 +4105,6 @@ export type Data_Vec_MembershipResponse = {
 };
 
 /** Envelope of a single result. */
-export type Data_Vec_NotificationKindPreference = {
-  data: {
-    category: NotificationCategory;
-    channels: NotificationChannelPreference[];
-    kind: string;
-  }[];
-};
-
-/** Envelope of a single result. */
 export type Data_Vec_RoleResponse = {
   data: {
     /**
@@ -4299,11 +4324,15 @@ export type DeleteAccountRequest = {
 
 /** One delivery with what was sent and the start of the last answer. */
 export type DeliveryDetailResponse = DeliveryResponse & {
-  /** The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`). */
-  payload: Record<string, unknown>;
+  /**
+   * The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`); `null` once removed,
+   * `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days (7 by default) after the delivery succeeded, failed for good or was
+   * skipped.
+   */
+  payload?: Record<string, unknown> | null;
   /**
    * The first 2048 bytes of the body the endpoint answered with on the last attempt (as text); `null` when it
-   * answered nothing or could not be reached.
+   * answered nothing, could not be reached, or once removed with `payload`.
    */
   response_body?: string | null;
 };
@@ -4324,9 +4353,10 @@ export type DeliveryResponse = {
   /** HTTP status of the last answer; `null` when there was none. */
   response_status?: number | null;
   /**
-   * `pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up) or `sandboxed`
+   * `pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up), `sandboxed`
    * (in a sandbox, to a URL not listed in `kernel.sandbox.webhook_urls`: kept in the sandbox
-   * message box, not sent).
+   * message box, not sent) or `skipped` (the endpoint was turned off when the event happened: not sent; see
+   * `POST /api/v1/webhooks/{id}/replay-skipped`).
    */
   status: string;
 };
@@ -5019,6 +5049,12 @@ export type LastDelivery = {
    * (kept in the sandbox message box) — the same values as a delivery's `status`.
    */
   status: string;
+};
+
+/** Why a completed restriction or objection is lifted. */
+export type LiftRequest = {
+  /** Why processing may resume (e.g. the subject withdrew the request); 1 to 1000 characters. */
+  reason: string;
 };
 
 /** One limit of a tenant: its level and how much is used. */
@@ -5795,7 +5831,9 @@ export type NotificationBranding = {
 export type NotificationBrandingRequest = {
   /** `#rrggbb`; default `#f4f5f7`. */
   background_color?: string | null;
+  /** Shown at the top of every email when there is no logo. */
   brand_name?: string | null;
+  /** Footer line of every email (e.g. the address of the business). */
   footer_text?: string | null;
   /** An https URL. */
   logo_url?: string | null;
@@ -6015,7 +6053,9 @@ export type NotificationOutcome = {
 
 /** One change of your choices. */
 export type NotificationPreferenceChange = {
+  /** `email`, `sms`, `web_push`, `in_app` or `mobile_push`. */
   channel: string;
+  /** `true`: you get it on this channel; `false`: you do not (not allowed for security notifications). */
   enabled: boolean;
   /** `kind:<key>` (one kind) or `category:<security|transactional>` (every kind of it). */
   target: string;
@@ -6024,6 +6064,12 @@ export type NotificationPreferenceChange = {
 /** Changes of your choices. */
 export type NotificationPreferencesRequest = {
   items: NotificationPreferenceChange[];
+};
+
+/** What was saved. */
+export type NotificationPreferencesSaved = {
+  /** Number of choices saved (one per item). Read the result with `GET /me/preferences`. */
+  saved: number;
 };
 
 /** Keys of a browser push subscription. */
@@ -6794,6 +6840,7 @@ export type Page_ConnectionWebhook = {
 export type Page_ConsentRecordResponse = {
   /** The items of this page, in the requested order. */
   data: {
+    /** Same values as the current consent's `channel`. */
     channel: string;
     /** Proof attached by staff (a document number, a call recording id). */
     evidence?: string | null;
@@ -6814,7 +6861,11 @@ export type Page_ConsentRecordResponse = {
 export type Page_ConsentStateResponse = {
   /** The items of this page, in the requested order. */
   data: {
-    /** Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`. */
+    /**
+     * Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`;
+     * `voided`: the system withdrew a consent recorded before the account was locked out, as someone else may have
+     * given it.
+     */
     channel: string;
     /**
      * The consent counts now, the same answer other modules get before processing data: the latest answer is a
@@ -6923,9 +6974,10 @@ export type Page_DeliveryResponse = {
     /** HTTP status of the last answer; `null` when there was none. */
     response_status?: number | null;
     /**
-     * `pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up) or `sandboxed`
+     * `pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up), `sandboxed`
      * (in a sandbox, to a URL not listed in `kernel.sandbox.webhook_urls`: kept in the sandbox
-     * message box, not sent).
+     * message box, not sent) or `skipped` (the endpoint was turned off when the event happened: not sent; see
+     * `POST /api/v1/webhooks/{id}/replay-skipped`).
      */
     status: string;
   }[];
@@ -7998,6 +8050,12 @@ export type Page_RequestResponse = {
     id: string;
     /** `access`, `provide`, `rectify`, `delete`, `restrict`, `object`, `withdraw_consent` or `protect`. */
     kind: string;
+    /** Why it was lifted. */
+    lift_reason?: string | null;
+    /** When a completed `restrict` / `object` request was lifted (`POST /api/v1/privacy/requests/{id}/lift`). */
+    lifted_at?: string | null;
+    /** Who lifted it. */
+    lifted_by?: string | null;
     purpose_id?: string | null;
     received_at: string;
     resolution?: string | null;
@@ -8006,8 +8064,13 @@ export type Page_RequestResponse = {
     responded_at?: string | null;
     /** Effective date of the deadline rules used (`GET /api/v1/privacy/rules`). */
     rule_version: string;
-    /** `received`, `in_progress`, `completed`, `rejected`, or `cancelled` (the account was deleted first). */
+    /**
+     * `received`, `in_progress`, `completed`, `rejected`, `cancelled` (the account was deleted first), or `lifted` (a
+     * completed `restrict` / `object` request was lifted later).
+     */
     status: string;
+    /** When the subject's account was deleted; such a request can no longer be lifted. */
+    subject_deleted_at?: string | null;
     /** A processor or third party must act too (longer deadline). */
     third_parties: boolean;
     updated_at: string;
@@ -8913,10 +8976,13 @@ export type PlatformNotice = {
 
 /** A notice from the platform to the admins of every tenant. */
 export type PlatformNoticeRequest = {
+  /** Text of the notice. */
   body: string;
   /** `transactional` (admins may turn it off) or `security` (always delivered). */
   category: string;
+  /** Page opened from the notice: an http(s) URL or a path. */
   link?: string | null;
+  /** Title of the notice (inbox title, email subject). */
   title: string;
 };
 
@@ -9203,14 +9269,14 @@ export type RecoverRequest = {
   since: string;
 };
 
-/** What `recover` queued. */
+/** What `recover` or `replay-skipped` queued. */
 export type RecoverResponse = {
   /**
-   * `true` when more failed deliveries are left (at most 100 are queued per call): call again with the same
-   * `since`.
+   * `true` when more deliveries are left (at most 100 are queued per call): call again (with the same `since` for
+   * `recover`).
    */
   more: boolean;
-  /** How many failed deliveries are `pending` again. */
+  /** How many deliveries are `pending` again. */
   queued: number;
 };
 
@@ -9458,6 +9524,12 @@ export type RequestResponse = {
   id: string;
   /** `access`, `provide`, `rectify`, `delete`, `restrict`, `object`, `withdraw_consent` or `protect`. */
   kind: string;
+  /** Why it was lifted. */
+  lift_reason?: string | null;
+  /** When a completed `restrict` / `object` request was lifted (`POST /api/v1/privacy/requests/{id}/lift`). */
+  lifted_at?: string | null;
+  /** Who lifted it. */
+  lifted_by?: string | null;
   purpose_id?: string | null;
   received_at: string;
   resolution?: string | null;
@@ -9466,8 +9538,13 @@ export type RequestResponse = {
   responded_at?: string | null;
   /** Effective date of the deadline rules used (`GET /api/v1/privacy/rules`). */
   rule_version: string;
-  /** `received`, `in_progress`, `completed`, `rejected`, or `cancelled` (the account was deleted first). */
+  /**
+   * `received`, `in_progress`, `completed`, `rejected`, `cancelled` (the account was deleted first), or `lifted` (a
+   * completed `restrict` / `object` request was lifted later).
+   */
   status: string;
+  /** When the subject's account was deleted; such a request can no longer be lifted. */
+  subject_deleted_at?: string | null;
   /** A processor or third party must act too (longer deadline). */
   third_parties: boolean;
   updated_at: string;
@@ -16031,7 +16108,7 @@ export interface paths {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; };
       requestBody: NotificationPreferencesRequest;
       responses: {
-        200: Data_Vec_NotificationKindPreference;
+        200: Data_NotificationPreferencesSaved;
         401: Problem;
         422: Problem;
         429: Problem;
@@ -17191,6 +17268,25 @@ export interface paths {
       };
     };
   };
+  "/api/v1/privacy/requests/{id}/lift": {
+    /** Lift a completed restriction or objection. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
+      requestBody: LiftRequest;
+      responses: {
+        200: Data_RequestResponse;
+        202: Record<string, unknown>;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        422: Problem;
+        429: Problem;
+        503: Problem;
+        default: Problem;
+      };
+    };
+  };
   "/api/v1/privacy/rules": {
     /** List the legal deadlines this server applies. */
     get: {
@@ -17436,6 +17532,23 @@ export interface paths {
         409: Problem;
         422: Problem;
         429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/webhooks/{id}/replay-skipped": {
+    /** Send again the deliveries an endpoint skipped while it was turned off. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
+      responses: {
+        202: Record<string, unknown>;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        422: Problem;
+        429: Problem;
+        503: Problem;
         default: Problem;
       };
     };

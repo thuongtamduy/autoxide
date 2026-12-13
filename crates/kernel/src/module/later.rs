@@ -1,10 +1,11 @@
-//! Late binding: fetches a trait published by a module registered LATER.
+//! Late binding: fetches a trait published by a module that starts LATER.
 //!
-//! [`StartContext::require`](super::StartContext::require) only sees modules registered earlier. When two
-//! modules need each other against the registration order (e.g. `auth` is registered first but needs a
-//! trait published by `notifications`), the earlier module holds a [`Later<T>`]: the kernel fills it after EVERY
-//! module has started, before serving requests or running jobs. Read it only while serving, not during
-//! `start`.
+//! [`StartContext::require`](super::StartContext::require) and
+//! [`StartContext::optional`](super::StartContext::optional) only see modules that started earlier; the kernel
+//! starts those first. When two modules need each other (a cycle,
+//! e.g. `mail` uses `files` for attachments and `files` sends mail), neither can start first: one of them holds a
+//! [`Later<T>`], which the kernel fills after EVERY module has started, before serving requests or running jobs.
+//! Read it only while serving, not during `start`.
 
 use std::sync::{Arc, OnceLock, Weak};
 

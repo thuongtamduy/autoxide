@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::sync::Arc;
 
+use super::helpers::HelperUpgrade;
 use super::{DataUpgrade, Migration, ModuleMigrations, Plan, UpgradeContext, history};
 use crate::database::Database;
 use crate::error::Error;
@@ -137,6 +138,15 @@ impl Migrator {
             }
         }
         for set in &modules {
+            for name in set.migrations.iter().map(|migration| migration.name()) {
+                if super::helpers::is_helper_upgrade_name(name) {
+                    problems.push(format!(
+                        "module `{}`: migration `{name}`: names starting with `h` and a digit are reserved for \
+                         the kernel's upgrades of helper tables; name it `m0001_<what>`",
+                        set.module
+                    ));
+                }
+            }
             for upgrade in &set.upgrades {
                 if !upgrade.name().starts_with('u') {
                     problems.push(format!(
@@ -185,11 +195,7 @@ impl Migrator {
         let mut names = Vec::new();
         for set in &self.modules {
             for entry in set.entries() {
-                let name = match entry {
-                    Entry::Schema(migration) => migration.name().to_owned(),
-                    Entry::Upgrade(upgrade) => upgrade.name().to_owned(),
-                };
-                names.push(format!("{}/{name}", set.module));
+                names.push(format!("{}/{}", set.module, entry.name()));
             }
         }
         names
@@ -370,8 +376,11 @@ impl Migrator {
 }
 
 /// One entry in the run list of a module.
+#[derive(Clone)]
 pub(super) enum Entry {
     Schema(Arc<dyn Migration>),
+    /// The kernel's upgrade of a helper table of the module (see `helpers`).
+    Helper(&'static HelperUpgrade),
     Upgrade(Arc<dyn DataUpgrade>),
 }
 
@@ -385,8 +394,22 @@ impl Entry {
     pub(super) fn name(&self) -> &str {
         match self {
             Entry::Schema(migration) => migration.name(),
+            Entry::Helper(helper) => helper.name,
             Entry::Upgrade(upgrade) => upgrade.name(),
         }
+    }
+
+    /// Records the schema steps of the entry in `direction` into `plan`, for the module `module`; `false` for a data
+    /// upgrade, which has none (it runs its own transaction).
+    pub(super) fn plan(&self, plan: &mut Plan, module: &str, direction: Direction) -> bool {
+        match (self, direction) {
+            (Entry::Schema(migration), Direction::Up) => migration.up(plan),
+            (Entry::Schema(migration), Direction::Down) => migration.down(plan),
+            (Entry::Helper(helper), Direction::Up) => (helper.up)(plan, module),
+            (Entry::Helper(helper), Direction::Down) => (helper.down)(plan, module),
+            (Entry::Upgrade(_), _) => return false,
+        }
+        true
     }
 
     /// Applies (or reverts) and then records (or deletes) the history row. Schema migration: both in ONE
@@ -401,20 +424,14 @@ impl Entry {
         direction: Direction,
     ) -> Result<(), Error> {
         match self {
-            Entry::Schema(migration) => {
+            Entry::Schema(_) | Entry::Helper(_) => {
                 let transaction = database.begin_write().await?;
                 let mut plan = Plan::new(database.backend());
+                self.plan(&mut plan, set.module, direction);
+                plan.run(&transaction).await?;
                 match direction {
-                    Direction::Up => {
-                        migration.up(&mut plan);
-                        plan.run(&transaction).await?;
-                        history::record(&transaction, table, migration.name()).await?;
-                    }
-                    Direction::Down => {
-                        migration.down(&mut plan);
-                        plan.run(&transaction).await?;
-                        history::forget(&transaction, table, migration.name()).await?;
-                    }
+                    Direction::Up => history::record(&transaction, table, self.name()).await?,
+                    Direction::Down => history::forget(&transaction, table, self.name()).await?,
                 }
                 Ok(transaction.commit().await?)
             }

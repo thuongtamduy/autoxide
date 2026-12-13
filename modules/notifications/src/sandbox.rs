@@ -23,8 +23,9 @@ pub(crate) struct Templates {
 impl SandboxCopy for Templates {
     async fn copy(&self, context: &CopyContext<'_>) -> Result<u64, Error> {
         let source = context.source;
+        // Dẫn tới ghi (chép sang sandbox): bản vừa commit.
         let db = source.db();
-        let read = db.read();
+        let read = db.read_latest();
         let lives = read.find::<TemplateLive>().all().await?;
         let mut count = 0;
         for live in lives {

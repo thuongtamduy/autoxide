@@ -22,7 +22,7 @@
   "files.range_not_satisfiable": "Đoạn được xin nằm ngoài nội dung, vốn dài {size} byte.",
   "files.scan_failed": "Không quét virus được file `{id}` nên chưa tải xuống được. Người có `files.manage` có thể quét lại.",
   "files.scan_pending": "File `{id}` đang được quét virus. Thử lại sau giây lát.",
-  "files.scan_unavailable": "Chưa cấu hình máy quét virus (AUTOXIDE_FILES_SCAN_CLAMD_ADDRESS) nên không quét file được.",
+  "files.scan_unavailable": "Chưa cấu hình máy quét virus (module quét virus, hay AUTOXIDE_FILES_SCAN_CLAMD_ADDRESS) nên không quét file được.",
   "files.share_link_expired": "Link chia sẻ này đã hết hạn; hãy xin người chia sẻ một link mới.",
   "files.share_link_not_found": "Không có link chia sẻ này.",
   "files.share_link_revoked": "Link chia sẻ này đã bị thu hồi; hãy xin người chia sẻ một link mới.",

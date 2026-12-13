@@ -5,7 +5,8 @@ Read when: pushing events to another system's `https://` endpoint, building the 
 ## Rules
 
 - Requests are signed `POST`s following [Standard Webhooks](https://www.standardwebhooks.com). Permission
-  `webhooks.manage`; creating, re-pointing and replacing the secret also need a recent sign-in (REST and MCP).
+  `webhooks.manage`; creating, re-pointing, turning on, replacing the secret and replaying skipped deliveries also
+  need a recent sign-in (REST and MCP).
 - **Events:** `GET /api/v1/webhooks/events` lists names with payload JSON Schema; subscribe to names or `*`.
   `GET /api/v1/webhooks/events/{name}/example` returns a body exactly as a receiver gets it.
 - **Create:** `POST /api/v1/webhooks` answers the `secret` (`whsec_…`) **once**. Only `https://` URLs to public
@@ -23,9 +24,12 @@ Read when: pushing events to another system's `https://` endpoint, building the 
   `AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS`, do slow work afterwards.
 - **Test:** `POST /api/v1/webhooks/{id}/test` sends `webhooks.test` (no data) to that endpoint only, audited
   (`webhooks.test_sent`); 10/minute per target address (`scheme://host:port`), then `429 webhooks.rate_limited`.
-- **History:** `GET /api/v1/webhooks/deliveries[?status=failed]`, `…/deliveries/{id}` (exact `payload`, last status,
-  first 2048 bytes of `response_body`), `…/deliveries/{id}/attempts` (`duration_ms`, error). Deliveries kept 30 days;
-  attempts `AUTOXIDE_WEBHOOKS_KEEP_ATTEMPTS_DAYS` (never longer than their delivery).
+- **History:** `GET /api/v1/webhooks/deliveries[?status=failed]` (`from` / `to` by creation time), `…/deliveries/{id}`
+  (exact `payload`, last status, first 2048 bytes of `response_body`), `…/deliveries/{id}/attempts` (`duration_ms`,
+  error). Deliveries kept 30 days; attempts `AUTOXIDE_WEBHOOKS_KEEP_ATTEMPTS_DAYS` (never longer than their delivery).
+  The body (`payload`, may hold personal data) and `response_body` are removed `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS`
+  (default 7, 1–30) days after the delivery ended (succeeded, failed, sandboxed or skipped); status, HTTP status and
+  times stay. A delivery without its body cannot be sent again (`409 webhooks.delivery_body_removed`).
 - **Retries:** up to 50 attempts over about a day and a half (waits double from 2 s up to 1 h, with jitter), then `failed`. If nothing succeeded for 5 days (tenant setting
   `webhooks.pause_after_days`, 1–90) after a final failure, the next final failure pauses the endpoint
   (`paused_reason: delivery_failing`, event `webhooks.endpoint_paused`).
@@ -38,6 +42,17 @@ Read when: pushing events to another system's `https://` endpoint, building the 
 - **Resend:** after fixing the receiver, `PATCH` `"disabled": false`, then `POST /api/v1/webhooks/{id}/recover` with
   `since` (100 per call, `more: true` = call again; 60 calls/hour per address). One delivery:
   `POST …/deliveries/{id}/redeliver` (60/minute per address). Both keep the body and `webhook-id`.
+- **Changed endpoint:** a delivery is sent only if the endpoint, as it is when sending, still takes it. After the
+  endpoint changed (new owner, events, URL, turned on), every delivery recorded before the change (pending retries,
+  resent, recovered or replayed ones) is checked again against its current `events` and its current owner's access to
+  the event (a unit's endpoint: the event's unit). One that no longer qualifies ends `failed` without a request
+  (`last_error` says so).
+- **Turned off / paused:** events an endpoint would have received while turned off (by a person or by the server) are
+  kept as `skipped` deliveries, not sent, during the first `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days it is off;
+  after that nothing is recorded. After turning it on, `POST /api/v1/webhooks/{id}/replay-skipped` queues those
+  whose body is still kept, oldest first (100 per call, `more: true` = call again; shares the 60 calls/hour of
+  `recover`). Each is queued once, even when called again or at the same time; it needs a recent sign-in, and an AI
+  agent needs a person's approval. Audited as `webhooks.deliveries_recovered` with `status: skipped`.
 - **Secret rotation:** `POST /api/v1/webhooks/{id}/secret` returns a new secret once. `keep_previous_hours` (≤ 72)
   keeps signing with the old one too (two signatures, new first); without it the old one stops at once — use that
   for a leak.

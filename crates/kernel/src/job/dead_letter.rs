@@ -205,10 +205,9 @@ impl DeadLetter {
         if let Some(kind) = trimmed(kind) {
             select.and_where(Expr::col(Alias::new("kind")).eq(kind));
         }
-        // Bảng `<module>_jobs` do helper của kernel tạo trong migration của từng module; migration đã phát hành không
-        // sửa, nên thêm index `(tenant_id, …, id)` cho bảng đã có cần mỗi module một migration mới (chưa có cơ chế nâng
-        // cấp helper table). Tạm dùng index `…_tenant_pending_idx` `(tenant_id, completed_at, failed_at, run_at)`: thu
-        // về đúng các job hỏng của khách rồi sắp theo id trong tập đó — tập job hỏng nhỏ (sự cố, không phải dòng chảy thường).
+        // Index `<module>_jobs_dead_letter_idx` `(tenant_id, id) WHERE failed_at IS NOT NULL AND completed_at IS NULL`
+        // (nâng cấp bảng phụ `h0001_jobs_dead_letter_idx` của kernel, `migration::helpers`): đúng các job hỏng của khách,
+        // sẵn thứ tự id cho keyset; điều kiện của index phải có nguyên văn trong `WHERE` ở trên để SQLite dùng được.
         let read = tenant.db().read();
         let rows = crate::pagination::fetch_statement_page(
             select,

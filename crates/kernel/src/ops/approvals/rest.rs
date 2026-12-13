@@ -18,9 +18,6 @@ pub(crate) struct RejectRequest {
     pub reason: String,
 }
 
-// Tên việc trong lỗi xác nhận lại khi duyệt lệnh của agent không khai permission nào.
-const AGENT_COMMAND: &str = "kernel.approvals.agent_command";
-
 #[derive(Clone)]
 pub(crate) struct ApprovalsState {
     pub outbox: Outbox,
@@ -91,129 +88,6 @@ pub(super) async fn get_approval(
     Ok(Data { data: approval })
 }
 
-pub(super) async fn decide(
-    state: &ApprovalsState,
-    tenant: &TenantContext,
-    principal: &Principal,
-    id: Uuid,
-    status: &str,
-    reason: Option<String>,
-) -> Result<ApprovalView, Error> {
-    // API key, client OAuth hay agent không bao giờ duyệt: từ chối trước khi tìm bản ghi, để câu trả lời không
-    // phụ thuộc `id` (không dò được yêu cầu nào tồn tại) và khớp tài liệu (operation chỉ khai `bearer`).
-    if !decides_at_all(principal) {
-        return Err(Error::forbidden(
-            "kernel.approval_session_required",
-            "Only a person signed in with a session decides an approval request, not an API key or an agent.",
-        ));
-    }
-    let approval = find_view(tenant, id).await?;
-    if !may_see(principal, &approval) {
-        return Err(not_found(id));
-    }
-    if approval.kind.is_some() && approval.requested_by == principal.user_id() {
-        return Err(Error::forbidden(
-            "kernel.approval_self",
-            "You asked for this yourself: another person holding {permissions} decides.",
-        )
-        .with_param("permissions", approval.permissions.join(", ")));
-    }
-    // Yêu cầu do module tạo (lệnh hai người, kích hoạt role, nhân sự nền tảng xin vào) do người của chính khách quyết,
-    // vào trực tiếp: nhân sự nền tảng vào bằng lần cấp hỗ trợ hay người khách cha vào bằng uỷ quyền không làm "người
-    // thứ hai" cho nhân viên của khách.
-    if approval.kind.is_some()
-        && (principal.access() != crate::access::AccessPath::Direct
-            || principal.operator_from().is_some())
-    {
-        return Err(Error::forbidden(
-            "kernel.approval_members_only",
-            "Only a person of this workspace, signed in to it directly, decides this request.",
-        ));
-    }
-    if !may_decide(principal, &approval) {
-        return Err(Error::forbidden(
-            "kernel.approval_forbidden",
-            "Only a person holding one of the command's permissions decides: {permissions}.",
-        )
-        .with_param("permissions", approval.permissions.join(", ")));
-    }
-    let requester = requester_of(tenant, id).await?;
-    if !covers_requester(state, tenant, principal, &approval, requester.as_deref()).await? {
-        return Err(Error::forbidden(
-            "kernel.approval_out_of_scope",
-            "The agent asked with {permissions}: you lack one of them, or hold it over a narrower part of the \
-             organization than the agent; someone who holds every one at least as widely decides.",
-        )
-        .with_param("permissions", approval.permissions.join(", ")));
-    }
-    // Yêu cầu do module tạo trao quyền hay cho lệnh rủi ro chạy: người duyệt xác nhận lại danh tính (step-up).
-    if approval.kind.is_some()
-        && let Some(permission) = approval.permissions.iter().find(|name| principal.allows(name))
-    {
-        principal.require_fresh_named(permission)?;
-    }
-    // Lệnh của agent: duyệt là cho một chương trình làm lệnh đó — chương trình (API key, client OAuth) không bao giờ bị
-    // hỏi xác nhận lại, nên lần duyệt là chỗ duy nhất một người xác nhận. Đòi người duyệt vừa xác nhận lại (step-up) cho
-    // MỌI lệnh, không chỉ lệnh có permission `destructive` / `money`: lệnh trao quyền (`PUT /users/{id}/roles` với
-    // role `admin`…) chỉ mang permission thường, kernel không biết lệnh nào trao quyền rủi ro cao. Từ chối không mở gì
-    // nên không đòi.
-    if approval.kind.is_none() && status == "approved" {
-        let name = approval.permissions.first().map_or(AGENT_COMMAND, String::as_str);
-        principal.require_fresh_named(name)?;
-    }
-    let reason_text = reason.clone();
-    let decider = if approval.kind.is_some() {
-        Some(serde_json::to_string(&principal.snapshot()).map_err(Error::internal)?)
-    } else {
-        None
-    };
-    let transaction = tenant.database().begin_write().await?;
-    let update = SqlQuery::update()
-        .table(Alias::new(TABLE))
-        .value(Alias::new("status"), status)
-        .value(Alias::new("decided_by"), principal.user_id())
-        .value(Alias::new("decided_at"), now())
-        .value(Alias::new("reason"), reason)
-        // Yêu cầu do module tạo: giữ quyền của người quyết LÚC NÀY (đã qua rào của khách, điều kiện membership của
-        // request này) — module kiểm lại theo đúng quyền đó (`decider`), không dựng lại ngoài request.
-        .value(Alias::new("decider"), decider)
-        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
-        .and_where(Expr::col(Alias::new("id")).eq(id))
-        .and_where(Expr::col(Alias::new("status")).eq("pending"))
-        .and_where(Expr::col(Alias::new("expires_at")).gt(now()))
-        .to_owned();
-    if transaction.execute(&update).await?.rows_affected() == 0 {
-        transaction.rollback().await?;
-        return Err(Error::conflict(
-            "kernel.approval_decided",
-            "Approval request `{id}` is not pending any more (it is `{status}`).",
-        )
-        .with_param("id", id)
-        .with_param("status", approval.status));
-    }
-    state
-        .outbox
-        .record(
-            &crate::db::Raw::of(&transaction),
-            tenant,
-            Actor::from(principal),
-            Some(format!("kernel.approval:{id}")),
-            &ApprovalDecided {
-                approval_id: id,
-                status: status.to_owned(),
-                requested_by: approval.requested_by,
-                kind: approval.kind.clone(),
-                reference: approval.reference.clone(),
-                decided_by: Some(principal.user_id()),
-                reason: reason_text,
-            },
-        )
-        .await?;
-    transaction.commit().await?;
-    // Vừa commit: đọc bản mới nhất (bản sao đọc có thể trễ).
-    view_for(state, tenant, principal, id, true).await?.ok_or_else(|| not_found(id))
-}
-
 /// Approve an agent's command.
 ///
 /// A person holding every one of the command's permissions the agent holds, at least as widely as the agent that
@@ -241,7 +115,7 @@ pub(super) async fn approve_request(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<ApprovalView>, Error> {
-    Ok(Data { data: decide(&state, &tenant, &principal, id, "approved", None).await? })
+    Ok(Data { data: approve(&state, &tenant, &principal, id).await? })
 }
 
 /// Reject an agent's command.
@@ -273,15 +147,7 @@ pub(super) async fn reject_request(
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<RejectRequest>,
 ) -> Result<Data<ApprovalView>, Error> {
-    let reason = input.reason.trim().to_owned();
-    if reason.is_empty() || reason.chars().count() > 500 {
-        return Err(Error::validation(vec![FieldError::new(
-            "reason",
-            "invalid",
-            "must be 1 to 500 characters long",
-        )]));
-    }
-    Ok(Data { data: decide(&state, &tenant, &principal, id, "rejected", Some(reason)).await? })
+    Ok(Data { data: reject(&state, &tenant, &principal, id, Some(input.reason.as_str())).await? })
 }
 
 /// Which approval requests to list.
@@ -366,25 +232,11 @@ pub(crate) fn tools(state: ApprovalsState) -> Vec<crate::mcp::Tool> {
             move |tenant: TenantContext, principal: Principal, input: DecideApprovalInput| {
                 let state = state.clone();
                 async move {
+                    // Cùng hàm với REST `POST /approvals/{id}/approve` | `/reject`.
                     match input.decision.as_str() {
-                        "approve" => {
-                            decide(&state, &tenant, &principal, input.id, "approved", None).await
-                        }
+                        "approve" => approve(&state, &tenant, &principal, input.id).await,
                         "reject" => {
-                            let reason = input
-                                .reason
-                                .as_deref()
-                                .map(str::trim)
-                                .unwrap_or_default()
-                                .to_owned();
-                            if reason.is_empty() || reason.chars().count() > 500 {
-                                return Err(Error::validation(vec![FieldError::new(
-                                    "reason",
-                                    "invalid",
-                                    "must be 1 to 500 characters long",
-                                )]));
-                            }
-                            decide(&state, &tenant, &principal, input.id, "rejected", Some(reason))
+                            reject(&state, &tenant, &principal, input.id, input.reason.as_deref())
                                 .await
                         }
                         _ => Err(Error::validation(vec![FieldError::new(

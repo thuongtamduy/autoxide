@@ -250,11 +250,18 @@ impl ModuleMigrations {
         self
     }
 
-    /// Schema migrations and upgrades in run order: each upgrade right after the migration it declares.
+    /// Schema migrations and upgrades in run order: after each migration, the kernel's upgrades of the helper tables
+    /// it creates (`helpers::UPGRADES`), then the data upgrades that declare it.
     fn entries(&self) -> Vec<Entry> {
         let mut entries = Vec::new();
+        let mut helpers = Vec::new();
         for migration in &self.migrations {
             entries.push(Entry::Schema(Arc::clone(migration)));
+            entries.extend(
+                helpers::upgrades_after(migration.as_ref(), &mut helpers)
+                    .into_iter()
+                    .map(Entry::Helper),
+            );
             for upgrade in
                 self.upgrades.iter().filter(|upgrade| upgrade.after() == migration.name())
             {
@@ -273,12 +280,17 @@ impl ModuleMigrations {
         format!("{}_migrations", self.module)
     }
 
+    /// Names of every migration, kernel helper upgrade and data upgrade of the module. A data upgrade whose migration
+    /// is missing still counts (`Migrator::new` reports it).
     fn names(&self) -> Vec<String> {
-        self.migrations
-            .iter()
-            .map(|migration| migration.name().to_owned())
-            .chain(self.upgrades.iter().map(|upgrade| upgrade.name().to_owned()))
-            .collect()
+        let mut names: Vec<String> =
+            self.entries().iter().map(|entry| entry.name().to_owned()).collect();
+        for upgrade in &self.upgrades {
+            if !names.iter().any(|name| name == upgrade.name()) {
+                names.push(upgrade.name().to_owned());
+            }
+        }
+        names
     }
 }
 

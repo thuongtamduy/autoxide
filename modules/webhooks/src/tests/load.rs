@@ -80,6 +80,7 @@ async fn queue_many(tenant: &TenantContext, endpoint: Uuid, count: usize) -> Vec
             Uuid::now_v7(),
             DEMO_EVENT,
             "{}",
+            crate::delivery::Decided::default(),
         )
         .await
         .unwrap();

@@ -9,6 +9,15 @@ pub(crate) const SEND: Permission = Permission::new(
 )
 .with_risk(Risk::Write);
 
+/// Gửi tay tới địa chỉ thô (email, số điện thoại, cc, bcc) thay vì người dùng của khách: thư đi ra người ngoài, mang
+/// tên và mẫu của khách — tách khỏi `notifications.send` để người gửi tin cho người trong khách không tự có quyền này.
+pub(crate) const SEND_EXTERNAL: Permission = Permission::new(
+    "notifications.send_external",
+    "Send notifications by hand to a raw email address or phone number (recipient, `cc`, `bcc`) instead of a user of \
+     the tenant. Needs `notifications.send` too.",
+)
+.with_risk(Risk::Write);
+
 pub(crate) const MESSAGES_READ: Permission = Permission::new(
     "notifications.messages.read",
     "See the send log of notifications (addresses of recipients included).",
@@ -43,6 +52,7 @@ pub(crate) const PLATFORM_NOTICES_SEND: Permission = Permission::new(
 pub(crate) fn all() -> Vec<Permission> {
     vec![
         SEND,
+        SEND_EXTERNAL,
         MESSAGES_READ,
         TEMPLATES_MANAGE,
         TEMPLATES_READ,

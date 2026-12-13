@@ -693,3 +693,52 @@ async fn huy_luc_luot_xuat_dang_ghi_file() {
     .await
     .unwrap();
 }
+
+/// Tool MCP xuất dữ liệu đòi đúng tập permission như REST và cùng hàm kiểm khách: mỗi người gọi nhận cùng kết quả ở hai
+/// đường (người chỉ có `kernel.data.export` chỉ xuất được khách của mình; nhân sự nền tảng chỉ có
+/// `kernel.tenants.operate` xuất được khách nền tảng nhưng không xuất khách khác khi chưa vào).
+#[tokio::test]
+async fn tool_xuat_du_lieu_cung_quyen_voi_rest() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let acme = app.tenant("acme").await.unwrap();
+        let acme_id = acme.id().to_string();
+        // (người gọi, khách đích, mã lỗi mong đợi; None là xin được)
+        let cases = [
+            ("owner", acme_id.as_str(), None),
+            ("stranger", acme_id.as_str(), Some("tenant_not_found")),
+            ("ops", acme_id.as_str(), Some("kernel.export_needs_tenant_access")),
+            ("ops", "default", None),
+        ];
+        for (who, tenant, code) in cases {
+            let (status, body) = call(
+                &app,
+                Method::POST,
+                &format!("/api/v1/kernel/tenants/{tenant}/exports"),
+                who,
+                None,
+            )
+            .await;
+            assert_eq!(body["code"].as_str(), code, "REST {who} → {tenant}: {status} {body}");
+
+            let mcp = app.mcp(who).await.unwrap();
+            let result = mcp
+                .call_tool(autoxide_testkit::tool(
+                    "kernel.export_tenant",
+                    serde_json::json!({"tenant": tenant}),
+                ))
+                .await
+                .unwrap();
+            let shown = format!("{result:?}");
+            match code {
+                None => assert_ne!(result.is_error, Some(true), "MCP {who} → {tenant}: {shown}"),
+                Some(code) => {
+                    assert_eq!(result.is_error, Some(true), "MCP {who} → {tenant}: {shown}");
+                    assert!(shown.contains(code), "MCP {who} → {tenant}: {shown}");
+                }
+            }
+        }
+    })
+    .await
+    .unwrap();
+}

@@ -135,8 +135,9 @@ pub(crate) const SCAN_CLAMD_ADDRESS: Setting = Setting::new(
     "AUTOXIDE_FILES_SCAN_CLAMD_ADDRESS",
     "Scan every uploaded file for viruses with ClamAV: the `host:port` where clamd listens on TCP \
      (`TCPSocket` in clamd.conf). A file cannot be downloaded until it is found clean; infected files are \
-     quarantined. Unset: files are not scanned (`scan_status` is `unscanned`) and can be downloaded as soon as \
-     they are uploaded. Set clamd's StreamMaxLength at least as large as the biggest file you accept.",
+     quarantined. Unset, and no enabled module provides a scanner (`autoxide_files::api::Scanner`): files are not \
+     scanned (`scan_status` is `unscanned`) and can be downloaded as soon as they are uploaded. Do not set it when a \
+     module provides a scanner. Set clamd's StreamMaxLength at least as large as the biggest file you accept.",
 )
 .with_example("127.0.0.1:3310");
 
@@ -147,11 +148,12 @@ pub(crate) const SCAN_TIMEOUT_SECONDS: Setting = Setting::new(
 )
 .with_default("300");
 
-/// Quét virus bằng clamd.
+/// Quét virus: bộ nối clamd dựng sẵn (nếu cấu hình) và hạn một lần quét (cho mọi máy quét, kể cả máy quét do module
+/// khác cắm vào).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ScanConfig {
-    /// `host:port` của clamd.
-    pub address: String,
+    /// `host:port` của clamd; `None`: không dùng clamd dựng sẵn.
+    pub clamd: Option<String>,
     /// Thời gian tối đa của một lần quét.
     pub timeout: std::time::Duration,
 }
@@ -183,8 +185,8 @@ pub(crate) struct FilesConfig {
     pub backend: Backend,
     pub limits: Limits,
     pub uploads: Uploads,
-    /// `None`: không quét virus.
-    pub scan: Option<ScanConfig>,
+    /// Quét virus: clamd dựng sẵn (nếu cấu hình) và hạn một lần quét.
+    pub scan: ScanConfig,
     /// Link tải xuống ký sẵn và link chia sẻ công khai.
     pub links: LinkLimits,
     /// Ảnh thu nhỏ.
@@ -424,7 +426,7 @@ impl FilesConfig {
             }),
         };
         let scan_timeout = std::time::Duration::from_secs(scan_seconds?);
-        let scan = scan_address?.map(|address| ScanConfig { address, timeout: scan_timeout });
+        let scan = ScanConfig { clamd: scan_address?, timeout: scan_timeout };
         let links = LinkLimits {
             download_ttl: std::time::Duration::from_secs(download_seconds?),
             share_max: autoxide_kernel::time::Duration::from_hours(share_days? * 24),
@@ -454,7 +456,8 @@ mod tests {
         assert_eq!(config.limits, Limits { max_bytes: 5_368_709_120, allowed_types: None });
         assert!(config.limits.allows("application/x-anything"));
         assert_eq!(config.uploads, Uploads::default());
-        assert_eq!(config.scan, None);
+        assert_eq!(config.scan.clamd, None);
+        assert_eq!(config.scan.timeout, std::time::Duration::from_secs(300));
         assert!(read(&[("AUTOXIDE_FILES_UPLOAD_HOURS", "0")]).is_err());
         assert!(read(&[("AUTOXIDE_FILES_UPLOAD_PART_BYTES", "5368709121")]).is_err());
         assert!(read(&[("AUTOXIDE_FILES_UPLOAD_LINK_SECONDS", "59")]).is_err());
@@ -490,10 +493,10 @@ mod tests {
         .unwrap();
         assert_eq!(
             config.scan,
-            Some(ScanConfig {
-                address: "clamav:3310".to_owned(),
+            ScanConfig {
+                clamd: Some("clamav:3310".to_owned()),
                 timeout: std::time::Duration::from_secs(30)
-            })
+            }
         );
         for bad in ["clamav", "tcp://clamav:3310", ":3310", "clamav:x"] {
             assert!(read(&[("AUTOXIDE_FILES_SCAN_CLAMD_ADDRESS", bad)]).is_err(), "{bad}");

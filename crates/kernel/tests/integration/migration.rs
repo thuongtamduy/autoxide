@@ -267,7 +267,9 @@ async fn helper_tables_tao_bang_event_va_job_dung_luat() {
         .unwrap();
 
         let applied = migrator.up(&db).await.unwrap();
-        assert_eq!(applied.len(), 1);
+        // Sau migration tạo bảng phụ, kernel thêm nâng cấp bảng phụ của mình (`h…`), ghi vào lịch sử của module.
+        let names: Vec<&str> = applied.iter().map(|state| state.name.as_str()).collect();
+        assert_eq!(names, ["m0001_create_demo", "h0001_jobs_dead_letter_idx"]);
         assert!(has_table(&db, "demo_events").await);
         assert!(has_table(&db, "demo_jobs").await);
         let snapshot = autoxide_testkit::schema_snapshot(&db).await.unwrap();
@@ -276,7 +278,7 @@ async fn helper_tables_tao_bang_event_va_job_dung_luat() {
             Vec::<String>::new()
         );
 
-        migrator.down(&db, "demo", 1).await.unwrap();
+        migrator.down(&db, "demo", 2).await.unwrap();
         assert!(!has_table(&db, "demo_events").await);
         assert!(!has_table(&db, "demo_jobs").await);
     })

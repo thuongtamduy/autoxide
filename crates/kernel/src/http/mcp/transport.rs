@@ -151,7 +151,9 @@ pub(super) async fn handle(server: McpServer, request: Request) -> Response {
             .map(|reused| std::sync::Arc::clone(&reused.0)),
     };
 
-    let outcome = server.dispatch(&method, params, &caller).await;
+    // Ngôn ngữ của request tới được thân tool (`crate::mcp::language`), như `Language` của handler REST.
+    let outcome =
+        crate::mcp::with_language(caller.language, server.dispatch(&method, params, &caller)).await;
     // Tool bị từ chối vì grant OAuth thiếu scope: challenge đủ `resource_metadata`, gửi ở
     // header 403 (đặc tả MCP) và trong `_meta["mcp/www_authenticate"]` của kết quả (client chỉ đọc thân, như ChatGPT).
     let challenge = caller.scope_challenge.lock().ok().and_then(|mut slot| slot.take()).map(

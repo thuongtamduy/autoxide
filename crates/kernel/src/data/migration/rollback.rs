@@ -11,6 +11,8 @@
 mod loss;
 pub use loss::DryRunLimits;
 
+use std::collections::HashSet;
+
 use super::migrator::{
     Direction, Entry, MigrationError, MigrationState, Migrator, applied_names, failure,
 };
@@ -130,17 +132,30 @@ impl Migrator {
             if applied.is_empty() {
                 continue;
             }
-            let mut reverting = Vec::new();
-            let mut kept_after: Option<String> = None;
-            for entry in set.entries().into_iter().rev() {
-                if !applied.contains(entry.name()) {
+            let entries = set.entries();
+            // Migration mà mỗi bước nâng cấp bảng phụ (`h…`) theo sau: bước h luôn nằm ngay sau migration tạo bảng.
+            let mut creators: Vec<Option<&str>> = Vec::with_capacity(entries.len());
+            let mut last: Option<&str> = None;
+            for entry in &entries {
+                if matches!(entry, Entry::Helper(_)) {
+                    creators.push(last);
+                } else {
+                    creators.push(None);
+                    last = Some(entry.name());
+                }
+            }
+            // Lượt 1: migration của module (không gồm bước h), mới nhất trước, như cũ.
+            let mut reverted: HashSet<&str> = HashSet::new();
+            let mut kept_after: Option<&str> = None;
+            for entry in entries.iter().rev() {
+                if matches!(entry, Entry::Helper(_)) || !applied.contains(entry.name()) {
                     continue;
                 }
                 if keep(set.module, entry.name()) {
-                    kept_after.get_or_insert_with(|| entry.name().to_owned());
+                    kept_after.get_or_insert(entry.name());
                     continue;
                 }
-                if let Some(kept) = &kept_after {
+                if let Some(kept) = kept_after {
                     return Err(MigrationError::new(format!(
                         "module `{}`: the target release keeps `{kept}` but not `{}`, which runs before it; \
                          a rollback can only revert the newest migrations of a module",
@@ -148,7 +163,7 @@ impl Migrator {
                         entry.name()
                     )));
                 }
-                if let Entry::Schema(migration) = &entry
+                if let Entry::Schema(migration) = entry
                     && migration.irreversible()
                 {
                     return Err(MigrationError::new(format!(
@@ -158,7 +173,27 @@ impl Migrator {
                         entry.name()
                     )));
                 }
-                reverting.push(entry);
+                reverted.insert(entry.name());
+            }
+            // Lượt 2: bước h là của kernel, nên bản của KERNEL quyết (kể cả với module bản phát hành không theo dõi —
+            // nếu theo `keep` của module, bước h của module đó sẽ ở lại và binary bản cũ báo database mới hơn nó). Bước h
+            // cũng bị gỡ khi migration tạo bảng của nó bị gỡ: không để dòng `h…` trong lịch sử khi bảng đã mất. Nó chỉ
+            // thêm vào bảng của module, không gì chạy sau dựa vào nó, nên gỡ riêng được, không theo thứ tự.
+            let mut reverting = Vec::new();
+            for (index, entry) in entries.iter().enumerate().rev() {
+                if !applied.contains(entry.name()) {
+                    continue;
+                }
+                let revert = match entry {
+                    Entry::Helper(_) => {
+                        !keep(crate::ops::builtin::NAME, entry.name())
+                            || creators[index].is_some_and(|creator| reverted.contains(creator))
+                    }
+                    _ => reverted.contains(entry.name()),
+                };
+                if revert {
+                    reverting.push(entry.clone());
+                }
             }
             steps.extend(reverting.into_iter().map(|entry| (set, entry)));
         }

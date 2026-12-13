@@ -10,8 +10,9 @@
 //!   lỗi liên tiếp thứ [`BACKOFF_AFTER`], endpoint chờ tới `retry_after` (5 giây, gấp đôi mỗi lần lỗi, tối đa 5 phút):
 //!   trong lúc đó các lần gửi khác tới nó hoãn tới lúc ấy thay vì chiếm worker chờ hết giờ. Các lần gửi chạy sau mốc
 //!   (tối đa giới hạn đồng thời) là lần dò: một lần thành công là endpoint thôi chờ.
-//! - Hoãn không kéo dài lần gửi mãi: sắp hoãn mà lần gửi đã quá [`window_over`] (cửa sổ của 13 lần thử, khoảng hai
-//!   giờ, cộng [`WINDOW_MARGIN`]) kể từ `retry_from` (tạo, gửi lại, mở lại) thì lần gửi thành `failed`, không gửi.
+//! - Hoãn không kéo dài lần gửi mãi: sắp hoãn mà lần gửi đã quá [`window_over`] (cửa sổ của
+//!   [`MAX_ATTEMPTS`](crate::delivery::MAX_ATTEMPTS) lần thử theo [`retry_window`], danh nghĩa khoảng 39 giờ, cộng
+//!   [`WINDOW_MARGIN`]) kể từ `retry_from` (tạo, gửi lại, mở lại) thì lần gửi thành `failed`, không gửi.
 //!
 //! Công bằng giữa các khách do job queue lo (worker chia chỗ trống đều cho các khách có job tới hạn); ở đây chỉ cần
 //! chặn một endpoint giữ chỗ lâu.

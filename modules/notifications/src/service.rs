@@ -351,7 +351,8 @@ impl NotificationsService {
         })
     }
 
-    /// Tuỳ chọn nhận của người dùng cho `kind`: (kênh → bật?) — dòng theo loại thắng dòng theo nhóm.
+    /// Tuỳ chọn nhận của người dùng cho `kind`: (kênh → bật?) — dòng theo loại thắng dòng theo nhóm. Quyết định gửi hay
+    /// bỏ: đọc bản vừa commit (`read_latest`), không bản sao có thể trễ — người vừa tắt thì không nhận nữa.
     pub(crate) async fn preferences_for(
         &self,
         tenant: &TenantContext,
@@ -362,7 +363,7 @@ impl NotificationsService {
         let category_target = format!("category:{}", kind.category.as_str());
         let rows = tenant
             .db()
-            .read()
+            .read_latest()
             .find::<Preference>()
             .filter(Preference::USER_ID.eq(user))
             .filter(Preference::TARGET.is_in([kind_target.clone(), category_target]))
@@ -395,8 +396,9 @@ impl NotificationsService {
         user: Uuid,
         channel: Channel,
     ) -> Result<bool, Error> {
+        // Quyết định kênh đẩy có người nhận hay không: bản vừa commit (thiết bị vừa đăng ký cũng thấy).
         let db = tenant.db();
-        let read = db.read();
+        let read = db.read_latest();
         match channel {
             Channel::WebPush => {
                 read.find::<PushSubscription>()

@@ -267,7 +267,7 @@ async fn checkpoint_gui_trong_luc_kiem_khong_bao_nham() {
         let racing: Arc<dyn AuditAnchor> =
             Arc::new(PublishedMidway { inner: directory.clone(), newer });
         let mut doctor = probe_with(&database, None);
-        doctor.anchors.connector = autoxide_kernel::module::Later::ready(Some(racing));
+        doctor.anchors.store = Some(racing);
         let task = crate::chain::VerifyAnchors { probe: doctor };
         let done = autoxide_kernel::unstable::task::TaskRun::run(&task, &Default::default())
             .await
@@ -290,10 +290,7 @@ async fn job_ky_checkpoint_doc_ban_moi_nhat() {
         record(&database, 2).await;
         let manifest = crate::chain::tests::manifest();
         let job = AnchorJob {
-            anchors: Anchors {
-                connector: autoxide_kernel::module::Later::ready(None),
-                directory: Some(anchor.clone()),
-            },
+            anchors: Anchors { store: Some(anchor.clone()) },
             keys: crate::chain::tests::keys(&database),
             tenants: autoxide_testkit::tenant_directory(&database, &manifest),
         };
@@ -338,10 +335,7 @@ async fn job_ky_checkpoint_dung_khach_dung_khoa() {
         let (_scratch, anchor) = scratch();
         let manifest = crate::chain::tests::manifest();
         let job = AnchorJob {
-            anchors: Anchors {
-                connector: autoxide_kernel::module::Later::ready(None),
-                directory: Some(anchor.clone()),
-            },
+            anchors: Anchors { store: Some(anchor.clone()) },
             keys: keys.clone(),
             tenants: app.tenant_directory(&manifest),
         };
@@ -417,4 +411,18 @@ async fn kiem_chuoi_qua_moi_placement() {
     })
     .await
     .unwrap();
+}
+
+/// Nơi lưu chọn một lần ở `start`: bộ nối hay thư mục; không có gì thì tắt; có cả hai là lỗi khởi động nêu cách sửa.
+#[test]
+fn chon_noi_luu_checkpoint() {
+    let (_scratch, directory) = scratch();
+    let connector: Arc<dyn AuditAnchor> = directory.clone();
+    let chosen = Anchors::choose(Some(connector.clone()), None).unwrap().get().unwrap();
+    assert!(Arc::ptr_eq(&chosen, &connector));
+    let chosen = Anchors::choose(None, Some(directory.dir.clone())).unwrap().get().unwrap();
+    assert_eq!(chosen.name(), "directory");
+    assert!(Anchors::choose(None, None).unwrap().get().is_none());
+    let error = Anchors::choose(Some(connector), Some(directory.dir.clone())).err().unwrap();
+    assert!(error.to_string().contains("AUTOXIDE_AUDIT_ANCHOR_DIR is set too"), "{error}");
 }

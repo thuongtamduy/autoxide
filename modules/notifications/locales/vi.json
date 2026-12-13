@@ -119,6 +119,7 @@
   "text:Replace the default texts of notification kinds for the tenant, and write, publish and roll back notification templates.": "Thay câu chữ mặc định của các loại thông báo cho khách; soạn, xuất bản và quay lại mẫu thông báo.",
   "text:See the notification templates of the tenant: drafts, published versions, previews and mail branding.": "Xem mẫu thông báo của khách: bản nháp, các bản đã xuất bản, xem trước và thương hiệu của mail.",
   "text:See the send log of notifications (addresses of recipients included).": "Xem nhật ký gửi thông báo (có cả địa chỉ người nhận).",
+  "text:Send notifications by hand to a raw email address or phone number (recipient, `cc`, `bcc`) instead of a user of the tenant. Needs `notifications.send` too.": "Gửi thông báo bằng tay tới một địa chỉ email hay số điện thoại thô (người nhận, `cc`, `bcc`) thay vì người dùng của khách. Cần cả `notifications.send`.",
   "text:Send security and transactional notifications of a declared kind to people of the tenant.": "Gửi thông báo bảo mật và giao dịch thuộc một loại đã khai tới người của khách.",
   "text:Settings": "Cài đặt",
   "text:Someone asked for a notification email with copies or attachments (`message_id`, `kind`, the number of `to`, `cc` and `bcc` recipients, `attachments`, `skipped`). Never carries an address.": "Có người yêu cầu gửi email thông báo kèm bản sao hay đính kèm (`message_id`, `kind`, số người nhận `to`, `cc` và `bcc`, `attachments`, `skipped`). Không bao giờ mang địa chỉ.",

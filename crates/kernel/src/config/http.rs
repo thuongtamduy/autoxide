@@ -94,6 +94,16 @@ pub const COMPRESSION: Setting = Setting::new(
 )
 .with_default("true");
 
+pub const HTTP2: Setting = Setting::new(
+    "AUTOXIDE_HTTP_HTTP2",
+    "Also serve HTTP/2 without TLS (h2c) on the API port, next to HTTP/1.1 (`true` or `false`). Set \
+     `false` to serve HTTP/1.1 only when a reverse proxy in front of Autoxide talks HTTP/1.1 to it \
+     (the usual case: nginx, most load balancers): a client that opens an HTTP/2 connection is then \
+     refused, and the server keeps no HTTP/2 state per connection. WebSocket over HTTP/1.1 works either \
+     way.",
+)
+.with_default("true");
+
 pub const PUBLIC_CACHE_SECONDS: Setting = Setting::new(
     "AUTOXIDE_HTTP_PUBLIC_CACHE_SECONDS",
     "How long a shared cache (CDN, reverse proxy) may keep a public read of a website (posts, \
@@ -374,6 +384,8 @@ pub struct HttpConfig {
     pub metrics_address: Option<SocketAddr>,
     /// Compresses text responses (gzip, brotli).
     pub compression: bool,
+    /// Serves HTTP/2 (h2c) next to HTTP/1.1; `false`: HTTP/1.1 only.
+    pub http2: bool,
     /// `s-maxage` for public reads.
     pub public_cache_seconds: u32,
     pub rate_limit: RateLimit,
@@ -465,6 +477,7 @@ impl HttpConfig {
                 .map_err(|_| "must be an IP address and a port, like `127.0.0.1:9090`".to_owned())
         });
         let compression = reader.get_with(&COMPRESSION, parse_bool);
+        let http2 = reader.get_with(&HTTP2, parse_bool);
         let public_cache_seconds =
             reader.get_with(&PUBLIC_CACHE_SECONDS, |raw| parse_in_range(raw, 0u32, 86_400));
         let per_minute =
@@ -558,6 +571,7 @@ impl HttpConfig {
             metrics: metrics?,
             metrics_address: metrics_address?,
             compression: compression?,
+            http2: http2?,
             public_cache_seconds: public_cache_seconds?,
             rate_limit: RateLimit { per_minute: per_minute?, burst: burst? },
             trusted_proxy_count: trusted_proxy_count?,

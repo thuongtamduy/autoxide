@@ -5933,7 +5933,8 @@ class Operations:
     ) -> Page_NotificationMessage:
         """`GET /api/v1/notifications/messages`: List the send log.
 
-        Requires `notifications.messages.read` (it shows addresses).
+        Requires `notifications.messages.read` (it shows addresses). Each filter alone follows its own index; combined
+        filters have no index of their own and read more rows.
         """
         return cast(
             'Page_NotificationMessage',
@@ -6067,7 +6068,8 @@ class Operations:
     ) -> NotificationMessage:
         """`POST /api/v1/notifications/messages/{id}/retry`: Send a failed message again.
 
-        Requires `notifications.send`. For a `failed` message (e.g. after the provider account was fixed): it goes
+        Requires `notifications.send`, plus `notifications.send_external` for a message sent by hand to a raw address or
+        with `cc` / `bcc`. For a `failed` message (e.g. after the provider account was fixed): it goes
         back to `queued` and is delivered in the background. A message still waiting (`queued`, `batched`) is
         returned unchanged, so calling again is harmless.
         """
@@ -6102,7 +6104,8 @@ class Operations:
     ) -> NotificationOutcome:
         """`POST /api/v1/notifications/messages`: Send a notification.
 
-        Requires `notifications.send`. Channels without
+        Requires `notifications.send`; a raw `email` or `phone` recipient also needs `notifications.send_external` (a
+        `user_id` or `tenant_admins` does not). Channels without
         preference, address or provider are skipped and listed in `skipped`. Delivery runs in
         the background; follow it with `GET /messages/{id}`.
         """
@@ -6119,7 +6122,8 @@ class Operations:
     ) -> NotificationOutcome | dict[str, Any]:
         """`POST /api/v1/notifications/messages/email`: Send a notification by email with copies and attachments.
 
-        Requires `notifications.send`. Sends only the `email` channel of the kind, to one user or address, with
+        Requires `notifications.send`, and `notifications.send_external` for a raw `email` recipient, `cc` or `bcc`
+        (a `user_id` alone does not). Sends only the `email` channel of the kind, to one user or address, with
         `cc`, `bcc` and attached files read with your rights. Every input problem is reported at once, including
         files you cannot view and the `mail` module's limits (`AUTOXIDE_MAIL_MAX_*`). The subject and text are
         built from the template when the request is accepted: later template changes do not change this email,
@@ -6173,13 +6177,14 @@ class Operations:
         *,
         body: NotificationPreferencesRequest,
         idempotency_key: str | None = None,
-    ) -> list[NotificationKindPreference]:
+    ) -> NotificationPreferencesSaved:
         """`PUT /api/v1/notifications/me/preferences`: Choose which notifications you get.
 
-        Any signed-in user. Security notifications cannot be turned off.
+        Any signed-in user. Security notifications cannot be turned off. Every item is saved or none (one
+        transaction); read your choices after the change with `GET /me/preferences`.
         """
         return cast(
-            'list[NotificationKindPreference]',
+            'NotificationPreferencesSaved',
             self._call('put', '/api/v1/notifications/me/preferences', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
@@ -6940,6 +6945,25 @@ class Operations:
             self._call('get', '/api/v1/privacy/purposes/{id}', path_params={'id': id}),
         )
 
+    def privacy_lift_privacy_request(
+        self,
+        id: str,
+        *,
+        body: LiftRequest,
+        idempotency_key: str | None = None,
+    ) -> RequestResponse | dict[str, Any]:
+        """`POST /api/v1/privacy/requests/{id}/lift`: Lift a completed restriction or objection.
+
+        For a `restrict` or `object` request closed as `completed`: processing for its purpose (or every purpose) may resume.
+        The status becomes `lifted`, with who, when and why; `privacy.processing_resumed` tells other modules. Calling it
+        again returns the request unchanged. Requires `privacy.requests.manage` for the whole tenant. An AI agent's call
+        waits for a person's approval (202).
+        """
+        return cast(
+            'RequestResponse | dict[str, Any]',
+            self._call('post', '/api/v1/privacy/requests/{id}/lift', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
     def privacy_list_breaches(
         self,
         *,
@@ -7572,8 +7596,9 @@ class Operations:
         """`POST /api/v1/webhooks/{id}/recover`: Send the failed deliveries of an endpoint again, e.g. after it was down.
 
         Requires `webhooks.manage` at the endpoint's unit. Queues again the deliveries that failed for good since
-        `since`, oldest first, at most 100 per call (`more`: call again), with their original body and `webhook-id`.
-        Turn the endpoint on first. Recorded in the audit log (`webhooks.deliveries_recovered`). At most 60 calls per hour
+        `since`, oldest first, at most 100 per call (`more`: call again), with their original body and `webhook-id`;
+        deliveries whose body was removed (`AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS`) stay as they are. Turn the endpoint on
+        first. Recorded in the audit log (`webhooks.deliveries_recovered`). At most 60 calls per hour
         for the endpoints sending to one address (`scheme://host:port`).
         """
         return cast(
@@ -7591,12 +7616,35 @@ class Operations:
 
         Requires `webhooks.manage`. Reopens a delivery that succeeded or failed for good and sends it
         again with the same body and `webhook-id` (receivers can drop it if they already handled it),
-        retrying as usual. Recorded in the audit log. At most 60 calls per minute for the endpoints sending to one
-        address (`scheme://host:port`).
+        retrying as usual. Not for a `skipped` delivery (use `POST /api/v1/webhooks/{id}/replay-skipped`), nor once its body
+        was removed (`AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS`). Recorded in the audit log. At most 60 calls per minute for the
+        endpoints sending to one address (`scheme://host:port`).
         """
         return cast(
             'DeliveryResponse',
             self._call('post', '/api/v1/webhooks/deliveries/{id}/redeliver', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
+        )
+
+    def webhooks_replay_skipped_webhook_deliveries(
+        self,
+        id: str,
+        *,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any]:
+        """`POST /api/v1/webhooks/{id}/replay-skipped`: Send again the deliveries an endpoint skipped while it was turned off.
+
+        Requires `webhooks.manage` at the endpoint's unit and a recent sign-in (step-up); when an AI agent calls it, a
+        person must approve first. Events that happened while the endpoint was turned off (by a person or by the server)
+        are kept as `skipped` deliveries, not sent. Turn the endpoint on, then call this: it queues the skipped deliveries
+        whose body is still kept (`AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days, 7 by default), oldest first, at most 100 per
+        call (`more`: call again), with their original body and `webhook-id`. Each delivery is queued once: calling again,
+        even at the same time, never sends one twice. Recorded in the audit log (`webhooks.deliveries_recovered`,
+        `status: skipped`). Shares the limit of `recover`: at most 60 calls per hour for the endpoints sending to one address
+        (`scheme://host:port`).
+        """
+        return cast(
+            'dict[str, Any]',
+            self._call('post', '/api/v1/webhooks/{id}/replay-skipped', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
     def webhooks_rotate_webhook_secret(

@@ -25,11 +25,14 @@ use crate::signature;
 mod attempts;
 mod deliveries;
 mod examples;
+mod replay;
 mod validate;
 
 pub(crate) use attempts::Attempt;
 #[cfg(test)]
 pub(crate) use deliveries::REDELIVERS_PER_MINUTE;
+pub(crate) use deliveries::TEST_EVENT;
+pub(crate) use deliveries::first_id_at;
 pub(crate) use deliveries::{DeliveryFilter, Recovered};
 #[cfg(test)]
 pub(crate) use deliveries::{RECOVER_BATCH, TESTS_PER_MINUTE};
@@ -89,10 +92,9 @@ impl Endpoint {
         })
     }
 
-    /// Endpoint có nhận event tên `name` không.
+    /// Endpoint có đăng ký event tên `name` không (bật hay tắt: endpoint tắt thì lần gửi thành `skipped`).
     pub(crate) fn wants(&self, name: &str) -> bool {
-        self.disabled_at.is_none()
-            && self.events.iter().any(|event| event == ALL_EVENTS || event == name)
+        self.events.iter().any(|event| event == ALL_EVENTS || event == name)
     }
 }
 
@@ -152,6 +154,8 @@ pub(crate) struct WebhookService {
     translations: autoxide_kernel::i18n::Translations,
     /// Hạn mức số endpoint theo gói (xem `endpoint_limit`); mặc định không giới hạn.
     pub(crate) entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle,
+    /// `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS`: cửa sổ gửi lại lần gửi bị bỏ qua.
+    keep_bodies_days: i64,
 }
 
 impl WebhookService {
@@ -170,7 +174,14 @@ impl WebhookService {
             allow_private_networks,
             translations: Default::default(),
             entitlements: Default::default(),
+            keep_bodies_days: crate::config::DEFAULT_KEEP_BODIES_DAYS,
         }
+    }
+
+    /// Số ngày giữ thân lần gửi (`AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS`).
+    pub(crate) fn with_keep_bodies_days(mut self, days: i64) -> Self {
+        self.keep_bodies_days = days;
+        self
     }
 
     /// Gắn hạn mức theo gói (handle của kernel).

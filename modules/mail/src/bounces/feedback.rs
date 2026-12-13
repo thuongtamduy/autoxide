@@ -53,9 +53,11 @@ impl Bounces {
                 (suppressed, crate::messages::Status::Complained)
             }
         };
-        // Nhật ký thư: thư đã gửi gần nhất tới địa chỉ này đổi trạng thái, cùng transaction với sổ dội.
+        // Nhật ký thư: thư đã gửi gần nhất tới địa chỉ này đổi trạng thái, cùng transaction với sổ dội; sổ dội gắn với
+        // tài khoản nhận của thư đó (nếu có).
         if let (Some(messages), Some(hash)) = (&self.messages, hash) {
-            messages.reported(&transaction, hash, status, code).await?;
+            let user = messages.reported(&transaction, hash, status, code).await?;
+            self.link_user(&transaction, &address, user).await?;
         }
         transaction.commit().await?;
         Ok(FeedbackOutcome { suppressed })

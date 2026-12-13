@@ -64,7 +64,8 @@ async fn ban_xuat_co_so_doi_va_nhat_ky_thu_cua_chu_the() {
         let data = app.modules().personal_data().export(&tenant, ada).await.unwrap();
         let part = &data["mail"];
         assert_eq!(part["address"], "ada@example.com");
-        assert_eq!(part["bounce"]["suppressed_reason"], "manual");
+        assert_eq!(part["bounces"][0]["suppressed_reason"], "manual");
+        assert_eq!(part["bounces"][0]["address"], "ada@example.com");
         let messages = part["messages"].as_array().unwrap();
         assert_eq!(messages.len(), 7, "{part}");
         let mut ids: Vec<&str> = messages.iter().map(|row| row["id"].as_str().unwrap()).collect();
@@ -73,7 +74,7 @@ async fn ban_xuat_co_so_doi_va_nhat_ky_thu_cua_chu_the() {
         assert_eq!(messages[0]["recipient"], crate::messages::mask("ada@example.com"));
 
         let data = app.modules().personal_data().export(&tenant, bob).await.unwrap();
-        assert_eq!(data["mail"]["bounce"], Value::Null);
+        assert_eq!(data["mail"]["bounces"], json!([]));
         assert_eq!(data["mail"]["messages"].as_array().unwrap().len(), 1);
         // Địa chỉ đổi chủ: thư trước khi tài khoản của Cy có mặt không thuộc Cy.
         let data = app.modules().personal_data().export(&tenant, cy).await.unwrap();

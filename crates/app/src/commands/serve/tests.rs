@@ -178,12 +178,24 @@ async fn get(address: std::net::SocketAddr, path: &str) -> String {
 #[tokio::test]
 async fn con_migration_chua_ap_dung_thi_tu_choi_chay() {
     TestDatabase::run(async |database| {
+        // Danh sách bước chưa chạy lấy từ chính migrator (gồm bước nâng cấp bảng phụ `h…` của kernel), để thêm
+        // migration sau này không phải sửa con số trong test.
+        let pending = {
+            let settings = settings(database);
+            let db = Database::connect(&settings.config.database).await.unwrap();
+            let pending = settings.modules.migrator().unwrap().pending(&db).await.unwrap();
+            db.close().await.unwrap();
+            pending
+        };
         let error = serve(settings(database), std::future::ready(())).await.unwrap_err();
 
-        assert!(error.contains("migration(s) have not been applied"), "{error}");
+        assert!(
+            error.contains(&format!("{} migration(s) have not been applied", pending.len())),
+            "{error}"
+        );
         assert!(error.contains("first: kernel/m0001_create_kernel"), "{error}");
         // Chỉ ba tên đầu được liệt kê; phần còn lại (gồm `notes/m0001_create_note`) nằm trong "and N more".
-        assert!(error.contains("and 2 more"), "{error}");
+        assert!(error.contains(&format!("and {} more", pending.len() - 3)), "{error}");
         assert!(error.contains("`autoxide migrate up`"), "{error}");
         assert!(error.len() < 400, "thông báo phải ngắn: {} byte", error.len());
     })

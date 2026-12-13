@@ -102,7 +102,10 @@ async fn xoay_secret_co_thoi_gian_chong() {
             1,
         )
         .declared_by(&manifest);
-        crate::cleanup::Cleanup { keep_attempts_days: 30 }.run(&cleanup).await.unwrap();
+        crate::cleanup::Cleanup { keep_attempts_days: 30, keep_bodies_days: 7 }
+            .run(&cleanup)
+            .await
+            .unwrap();
         let row = endpoint_row(&setup.database, id).await;
         assert_eq!((row.previous_secret, row.previous_secret_expires_at), (None, None));
 
@@ -163,10 +166,14 @@ async fn endpoint_hong_lien_tuc_tu_tam_dung() {
         )
         .await;
         assert_eq!(paused, 1);
-        // Tắt rồi: event mới không tạo lần gửi.
+        // Tắt rồi: event mới chỉ thành lần gửi `skipped` (không gửi, không job; gửi lại sau khi bật).
         let count = deliveries(&setup.database).await.len();
+        let jobs = count_rows(&setup.database, "SELECT COUNT(*) FROM webhooks_jobs").await;
         setup.fanout.handle(&event(&setup.database, DEMO_EVENT)).await.unwrap();
-        assert_eq!(deliveries(&setup.database).await.len(), count);
+        let rows = deliveries(&setup.database).await;
+        assert_eq!(rows.len(), count + 1);
+        assert_eq!(rows.iter().filter(|row| row.status == "skipped").count(), 1);
+        assert_eq!(count_rows(&setup.database, "SELECT COUNT(*) FROM webhooks_jobs").await, jobs);
 
         // Người bật lại: đếm lại từ đầu, không tạm dừng ngay vì chuỗi lỗi cũ.
         let on = EndpointChanges { disabled: Some(false), ..Default::default() };
@@ -303,6 +310,9 @@ async fn gui_thu_va_gui_lai_hang_loat() {
                 last_attempt_at: None,
                 delivered_at: None,
                 retry_from: None,
+                body_kept_since: None,
+                event_org_id: None,
+                endpoint_version: None,
             };
             transaction.insert(row).exec().await.unwrap();
         }
@@ -478,6 +488,9 @@ async fn gui_lai_hang_loat_dong_thoi_khong_trung() {
                 last_attempt_at: None,
                 delivered_at: None,
                 retry_from: None,
+                body_kept_since: None,
+                event_org_id: None,
+                endpoint_version: None,
             };
             transaction.insert(row).exec().await.unwrap();
         }

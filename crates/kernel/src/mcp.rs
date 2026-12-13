@@ -68,6 +68,28 @@ use crate::error::{Error, FieldError};
 use crate::pagination::{PageQuery, PageRequest};
 use crate::tenancy::TenantContext;
 
+tokio::task_local! {
+    // Ngôn ngữ của lời gọi MCP đang chạy (từ `Accept-Language` của request MCP, như REST). `task_local`: gắn vào task
+    // xử lý request, không vào thread — tool chạy `async` có thể đổi thread giữa chừng mà vẫn thấy đúng giá trị.
+    static LANGUAGE: crate::i18n::Language;
+}
+
+/// Runs `call` with `language` as the language of the MCP call (see [`language`]). The MCP endpoint wraps each
+/// request in it.
+pub(crate) async fn with_language<F: Future>(
+    language: crate::i18n::Language,
+    call: F,
+) -> F::Output {
+    LANGUAGE.scope(language, call).await
+}
+
+/// The language the client of the running MCP call prefers (its `Accept-Language`, as REST negotiates it); English
+/// outside an MCP call. Tools that answer with readable text (titles, sentences) translate it into this language, as
+/// the REST endpoint they share does.
+pub(crate) fn language() -> crate::i18n::Language {
+    LANGUAGE.try_with(|language| *language).unwrap_or(crate::i18n::Language::En)
+}
+
 // Đầu vào của tool không nhận tham số nào.
 /// The tool takes no arguments.
 #[derive(Debug, Default, Deserialize, Validate, ToSchema)]
