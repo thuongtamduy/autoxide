@@ -70,6 +70,10 @@ Errors of the control (`main`) database are not counted here; they stop the work
 - **Sign:** requests wait before any byte is answered; `/health/ready` slow or timing out.
 - **Check:** `ss -tn state established '( sport = :8080 )' | wc -l` against `AUTOXIDE_HTTP_MAX_CONNECTIONS`; at the
   limit, new connections (health checks included) wait.
+- **Refused at once instead** (the proxy answers 502, `http_connections_refused_total` rises): one address is at
+  `AUTOXIDE_HTTP_MAX_CONNECTIONS_PER_IP` (default 256). Behind a proxy every connection is the proxy's: list it in
+  `AUTOXIDE_HTTP_TRUSTED_PROXIES`, raise the limit, or set `0`
+  ([OPERATIONS.md](OPERATIONS.md#reverse-proxy-and-client-addresses)).
 - **Fix:** limit connections per client in the reverse proxy, then raise the setting with the open-file limit. Give the
   liveness probe a timeout and threshold that ride out a short saturation (e.g. 5 s × 3): a restart drops every
   connection, a failing readiness probe only takes the instance out of rotation.

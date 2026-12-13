@@ -2021,10 +2021,11 @@ class Operations:
         """`GET /api/v1/auth/oauth/authorize`: Start connecting an MCP / OAuth client (OAuth 2.1 authorization endpoint).
 
         Opened in the browser by the client. Needs no sign-in. Checks the client (a client metadata document URL or a
-        registered `client_id`) and `redirect_uri` first: when either is wrong the answer is a 400 here, never a
-        redirect. Then checks the rest (`response_type=code`, PKCE `S256`, `resource`, `scope`): when wrong, redirects
-        back to the client with `error`, `state` and `iss`. When valid, redirects to the interface's consent page
-        (`AUTOXIDE_AUTH_OAUTH_CONSENT_URL`) with the request token.
+        registered `client_id`), `redirect_uri`, then the rest (`response_type=code`, PKCE `S256`, `resource`, `scope`).
+        Any failed check answers 400 here and never redirects back to the client, because a self-registered client
+        chooses its own `redirect_uri`. When valid, redirects to the interface's consent page
+        (`AUTOXIDE_AUTH_OAUTH_CONSENT_URL`) with the request token; only approving or declining the request later sends
+        the browser back to the client.
         """
         return cast(
             'None',

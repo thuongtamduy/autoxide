@@ -758,7 +758,7 @@
     },
     {
       "default": null,
-      "description": "Behind a reverse proxy, the header in which the proxy passes the client's address, usually `X-Forwarded-For`. Set it only when every request goes through your proxies: clients can forge the header otherwise. When unset, the address of the connection is used.",
+      "description": "Behind a reverse proxy, the header in which the proxy passes the client's address, usually `X-Forwarded-For`. Set it only when every request goes through your proxies: clients can forge the header otherwise. Without AUTOXIDE_HTTP_TRUSTED_PROXIES the address is found by counting proxies, so a client that reaches this port directly chooses its own address (the server warns at startup): list your proxies there, or open the port only to them. When unset, the address of the connection is used.",
       "name": "AUTOXIDE_HTTP_CLIENT_IP_HEADER",
       "old_names": [],
       "required": false,
@@ -787,6 +787,15 @@
       "default": "0",
       "description": "On shutdown, how long to keep handling requests while `/health/ready` answers 503, before the server stops accepting connections. Load balancers then stop sending new requests in time, so a rolling deploy drops none. Set it longer than your load balancer needs to mark an instance down (health check interval times failure threshold, for example `15`). `0` stops accepting connections at once, for a single instance with no load balancer. AUTOXIDE_HTTP_SHUTDOWN_SECONDS starts counting after this.",
       "name": "AUTOXIDE_HTTP_DRAIN_SECONDS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "10",
+      "description": "How long a new connection may stay silent before its first byte, in seconds (1 to 30). A connection that sends nothing in that time is closed. Separate from the 30 seconds a client has to finish sending a request's headers.",
+      "name": "AUTOXIDE_HTTP_FIRST_BYTE_SECONDS",
       "old_names": [],
       "required": false,
       "secret": false,
@@ -823,6 +832,15 @@
       "default": "4096",
       "description": "Most connections the API port keeps open at once, WebSockets included. At the limit the server stops accepting until one closes: new connections wait in the operating system's queue instead of being refused, so a flood of idle connections cannot use up the process's file descriptors. Keep it below the open file limit (`ulimit -n`) with room for database connections and files; the server warns at startup when it is not. It also caps the write commands with an `Idempotency-Key` running at once (they keep running after the client disconnects): over it a command answers 503 `request_not_started` and can be sent again with the same key. `0`: no limit (a reverse proxy in front limits connections per client better; this is the last line).",
       "name": "AUTOXIDE_HTTP_MAX_CONNECTIONS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "256",
+      "description": "Most connections one client network keeps open at once on the API port: one IPv4 address or one IPv6 /56 block, taken from the connection itself (never from a forwarding header). A connection over it is closed at once, so one client cannot take every slot of AUTOXIDE_HTTP_MAX_CONNECTIONS. Connections from AUTOXIDE_HTTP_TRUSTED_PROXIES are not counted. Behind a reverse proxy, every connection comes from the proxy: list it in AUTOXIDE_HTTP_TRUSTED_PROXIES, or set this above the number of connections the proxy opens to Autoxide, or `0`. `0`: no limit.",
+      "name": "AUTOXIDE_HTTP_MAX_CONNECTIONS_PER_IP",
       "old_names": [],
       "required": false,
       "secret": false,

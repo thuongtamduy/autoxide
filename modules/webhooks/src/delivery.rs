@@ -149,6 +149,10 @@ impl Sender {
             .user_agent(concat!("Autoxide-Webhooks/", env!("CARGO_PKG_VERSION")));
         if !allow_private_networks {
             builder = builder.dns_resolver(crate::network::PublicOnly);
+            // Lớp thứ hai: kiểm địa chỉ THẬT của kết nối trước khi gửi byte nào. Resolver không chạy khi host là IP viết
+            // thẳng; URL như vậy đã bị chặn lúc lưu, nhưng lớp này không dựa vào lần kiểm đó (endpoint cũ, cấu hình
+            // đổi, cách viết IP lạ) — như client của kernel cho địa chỉ khách chọn.
+            builder = builder.connector_layer(crate::network::PublicPeer);
         }
         builder.build().map_err(|error| Error::internal(format!("webhook HTTP client: {error}")))
     }
@@ -228,8 +232,7 @@ impl JobHandler for Sender {
             reqwest::Url::parse(&target.url).is_ok_and(|url| crate::network::is_public_host(&url));
         if !self.allow_private_networks && !public {
             let problem = format!("the address {}", crate::network::PRIVATE_ADDRESS);
-            self.finish(tenant, &row, STATUS_FAILED, Answer::default(), Some(&problem)).await?;
-            return Ok(());
+            return self.refused(tenant, &row, &Endpoint::from_row(target)?, &problem).await;
         }
 
         // Sandbox: chỉ gửi tới URL có tiền tố khách cho phép; còn lại vào hộp thư giả.
@@ -363,6 +366,21 @@ impl Sender {
         crate::health::failed(&self.outbox, self.settings.as_ref(), tenant, &endpoint).await
     }
 
+    /// Địa chỉ của endpoint nằm trong mạng riêng (IP hay tên miền phân giải ra đó): lần gửi `row` hỏng hẳn ngay với lý
+    /// do `problem`, không thử lại, không tính vào chuỗi lỗi của bên nhận (`load`: request không rời máy). Vẫn báo
+    /// `health` như mọi lần hỏng hẳn: endpoint cứ trỏ vào mạng riêng thì bị tạm dừng theo `PAUSE_AFTER`, kèm event
+    /// `webhooks.endpoint_paused` — không dựng cơ chế báo riêng.
+    async fn refused(
+        &self,
+        tenant: &TenantContext,
+        row: &DeliveryRow,
+        endpoint: &Endpoint,
+        problem: &str,
+    ) -> Result<(), Error> {
+        self.finish(tenant, row, STATUS_FAILED, Answer::default(), Some(problem)).await?;
+        crate::health::failed(&self.outbox, self.settings.as_ref(), tenant, endpoint).await
+    }
+
     /// Gửi lần gửi `row` tới `target` (đã giữ chỗ) và ghi kết quả.
     async fn send(
         &self,
@@ -447,6 +465,13 @@ impl Sender {
                 }
                 Err(failed(&problem, last))
             }
+            Err(error) if refused_private(&error) => {
+                // Tên miền chỉ phân giải ra địa chỉ trong mạng riêng: bộ lọc chặn trước khi kết nối, request không rời
+                // máy. Thử lại không giúp gì (chỉ đổi URL hay DNS mới sửa được) nên hỏng hẳn ngay, không chờ hết
+                // ~50 lần thử. DNS đổi được về sau: lần gửi sau vẫn kiểm lại lúc kết nối.
+                tracing::warn!(delivery_id = %row.id, "webhook host resolves only to private addresses; not retried");
+                self.refused(tenant, row, &endpoint, crate::network::RESOLVES_PRIVATE).await
+            }
             Err(error) => {
                 // Lý do chi tiết (chuỗi lỗi của reqwest) chỉ vào log của máy chủ, không vào
                 // lịch sử gửi mà API trả ra: nó giúp dò cổng và máy trong mạng. Không
@@ -456,9 +481,7 @@ impl Sender {
                 let problem = describe(&error);
                 let outcome = if last { STATUS_FAILED } else { STATUS_PENDING };
                 let duration_ms = self.keep_answers.then(|| millis(started));
-                // Địa chỉ riêng bị bộ phân giải chặn: request không rời máy, không tính vào chuỗi lỗi của endpoint.
-                let sent = !refused_private(&error);
-                let answer = Answer { duration_ms, sent, ..Answer::default() };
+                let answer = Answer { duration_ms, sent: true, ..Answer::default() };
                 self.finish(tenant, row, outcome, answer, Some(&problem)).await?;
                 if last {
                     crate::health::failed(&self.outbox, self.settings.as_ref(), tenant, &endpoint)
@@ -600,9 +623,6 @@ fn failed(problem: &str, last: bool) -> Error {
 
 /// Lỗi gửi, chỉ là một trong vài loại cố định: không kèm URL, không kèm chi tiết của lỗi.
 fn describe(error: &reqwest::Error) -> String {
-    if refused_private(error) {
-        return format!("the address {}", crate::network::PRIVATE_ADDRESS);
-    }
     if error.is_timeout() {
         "the endpoint did not answer in time".to_owned()
     } else if error.is_connect() {
@@ -633,5 +653,48 @@ mod retry_window {
         let waits: i64 = (1..super::MAX_ATTEMPTS).map(|attempt| (1i64 << attempt).min(3600)).sum();
         assert!((36 * 3600..48 * 3600).contains(&waits), "{waits} seconds");
         assert!(waits / 2 > 18 * 3600, "{waits} seconds");
+    }
+}
+
+#[cfg(test)]
+mod peer_check {
+    use super::*;
+
+    /// URL là IP viết thẳng (resolver không chạy): lớp kiểm địa chỉ thật của kết nối vẫn chặn trước khi gửi byte nào,
+    /// và lỗi được nhận là "mạng riêng" (hỏng hẳn, không thử lại).
+    #[tokio::test]
+    async fn ip_viet_thang_trong_mang_rieng_bi_chan_luc_ket_noi() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let received = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buffer = Vec::new();
+            tokio::io::AsyncReadExt::read_to_end(&mut stream, &mut buffer).await.unwrap();
+            buffer
+        });
+        let client = Sender::client(Duration::from_secs(5), false).unwrap();
+        let error = client.post(format!("http://{address}/in")).body("x").send().await.unwrap_err();
+        assert!(refused_private(&error), "{error:?}");
+        // Kết nối mở rồi đóng ngay, không nhận byte nào của request.
+        let received =
+            tokio::time::timeout(Duration::from_secs(5), received).await.unwrap().unwrap();
+        assert!(received.is_empty());
+
+        // Cho phép mạng riêng thì vẫn gọi được như trước.
+        let open = Sender::client(Duration::from_secs(5), true).unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buffer = [0u8; 1024];
+            let _ = tokio::io::AsyncReadExt::read(&mut stream, &mut buffer).await;
+            let _ = tokio::io::AsyncWriteExt::write_all(
+                &mut stream,
+                b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n",
+            )
+            .await;
+        });
+        let answer = open.post(format!("http://{address}/in")).body("x").send().await.unwrap();
+        assert_eq!(answer.status(), reqwest::StatusCode::NO_CONTENT);
     }
 }
