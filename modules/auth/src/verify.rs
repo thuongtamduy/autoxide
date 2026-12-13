@@ -135,7 +135,7 @@ impl EmailVerifications {
             let params = [("email", user.email.as_str())];
             let mail =
                 REGISTRATION_EXISTING.mail(&user.email, &self.translations, language, &params);
-            self.mailer.send(tenant, mail).await
+            self.mailer.send(tenant, mail.to_user(user.id)).await
         };
         if let Err(error) = sent.await {
             tracing::warn!(user_id = %user.id, %error, "cannot send the registration notice");
@@ -464,7 +464,7 @@ impl EmailVerifications {
             let language = self.users.mail_language(tenant, owner.id, language).await?;
             let params = [("email", email)];
             let mail = EMAIL_CHANGE_EXISTING.mail(email, &self.translations, language, &params);
-            return self.mailer.send(tenant, mail).await;
+            return self.mailer.send(tenant, mail.to_user(owner.id)).await;
         }
         let hours = TOKEN_HOURS.to_string();
         let page =
@@ -481,7 +481,7 @@ impl EmailVerifications {
             }
         };
         let mail = if account { mail.account() } else { mail };
-        self.mailer.send(tenant, mail).await
+        self.mailer.send(tenant, mail.to_user(user.id)).await
     }
 }
 

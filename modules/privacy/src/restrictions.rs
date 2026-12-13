@@ -4,7 +4,10 @@
 //! - Có hiệu lực từ lúc GHI yêu cầu (chặt hơn hạn trả lời của nghị định): `has_consent` trả `false`, `is_restricted`
 //!   trả `true`; event `privacy.processing_restricted` báo module đang xử lý định kỳ dừng lại.
 //! - Từ chối (đóng `rejected`) hay huỷ (`cancelled`, tài khoản bị xoá) thì gỡ; event `privacy.processing_resumed`.
-//!   Hoàn tất (`completed`) thì giữ.
+//!   Hoàn tất (`completed`) thì giữ, tới khi nhân sự gỡ (`POST /privacy/requests/{id}/lift`, tool
+//!   `lift_privacy_restriction`, cần `privacy.requests.manage`): trạng thái `lifted`, ghi ai / lúc nào / vì sao, cùng
+//!   event `privacy.processing_resumed`. Lý do gỡ là việc của bên kiểm soát (chủ thể rút yêu cầu, căn cứ hạn chế không
+//!   còn — Luật 91/2025/QH15 Điều 4 khoản 1; Nghị định 356/2025/NĐ-CP Điều 5–6); gọi lại khi đã gỡ trả nguyên yêu cầu.
 //! - Không nêu mục đích = mọi mục đích. Người đó ĐỒNG Ý lại một mục đích sau yêu cầu thì gỡ cho mục đích ấy (ý chí
 //!   mới nhất thắng); rút đồng ý không gỡ.
 //! - So "trước / sau" bằng thời điểm GHI yêu cầu (thời gian trong ID UUIDv7), không bằng `received_at`: nhân sự có thể
@@ -12,8 +15,9 @@
 //!   coi là cũ hơn, event báo dừng mà `has_consent` vẫn `true`. Trạng thái đồng ý cũng ghi bằng giờ máy chủ, nên hai
 //!   mốc so được với nhau.
 
+use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Queries as _, TenantLatest, TenantTx};
-use autoxide_kernel::error::Error;
+use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
@@ -21,7 +25,9 @@ use uuid::Uuid;
 
 use crate::entity::{Purpose, Request};
 use crate::events::{self, RestrictionSnapshot};
-use crate::requests::{COMPLETED, IN_PROGRESS, RECEIVED};
+use crate::permissions::REQUESTS_MANAGE;
+use crate::requests::{COMPLETED, IN_PROGRESS, LIFTED, RECEIVED, request_not_found};
+use crate::service::{PrivacyService, invalid, now, staff, text};
 
 /// Loại yêu cầu làm dừng xử lý cho một mục đích (hay mọi mục đích).
 pub(crate) const RESTRICTING_KINDS: [&str; 2] = ["restrict", "object"];
@@ -130,4 +136,62 @@ pub(crate) async fn record_resumed(
     let event = events::ProcessingResumed(snapshot(transaction, before).await?);
     let subject = events::request_subject(before.id);
     outbox.record(transaction, tenant, actor, subject, &event).await
+}
+
+impl PrivacyService {
+    /// Gỡ yêu cầu hạn chế / phản đối đã hoàn tất `id`, lý do `reason`: trạng thái `lifted`, event
+    /// `privacy.processing_resumed`. Cần `privacy.requests.manage` ở nút gốc. Đã gỡ: trả nguyên yêu cầu (gọi lại an
+    /// toàn).
+    pub(crate) async fn lift_restriction(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        id: Uuid,
+        reason: String,
+    ) -> Result<Request, Error> {
+        staff(principal, &REQUESTS_MANAGE)?;
+        let mut problems: Vec<FieldError> = Vec::new();
+        let reason = text(&mut problems, "reason", &reason, 1, 1000);
+        invalid(problems)?;
+        let transaction = tenant.db().begin_write().await?;
+        // Khoá dòng: hai lệnh gỡ cùng lúc không ghi hai event.
+        let before = transaction
+            .find::<Request>()
+            .filter(Request::ID.eq(id))
+            .for_update()
+            .one()
+            .await?
+            .ok_or_else(|| request_not_found(id))?;
+        if !is_restricting(&before) {
+            return Err(Error::conflict(
+                "privacy.request_not_restricting",
+                "Request `{id}` is not a request to restrict or object to processing; only those can be lifted.",
+            )
+            .with_param("id", id));
+        }
+        if before.status == LIFTED {
+            return Ok(before);
+        }
+        if before.status != COMPLETED {
+            return Err(Error::conflict(
+                "privacy.request_not_completed",
+                "Request `{id}` is `{status}`. Only a completed restriction or objection is lifted; close an open one \
+                 as `rejected` instead.",
+            )
+            .with_param("id", id)
+            .with_param("status", &before.status));
+        }
+        let at = now();
+        let mut after = before.clone();
+        after.status = LIFTED.to_owned();
+        after.lifted_at = Some(at);
+        after.lifted_by = Some(principal.user_id());
+        after.lift_reason = Some(reason);
+        after.updated_at = at;
+        self.save_request(&transaction, tenant, principal, &before, &after).await?;
+        record_resumed(&self.outbox, &transaction, tenant, Actor::from(principal), &before, LIFTED)
+            .await?;
+        transaction.commit().await?;
+        Ok(after)
+    }
 }

@@ -30,6 +30,7 @@ mod requests;
 mod restrictions;
 mod rules;
 mod service;
+mod takeover;
 mod tools;
 
 #[cfg(test)]
@@ -140,6 +141,12 @@ impl Module for PrivacyModule {
         context.subscribe(Subscription::new(
             autoxide_kernel::privacy::USER_DELETED,
             service.clone(),
+        ))?;
+        // Tài khoản bị khoá vì người lạ có thể đã giữ nó: đồng ý ghi trước đó không phải ý chí của chủ thể
+        // (`takeover.rs`).
+        context.subscribe(Subscription::new(
+            autoxide_kernel::unstable::accounts::ACCESS_REVOKED,
+            Arc::new(takeover::AccessRevokedListener(service.clone())),
         ))?;
         context.routes(http::routes(service.clone()))?;
         context.tools(tools::all(&service))?;

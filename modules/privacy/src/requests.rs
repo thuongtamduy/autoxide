@@ -10,7 +10,7 @@
 //! "Hạn chế" / "phản đối" có hiệu lực ngay khi nhận (Luật 91/2025/QH15 Điều 4 khoản 1; Điều 10: hạn chế xử lý): từ lúc
 //! đó `has_consent` trả `false` và `is_restricted` trả `true` cho mục đích nêu trong yêu cầu (không nêu: mọi mục đích),
 //! tới khi yêu cầu bị từ chối / huỷ, hay người đó đồng ý lại với mục đích ấy SAU yêu cầu (ý chí mới nhất thắng). Đóng
-//! `completed` giữ hiệu lực. Trạng thái suy ra từ chính bảng yêu cầu — không có bảng thứ hai phải giữ khớp.
+//! `completed` giữ hiệu lực tới khi nhân sự gỡ (`lifted`, `restrictions.rs`). Trạng thái suy ra từ chính bảng yêu cầu — không có bảng thứ hai phải giữ khớp.
 
 use std::collections::BTreeMap;
 
@@ -40,7 +40,10 @@ pub(crate) const COMPLETED: &str = "completed";
 pub(crate) const REJECTED: &str = "rejected";
 /// Yêu cầu còn mở khi tài khoản của chủ thể bị xoá (trừ yêu cầu xoá — đã được thực hiện).
 pub(crate) const CANCELLED: &str = "cancelled";
-pub(crate) const STATUSES: [&str; 5] = [RECEIVED, IN_PROGRESS, COMPLETED, REJECTED, CANCELLED];
+/// Hạn chế / phản đối đã hoàn tất rồi được gỡ (`restrictions.rs`).
+pub(crate) const LIFTED: &str = "lifted";
+pub(crate) const STATUSES: [&str; 6] =
+    [RECEIVED, IN_PROGRESS, COMPLETED, REJECTED, CANCELLED, LIFTED];
 
 /// Loại yêu cầu mà bản xuất dữ liệu trả lời.
 const EXPORT_KINDS: [&str; 2] = ["access", "provide"];
@@ -164,6 +167,9 @@ impl PrivacyService {
             rule_version: rules.effective_from.clone(),
             updated_at: now(),
             evidence: None,
+            lifted_at: None,
+            lifted_by: None,
+            lift_reason: None,
         };
         plan(&mut request, rules, now())?;
         let lead = Duration::from_hours(rules.reminders.request_hours_before);
@@ -479,7 +485,7 @@ impl PrivacyService {
         Ok(Some(evidence.to_string()))
     }
 
-    async fn save_request(
+    pub(crate) async fn save_request(
         &self,
         transaction: &TenantTx,
         tenant: &TenantContext,
@@ -502,6 +508,9 @@ impl PrivacyService {
             .set(Request::REMIND_AT, after.remind_at)
             .set(Request::UPDATED_AT, after.updated_at)
             .set(Request::EVIDENCE, after.evidence.clone())
+            .set(Request::LIFTED_AT, after.lifted_at)
+            .set(Request::LIFTED_BY, after.lifted_by)
+            .set(Request::LIFT_REASON, after.lift_reason.clone())
             .filter(Request::ID.eq(after.id))
             .exec()
             .await?;
@@ -551,13 +560,15 @@ pub(crate) async fn forget_user(
         .all()
         .await?;
     let at = now();
-    // Nội dung tự do có thể mang dữ liệu cá nhân: xoá ở MỌI yêu cầu của người đó (chi tiết, lý do gia hạn, kết quả);
+    // Nội dung tự do có thể mang dữ liệu cá nhân: xoá ở MỌI yêu cầu của người đó (chi tiết, lý do gia hạn, kết quả, lý
+    // do gỡ hạn chế);
     // dòng yêu cầu (loại, mốc thời gian) giữ làm bằng chứng đã xử lý đúng hạn.
     transaction
         .update::<Request>()
         .set(Request::DETAILS, String::new())
         .set(Request::EXTENSION_REASON, None::<String>)
         .set(Request::RESOLUTION, None::<String>)
+        .set(Request::LIFT_REASON, None::<String>)
         .filter(Request::USER_ID.eq(user_id))
         .exec()
         .await?;

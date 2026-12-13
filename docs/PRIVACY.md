@@ -38,6 +38,13 @@ texts. A request or breach keeps the version in force on the day it was received
    Ongoing processing subscribes to `privacy.consent_recorded` and stops when
    `autoxide_privacy::api::withdrawal(&event)` returns the person and purpose; it also subscribes to
    `privacy.processing_restricted` / `privacy.processing_resumed` (`autoxide_privacy::api::restriction(&event)`).
+5. Consent must come freely from the person themselves (Law 91/2025, Article 9, clauses 1–2). When the account is
+   locked out because someone else may have held it (`auth.access_revoked` with reason `locked_out`: the mailbox owner
+   claimed an account a stranger registered with their address, reported "this was not me", or SCIM changed the
+   email), every consent in force that was recorded before that moment is **voided**: the history gains a withdrawal
+   with `channel: "voided"` (recorded by the system, `evidence` naming the event), the current answer becomes `false`
+   and `privacy.consent_recorded` is emitted. No history entry is removed. Consents recorded after the lock-out stay,
+   even when the event arrives late. Runs while the module is on (a turned-off module only handles account deletion).
 
 ## Data subject requests
 
@@ -61,7 +68,11 @@ the withdrawal). `access` / `provide` are answered with the person's own export 
 
 `delete` is carried out by deleting the account (`DELETE /api/v1/auth/users/{id}` or `DELETE /api/v1/auth/me`): the
 `auth.user_deleted` event closes the person's open requests (`delete` → `completed`, others → `cancelled`), erases
-their free text and drops their current consents. The consent history stays, holding only the person's id.
+their free text and drops their current consents. The consent history stays, holding only the person's id. Other
+modules erase their own part on the same event; `mail`, for instance, deletes the mail log entries and bounce records
+linked to the account (a sender links them with `Mail::to_user`), keeping only an address's spam complaint or manual
+suppression — the person's own refusal of mail — unlinked from the account. The event carries the id only, so no email
+address lingers in event payloads, webhook deliveries or the audit log.
 
 Closing a `delete` request stores **evidence** on it (in the `privacy.request_updated` event and the person's export):
 closed by the account deletion → `{"account_deleted": {"event_id": …}}` (the `auth.user_deleted` event, kept in the
@@ -77,7 +88,12 @@ the decree's 15-day deadline, so processing the person refused does not continue
 - `has_consent` answers `false` and `is_restricted` `true`; `effective` in the consent lists follows;
 - `privacy.processing_restricted` is recorded at once;
 - rejecting it, or its cancellation when the account is deleted, lifts it and records `privacy.processing_resumed`;
-  completing it keeps it in force;
+  completing it keeps it in force until staff **lift** it: `POST /requests/{id}/lift` (MCP tool
+  `privacy.lift_privacy_restriction`, `privacy.requests.manage`, an AI agent's call waits for a person's approval)
+  with a `reason` (the person withdrew it, its legal basis ended). The status becomes `lifted`, with `lifted_at`,
+  `lifted_by` and `lift_reason`, and `privacy.processing_resumed` is recorded; calling it again returns the request
+  unchanged. Only a completed `restrict` / `object` request can be lifted (`409 privacy.request_not_completed`,
+  `409 privacy.request_not_restricting`);
 - a later **consent** to a purpose lifts it for that purpose only (the latest wish wins); a withdrawal lifts nothing.
   "Later" compares when the request was recorded (not a past `received_at`) with when the consent was recorded; the
   same millisecond counts as restricted.
@@ -179,7 +195,7 @@ Reading purposes, answering for yourself and sending your own requests need only
 | `privacy.consents.read` | Read anyone's consents and history |
 | `privacy.consents.record` | Record a consent given on another channel |
 | `privacy.requests.read` | Read every request |
-| `privacy.requests.manage` | Record, handle, extend, close requests |
+| `privacy.requests.manage` | Record, handle, extend, close requests; lift a completed restriction or objection |
 | `privacy.requests.export` | Export all the data of an `access` / `provide` request's subject (sensitive: step-up when the tenant asks for it) |
 | `privacy.breaches.read` | Read the breach register |
 | `privacy.breaches.manage` | Record and update breaches and notifications |

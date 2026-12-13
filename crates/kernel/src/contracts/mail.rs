@@ -62,6 +62,12 @@ pub struct Mail {
     /// Which sending budget of the tenant the mail uses. Set by module code only ([`account`](Self::account)); an
     /// endpoint that sends mail for a caller never copies it from the request.
     pub priority: MailPriority,
+    /// The user account the mail goes to, when the sender knows it: the account's own address, or one it entered and
+    /// is verifying (e.g. a password-reset or verification mail). The mail log entry and bounce record of the `to`
+    /// recipient are linked to the account, exported with its personal data and deleted when the account is deleted
+    /// ([`USER_DELETED`](crate::privacy::USER_DELETED)); `cc` / `bcc` copies never are. Set with the `to_user` method;
+    /// without it the mail is linked to no account, as before.
+    pub to_user: Option<Uuid>,
 }
 
 /// Which sending budget of the tenant a mail uses.
@@ -92,7 +98,14 @@ impl Mail {
             attachments: Vec::new(),
             on_behalf_of: None,
             priority: MailPriority::Normal,
+            to_user: None,
         }
+    }
+
+    /// Says that the `to` address belongs to user account `user_id` (the field `to_user`).
+    pub fn to_user(mut self, user_id: Uuid) -> Self {
+        self.to_user = Some(user_id);
+        self
     }
 
     /// Marks the mail as an account mail ([`MailPriority::Account`]).
@@ -290,6 +303,7 @@ mod tests {
         assert_eq!(all, ["a@example.com", "b@example.com", "c@example.com"]);
         assert_eq!(mail.attachments, [file]);
         assert!(mail.on_behalf_of.is_none());
+        assert_eq!(mail.clone().to_user(Uuid::from_u128(7)).to_user, Some(Uuid::from_u128(7)));
         let caller = Principal::new(Uuid::from_u128(1), Vec::<String>::new());
         assert_eq!(
             mail.on_behalf_of(&caller).on_behalf_of.map(|s| s.user_id()),

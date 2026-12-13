@@ -67,7 +67,8 @@ pub(crate) struct Consent {
     pub notice_version: i32,
     /// `true`: đồng ý; `false`: rút đồng ý.
     pub granted: bool,
-    /// Kênh: `web`, `app`, `email`, `sms`, `call`, `paper`, `api`, `request`.
+    /// Kênh: `web`, `app`, `email`, `sms`, `call`, `paper`, `api`, `request`; `voided`: hệ thống vô hiệu đồng ý không do
+    /// chủ thể đưa ra (tài khoản bị người khác giữ, `takeover.rs`).
     pub channel: String,
     /// Người ghi: chính chủ thể, hay nhân sự ghi thay (giấy, cuộc gọi).
     pub recorded_by: Option<Uuid>,
@@ -103,7 +104,8 @@ pub(crate) struct Request {
     pub user_id: Uuid,
     /// Một trong `rules::KINDS`.
     pub kind: String,
-    /// `received`, `in_progress`, `completed`, `rejected`, `cancelled`.
+    /// `received`, `in_progress`, `completed`, `rejected`, `cancelled`, `lifted` (hạn chế / phản đối đã hoàn tất rồi
+    /// được gỡ).
     pub status: String,
     pub details: String,
     /// Mục đích liên quan (rút đồng ý, phản đối, hạn chế).
@@ -134,6 +136,10 @@ pub(crate) struct Request {
     /// Bằng chứng đã thực hiện yêu cầu xoá (JSON): `account_deleted` (event xoá tài khoản đã đóng nó) hay
     /// `confirmed` (nhân sự xác nhận, kèm module còn giữ dữ liệu lúc đóng). `None` với loại khác.
     pub evidence: Option<String>,
+    /// Hạn chế / phản đối đã hoàn tất được gỡ (trạng thái `lifted`): lúc nào, ai, vì sao.
+    pub lifted_at: Option<Timestamp>,
+    pub lifted_by: Option<Uuid>,
+    pub lift_reason: Option<String>,
 }
 
 /// Một sự cố vi phạm / lộ lọt dữ liệu cá nhân (Luật 91/2025 Điều 23, Nghị định 356/2025 Điều 28, 29).

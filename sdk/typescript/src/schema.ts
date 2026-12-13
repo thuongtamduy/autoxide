@@ -873,6 +873,7 @@ export type ConnectionWebhook = {
 
 /** One entry of the consent history. Entries are never changed or removed. */
 export type ConsentRecordResponse = {
+  /** Same values as the current consent's `channel`. */
   channel: string;
   /** Proof attached by staff (a document number, a call recording id). */
   evidence?: string | null;
@@ -907,7 +908,11 @@ export type ConsentRequest = {
 
 /** A person's latest answer to a purpose, and whether it counts now. */
 export type ConsentStateResponse = {
-  /** Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`. */
+  /**
+   * Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`;
+   * `voided`: the system withdrew a consent recorded before the account was locked out, as someone else may have
+   * given it.
+   */
   channel: string;
   /**
    * The consent counts now, the same answer other modules get before processing data: the latest answer is a
@@ -1714,7 +1719,11 @@ export type Data_ConnectionTest = {
 export type Data_ConsentStateResponse = {
   /** A person's latest answer to a purpose, and whether it counts now. */
   data: {
-    /** Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`. */
+    /**
+     * Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`;
+     * `voided`: the system withdrew a consent recorded before the account was locked out, as someone else may have
+     * given it.
+     */
     channel: string;
     /**
      * The consent counts now, the same answer other modules get before processing data: the latest answer is a
@@ -3204,6 +3213,12 @@ export type Data_RequestResponse = {
     id: string;
     /** `access`, `provide`, `rectify`, `delete`, `restrict`, `object`, `withdraw_consent` or `protect`. */
     kind: string;
+    /** Why it was lifted. */
+    lift_reason?: string | null;
+    /** When a completed `restrict` / `object` request was lifted (`POST /api/v1/privacy/requests/{id}/lift`). */
+    lifted_at?: string | null;
+    /** Who lifted it. */
+    lifted_by?: string | null;
     purpose_id?: string | null;
     received_at: string;
     resolution?: string | null;
@@ -3212,7 +3227,10 @@ export type Data_RequestResponse = {
     responded_at?: string | null;
     /** Effective date of the deadline rules used (`GET /api/v1/privacy/rules`). */
     rule_version: string;
-    /** `received`, `in_progress`, `completed`, `rejected`, or `cancelled` (the account was deleted first). */
+    /**
+     * `received`, `in_progress`, `completed`, `rejected`, `cancelled` (the account was deleted first), or `lifted` (a
+     * completed `restrict` / `object` request was lifted later).
+     */
     status: string;
     /** A processor or third party must act too (longer deadline). */
     third_parties: boolean;
@@ -5021,6 +5039,12 @@ export type LastDelivery = {
   status: string;
 };
 
+/** Why a completed restriction or objection is lifted. */
+export type LiftRequest = {
+  /** Why processing may resume (e.g. the subject withdrew the request); 1 to 1000 characters. */
+  reason: string;
+};
+
 /** One limit of a tenant: its level and how much is used. */
 export type LimitStatus = {
   description: string;
@@ -6794,6 +6818,7 @@ export type Page_ConnectionWebhook = {
 export type Page_ConsentRecordResponse = {
   /** The items of this page, in the requested order. */
   data: {
+    /** Same values as the current consent's `channel`. */
     channel: string;
     /** Proof attached by staff (a document number, a call recording id). */
     evidence?: string | null;
@@ -6814,7 +6839,11 @@ export type Page_ConsentRecordResponse = {
 export type Page_ConsentStateResponse = {
   /** The items of this page, in the requested order. */
   data: {
-    /** Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`. */
+    /**
+     * Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`;
+     * `voided`: the system withdrew a consent recorded before the account was locked out, as someone else may have
+     * given it.
+     */
     channel: string;
     /**
      * The consent counts now, the same answer other modules get before processing data: the latest answer is a
@@ -7998,6 +8027,12 @@ export type Page_RequestResponse = {
     id: string;
     /** `access`, `provide`, `rectify`, `delete`, `restrict`, `object`, `withdraw_consent` or `protect`. */
     kind: string;
+    /** Why it was lifted. */
+    lift_reason?: string | null;
+    /** When a completed `restrict` / `object` request was lifted (`POST /api/v1/privacy/requests/{id}/lift`). */
+    lifted_at?: string | null;
+    /** Who lifted it. */
+    lifted_by?: string | null;
     purpose_id?: string | null;
     received_at: string;
     resolution?: string | null;
@@ -8006,7 +8041,10 @@ export type Page_RequestResponse = {
     responded_at?: string | null;
     /** Effective date of the deadline rules used (`GET /api/v1/privacy/rules`). */
     rule_version: string;
-    /** `received`, `in_progress`, `completed`, `rejected`, or `cancelled` (the account was deleted first). */
+    /**
+     * `received`, `in_progress`, `completed`, `rejected`, `cancelled` (the account was deleted first), or `lifted` (a
+     * completed `restrict` / `object` request was lifted later).
+     */
     status: string;
     /** A processor or third party must act too (longer deadline). */
     third_parties: boolean;
@@ -9458,6 +9496,12 @@ export type RequestResponse = {
   id: string;
   /** `access`, `provide`, `rectify`, `delete`, `restrict`, `object`, `withdraw_consent` or `protect`. */
   kind: string;
+  /** Why it was lifted. */
+  lift_reason?: string | null;
+  /** When a completed `restrict` / `object` request was lifted (`POST /api/v1/privacy/requests/{id}/lift`). */
+  lifted_at?: string | null;
+  /** Who lifted it. */
+  lifted_by?: string | null;
   purpose_id?: string | null;
   received_at: string;
   resolution?: string | null;
@@ -9466,7 +9510,10 @@ export type RequestResponse = {
   responded_at?: string | null;
   /** Effective date of the deadline rules used (`GET /api/v1/privacy/rules`). */
   rule_version: string;
-  /** `received`, `in_progress`, `completed`, `rejected`, or `cancelled` (the account was deleted first). */
+  /**
+   * `received`, `in_progress`, `completed`, `rejected`, `cancelled` (the account was deleted first), or `lifted` (a
+   * completed `restrict` / `object` request was lifted later).
+   */
   status: string;
   /** A processor or third party must act too (longer deadline). */
   third_parties: boolean;
@@ -17187,6 +17234,25 @@ export interface paths {
         409: Problem;
         422: Problem;
         429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/privacy/requests/{id}/lift": {
+    /** Lift a completed restriction or objection. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
+      requestBody: LiftRequest;
+      responses: {
+        200: Data_RequestResponse;
+        202: Record<string, unknown>;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        422: Problem;
+        429: Problem;
+        503: Problem;
         default: Problem;
       };
     };

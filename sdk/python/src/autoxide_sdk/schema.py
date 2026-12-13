@@ -1098,6 +1098,7 @@ class ConnectionWebhook(TypedDict):
 class ConsentRecordResponse(TypedDict):
     """One entry of the consent history. Entries are never changed or removed."""
 
+    #: Same values as the current consent's `channel`.
     channel: str
 
     #: Proof attached by staff (a document number, a call recording id).
@@ -1141,7 +1142,9 @@ class ConsentRequest(TypedDict):
 class ConsentStateResponse(TypedDict):
     """A person's latest answer to a purpose, and whether it counts now."""
 
-    #: Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`.
+    #: Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`;
+    #: `voided`: the system withdrew a consent recorded before the account was locked out, as someone else may have
+    #: given it.
     channel: str
 
     #: The consent counts now, the same answer other modules get before processing data: the latest answer is a
@@ -3671,6 +3674,13 @@ class LastDelivery(TypedDict):
     #: `pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up) or `sandboxed`
     #: (kept in the sandbox message box) — the same values as a delivery's `status`.
     status: str
+
+
+class LiftRequest(TypedDict):
+    """Why a completed restriction or objection is lifted."""
+
+    #: Why processing may resume (e.g. the subject withdrew the request); 1 to 1000 characters.
+    reason: str
 
 
 class LimitStatus(TypedDict):
@@ -6673,6 +6683,15 @@ class RequestResponse(TypedDict):
     #: `access`, `provide`, `rectify`, `delete`, `restrict`, `object`, `withdraw_consent` or `protect`.
     kind: str
 
+    #: Why it was lifted.
+    lift_reason: NotRequired[str | None]
+
+    #: When a completed `restrict` / `object` request was lifted (`POST /api/v1/privacy/requests/{id}/lift`).
+    lifted_at: NotRequired[str | None]
+
+    #: Who lifted it.
+    lifted_by: NotRequired[str | None]
+
     purpose_id: NotRequired[str | None]
 
     received_at: str
@@ -6687,7 +6706,8 @@ class RequestResponse(TypedDict):
     #: Effective date of the deadline rules used (`GET /api/v1/privacy/rules`).
     rule_version: str
 
-    #: `received`, `in_progress`, `completed`, `rejected`, or `cancelled` (the account was deleted first).
+    #: `received`, `in_progress`, `completed`, `rejected`, `cancelled` (the account was deleted first), or `lifted` (a
+    #: completed `restrict` / `object` request was lifted later).
     status: str
 
     #: A processor or third party must act too (longer deadline).
