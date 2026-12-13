@@ -471,7 +471,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Vì: trần byte 1 MiB vẫn chứa hàng chục nghìn phần tử; mặc định an toàn ở kernel để module không phải tự nhớ. 1 000
   khớp trần lớn nhất đang có (quyền của một role); chưa endpoint nào cần ngoại lệ.
   Giới hạn: không ghi `maxItems` vào schema (component dùng chung giữa request và response). Thân đọc thô (`Body`,
-  `RawBody`: SCIM, import, webhook nhà cung cấp) tự đặt trần. Thân lệnh trong `sync/batch` chịu trần của lô (1 000).
+  `RawBody`: SCIM, import, webhook nhà cung cấp) tự đặt trần; `variables` GraphQL và phong bì MCP chỉ có trần byte;
+  tool MCP kiểm sau khi message đã thành cây. Thân lệnh trong `sync/batch` chịu trần của lô (1 000).
 - **i18n: `en`, `vi`** (chủ dự án). Bản dịch tra theo `code` (khoá i18n), dịch ở lớp HTTP theo `Accept-Language`;
   thiếu giá trị chỗ điền thì rơi về tiếng Anh. `title` và `errors[].detail` luôn tiếng Anh — giao diện tự dịch theo
   cặp `field` + `code`. Module chỉ dịch `code` có tiền tố của mình; file dịch sai là lỗi khởi động.

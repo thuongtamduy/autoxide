@@ -61,6 +61,12 @@ async fn import_rows(ValidJson(input): ValidJson<Rows>) -> String {
     input.rows.len().to_string()
 }
 
+/// Import rows; the body is optional.
+#[endpoint(post, path = "/maybe-rows", public, request_body = Rows, responses((status = 200, description = "Imported.", body = String)))]
+async fn maybe_import_rows(body: Option<ValidJson<Rows>>) -> String {
+    body.map_or(0, |ValidJson(input)| input.rows.len()).to_string()
+}
+
 struct Bulk;
 
 impl Module for Bulk {
@@ -69,7 +75,7 @@ impl Module for Bulk {
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        let routes: Routes = routes![count_tags, import_rows];
+        let routes: Routes = routes![count_tags, import_rows, maybe_import_rows];
         context.routes(routes)?;
         context.tools(vec![
             Tool::new(
@@ -172,6 +178,7 @@ async fn kieu_khai_ngoai_le_nhan_mang_dai_hon_va_openapi_neu_tran() {
         let paths = &document["paths"];
         assert_eq!(paths["/api/v1/bulk/rows"]["post"]["x-max-items"], json!(5000));
         assert!(paths["/api/v1/bulk/tags"]["post"].get("x-max-items").is_none());
+        assert_eq!(paths["/api/v1/bulk/maybe-rows"]["post"]["x-max-items"], json!(5000));
         let conventions = document["info"]["description"].as_str().unwrap();
         assert!(conventions.contains(&format!("at most {DEFAULT_MAX_ITEMS} items")));
     })

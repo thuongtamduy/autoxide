@@ -64,9 +64,9 @@ the wrong type or format such as a malformed UUID, and the unknown fields of eac
 `invalid`; at most 50 entries, then one `more_errors` entry), then, once the shape is right, the values \
 (`422 validation_failed`).
 - **Input size**: a JSON body is at most `AUTOXIDE_HTTP_BODY_LIMIT_BYTES` (1 MiB by default; `413 \
-payload_too_large`), and every array in it (nested ones too, each counted alone) holds at most 1000 items \
-unless the operation's `x-max-items` gives another number (`422 too_many_items`, the array named in `errors`). \
-The same caps apply to MCP tool arguments.
+payload_too_large`), and every array in the body of an operation (nested ones too, each counted alone) \
+holds at most 1000 items unless the operation's `x-max-items` gives another number (`422 too_many_items`, the array named in `errors`). \
+MCP tool arguments get the same cap as the matching input.
 - **Lists**: accept `limit` (1–200, default 50), `order` (`desc` or `asc`, by creation time) and \
 `cursor`. Some lists also take `sort` to order by another field, and their own filters. To get the \
 next page, pass `pagination.next_cursor` as `cursor` with the same `order`, `sort` and filters; \

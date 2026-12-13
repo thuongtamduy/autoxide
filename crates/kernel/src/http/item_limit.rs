@@ -9,12 +9,18 @@
 //! - The default is [`DEFAULT_MAX_ITEMS`]; an input type that needs more (or less) declares it with
 //!   `#[validate(max_items = N)]` on the struct, and the endpoint's OpenAPI operation then carries
 //!   `x-max-items: N`.
-//! - The check runs before the body is turned into `T`, on the raw bytes, without building a tree of values: a
-//!   body over the cap costs one pass over its bytes and no allocation per item.
+//! - The cap is set by the outermost input type only: `#[validate(max_items)]` on a nested struct has no effect.
+//! - For a `ValidJson` body the check runs before the body is turned into `T`, on the raw bytes, without building
+//!   a tree of values: a body over the cap costs one pass over its bytes and no allocation per item. Values serde
+//!   would skip (unknown fields of an open struct) are scanned too, at any depth.
 //! - Over the cap: `422`, code `too_many_items`, one entry in `errors` naming the array (`items`,
 //!   `orders[2].lines`; `body` for a top-level array) with code `max_items` and the cap in `max`. Only the first
 //!   array over the cap is reported.
-//! - Malformed JSON is not judged here: the scan stops and the JSON reader reports the syntax error.
+//! - Order: a `ValidJson` body without a JSON `content-type` is not scanned (`415` as before). Malformed JSON is
+//!   not judged here, but an over-cap array that comes before the syntax error is reported as `too_many_items`.
+//! - MCP tool arguments are checked the same way after the JSON-RPC message is parsed (the tree already exists).
+//! - Bodies read as raw bytes (`Body`, `RawBody`) and the GraphQL and MCP envelopes are outside this check; they
+//!   have their own caps.
 
 use serde_json::Value;
 
@@ -24,10 +30,15 @@ use crate::error::{Error, ErrorKind, FieldError};
 /// [`Validate::MAX_ITEMS`](super::Validate::MAX_ITEMS).
 pub const DEFAULT_MAX_ITEMS: usize = 1000;
 
-// Giới hạn đệ quy của serde_json (128; crate không bật `unbounded_depth`): thân lồng từ 128 tầng trở lên bị serde
-// từ chối, nên bộ quét dừng ở tầng thứ 129, không nuôi ngăn xếp cả triệu tầng (`[[[[…` dài 1 MiB); mọi thân serde
-// nhận đều được quét hết. Test `serde_tu_choi_than_sau_hon_muc_quet` giữ giả định này.
+// Giới hạn đệ quy của serde_json (128; crate không bật `unbounded_depth`): giá trị được đọc thành kiểu không thể lồng
+// từ 128 tầng trở lên. Nhưng giá trị serde BỎ QUA (trường lạ của struct không `deny_unknown_fields`) thì không có giới
+// hạn độ sâu, nên bộ quét không dừng ở đây: quá `MAX_DEPTH` tầng thì chỉ đếm độ sâu (`deep`), không nuôi ngăn xếp cả
+// triệu tầng (`[[[[…` dài 1 MiB), rồi đếm tiếp phần tử khi trở lại tầng nông. Mảng sâu hơn `MAX_DEPTH` chỉ có thể nằm
+// trong giá trị bị bỏ qua, mà serde bỏ qua không cấp phát theo phần tử, nên không cần đếm.
 const MAX_DEPTH: usize = 128;
+
+// Đường dẫn trong lỗi cắt ở chừng này byte: khoá do client gửi có thể dài gần bằng cả thân.
+const MAX_PATH_BYTES: usize = 256;
 
 // Dấu `"` viết bằng mã: công cụ đọc mã nguồn của xtask (danh mục mã lỗi, luật i18n) ghép dấu nháy kép theo cặp, một
 // `b'"'` trần làm lệch mọi chuỗi phía sau trong file.
@@ -45,8 +56,24 @@ pub(crate) fn check_bytes(bytes: &[u8], max: usize) -> Result<(), Error> {
     // Quét một lượt trên byte, chỉ giữ ngăn xếp các mảng / object đang mở (khoá giữ bằng vị trí trong thân, không
     // chép chuỗi). Không dựng `serde_json::Value`: thân 1 MiB đầy phần tử không tốn gấp đôi bộ nhớ.
     let mut stack: Vec<Frame> = Vec::new();
+    // Số tầng đang mở vượt quá `MAX_DEPTH` (không có khung trong `stack`).
+    let mut deep = 0usize;
     let mut index = 0;
     while let Some(&byte) = bytes.get(index) {
+        if deep > 0 {
+            // Bên trong phần quá sâu: chỉ theo dõi đóng / mở (bỏ qua chuỗi để `[` trong chuỗi không bị tính).
+            match byte {
+                QUOTE => {
+                    let Some(end) = string_end(bytes, index + 1) else { return Ok(()) };
+                    index = end;
+                }
+                b'[' | b'{' => deep += 1,
+                b']' | b'}' => deep -= 1,
+                _ => {}
+            }
+            index += 1;
+            continue;
+        }
         match byte {
             QUOTE => {
                 let start = index + 1;
@@ -64,7 +91,9 @@ pub(crate) fn check_bytes(bytes: &[u8], max: usize) -> Result<(), Error> {
             b'[' | b'{' => {
                 count_item(&mut stack, bytes, max)?;
                 if stack.len() >= MAX_DEPTH {
-                    return Ok(());
+                    deep = 1;
+                    index += 1;
+                    continue;
                 }
                 stack.push(if byte == b'[' {
                     Frame::Array { count: 0 }
@@ -139,6 +168,22 @@ fn path_of(stack: &[Frame], bytes: &[u8]) -> String {
             }
             Frame::Object { key: None } => {}
         }
+        if path.len() > MAX_PATH_BYTES {
+            break;
+        }
+    }
+    truncate(path)
+}
+
+/// `path` cut to [`MAX_PATH_BYTES`] (at a character boundary), with `…` when cut.
+fn truncate(mut path: String) -> String {
+    if path.len() > MAX_PATH_BYTES {
+        let mut end = MAX_PATH_BYTES;
+        while !path.is_char_boundary(end) {
+            end -= 1;
+        }
+        path.truncate(end);
+        path.push('…');
     }
     path
 }
@@ -152,22 +197,34 @@ fn push_key(path: &mut String, key: &str) {
 
 /// Checks every array of the already parsed JSON `value` (MCP tool arguments) against `max`.
 pub(crate) fn check_value(value: &Value, max: usize) -> Result<(), Error> {
-    // Đã là cây giá trị (serde đã giới hạn độ sâu): đệ quy thẳng, đường dẫn chỉ dựng khi có lỗi.
-    fn walk(value: &Value, max: usize, path: &mut Vec<String>) -> Result<(), Error> {
+    // Đã là cây giá trị (serde đã giới hạn độ sâu): đệ quy thẳng. Đường dẫn giữ bằng tham chiếu tới khoá và chỉ số,
+    // chỉ ghép thành chuỗi khi có lỗi.
+    enum Segment<'a> {
+        Key(&'a str),
+        Index(usize),
+    }
+    fn walk<'a>(value: &'a Value, max: usize, path: &mut Vec<Segment<'a>>) -> Result<(), Error> {
         match value {
             Value::Array(items) => {
                 if items.len() > max {
-                    return Err(too_many(&path.concat(), max));
+                    let mut text = String::new();
+                    for segment in path.iter() {
+                        match segment {
+                            Segment::Key(key) => push_key(&mut text, key),
+                            Segment::Index(index) => text.push_str(&format!("[{index}]")),
+                        }
+                    }
+                    return Err(too_many(&truncate(text), max));
                 }
                 for (index, item) in items.iter().enumerate() {
-                    path.push(format!("[{index}]"));
+                    path.push(Segment::Index(index));
                     walk(item, max, path)?;
                     path.pop();
                 }
             }
             Value::Object(map) => {
                 for (key, item) in map {
-                    path.push(if path.is_empty() { key.clone() } else { format!(".{key}") });
+                    path.push(Segment::Key(key));
                     walk(item, max, path)?;
                     path.pop();
                 }
@@ -247,10 +304,12 @@ mod tests {
 
     #[test]
     fn json_hong_de_trinh_doc_json_bao() {
-        for body in [&b"{\"a\": [1, 2"[..], b"]]]", b"{\"a\": \"no end", b"{\"a\" [1,2,3,4]}"] {
-            // Không hoảng, không báo sai chỗ khác: hoặc qua (serde báo lỗi cú pháp), hoặc nêu đúng mảng.
-            let _ = check_bytes(body, 3);
+        // Không hoảng; JSON hỏng không vượt trần thì để trình đọc JSON báo lỗi cú pháp.
+        for body in [&b"{\"a\": [1, 2"[..], b"]]]", b"{\"a\": \"no end", b"{\"a\" [1,2,3]}"] {
+            assert!(check_bytes(body, 3).is_ok());
         }
+        // Mảng vượt trần nằm trước chỗ hỏng: báo vượt trần.
+        assert_eq!(field_of(check_bytes(b"{\"a\": [1,2,3,4] ", 3)), "a");
         assert!(check_bytes(b"\"[1,2,3,4]\"", 3).is_ok());
     }
 
@@ -266,5 +325,51 @@ mod tests {
             format!("{}{}{}", "[".repeat(MAX_DEPTH - 2), array(4), "]".repeat(MAX_DEPTH - 2));
         assert!(serde_json::from_str::<Value>(&inner).is_ok());
         assert!(check_bytes(inner.as_bytes(), 3).is_err());
+    }
+
+    #[derive(serde::Deserialize)]
+    #[allow(dead_code)]
+    struct Item {
+        name: String,
+    }
+
+    #[derive(serde::Deserialize)]
+    #[allow(dead_code)]
+    struct Open {
+        items: Vec<Item>,
+    }
+
+    #[test]
+    fn truong_la_long_qua_sau_khong_lam_bo_quet_bo_sot_mang_phia_sau() {
+        // serde bỏ qua trường lạ `junk` ở mọi độ sâu, rồi đọc tiếp `items`: bộ quét phải đếm `items` dù đã qua tầng sâu.
+        let junk = format!("{}{}", "[".repeat(MAX_DEPTH + 72), "]".repeat(MAX_DEPTH + 72));
+        let first = format!(r#"{{"name":"a","junk":{junk}}}"#);
+        let mut items = vec![first];
+        items.extend(std::iter::repeat_n(r#"{"name":"a"}"#.to_owned(), 4));
+        let body = format!(r#"{{"items":[{}]}}"#, items.join(","));
+        assert_eq!(serde_json::from_str::<Open>(&body).map(|open| open.items.len()).ok(), Some(5));
+        assert_eq!(field_of(check_bytes(body.as_bytes(), 4)), "items");
+        assert!(check_bytes(body.as_bytes(), 5).is_ok());
+        // `]` trong chuỗi ở phần quá sâu không làm lệch đếm tầng.
+        let tricky = format!(
+            r#"{{"items":[{{"name":"a","junk":{}"]]]]"{}}},{{"name":"b"}}]}}"#,
+            "[".repeat(MAX_DEPTH + 2),
+            "]".repeat(MAX_DEPTH + 2)
+        );
+        assert_eq!(
+            serde_json::from_str::<Open>(&tricky).map(|open| open.items.len()).ok(),
+            Some(2)
+        );
+        assert_eq!(field_of(check_bytes(tricky.as_bytes(), 1)), "items");
+    }
+
+    #[test]
+    fn duong_dan_dai_bi_cat() {
+        let key = "k".repeat(2000);
+        let body = format!(r#"{{"{key}": [1, 2]}}"#);
+        let field = field_of(check_bytes(body.as_bytes(), 1));
+        assert!(field.len() <= MAX_PATH_BYTES + '…'.len_utf8() && field.ends_with('…'), "{field}");
+        let value: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(field_of(check_value(&value, 1)), field);
     }
 }

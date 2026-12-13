@@ -303,8 +303,9 @@ A request must not cost far more than its size. The kernel caps what it can; per
       `Manifest::body_limits` (`BodyLimit`), e.g. uploads.
 - [ ] **Items**: every JSON array of a `ValidJson<T>` body or tool input holds at most `Validate::MAX_ITEMS` (1000)
       items, checked before parsing. Raise it only for a bulk endpoint, with `#[validate(max_items = N)]` on `T`
-      and a comment saying why; OpenAPI then shows `x-max-items`. Still state the field's real bound
-      (`#[validate(length(max = …))]`) when it is lower.
+      (the outermost input type; on a nested struct it has no effect) and a comment saying why; OpenAPI then shows
+      `x-max-items` when the handler names `ValidJson<T>` directly (not through a type alias). Still state the
+      field's real bound (`#[validate(length(max = …))]`) when it is lower.
 - [ ] **Strings**: every free-text field has `#[validate(length(max = …))]`; a body read as raw bytes (`Body`,
       `RawBody`) gets its own byte and item caps.
 - [ ] **Write transactions**: no network calls, password hashing or heavy computation inside
