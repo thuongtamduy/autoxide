@@ -451,6 +451,35 @@ mod request {
                 tenant_of(&[("autoxide-tenant", "ghost")]).await.1.as_deref(),
                 Some("tenant_not_found")
             );
+            // Có credential: khách không có và khách của người khác trả CÙNG một phản hồi (status, code, câu
+            // báo), theo slug hay ID — không dò được khách nào tồn tại. Khách của mình vẫn vào được.
+            let problem = async |token: &str, target: &str| {
+                let bearer = format!("Bearer {token}");
+                let (status, body) =
+                    call(&app, &[("authorization", &bearer), ("autoxide-tenant", target)]).await;
+                (status, body["code"].clone(), body["title"].clone(), body["detail"].clone())
+            };
+            let ghost_id = Uuid::now_v7().to_string();
+            for token in ["a", "admin-a", "plain-staff"] {
+                let theirs = problem(token, "b").await;
+                assert_eq!(theirs.0, StatusCode::FORBIDDEN, "{token}: {theirs:?}");
+                assert_eq!(theirs.1, "tenant_mismatch", "{token}");
+                assert_eq!(problem(token, &b.to_string()).await, theirs, "{token}");
+                assert_eq!(problem(token, "ghost").await, theirs, "{token}");
+                assert_eq!(problem(token, &ghost_id).await, theirs, "{token}");
+            }
+            assert_eq!(
+                tenant_of(&[("authorization", "Bearer a"), ("autoxide-tenant", "a")]).await,
+                (StatusCode::OK, Some("a".to_owned()))
+            );
+            assert_eq!(
+                tenant_of(&[("authorization", "Bearer a"), ("autoxide-tenant", &a.to_string())])
+                    .await,
+                (StatusCode::OK, Some("a".to_owned()))
+            );
+            // Nhân sự nền tảng được vào khách khác (xem được sổ khách) vẫn nghe rõ khách không có.
+            let missing = problem("staff", "ghost").await;
+            assert_eq!((missing.0, missing.1), (StatusCode::NOT_FOUND, json!("tenant_not_found")));
         })
         .await
         .unwrap();

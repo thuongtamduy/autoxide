@@ -5,8 +5,9 @@
 //!    authenticator sets [`Principal::in_tenant`]).
 //! 3. Header `Autoxide-Tenant: <slug | id>`: platform-tenant staff with the permission
 //!    `kernel.tenants.operate` can enter that tenant ([`Principal::operator_from`]); a credential of one
-//!    tenant that points at another tenant → `tenant_mismatch`; with no credential → selects the tenant for
-//!    public routes.
+//!    tenant that points at another tenant, or at a tenant that does not exist → `tenant_mismatch` (the same
+//!    answer, so a caller cannot probe which tenants exist; only those platform staff get `tenant_not_found`);
+//!    with no credential → selects the tenant for public routes (none → `tenant_not_found`).
 //! 4. A verified domain (`Host`) of a tenant → that tenant; different from the credential's tenant →
 //!    `tenant_mismatch`.
 //! 5. Cannot be determined → a handler that needs [`TenantContext`] gets `tenant_required`.
@@ -225,7 +226,21 @@ async fn check(
     hint: &TenantHint,
 ) -> Result<Principal, Error> {
     if let Some(target) = hint.tenant() {
-        let target = lookup(registry, target).await?;
+        // Khách không có và khách của người khác trả CÙNG lỗi `tenant_mismatch`: người gọi không dò được slug / ID
+        // nào tồn tại. Bước tra vẫn chạy như thường (không đi tắt); chỉ nhân sự nền tảng có quyền vào khách khác
+        // (`kernel.tenants.operate`, xem được sổ khách) mới nghe rõ `tenant_not_found`.
+        let target = match lookup(registry, target).await {
+            Ok(target) => target,
+            Err(error) if error.kind() == crate::error::ErrorKind::NotFound => {
+                let home = registry.tenant(principal.tenant_id()).await?;
+                return Err(if home.is_platform() && principal.allows(OPERATE) {
+                    error
+                } else {
+                    errors::tenant_mismatch()
+                });
+            }
+            Err(error) => return Err(error),
+        };
         if target.id() == principal.tenant_id() {
             return Ok(principal);
         }

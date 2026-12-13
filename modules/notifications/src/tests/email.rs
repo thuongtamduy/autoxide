@@ -130,6 +130,7 @@ async fn email_co_ban_sao_va_dinh_kem_bcc_khong_lo() {
         let mails = fx.mails.sent();
         assert_eq!(mails.len(), 1);
         assert_eq!(mails[0].to, "alice@example.com");
+        assert_eq!(mails[0].to_user, Some(Uuid::from_u128(2)));
         assert_eq!(mails[0].cc, ["boss@example.com"]);
         assert_eq!(mails[0].bcc, ["secret@example.com"]);
         assert_eq!(mails[0].attachments, [MINE]);
