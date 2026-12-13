@@ -46250,7 +46250,7 @@
         ]
       },
       "post": {
-        "description": "Requires `auth.scim.manage`, the plan feature `auth.scim` and a signed-in session (not an API key). The identity provider (Entra ID,\nOkta, Google Workspace) calls the SCIM endpoint (`scim_base_path`) with it to create, change\nand disable staff accounts and groups. The secret is in the response only. Rotate by creating a\nnew token, switching the provider to it, then revoking the old one; a tenant has at most 5.",
+        "description": "Requires `auth.scim.manage`, the plan feature `auth.scim` and a recent sign-in (a session, not an API key; `POST /api/v1/auth/me/reauth` after a while). The identity provider (Entra ID,\nOkta, Google Workspace) calls the SCIM endpoint (`scim_base_path`) with it to create, change\nand disable staff accounts and groups. The secret is in the response only. Rotate by creating a\nnew token, switching the provider to it, then revoking the old one; a tenant has at most 5.",
         "operationId": "auth_create_scim_token",
         "parameters": [
           {
@@ -46316,7 +46316,7 @@
                 }
               }
             },
-            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+            "description": "Not signed in (see `GET /api/v1/auth/me` for the codes), the session ended (code `auth.session_ended`), or the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
           },
           "403": {
             "content": {
@@ -46326,7 +46326,7 @@
                 }
               }
             },
-            "description": "Missing permission `auth.scim.manage` (code `permission_denied`), the plan does not include `auth.scim` (code `feature_not_enabled`), or the request used an API key (code `auth.session_required`)."
+            "description": "Missing permission `auth.scim.manage` (code `permission_denied`), the plan does not include `auth.scim` (code `feature_not_enabled`), the request used an API key (code `auth.session_required`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`)."
           },
           "409": {
             "content": {

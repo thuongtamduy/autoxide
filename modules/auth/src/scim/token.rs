@@ -123,6 +123,10 @@ impl ScimService {
         // Token SCIM tạo và đổi email được mọi tài khoản mà người tạo bao trùm: một API key (dù chỉ
         // mang `auth.scim.manage`) không được tạo nó, như key không tạo được key (pentest 2026-11).
         crate::access::require_session(principal)?;
+        // Token SCIM là quyền bền làm thay người tạo (như API key): đòi lần xác thực gần đây, và tài khoản tự đăng ký
+        // chưa xác minh email không tạo được (đọc sớm; lần kiểm dưới khoá ở transaction ghi).
+        principal.require_fresh(&crate::permissions::SCIM_MANAGE)?;
+        crate::pending_registration::refuse_pending(tenant, principal.user_id()).await?;
         let name = name.trim().to_owned();
         if !(1..=NAME_MAX_LENGTH).contains(&name.chars().count()) {
             return Err(Error::validation(vec![
@@ -146,6 +150,22 @@ impl ScimService {
             last_used_at: None,
         };
         let transaction = tenant.db().begin_write().await?;
+        // Khoá dòng người tạo rồi mới xét phiên (cùng thứ tự khoá với đổi mật khẩu / khoá tài khoản / nhận lại tài khoản
+        // tự đăng ký): `lock_out_in` chen giữa đã kết thúc phiên thì không tạo token; đến sau thì chờ transaction này
+        // rồi thu hồi cả token vừa tạo (`revoke_created_by_in`).
+        let user_id = principal.user_id();
+        if !crate::session::lock_grant(&transaction, user_id, None).await?
+            || (principal.session_id().is_some()
+                && !crate::session::session_live_in(&transaction, principal).await?)
+        {
+            transaction.rollback().await?;
+            return Err(crate::token::session_ended());
+        }
+        // Lớp phòng thủ thêm: trạng thái chờ chỉ đi một chiều, lần đọc sớm ở trên đã chặn tài khoản đang chờ.
+        if crate::pending_registration::is_pending_in(&transaction, user_id).await? {
+            transaction.rollback().await?;
+            return Err(crate::pending_registration::verify_email_first());
+        }
         // Đếm trong transaction ghi: hai lần tạo đồng thời không vượt trần (SQLite một bên ghi;
         // Postgres khoá theo thứ tự nhờ dòng đếm không có — trần chỉ là chặn nhầm, không bảo mật).
         let existing = transaction.find::<ScimTokenRow>().count().await?;

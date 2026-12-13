@@ -6,3 +6,5 @@
 - auth: invitation mails now use the tenant's ordinary mail budget (within its plan limits) instead of the account-mail
   budget, which stays for security mails sent to the account owner (password reset, sign-in link, email verification,
   email-change notice).
+- auth: creating a SCIM token (`POST /api/v1/auth/scim/tokens`) now needs a recent sign-in (`step_up_required`
+  otherwise) and is refused for a self-registered account whose email is not confirmed yet.
