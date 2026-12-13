@@ -207,8 +207,8 @@ async fn hai_patch_thanh_vien_cung_luc_khong_mat_ai() {
     .unwrap();
 }
 
-/// PATCH vượt trần phần tử bị từ chối ngay (400 `invalidValue`), trước khi làm gì nặng, kể cả thân gần 1 MiB; nhóm và
-/// tài khoản không đổi.
+/// PATCH vượt trần phần tử bị từ chối (400 `invalidValue`) lúc kiểm thân, trước khi đọc nhóm, kể cả thân gần 1 MiB;
+/// nhóm và tài khoản không đổi.
 #[tokio::test]
 async fn patch_vuot_tran_phan_tu_bi_tu_choi_nhanh() {
     TestDatabase::run(async |test| {
@@ -228,12 +228,11 @@ async fn patch_vuot_tran_phan_tu_bi_tu_choi_nhanh() {
         // Gần 1 MiB (trần thân request): 20 000 thành viên trong một lệnh.
         let many: Vec<Value> =
             (0..20_000).map(|_| json!({"value": uuid::Uuid::now_v7().to_string()})).collect();
-        let started = std::time::Instant::now();
+        // Bị từ chối lúc kiểm thân (đếm phần tử), trước khi đọc nhóm — không phụ thuộc thời gian chạy.
         let body = patch(json!([{"op": "add", "path": "members", "value": many}]));
         let (status, refused) =
             scim(&app, "PATCH", &format!("/Groups/{group}"), &token, Some(body)).await;
         assert_eq!((status, refused["scimType"].as_str()), (StatusCode::BAD_REQUEST, Some("invalidValue")), "{refused}");
-        assert!(started.elapsed() < std::time::Duration::from_secs(5), "{:?}", started.elapsed());
         // Trần tính trên tổng mọi lệnh của request.
         let ops: Vec<Value> = (0..1001)
             .map(|_| json!({"op": "remove", "path": format!("members[value eq \"{}\"]", uuid::Uuid::now_v7())}))

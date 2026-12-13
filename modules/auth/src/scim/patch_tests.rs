@@ -4,6 +4,19 @@ use serde_json::json;
 
 use super::*;
 
+/// Kiểm thân rồi áp như bên gọi thật, trả kèm công việc đã làm (số đo cố định, không đo giờ).
+fn run_counted(
+    resource: &mut Value,
+    body: &Value,
+    immutable: &[&str],
+    limits: &[ItemLimit],
+) -> (Result<(), ScimError>, Work) {
+    let mut work = Work::default();
+    let result = PatchBody::parse(body, limits)
+        .and_then(|body| apply_counted(resource, &body, immutable, limits, &mut work));
+    (result, work)
+}
+
 /// Kiểm thân rồi áp, như bên gọi thật.
 fn run(
     resource: &mut Value,
@@ -154,7 +167,7 @@ fn so_khop_phan_tu_giong_cach_cu_va_nhanh() {
         (0..9_000).map(|index| json!({"value": format!("m{index}")})).collect();
     let mut group = lowercase_keys(json!({"displayName": "All", "members": existing}));
     let new: Vec<Value> = (0..1000).map(|index| json!({"value": format!("N{index}")})).collect();
-    let started = std::time::Instant::now();
+    COMPARED.with(|count| count.set(0));
     run(
         &mut group,
         &patch(json!([{"op": "add", "path": "members", "value": new}])),
@@ -170,7 +183,10 @@ fn so_khop_phan_tu_giong_cach_cu_va_nhanh() {
         LIMITS,
     )
     .unwrap();
-    assert!(started.elapsed() < std::time::Duration::from_secs(1), "{:?}", started.elapsed());
+    // Mỗi phần tử có sẵn và mỗi phần tử thêm / gỡ được dựng khoá một lần mỗi lệnh (~2 × 11 000); so từng cặp sẽ là
+    // hàng triệu lần.
+    let compared = COMPARED.with(std::cell::Cell::get);
+    assert!(compared <= 25_000, "{compared} lần so");
     assert_eq!(group["members"].as_array().unwrap().len(), 9_000);
 }
 
@@ -189,13 +205,14 @@ fn nhieu_lenh_nho_tren_nhom_lon_co_tran() {
             .collect();
         patch(json!(ops))
     };
-    let started = std::time::Instant::now();
     let mut small = group.clone();
-    run(&mut small, &ops(200), &["id"], LIMITS).unwrap();
-    assert_eq!(small["members"].as_array().unwrap().len(), 9_200);
-    let refused = run(&mut group.clone(), &ops(1000), &["id"], LIMITS).unwrap_err();
-    assert_eq!(refused.body()["scimType"], "invalidValue");
-    assert!(started.elapsed() < std::time::Duration::from_secs(2), "{:?}", started.elapsed());
+    let (accepted, work) = run_counted(&mut small, &ops(200), &["id"], LIMITS);
+    accepted.unwrap();
+    assert_eq!((work.applied, small["members"].as_array().unwrap().len()), (200, 9_200));
+    // 1000 lệnh: dừng khi ngân sách hết, trước khi áp hết; công việc đã nhận không vượt trần.
+    let (refused, work) = run_counted(&mut group.clone(), &ops(1000), &["id"], LIMITS);
+    assert_eq!(refused.unwrap_err().body()["scimType"], "invalidValue");
+    assert!(work.applied < 300 && work.scanned <= MAX_SCANNED, "{work:?}");
 }
 
 #[test]
@@ -205,24 +222,24 @@ fn bo_loc_nhieu_menh_de_va_thuoc_tinh_con_co_tran() {
     let existing: Vec<Value> =
         (0..10_000).map(|index| json!({"value": format!("m{index}")})).collect();
     let group = lowercase_keys(json!({"displayName": "All", "members": existing}));
-    let started = std::time::Instant::now();
     // 200 lệnh, mỗi lệnh bộ lọc 87 mệnh đề `or`: tích vượt ngân sách, bị từ chối trước khi duyệt hết.
     let filter =
         (0..87).map(|index| format!("value eq \"x{index}\"")).collect::<Vec<_>>().join(" or ");
     let ops: Vec<Value> =
         (0..200).map(|_| json!({"op": "remove", "path": format!("members[{filter}]")})).collect();
-    let refused = run(&mut group.clone(), &patch(json!(ops)), &["id"], LIMITS).unwrap_err();
-    assert_eq!(refused.body()["scimType"], "invalidValue");
-    // Ghi thuộc tính con chép `value` vào mọi phần tử: 100 KB × 10 000 bị từ chối, chuỗi ngắn thì được.
+    let (refused, work) = run_counted(&mut group.clone(), &patch(json!(ops)), &["id"], LIMITS);
+    assert_eq!(refused.unwrap_err().body()["scimType"], "invalidValue");
+    assert!(work.applied < 5 && work.scanned <= MAX_SCANNED, "{work:?}");
+    // Ghi thuộc tính con chép `value` vào mọi phần tử: 100 KB × 10 000 bị từ chối trước khi chép, chuỗi ngắn thì được.
     let big = "x".repeat(100_000);
     let body = patch(json!([{"op": "replace", "path": "members.display", "value": big}]));
-    let refused = run(&mut group.clone(), &body, &["id"], LIMITS).unwrap_err();
-    assert_eq!(refused.body()["scimType"], "invalidValue");
+    let (refused, work) = run_counted(&mut group.clone(), &body, &["id"], LIMITS);
+    assert_eq!(refused.unwrap_err().body()["scimType"], "invalidValue");
+    assert_eq!((work.applied, work.written), (0, 0), "{work:?}");
     let body = patch(json!([{"op": "replace", "path": "members.display", "value": "Staff"}]));
     let mut small = group.clone();
     run(&mut small, &body, &["id"], LIMITS).unwrap();
     assert_eq!(small["members"][9_999]["display"], "Staff");
-    assert!(started.elapsed() < std::time::Duration::from_secs(2), "{:?}", started.elapsed());
 }
 
 #[test]
@@ -234,9 +251,10 @@ fn chuoi_dai_khong_ascii_tinh_vao_ngan_sach() {
     let filter = (0..136).map(|_| "value eq \"\"").collect::<Vec<_>>().join(" or ");
     let mut ops = vec![json!({"op": "add", "path": "emails", "value": emails})];
     ops.extend((0..50).map(|_| json!({"op": "remove", "path": format!("emails[{filter}]")})));
-    let started = std::time::Instant::now();
-    let refused = run(&mut user(), &patch(json!(ops)), &["id"], LIMITS).unwrap_err();
-    assert_eq!(refused.body()["scimType"], "invalidValue");
+    let (refused, work) = run_counted(&mut user(), &patch(json!(ops)), &["id"], LIMITS);
+    assert_eq!(refused.unwrap_err().body()["scimType"], "invalidValue");
+    // Dừng trước khi áp hết 51 lệnh; công việc đã nhận không vượt trần (chuỗi dài tính theo byte).
+    assert!(work.applied < 20 && work.scanned <= MAX_SCANNED, "{work:?}");
     // Bộ lọc với chuỗi hằng dài trên nhóm lớn: cũng bị chặn sớm.
     let existing: Vec<Value> =
         (0..10_000).map(|index| json!({"value": format!("m{index}")})).collect();
@@ -246,6 +264,7 @@ fn chuoi_dai_khong_ascii_tinh_vao_ngan_sach() {
         .map(|_| json!({"op": "remove", "path": format!("members[value eq \"{wanted}\"]")}))
         .collect();
     let members = &[ItemLimit { attribute: "members", per_request: 1000, total: 10_000 }];
-    assert!(run(&mut group, &patch(json!(ops)), &["id"], members).is_err());
-    assert!(started.elapsed() < std::time::Duration::from_secs(3), "{:?}", started.elapsed());
+    let (refused, work) = run_counted(&mut group, &patch(json!(ops)), &["id"], members);
+    assert!(refused.is_err());
+    assert!(work.applied < 5 && work.scanned <= MAX_SCANNED, "{work:?}");
 }
