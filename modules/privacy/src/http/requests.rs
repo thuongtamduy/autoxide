@@ -94,11 +94,19 @@ pub(crate) struct CloseRequest {
     pub resolution: String,
 }
 
+/// Why a completed restriction or objection is lifted.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct LiftRequest {
+    /// Why processing may resume (e.g. the subject withdrew the request); 1 to 1000 characters.
+    pub reason: String,
+}
+
 /// Which requests to list.
 #[derive(Debug, Default, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct RequestsFilter {
-    /// `received`, `in_progress`, `completed`, `rejected` or `cancelled`.
+    /// `received`, `in_progress`, `completed`, `rejected`, `cancelled` or `lifted`.
     #[param(example = "received")]
     pub status: Option<String>,
     /// Only the requests of this data subject.
@@ -375,6 +383,39 @@ pub(super) async fn close_privacy_request(
     principal.require(&REQUESTS_MANAGE)?;
     let request =
         service.close_request(&tenant, &principal, id, input.outcome, input.resolution).await?;
+    Ok(Data { data: request.into() })
+}
+
+/// Lift a completed restriction or objection.
+///
+/// For a `restrict` or `object` request closed as `completed`: processing for its purpose (or every purpose) may resume.
+/// The status becomes `lifted`, with who, when and why; `privacy.processing_resumed` tells other modules. Calling it
+/// again returns the request unchanged. Requires `privacy.requests.manage` for the whole tenant. An AI agent's call
+/// waits for a person's approval (202).
+#[endpoint(
+    post,
+    path = "/requests/{id}/lift",
+    permission = "privacy.requests.manage",
+    approval = "agent",
+    params(("id" = Uuid, Path, description = "Id of the request.")),
+    request_body = LiftRequest,
+    responses(
+        (status = 200, description = "The lifted request.", body = Data<RequestResponse>),
+        (status = 403, description = "Missing permission `privacy.requests.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
+        (status = 404, description = "No request with this id; code `privacy.request_not_found`.", body = Problem),
+        (status = 409, description = "Not a `restrict` or `object` request (`privacy.request_not_restricting`), or not `completed` (`privacy.request_not_completed`).", body = Problem),
+        (status = 422, description = "`reason` is empty or too long; see `errors`.", body = Problem),
+    )
+)]
+pub(super) async fn lift_privacy_request(
+    State(service): State<Arc<PrivacyService>>,
+    tenant: TenantContext,
+    principal: Principal,
+    Path(id): Path<Uuid>,
+    ValidJson(input): ValidJson<LiftRequest>,
+) -> Result<Data<RequestResponse>, Error> {
+    principal.require(&REQUESTS_MANAGE)?;
+    let request = service.lift_restriction(&tenant, &principal, id, input.reason).await?;
     Ok(Data { data: request.into() })
 }
 

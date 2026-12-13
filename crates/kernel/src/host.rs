@@ -35,7 +35,7 @@ pub mod http {
     #[cfg(feature = "testing")]
     pub use crate::http::health::observe_replica;
     pub use crate::http::health::{Draining, health_routes, watch_read_replica};
-    pub use crate::http::server::{Shutdown, serve, serve_with_limit, shutdown_signal};
+    pub use crate::http::server::{Shutdown, serve, serve_with_config, shutdown_signal};
 }
 
 /// Running migrations from the command line: the migration lock, rolling a database back to an earlier release, the

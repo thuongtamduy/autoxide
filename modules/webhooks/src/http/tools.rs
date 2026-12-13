@@ -28,7 +28,7 @@ use crate::service::{DeliveryFilter, WebhookService};
 #[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct DeliveriesInput {
-    /// `pending`, `succeeded`, `failed` or `sandboxed`.
+    /// `pending`, `succeeded`, `failed`, `sandboxed` or `skipped`.
     status: Option<String>,
     /// Only deliveries to this endpoint.
     endpoint_id: Option<Uuid>,
@@ -203,7 +203,7 @@ pub(crate) struct RotateSecretInput {
 pub(crate) fn tools(service: Arc<WebhookService>) -> Vec<Tool> {
     let (endpoints, list, get, test, recover) =
         (service.clone(), service.clone(), service.clone(), service.clone(), service.clone());
-    let (attempts, example) = (service.clone(), service.clone());
+    let (attempts, example, replay) = (service.clone(), service.clone(), service.clone());
     let (types, one, create, update, delete, rotate) = (
         service.clone(),
         service.clone(),
@@ -369,7 +369,7 @@ pub(crate) fn tools(service: Arc<WebhookService>) -> Vec<Tool> {
         Tool::new(
             "list_deliveries",
             "List webhook deliveries of every endpoint you manage, newest first (`order`: `asc` for oldest \
-             first); filter by `status` (`pending`, `succeeded`, `failed`, `sandboxed`), `endpoint_id`, \
+             first); filter by `status` (`pending`, `succeeded`, `failed`, `sandboxed`, `skipped`), `endpoint_id`, \
              `event_name` and the creation time (`from` inclusive, `to` exclusive).",
             move |tenant: TenantContext, principal: Principal, input: DeliveriesInput| {
                 let service = list.clone();
@@ -392,7 +392,8 @@ pub(crate) fn tools(service: Arc<WebhookService>) -> Vec<Tool> {
         Tool::new(
             "get_delivery",
             "Get one webhook delivery with the exact body sent (`payload`) and the start of the endpoint's last \
-             answer (`response_body`), to see why it failed.",
+             answer (`response_body`), to see why it failed; both are `null` once removed (kept 7 days by default \
+             after the delivery ended).",
             move |tenant: TenantContext, principal: Principal, input: DeliveryInput| {
                 let service = get.clone();
                 async move {
@@ -433,9 +434,28 @@ pub(crate) fn tools(service: Arc<WebhookService>) -> Vec<Tool> {
         .open_world()
         .requires(WEBHOOKS_MANAGE),
         Tool::new(
+            "replay_skipped",
+            "Queue again the deliveries one webhook endpoint skipped while it was turned off (status `skipped`, body \
+             still kept), oldest first, at most 100 per call (`more`: call again); never sends one twice. The endpoint \
+             must be on. Needs a recent sign-in (error `step_up_required`). An AI agent needs a person's approval \
+             first (error `approval_required`: ask for it with `POST /api/v1/webhooks/{id}/replay-skipped`).",
+            move |tenant: TenantContext, principal: Principal, input: EndpointInput| {
+                let service = replay.clone();
+                async move {
+                    let replayed = service.replay_skipped(&tenant, &principal, input.id).await?;
+                    Ok::<RecoverResponse, Error>(replayed.into())
+                }
+            },
+        )
+        .idempotent()
+        .open_world()
+        .requires(WEBHOOKS_MANAGE)
+        .requires_approval_for_agent(),
+        Tool::new(
             "redeliver",
             "Send a webhook delivery that succeeded or failed again, with the same body and \
-             `webhook-id`. Refused while it is still being sent.",
+             `webhook-id`. Refused while it is still being sent, for a `skipped` one (use `replay_skipped`) and once \
+             its body was removed.",
             move |tenant: TenantContext, principal: Principal, input: DeliveryInput| {
                 let service = service.clone();
                 async move {

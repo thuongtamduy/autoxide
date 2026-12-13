@@ -274,7 +274,7 @@ pub(crate) struct ActivityInput {
 }
 
 /// The MCP tools `kernel.get_record_activity` and `kernel.list_record_types`: they call exactly the functions REST
-/// calls. Activity sentences are in English (a tool call has no `Accept-Language`).
+/// calls. Activity sentences are in the language of the MCP request's `Accept-Language`, as in REST.
 pub(crate) fn tools(state: RecordsState) -> Vec<crate::mcp::Tool> {
     let (activity, types) = (state.clone(), state);
     vec![
@@ -289,7 +289,7 @@ pub(crate) fn tools(state: RecordsState) -> Vec<crate::mcp::Tool> {
                         .with_count(input.count.unwrap_or(false))
                         .page();
                     activity
-                        .record_activity(&tenant, &principal, &input.kind, &input.id, page, Language::En)
+                        .record_activity(&tenant, &principal, &input.kind, &input.id, page, crate::mcp::language())
                         .await
                 }
             },

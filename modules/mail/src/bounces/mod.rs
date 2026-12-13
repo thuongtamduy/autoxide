@@ -11,11 +11,12 @@
 //!   gửi, vd `auth.password_reset`) — quản trị tra được "vì sao người này không nhận được thư".
 //! - **Gỡ chặn:** `POST /api/v1/mail/bounces/{id}/release` (đặt lại số lần tính chặn). Người dùng đổi sang địa chỉ
 //!   khác thì thư tới địa chỉ mới đi bình thường (chặn theo địa chỉ).
-//! - **Dữ liệu cá nhân:** địa chỉ email là dữ liệu cá nhân. Không gắn với tài khoản (thư gửi theo địa chỉ, event
-//!   `auth.user_deleted` chỉ mang ID) nên yêu cầu của chủ dữ liệu đi theo địa chỉ như newsletter: tra bằng
-//!   `GET /api/v1/mail/bounces?email=`, xoá bằng `DELETE /api/v1/mail/bounces/{id}`; dòng tự xoá sau
-//!   `AUTOXIDE_MAIL_BOUNCE_RETENTION_DAYS` kể từ sự việc / lần bỏ thư cuối — trừ dòng đang chặn vì khiếu nại hay chặn
-//!   tay (lời từ chối nhận thư): giữ tới khi gỡ chặn hay xoá theo yêu cầu.
+//! - **Dữ liệu cá nhân:** địa chỉ email là dữ liệu cá nhân. Dòng gắn tài khoản của thư gần nhất dội / bị khiếu nại
+//!   (cột `user_id`, khi bên gửi nêu qua `Mail::to_user`): xuất cùng dữ liệu của tài khoản, xoá khi tài khoản bị xoá
+//!   (`erasure.rs`). Dòng không gắn tài khoản đi theo địa chỉ như newsletter: tra bằng `GET /api/v1/mail/bounces?email=`,
+//!   xoá bằng `DELETE /api/v1/mail/bounces/{id}`. Dòng tự xoá sau `AUTOXIDE_MAIL_BOUNCE_RETENTION_DAYS` kể từ sự việc /
+//!   lần bỏ thư cuối — trừ dòng đang chặn vì khiếu nại hay chặn tay (lời từ chối nhận thư): giữ tới khi gỡ chặn hay xoá
+//!   theo yêu cầu.
 
 pub(crate) mod feedback;
 pub(crate) mod http;
@@ -64,6 +65,8 @@ pub(crate) mod entity {
         pub released_at: Option<Timestamp>,
         pub released_by: Option<Uuid>,
         pub updated_at: Timestamp,
+        /// Tài khoản của thư gần nhất đã dội / bị khiếu nại ở địa chỉ này (nếu bên gửi cho biết).
+        pub user_id: Option<Uuid>,
     }
 }
 
@@ -313,6 +316,24 @@ impl Bounces {
             )
             .await?;
         Ok(suppressed.is_some())
+    }
+
+    /// Gắn dòng của `address` với tài khoản `user` (thư gần nhất dội / bị khiếu nại thuộc tài khoản đó), trong
+    /// `transaction`. `None`: giữ nguyên.
+    pub(crate) async fn link_user(
+        &self,
+        transaction: &TenantTx,
+        address: &str,
+        user: Option<Uuid>,
+    ) -> Result<(), Error> {
+        let Some(user) = user else { return Ok(()) };
+        transaction
+            .update::<Row>()
+            .set(Row::USER_ID, Some(user))
+            .filter(Row::ADDRESS.eq(address.to_owned()))
+            .exec()
+            .await?;
+        Ok(())
     }
 
     /// Đặt `suppressed_at` (và lý do) cho `address` khi chưa chặn và `condition` đúng, trong `transaction`; vừa chặn
@@ -650,6 +671,7 @@ async fn insert_blank(
         released_at: None,
         released_by: None,
         updated_at: at,
+        user_id: None,
     };
     transaction
         .insert(row)

@@ -56,6 +56,8 @@ pub(crate) mod entity {
         pub created_at: Timestamp,
         pub updated_at: Timestamp,
         pub sent_at: Option<Timestamp>,
+        /// Tài khoản sở hữu địa chỉ người nhận, khi bên gửi cho biết (`Mail::to_user`): xuất và xoá theo tài khoản.
+        pub user_id: Option<Uuid>,
     }
 }
 
@@ -130,6 +132,7 @@ pub(crate) struct Entry {
     recipient_hash: String,
     template: Option<String>,
     status: Status,
+    user_id: Option<Uuid>,
 }
 
 /// Mục đích của khoá băm người nhận (dẫn xuất từ khoá gốc, riêng từng khách).
@@ -228,6 +231,7 @@ impl MessageLog {
         dedupe_key: Option<&str>,
         status: Status,
         copy: crate::service::Role,
+        user_id: Option<Uuid>,
     ) -> Result<Entry, Error> {
         let address = crate::bounces::address_of(to).unwrap_or_else(|| to.trim().to_lowercase());
         Ok(Entry {
@@ -236,6 +240,8 @@ impl MessageLog {
             recipient_hash: self.recipient_hash(tenant, &address).await?,
             template: template_of(dedupe_key),
             status,
+            // Chỉ `to` là địa chỉ của tài khoản bên gửi nêu; bản cc / bcc tới người khác.
+            user_id: user_id.filter(|_| copy == crate::service::Role::To),
         })
     }
 
@@ -261,6 +267,7 @@ impl MessageLog {
             created_at: at,
             updated_at: at,
             sent_at: None,
+            user_id: entry.user_id,
         };
         transaction.insert(row).on_conflict_do_nothing([Row::ID.key()]).exec().await?;
         Ok(())
@@ -273,8 +280,9 @@ impl MessageLog {
         to: &str,
         dedupe_key: Option<&str>,
         copy: crate::service::Role,
+        user_id: Option<Uuid>,
     ) -> Result<(), Error> {
-        let entry = self.entry(tenant, to, dedupe_key, Status::Skipped, copy).await?;
+        let entry = self.entry(tenant, to, dedupe_key, Status::Skipped, copy, user_id).await?;
         let transaction = tenant.db().begin_write().await?;
         self.record(&transaction, tenant, Uuid::now_v7(), entry).await?;
         transaction.commit().await
@@ -340,14 +348,14 @@ impl MessageLog {
 
     /// Nhà cung cấp báo về sau (dội, khiếu nại) cho địa chỉ có mã băm `hash` ([`recipient_hash`](Self::recipient_hash),
     /// tính trước khi mở transaction): thư đã gửi gần nhất tới địa chỉ đó đổi sang `status`, trong `transaction` của
-    /// sổ dội.
+    /// sổ dội. Trả tài khoản nhận của thư đó (nếu có), để sổ dội gắn với tài khoản.
     pub(crate) async fn reported(
         &self,
         transaction: &TenantTx,
         hash: String,
         status: Status,
         code: Option<&str>,
-    ) -> Result<(), Error> {
+    ) -> Result<Option<Uuid>, Error> {
         // Thư ĐÃ RỜI máy chủ gần nhất tới địa chỉ này (kể cả thư đã bị dội / khiếu nại): nhà cung cấp gửi lại cùng một
         // phản hồi thì nó trúng lại đúng thư đó (đã đổi, không đổi nữa) — không lan sang thư cũ hơn.
         let delivered = [Status::Sent, Status::Bounced, Status::Complained];
@@ -359,7 +367,7 @@ impl MessageLog {
             .limit(1)
             .all()
             .await?;
-        let Some(message) = latest.into_iter().next() else { return Ok(()) };
+        let Some(message) = latest.into_iter().next() else { return Ok(None) };
         let mut update = transaction
             .update::<Row>()
             .set(Row::STATUS, status.as_str().to_owned())
@@ -370,7 +378,17 @@ impl MessageLog {
             update = update.set(Row::PROVIDER_CODE, Some(code));
         }
         update.exec().await?;
-        Ok(())
+        Ok(message.user_id)
+    }
+
+    /// Tài khoản nhận của thư `id` (dòng nhật ký của job gửi), đọc trong `transaction`.
+    pub(crate) async fn user_of(
+        &self,
+        transaction: &TenantTx,
+        id: Uuid,
+    ) -> Result<Option<Uuid>, Error> {
+        let row = transaction.find::<Row>().filter(Row::ID.eq(id)).one().await?;
+        Ok(row.and_then(|row| row.user_id))
     }
 
     /// Một trang nhật ký của khách, mới nhất trước trừ khi `order=asc`.

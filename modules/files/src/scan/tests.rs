@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::ErrorKind;
 use autoxide_kernel::unstable::db::SqlQueries as _;
+use autoxide_kernel::unstable::storage::ByteStream;
 use autoxide_testkit::{MemoryStorage, TestDatabase};
 use bytes::Bytes;
 use futures_util::TryStreamExt as _;

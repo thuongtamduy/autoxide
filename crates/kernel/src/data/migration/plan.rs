@@ -87,6 +87,9 @@ pub trait DataStep: Send + Sync {
 pub struct Plan {
     backend: DatabaseBackend,
     steps: Vec<Step>,
+    /// The kernel's helper tables the steps create (`helper_tables`): the migrator adds their upgrades after the
+    /// migration.
+    helpers: Vec<super::HelperTable>,
 }
 
 enum Step {
@@ -112,7 +115,7 @@ impl std::fmt::Debug for Plan {
 
 impl Plan {
     pub(crate) fn new(backend: DatabaseBackend) -> Self {
-        Plan { backend, steps: Vec::new() }
+        Plan { backend, steps: Vec::new(), helpers: Vec::new() }
     }
 
     /// The database the plan will run on, for a column that differs per database (`COLLATE "C"` on Postgres).
@@ -168,6 +171,18 @@ impl Plan {
     /// A data step, run in order with the other steps.
     pub fn data(&mut self, step: impl DataStep + 'static) -> &mut Self {
         self.push(Step::Data(Box::new(step)))
+    }
+
+    /// Notes that the steps create the helper table `table` (called by `helper_tables`).
+    pub(super) fn created_helper(&mut self, table: super::HelperTable) {
+        if !self.helpers.contains(&table) {
+            self.helpers.push(table);
+        }
+    }
+
+    /// The helper tables the steps create.
+    pub(super) fn helpers(&self) -> &[super::HelperTable] {
+        &self.helpers
     }
 
     fn push(&mut self, step: Step) -> &mut Self {

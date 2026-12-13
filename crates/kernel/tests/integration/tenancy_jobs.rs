@@ -642,6 +642,9 @@ async fn broken_placement_skipped(test: &TestDatabase, broken_url: &str) {
     expected.sort();
     assert_eq!(events, expected);
 
+    // Hai lượt worker dưới phải cùng một ô lịch: vắt qua mốc 10 phút thì lượt sau thấy job lịch của kernel ở ô mới
+    // (CI đỏ "left: 3, right: 0" đúng lúc 15:20:00).
+    clear_of_schedule_boundary().await;
     let worker = setup.modules.worker(4).unwrap();
     assert_eq!(worker.run_once().await.unwrap(), 2 + KERNEL_JOBS);
     let mut runs: Vec<_> = setup

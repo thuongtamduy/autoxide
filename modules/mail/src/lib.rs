@@ -10,6 +10,7 @@ mod bounces;
 mod client_config;
 mod config;
 mod doctor;
+mod erasure;
 mod messages;
 mod migration;
 mod personal;
@@ -24,6 +25,8 @@ mod transport;
 mod bounce_tests;
 #[cfg(test)]
 mod copies_tests;
+#[cfg(test)]
+mod erasure_tests;
 #[cfg(test)]
 mod feature_tests;
 #[cfg(test)]
@@ -193,6 +196,11 @@ impl Module for MailModule {
                 messages: messages.clone(),
             },
         ))?;
+        // Tài khoản bị xoá: xoá thư và dòng sổ dội gắn với nó (`erasure.rs`).
+        context.subscribe(autoxide_kernel::event::Subscription::new(
+            autoxide_kernel::privacy::USER_DELETED,
+            Arc::new(erasure::ForgetUser),
+        ))?;
         let bounces = Arc::new(bounces::Bounces {
             hard_limit: config.hard_bounce_limit,
             retention_days: config.bounce_retention_days,
@@ -258,6 +266,8 @@ impl Module for MailModule {
     ) -> Result<(), Error> {
         // Sổ thư bị dội (địa chỉ email của người nhận) quá hạn giữ vẫn được xoá khi module tắt, theo lịch
         // `mail.bounces_cleanup` (và nhật ký thư, `mail.messages_cleanup`), chỉ ở database có bảng của `mail`. Hàng đợi gửi thư không chạy.
+        // Tài khoản bị xoá khi module tắt: vẫn xoá dữ liệu mail của nó (như lúc bật; chỉ cần database, không cần cấu hình).
+        context.on_user_deleted(Arc::new(erasure::ForgetUser))?;
         let Some(config) = &self.config else {
             tracing::warn!(
                 "turned-off module `mail` has no readable configuration: its bounce clean-up does not run"

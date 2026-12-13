@@ -189,7 +189,7 @@ async fn can_trait_cua_module_dang_ky_sau_thi_bao_ro_cach_sua() {
             "{error}"
         );
         assert!(
-            error.contains("The providing module must be registered before `notes`")
+            error.contains("Name the providing module in `Manifest::depends_on` of `notes`")
                 && error.contains("`Manifest::depends_on`")
                 && error.contains("AUTOXIDE_MODULES"),
             "{error}"

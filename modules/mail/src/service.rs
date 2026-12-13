@@ -403,7 +403,9 @@ impl Mailer for MailService {
                 && self.bounces.skip_if_suppressed(tenant, &address, dedupe).await?
             {
                 // Lỗi chỉ ghi log: bên gọi không được nhận lỗi riêng cho địa chỉ bị chặn.
-                if let Err(error) = self.messages.skipped(tenant, &recipient, dedupe, copy).await {
+                if let Err(error) =
+                    self.messages.skipped(tenant, &recipient, dedupe, copy, mail.to_user).await
+                {
                     tracing::warn!(error = %error, "mail log not updated for a skipped mail");
                 }
                 continue;
@@ -415,8 +417,10 @@ impl Mailer for MailService {
                 options = options.unique_key(unique_key(key, copy, &address));
             }
             // Dòng nhật ký tính trước khi mở transaction (mã băm người nhận đọc khoá của khách).
-            let entry =
-                self.messages.entry(tenant, &recipient, dedupe, Status::Queued, copy).await?;
+            let entry = self
+                .messages
+                .entry(tenant, &recipient, dedupe, Status::Queued, copy, mail.to_user)
+                .await?;
             let job = SendMail {
                 to: mail.to.trim().to_owned(),
                 cc: cc_header.clone(),
@@ -645,6 +649,9 @@ impl JobHandler for Sender {
                 {
                     let label = enhanced.as_deref().map_or(code.clone(), |e| format!("{code} {e}"));
                     self.bounces.record_hard(&transaction, tenant, address, &label).await?;
+                    // Sổ dội gắn với tài khoản nhận của thư này (nếu bên gửi cho biết): xoá khi tài khoản bị xoá.
+                    let user = self.messages.user_of(&transaction, job.id).await?;
+                    self.bounces.link_user(&transaction, address, user).await?;
                 }
                 let event = DeliveryFailed {
                     copy: copy.as_str().to_owned(),

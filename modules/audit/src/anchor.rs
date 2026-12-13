@@ -5,8 +5,10 @@
 //! `audit.verify_anchors` so mọi checkpoint.
 //!
 //! Nơi lưu: module bộ nối công bố `dyn AuditAnchor` (S3 Object Lock, webhook tới hệ thống của khách, dịch vụ đóng dấu
-//! thời gian), hay thư mục có sẵn `AUTOXIDE_AUDIT_ANCHOR_DIR` (ổ gắn ngoài, ghi một lần). Không có thì tắt — không có nơi
-//! ngoài nào chắc chắn có sẵn.
+//! thời gian; khai `Manifest::provides::<dyn AuditAnchor>()`, audit dùng nó nếu có qua `Manifest::optional`), hay thư
+//! mục có sẵn `AUTOXIDE_AUDIT_ANCHOR_DIR` (ổ gắn ngoài, ghi một lần). Có cả hai là lỗi khởi động (như máy quét virus
+//! của `files`): không âm thầm bỏ một nơi lưu người vận hành đã cấu hình. Không có thì tắt — không có nơi ngoài nào
+//! chắc chắn có sẵn.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -16,7 +18,6 @@ use autoxide_kernel::config::{ConfigReader, Invalid, Setting};
 use autoxide_kernel::db::{Handle, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{JobContext, JobHandler, Schedule};
-use autoxide_kernel::module::Later;
 use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::security::{
@@ -45,7 +46,7 @@ pub(crate) const ANCHOR_DIR: Setting = Setting::new(
     "Directory where signed checkpoints of every tenant's audit chain are written every 15 \
      minutes (absolute path): put it on storage that whoever can write to the database cannot \
      rewrite (another machine, a write-once mount). Unset: no checkpoint, unless a connector \
-     module provides another store.",
+     module provides another store; setting both is a startup error.",
 )
 .with_example("/mnt/audit-anchors");
 
@@ -62,20 +63,38 @@ pub(crate) fn schedule() -> Schedule {
     Schedule::new(ANCHOR_JOB, ANCHOR_JOB, EVERY)
 }
 
-/// Nơi lưu checkpoint đang dùng: của module bộ nối nếu có, không thì thư mục đã cấu hình.
+/// Nơi lưu checkpoint đang dùng, chọn một lần ở `start` (`choose`).
 #[derive(Clone)]
 pub(crate) struct Anchors {
-    pub connector: Later<dyn AuditAnchor>,
-    pub directory: Option<Arc<DirectoryAnchor>>,
+    pub store: Option<Arc<dyn AuditAnchor>>,
 }
 
 impl Anchors {
-    /// Lỗi `shutting_down` khi module bộ nối đã bị bỏ: không lặng lẽ chuyển sang thư mục.
-    pub(crate) fn get(&self) -> Result<Option<Arc<dyn AuditAnchor>>, Error> {
-        Ok(self
-            .connector
-            .get()?
-            .or_else(|| self.directory.clone().map(|anchor| anchor as Arc<dyn AuditAnchor>)))
+    /// Nơi lưu của module bộ nối (`connector`, công bố `dyn AuditAnchor`) hay thư mục `AUTOXIDE_AUDIT_ANCHOR_DIR`;
+    /// có cả hai là lỗi: người vận hành phải bỏ một bên, không để kernel âm thầm chọn.
+    pub(crate) fn choose(
+        connector: Option<Arc<dyn AuditAnchor>>,
+        directory: Option<PathBuf>,
+    ) -> Result<Self, Error> {
+        let store = match (connector, directory) {
+            (Some(connector), Some(_)) => {
+                return Err(Error::internal(format!(
+                    "a module provides an audit checkpoint store ({}) and {} is set too; unset {}, or \
+                     leave the connector module out of AUTOXIDE_MODULES",
+                    connector.name(),
+                    ANCHOR_DIR.name,
+                    ANCHOR_DIR.name
+                )));
+            }
+            (Some(connector), None) => Some(connector),
+            (None, Some(dir)) => Some(Arc::new(DirectoryAnchor { dir }) as Arc<dyn AuditAnchor>),
+            (None, None) => None,
+        };
+        Ok(Anchors { store })
+    }
+
+    pub(crate) fn get(&self) -> Option<Arc<dyn AuditAnchor>> {
+        self.store.clone()
     }
 }
 
@@ -236,7 +255,7 @@ pub(crate) struct AnchorJob {
 #[autoxide_kernel::async_trait]
 impl JobHandler for AnchorJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let Some(anchor) = self.anchors.get()? else { return Ok(()) };
+        let Some(anchor) = self.anchors.get() else { return Ok(()) };
         // Lịch chạy một lần cho cả database, chỉ để biết khách nào có chuỗi; mỗi khách sau đó đọc đầu chuỗi qua
         // `tenant.db()` (đúng placement hiện tại — bản sao cũ để lại sau khi dời khách bị bỏ qua). Danh sách quyết khách
         // nào được ký: đọc bản đã commit mới nhất (bản sao trễ bỏ sót chuỗi vừa có dòng đầu tiên tới lượt sau).

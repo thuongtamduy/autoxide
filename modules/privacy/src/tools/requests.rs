@@ -70,10 +70,20 @@ pub(crate) struct ExtendRequestInput {
     reason: String,
 }
 
+/// Lift a completed restriction or objection.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct LiftRequestInput {
+    /// Id of the `restrict` or `object` request, closed as `completed`.
+    id: Uuid,
+    /// Why processing may resume (e.g. the subject withdrew the request); 1 to 1000 characters.
+    reason: String,
+}
+
 pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
     let (mine, record, get, update) =
         (service.clone(), service.clone(), service.clone(), service.clone());
-    let (extend, export) = (service.clone(), service.clone());
+    let (extend, export, lift) = (service.clone(), service.clone(), service.clone());
     vec![
         Tool::new(
             "get_my_request",
@@ -178,6 +188,22 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
         )
         .requires(REQUESTS_EXPORT)
         .returns_secret()
+        .requires_approval_for_agent(),
+        Tool::new(
+            "lift_privacy_restriction",
+            "Lift a completed `restrict` or `object` request so processing may resume; the status becomes `lifted` \
+             with the reason. Calling it again returns the request unchanged.",
+            move |tenant: TenantContext, principal: Principal, input: LiftRequestInput| {
+                let service = lift.clone();
+                async move {
+                    let request =
+                        service.lift_restriction(&tenant, &principal, input.id, input.reason).await?;
+                    Ok::<_, Error>(RequestResponse::from(request))
+                }
+            },
+        )
+        .requires(REQUESTS_MANAGE)
+        .idempotent()
         .requires_approval_for_agent(),
     ]
 }

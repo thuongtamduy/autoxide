@@ -37,6 +37,7 @@ mod latest_plan;
 mod load;
 mod mcp_tools;
 mod scope;
+mod skipped;
 
 const DEMO_EVENT: &str = "demo.thing_happened";
 /// Event có `stream_permission`: chỉ người có `demo.read` được xem qua luồng event.
@@ -165,7 +166,12 @@ async fn setup(test: &TestDatabase, allow_http: bool) -> Setup {
         .unwrap(),
         &catalog,
     );
-    let fanout = Fanout { owners, outbox: Outbox::standalone("webhooks", crate::events::all()) };
+    let owners = Arc::new(owners);
+    let fanout = Fanout {
+        owners: owners.clone(),
+        outbox: Outbox::standalone("webhooks", crate::events::all()),
+        keep_bodies_days: crate::config::DEFAULT_KEEP_BODIES_DAYS,
+    };
     let client = Sender::client(std::time::Duration::from_secs(5), allow_http).unwrap();
     let settings = Arc::new(autoxide_testkit::FakeTenantSettings::default());
     let sender = Sender {
@@ -176,6 +182,7 @@ async fn setup(test: &TestDatabase, allow_http: bool) -> Setup {
         outbox: Outbox::standalone("webhooks", crate::events::all()),
         keep_answers: true,
         limits: crate::load::Limits::new(2, std::time::Duration::from_secs(5)),
+        owners,
     };
     let tenant = autoxide_kernel::tenancy::TenantContext::default_on(database.clone());
     Setup { database, tenant, service, fanout, sender, settings }
@@ -190,6 +197,13 @@ fn event(database: &Database, name: &str) -> Delivered {
     )
     .actor(Actor::user(Uuid::from_u128(0xada)))
     .subject(Some("demo.thing:1".to_owned()))
+}
+
+/// Một UUIDv7 mang mốc `at` (như id máy chủ sinh lúc tạo dòng ở thời điểm đó).
+fn id_at(at: Timestamp) -> Uuid {
+    let millis = u64::try_from(at.as_unix_millis()).unwrap();
+    let nanos = u32::try_from(millis % 1000).unwrap() * 1_000_000;
+    Uuid::new_v7(uuid::Timestamp::from_unix(uuid::NoContext, millis / 1000, nanos))
 }
 
 async fn deliveries(database: &Database) -> Vec<DeliveryRow> {
@@ -375,9 +389,12 @@ async fn het_lan_thu_hoac_endpoint_tat_thi_that_bai() {
         let skipped = find_delivery(&setup.database, rows[1].id).await;
         assert_eq!(skipped.unwrap().unwrap().status, "failed");
         assert_eq!(receiver.requests.lock().unwrap().len(), 2);
-        // Endpoint tắt không nhận event mới.
+        // Endpoint tắt không gửi event mới: chỉ ghi lần gửi `skipped`, không gửi đi.
         setup.fanout.handle(&event(&setup.database, DEMO_EVENT)).await.unwrap();
-        assert_eq!(deliveries(&setup.database).await.len(), 2);
+        let rows = deliveries(&setup.database).await;
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows.iter().filter(|row| row.status == "skipped").count(), 1);
+        assert_eq!(receiver.requests.lock().unwrap().len(), 2);
     })
     .await
     .unwrap();

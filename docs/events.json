@@ -12127,6 +12127,22 @@
                     "type": "string",
                     "x-autoxide-untrusted": true
                   },
+                  "lifted_at": {
+                    "description": "When a completed restriction or objection was lifted (status `lifted`).",
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "lifted_by": {
+                    "description": "The staff member who lifted it.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "purpose_id": {
                     "format": "uuid",
                     "type": [
@@ -12214,6 +12230,22 @@
                   "kind": {
                     "type": "string",
                     "x-autoxide-untrusted": true
+                  },
+                  "lifted_at": {
+                    "description": "When a completed restriction or objection was lifted (status `lifted`).",
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "lifted_by": {
+                    "description": "The staff member who lifted it.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "purpose_id": {
                     "format": "uuid",
@@ -12370,6 +12402,22 @@
                     "type": "string",
                     "x-autoxide-untrusted": true
                   },
+                  "lifted_at": {
+                    "description": "When a completed restriction or objection was lifted (status `lifted`).",
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "lifted_by": {
+                    "description": "The staff member who lifted it.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "purpose_id": {
                     "format": "uuid",
                     "type": [
@@ -12457,6 +12505,22 @@
                   "kind": {
                     "type": "string",
                     "x-autoxide-untrusted": true
+                  },
+                  "lifted_at": {
+                    "description": "When a completed restriction or objection was lifted (status `lifted`).",
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "lifted_by": {
+                    "description": "The staff member who lifted it.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "purpose_id": {
                     "format": "uuid",
@@ -12570,6 +12634,22 @@
                     "type": "string",
                     "x-autoxide-untrusted": true
                   },
+                  "lifted_at": {
+                    "description": "When a completed restriction or objection was lifted (status `lifted`).",
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "lifted_by": {
+                    "description": "The staff member who lifted it.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "purpose_id": {
                     "format": "uuid",
                     "type": [
@@ -12658,6 +12738,22 @@
                     "type": "string",
                     "x-autoxide-untrusted": true
                   },
+                  "lifted_at": {
+                    "description": "When a completed restriction or objection was lifted (status `lifted`).",
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "lifted_by": {
+                    "description": "The staff member who lifted it.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "purpose_id": {
                     "format": "uuid",
                     "type": [
@@ -12722,7 +12818,7 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "Failed webhook deliveries of one endpoint were queued again by hand (after an outage).",
+      "description": "Failed webhook deliveries of one endpoint were queued again by hand (after an outage), or deliveries skipped while it was turned off were replayed (`after.status`).",
       "module": "webhooks",
       "name": "webhooks.deliveries_recovered",
       "payload": {
@@ -12731,7 +12827,7 @@
             "description": "A record before and after a change: `before` is absent when the record was created, `after` when it was\ndeleted.",
             "properties": {
               "after": {
-                "description": "Failed deliveries of one endpoint queued again, as `webhooks.deliveries_recovered` tells it.",
+                "description": "Failed or skipped deliveries of one endpoint queued again, as `webhooks.deliveries_recovered` tells it.",
                 "properties": {
                   "endpoint_id": {
                     "format": "uuid",
@@ -12755,17 +12851,23 @@
                     "description": "Deliveries created from this moment on were queued again (UTC).",
                     "format": "date-time",
                     "type": "string"
+                  },
+                  "status": {
+                    "description": "Which deliveries were queued again: `failed` (`recover`) or `skipped` (`replay-skipped`).",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
                   }
                 },
                 "required": [
                   "endpoint_id",
+                  "status",
                   "since",
                   "queued"
                 ],
                 "type": "object"
               },
               "before": {
-                "description": "Failed deliveries of one endpoint queued again, as `webhooks.deliveries_recovered` tells it.",
+                "description": "Failed or skipped deliveries of one endpoint queued again, as `webhooks.deliveries_recovered` tells it.",
                 "properties": {
                   "endpoint_id": {
                     "format": "uuid",
@@ -12789,10 +12891,16 @@
                     "description": "Deliveries created from this moment on were queued again (UTC).",
                     "format": "date-time",
                     "type": "string"
+                  },
+                  "status": {
+                    "description": "Which deliveries were queued again: `failed` (`recover`) or `skipped` (`replay-skipped`).",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
                   }
                 },
                 "required": [
                   "endpoint_id",
+                  "status",
                   "since",
                   "queued"
                 ],

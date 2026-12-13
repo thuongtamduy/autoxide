@@ -94,7 +94,7 @@ pub(crate) const TENANT_PER_HOUR: Setting = Setting::new(
 
 pub(crate) const ACCOUNT_PER_MINUTE: Setting = Setting::new(
     "AUTOXIDE_MAIL_ACCOUNT_PER_MINUTE",
-    "Account mails (email verification, password reset, sign-in link, invitation) one tenant may send per minute, 0 \
+    "Account mails (email verification, password reset, sign-in link) one tenant may send per minute, 0 \
      to 1000000 (`0`: no limit per minute). They use this budget instead of AUTOXIDE_MAIL_TENANT_PER_MINUTE, so a \
      burst of other mail does not hold them back past the expiry of their link; more wait in the queue.",
 )

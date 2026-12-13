@@ -52,6 +52,7 @@ pub(crate) fn routes(service: Arc<PrivacyService>) -> Routes {
         requests::update_privacy_request,
         requests::extend_privacy_request,
         requests::close_privacy_request,
+        requests::lift_privacy_request,
         requests::export_privacy_request_data,
         breaches::record_breach,
         breaches::list_breaches,
@@ -165,7 +166,9 @@ pub(crate) struct ConsentStateResponse {
     pub reconsent_required: bool,
     /// The notice version of the latest answer.
     pub notice_version: i32,
-    /// Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`.
+    /// Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`;
+    /// `voided`: the system withdrew a consent recorded before the account was locked out, as someone else may have
+    /// given it.
     pub channel: String,
     pub updated_at: Timestamp,
 }
@@ -195,6 +198,7 @@ pub(crate) struct ConsentRecordResponse {
     /// `true`: consent given; `false`: refused or withdrawn.
     pub granted: bool,
     pub notice_version: i32,
+    /// Same values as the current consent's `channel`.
     pub channel: String,
     /// Who recorded it: the person, or a staff member on their behalf.
     pub recorded_by: Option<Uuid>,
@@ -228,7 +232,8 @@ pub(crate) struct RequestResponse {
     /// `access`, `provide`, `rectify`, `delete`, `restrict`, `object`, `withdraw_consent` or `protect`.
     #[schema(example = "delete")]
     pub kind: String,
-    /// `received`, `in_progress`, `completed`, `rejected`, or `cancelled` (the account was deleted first).
+    /// `received`, `in_progress`, `completed`, `rejected`, `cancelled` (the account was deleted first), or `lifted` (a
+    /// completed `restrict` / `object` request was lifted later).
     pub status: String,
     pub details: String,
     pub purpose_id: Option<Uuid>,
@@ -257,6 +262,14 @@ pub(crate) struct RequestResponse {
     /// Effective date of the deadline rules used (`GET /api/v1/privacy/rules`).
     pub rule_version: String,
     pub updated_at: Timestamp,
+    /// When a completed `restrict` / `object` request was lifted (`POST /api/v1/privacy/requests/{id}/lift`).
+    pub lifted_at: Option<Timestamp>,
+    /// Who lifted it.
+    pub lifted_by: Option<Uuid>,
+    /// Why it was lifted.
+    pub lift_reason: Option<String>,
+    /// When the subject's account was deleted; such a request can no longer be lifted.
+    pub subject_deleted_at: Option<Timestamp>,
 }
 
 impl From<Request> for RequestResponse {
@@ -283,6 +296,10 @@ impl From<Request> for RequestResponse {
             evidence: request.evidence.as_deref().and_then(|text| serde_json::from_str(text).ok()),
             rule_version: request.rule_version,
             updated_at: request.updated_at,
+            lifted_at: request.lifted_at,
+            lifted_by: request.lifted_by,
+            lift_reason: request.lift_reason,
+            subject_deleted_at: request.subject_deleted_at,
         }
     }
 }

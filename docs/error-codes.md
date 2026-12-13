@@ -441,7 +441,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="files.range_not_satisfiable"></a>`files.range_not_satisfiable` | [416](#status-416) | The requested range is outside the content, which is {size} bytes long. |
 | <a id="files.scan_failed"></a>`files.scan_failed` | [409](#status-409) | File `{id}` could not be scanned for viruses, so it cannot be downloaded. Someone with `files.manage` can scan it again. |
 | <a id="files.scan_pending"></a>`files.scan_pending` | [409](#status-409) | File `{id}` is being scanned for viruses. Try again in a moment. |
-| <a id="files.scan_unavailable"></a>`files.scan_unavailable` | [409](#status-409) | No virus scanner is configured (AUTOXIDE_FILES_SCAN_CLAMD_ADDRESS), so files cannot be scanned. |
+| <a id="files.scan_unavailable"></a>`files.scan_unavailable` | [409](#status-409) | No virus scanner is configured (a scanner module, or AUTOXIDE_FILES_SCAN_CLAMD_ADDRESS), so files cannot be scanned. |
 | <a id="files.share_link_expired"></a>`files.share_link_expired` | [410](#status-410) | This share link has expired; ask whoever shared it for a new one. |
 | <a id="files.share_link_not_found"></a>`files.share_link_not_found` | [404](#status-404) | This share link does not exist. |
 | <a id="files.share_link_revoked"></a>`files.share_link_revoked` | [410](#status-410) | This share link was revoked; ask whoever shared it for a new one. |
@@ -557,15 +557,20 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="privacy.request_already_extended"></a>`privacy.request_already_extended` | [409](#status-409) | Request `{id}` was already extended once; the law allows one extension. |
 | <a id="privacy.request_closed"></a>`privacy.request_closed` | [409](#status-409) | Request `{id}` is closed and cannot change. |
 | <a id="privacy.request_kind_mismatch"></a>`privacy.request_kind_mismatch` | [409](#status-409) | Request `{id}` is not a request to see or receive data; only those are answered with an export. |
+| <a id="privacy.request_not_completed"></a>`privacy.request_not_completed` | [409](#status-409) | Request `{id}` is `{status}`. Only a completed restriction or objection is lifted; close an open one as `rejected` instead. |
 | <a id="privacy.request_not_found"></a>`privacy.request_not_found` | [404](#status-404) | There is no request `{id}`. |
+| <a id="privacy.request_not_restricting"></a>`privacy.request_not_restricting` | [409](#status-409) | Request `{id}` is not a request to restrict or object to processing; only those can be lifted. |
 | <a id="privacy.request_overdue"></a>`privacy.request_overdue` | [409](#status-409) | Request `{id}` is past its deadline; its deadline can no longer be moved later. |
+| <a id="privacy.request_subject_deleted"></a>`privacy.request_subject_deleted` | [409](#status-409) | The account of the subject of request `{id}` was deleted; there is no processing to resume. |
 
 ## Module `webhooks`
 
 | Code | HTTP | Message |
 | --- | --- | --- |
+| <a id="webhooks.delivery_body_removed"></a>`webhooks.delivery_body_removed` | [409](#status-409) | Delivery `{id}` can no longer be sent: its body was removed after `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days. |
 | <a id="webhooks.delivery_in_progress"></a>`webhooks.delivery_in_progress` | [409](#status-409) | Delivery `{id}` is still being sent or retried; wait until it succeeds or fails. |
 | <a id="webhooks.delivery_not_found"></a>`webhooks.delivery_not_found` | [404](#status-404) | No webhook delivery `{id}`. |
+| <a id="webhooks.delivery_skipped"></a>`webhooks.delivery_skipped` | [409](#status-409) | Delivery `{id}` was skipped while its endpoint was turned off; send the skipped deliveries again with `POST /api/v1/webhooks/{endpoint_id}/replay-skipped`. |
 | <a id="webhooks.endpoint_disabled"></a>`webhooks.endpoint_disabled` | [409](#status-409) | Webhook `{id}` is turned off; turn it on (`PATCH` with `disabled: false`) first. |
 | <a id="webhooks.endpoint_limit_exceeded"></a>`webhooks.endpoint_limit_exceeded` | [403](#status-403) | The tenant already keeps {max} webhook endpoints, the most its plan allows. Delete one (paused and turned-off endpoints count too) or move to a bigger plan. |
 | <a id="webhooks.endpoint_not_found"></a>`webhooks.endpoint_not_found` | [404](#status-404) | There is no webhook `{id}`. |

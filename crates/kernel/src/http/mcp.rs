@@ -334,7 +334,8 @@ impl McpServer {
         }
     }
 
-    /// Turns a tool error into an error result body that the agent can read (`code`, `message`, `errors`).
+    /// Turns a tool error into an error result body that the agent can read (`code`, `message`, `reason`,
+    /// `current` and `version` of a conditional write, `errors`).
     fn failure_body(&self, tool: &str, error: &Error, language: Language) -> Value {
         if error.kind() == ErrorKind::Internal {
             tracing::error!(tool, error = ?error, "MCP tool failed");
@@ -351,6 +352,13 @@ impl McpServer {
         let mut body = json!({"code": error.code(), "message": message});
         if let Some(reason) = error.reason() {
             body["reason"] = Value::from(reason);
+        }
+        // Lỗi ghi có điều kiện (412): bản ghi hiện tại như `current` của Problem trong REST (cùng nguồn
+        // `Error::current`, không thêm gì), và phiên bản của nó — header `ETag` của REST, ở đây là chuỗi agent gửi lại
+        // trong tham số `version`.
+        if let Some((record, version)) = error.current() {
+            body["current"] = record.clone();
+            body["version"] = Value::from(crate::version::etag(*version).trim_matches('"'));
         }
         if !error.fields().is_empty() {
             // Cùng hình dạng với `errors` của Problem trong REST.

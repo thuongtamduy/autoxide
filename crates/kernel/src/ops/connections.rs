@@ -294,18 +294,19 @@ async fn test_tenant_connection(
     principal: Principal,
     Path(name): Path<String>,
 ) -> Result<Data<ConnectionTest>, Error> {
-    // Ở nút gốc như khi đổi cấu hình đó: bộ thử dùng secret của cả khách và ghi trạng thái kết nối chung.
-    principal.require_at_root(&crate::tenancy::SETTINGS_MANAGE)?;
-    Ok(Data { data: test(&state.probes, &tenant, &name).await? })
+    Ok(Data { data: test(&state.probes, &tenant, &principal, &name).await? })
 }
 
 /// Tests the connection that setting `name` belongs to, with the settings of tenant `tenant`; records the
-/// result like a use. REST and the MCP tool share it.
+/// result like a use. Needs `kernel.settings.manage` at the root unit. REST and the MCP tool share it.
 async fn test(
     probes: &ConnectionProbes,
     tenant: &TenantContext,
+    principal: &Principal,
     name: &str,
 ) -> Result<ConnectionTest, Error> {
+    // Ở nút gốc như khi đổi cấu hình đó: bộ thử dùng secret của cả khách và ghi trạng thái kết nối chung.
+    principal.require_at_root(&crate::tenancy::SETTINGS_MANAGE)?;
     let probe =
         connection_of(name).and_then(|connection| probes.find(connection)).ok_or_else(|| {
             Error::not_found(
@@ -346,10 +347,7 @@ pub(crate) fn tools(probes: ConnectionProbes) -> Vec<crate::mcp::Tool> {
              Answers `ok` and, when it failed, why. Gives up after 15 seconds.",
             move |tenant: TenantContext, principal: Principal, input: TestConnection| {
                 let probes = probes.clone();
-                async move {
-                    principal.require_at_root(&crate::tenancy::SETTINGS_MANAGE)?;
-                    test(&probes, &tenant, &input.name).await
-                }
+                async move { test(&probes, &tenant, &principal, &input.name).await }
             },
         )
         .open_world()

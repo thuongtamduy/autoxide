@@ -213,7 +213,10 @@ async fn lich_su_tung_lan_thu() {
             1,
         )
         .declared_by(&manifest);
-        crate::cleanup::Cleanup { keep_attempts_days: 7 }.run(&cleanup).await.unwrap();
+        crate::cleanup::Cleanup { keep_attempts_days: 7, keep_bodies_days: 7 }
+            .run(&cleanup)
+            .await
+            .unwrap();
         let left: Vec<i32> =
             attempts(&setup.database).await.iter().map(|row| row.attempt).collect();
         assert_eq!(left, [2]);

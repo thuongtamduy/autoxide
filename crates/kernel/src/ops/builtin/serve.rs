@@ -213,21 +213,26 @@ impl KernelModule {
         })
     }
 
-    /// The work inbox and cross-module search services (REST and MCP share them).
+    /// The work inbox and cross-module search services: one instance REST and MCP share (the same cache of work
+    /// counts). Built on the first call, after every module has started (needs plan entitlements).
     fn work_and_find(&self) -> Option<(crate::ops::work::WorkState, crate::ops::find::FindState)> {
+        // Chưa có entitlements (trước `start`): không dựng, cũng không ghi nhớ "không có" — lần gọi sau `start` dựng.
         let entitlements = self.entitlements.as_ref()?;
-        let work = crate::ops::work::WorkState::new(
-            self.catalog.work_sources(),
-            entitlements.clone(),
-            self.translations.clone(),
-            self.source_timeout,
-        );
-        let find = crate::ops::find::FindState {
-            sources: self.catalog.finder_sources(),
-            entitlements: entitlements.clone(),
-            timeout: self.source_timeout,
-        };
-        Some((work, find))
+        let built = self.work.get_or_init(|| {
+            let work = crate::ops::work::WorkState::new(
+                self.catalog.work_sources(),
+                entitlements.clone(),
+                self.translations.clone(),
+                self.source_timeout,
+            );
+            let find = crate::ops::find::FindState {
+                sources: self.catalog.finder_sources(),
+                entitlements: entitlements.clone(),
+                timeout: self.source_timeout,
+            };
+            (work, find)
+        });
+        Some(built.clone())
     }
 
     /// The dead-letter service of the tenant API (REST and MCP share it).

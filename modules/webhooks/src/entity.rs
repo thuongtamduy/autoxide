@@ -73,6 +73,17 @@ pub(crate) struct DeliveryRow {
     pub delivered_at: Option<Timestamp>,
     /// Mốc bắt đầu cửa sổ thử (tạo, gửi lại, mở lại; `load`); `None` (dòng trước khi có cột): `created_at`.
     pub retry_from: Option<Timestamp>,
+    /// Từ lúc này lần gửi không cần thân nữa (xong, hỏng hẳn, sandbox hay bị bỏ qua): thân (`body`) và phần đầu
+    /// phản hồi bị xoá sau `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` ngày, rồi cột về `NULL`. `NULL`: đang chờ gửi, hay thân
+    /// đã bị xoá (khi đó `body` rỗng).
+    pub body_kept_since: Option<Timestamp>,
+    /// Nút tổ chức của event (`Delivered::org_id`) lúc ghi; `None`: event không nêu nút, hay dòng ghi trước khi có cột.
+    /// Bộ gửi cần nó để xét lại chủ hiện tại của endpoint nhánh (`scope::Owners::decide`).
+    pub event_org_id: Option<Uuid>,
+    /// `updated_at` của endpoint mà chủ và danh sách event đã quyết định lần gửi này (lúc ghi). Endpoint đổi từ đó
+    /// (người khác nhận làm chủ, đổi event, bật lại) thì bộ gửi xét lại trước khi gửi. `None`: dòng ghi trước khi có
+    /// cột — so với `created_at`.
+    pub endpoint_version: Option<Timestamp>,
 }
 
 /// Một lần thử gửi một lần gửi.

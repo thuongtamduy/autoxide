@@ -91,7 +91,8 @@ impl Module for WebhooksModule {
         .retention([RetentionPolicy::new(
             "webhooks.deliveries",
             "Each delivery attempt with the event payload sent (may hold personal data from the \
-             event).",
+             event); the payload itself is removed AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS days (7 by default) after \
+             the delivery ended.",
             DataCategory::Basic,
             Keep::Days(days),
         )])
@@ -139,12 +140,19 @@ impl Module for WebhooksModule {
                 config.allow_private_networks,
             )
             .with_translations(context.translations().clone())
+            .with_keep_bodies_days(config.keep_bodies_days)
             .with_entitlements(context.kernel()?),
         );
         context.usage_counter(
             &endpoint_limit::ENDPOINTS_LIMIT,
             Arc::new(endpoint_limit::EndpointCounter),
         )?;
+        // Chung cho bộ nhận event (lúc ghi lần gửi) và bộ gửi (xét lại khi endpoint đã đổi).
+        let owners = Arc::new(scope::Owners::new(
+            context.require::<dyn autoxide_kernel::unstable::access::Authenticator>().ok(),
+            context.permissions().clone(),
+            context.events(),
+        ));
         let sender = Arc::new(Sender {
             secrets: secrets.as_ref().clone(),
             client: Sender::client(config.timeout, config.allow_private_networks)?,
@@ -155,18 +163,17 @@ impl Module for WebhooksModule {
             // câu trả lời của dịch vụ đó.
             keep_answers: !config.allow_private_networks,
             limits: load::Limits::new(config.endpoint_concurrency, config.timeout),
+            owners: owners.clone(),
         });
-        let owners = scope::Owners::new(
-            context.require::<dyn autoxide_kernel::unstable::access::Authenticator>().ok(),
-            context.permissions().clone(),
-            context.events(),
-        );
-        let fanout = delivery::fanout(owners, context.kernel()?);
+        let fanout = delivery::fanout(owners, context.kernel()?, config.keep_bodies_days);
         context.subscribe(Subscription::new(Subscription::ALL, fanout))?;
         context.job(JobRegistration::new(SEND_KIND, sender))?;
         context.job(JobRegistration::new(
             CLEANUP_KIND,
-            Arc::new(Cleanup { keep_attempts_days: config.keep_attempts_days }),
+            Arc::new(Cleanup {
+                keep_attempts_days: config.keep_attempts_days,
+                keep_bodies_days: config.keep_bodies_days,
+            }),
         ))?;
         context.contribute::<dyn autoxide_kernel::privacy::DataProcessors>(Arc::new(
             processors::WebhookProcessors,
@@ -181,10 +188,13 @@ impl Module for WebhooksModule {
     ) -> Result<(), Error> {
         // Lịch sử gửi (thân event, có thể chứa dữ liệu cá nhân) quá hạn giữ vẫn được xoá khi module tắt, theo lịch
         // `webhooks.cleanup`, chỉ ở database có bảng của `webhooks`. Việc gửi webhook không chạy.
-        let keep_attempts_days = self.config.clone().unwrap_or_default().keep_attempts_days;
+        let config = self.config.clone().unwrap_or_default();
         context.retention_job(JobRegistration::new(
             CLEANUP_KIND,
-            Arc::new(Cleanup { keep_attempts_days }),
+            Arc::new(Cleanup {
+                keep_attempts_days: config.keep_attempts_days,
+                keep_bodies_days: config.keep_bodies_days,
+            }),
         ))
     }
 }

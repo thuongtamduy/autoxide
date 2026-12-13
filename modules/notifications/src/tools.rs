@@ -6,7 +6,7 @@ use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::mcp::{PageInput, Tool};
-use autoxide_kernel::pagination::Page;
+use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
 use serde::Deserialize;
 use serde_json::Value;
@@ -92,10 +92,40 @@ pub(crate) struct ListPage {
     limit: Option<u32>,
     /// The `next_cursor` of the previous page.
     cursor: Option<String>,
-    /// `asc` or `desc`; the default is the list's own (newest first for devices, by key for kinds).
+    /// `asc` or `desc`; the default is the list's own (newest first for devices and versions, by key for kinds and
+    /// preferences).
     order: Option<String>,
     /// `true` to also get `pagination.total` (the number of matching items) on the first page.
     count: Option<bool>,
+}
+
+impl ListPage {
+    pub(crate) fn new(
+        limit: Option<u32>,
+        cursor: Option<String>,
+        order: Option<String>,
+        count: Option<bool>,
+    ) -> Self {
+        ListPage { limit, cursor, order, count }
+    }
+
+    /// Trang theo id, mới trước mặc định — cùng kiểu tham số với REST `PageQuery`.
+    pub(crate) fn newest_first(self) -> Result<PageRequest, Error> {
+        PageInput::new(self.limit, self.cursor, self.order)
+            .with_count(self.count.unwrap_or(false))
+            .page()
+    }
+
+    /// Trang theo khoá tự nhiên (tăng dần mặc định) — cùng kiểu tham số với REST `NaturalOrderPageQuery`.
+    pub(crate) fn natural(self) -> Result<PageRequest, Error> {
+        let paging = autoxide_kernel::pagination::NaturalOrderPageQuery::new(
+            self.limit.map(|limit| limit.to_string()),
+            self.cursor,
+            self.order,
+        )
+        .with_count(self.count.unwrap_or(false));
+        PageRequest::try_from(paging)
+    }
 }
 
 /// Which messages.
@@ -189,9 +219,7 @@ pub(crate) fn all(service: &Arc<NotificationsService>) -> Vec<Tool> {
                 let service = devices.clone();
                 async move {
                     // Cùng kiểu tham số trang với REST (`PageQuery`, mới trước).
-                    let page = PageInput::new(input.limit, input.cursor, input.order)
-                        .with_count(input.count.unwrap_or(false))
-                        .page()?;
+                    let page = input.newest_first()?;
                     let rows = service.my_device_tokens(&tenant, &principal, &page).await?;
                     Ok::<Page<DeviceTokenResponse>, Error>(rows.map(DeviceTokenResponse::from))
                 }
@@ -258,13 +286,7 @@ pub(crate) fn all(service: &Arc<NotificationsService>) -> Vec<Tool> {
                 let service = kinds.clone();
                 async move {
                     // Cùng kiểu tham số trang với REST (`NaturalOrderPageQuery`, theo khoá).
-                    let paging = autoxide_kernel::pagination::NaturalOrderPageQuery::new(
-                        input.limit.map(|limit| limit.to_string()),
-                        input.cursor,
-                        input.order,
-                    )
-                    .with_count(input.count.unwrap_or(false));
-                    let page = autoxide_kernel::pagination::PageRequest::try_from(paging)?;
+                    let page = input.natural()?;
                     kind_page(&service, &page) as Result<Page<KindResponse>, Error>
                 }
             },
@@ -274,7 +296,8 @@ pub(crate) fn all(service: &Arc<NotificationsService>) -> Vec<Tool> {
         Tool::new(
             "send_notification",
             "Send a notification of a declared kind to one recipient (user, email, phone or every \
-             admin). Always pass a `dedupe_key`: retrying with it (same kind) sends nothing new.",
+             admin). A raw `email` or `phone` also needs `notifications.send_external`. Always pass a \
+             `dedupe_key`: retrying with it (same kind) sends nothing new.",
             move |tenant: TenantContext, principal: Principal, input: SendInput| {
                 let service = send.clone();
                 async move {
@@ -305,7 +328,7 @@ pub(crate) fn all(service: &Arc<NotificationsService>) -> Vec<Tool> {
             "send_notification_email",
             "Send a notification of a declared kind by email only, to one user or address, with `cc`, \
              `bcc` and attached files (ids of the `files` module that you can view). Always pass a \
-             `dedupe_key` (unique within the kind). A kind that needs the recipient's consent takes no `cc` or `bcc` \
+             `dedupe_key` (unique within the kind). A raw `email`, `cc` or `bcc` also needs `notifications.send_external`. A kind that needs the recipient's consent takes no `cc` or `bcc` \
              (error `consent_required` on those fields). An AI agent is refused here: ask for a person's approval with \
              `POST /api/v1/notifications/messages/email`.",
             move |tenant: TenantContext, principal: Principal, input: SendEmailInput| {
@@ -363,7 +386,9 @@ pub(crate) fn all(service: &Arc<NotificationsService>) -> Vec<Tool> {
             "retry_message",
             "Send a `failed` message of the send log again (e.g. after the provider account was \
              fixed). A message still waiting is returned unchanged; a sent, skipped or canceled one \
-             cannot be sent again.",
+             cannot be sent again (`notifications.message_not_retryable`). A message sent by hand of a \
+             kind only the server sends is refused (422, error `automatic` on `kind`). A manual message \
+             to a raw address or with `cc` / `bcc` also needs `notifications.send_external`.",
             move |tenant: TenantContext, principal: Principal, input: RetryInput| {
                 let service = retry.clone();
                 async move {
@@ -377,5 +402,7 @@ pub(crate) fn all(service: &Arc<NotificationsService>) -> Vec<Tool> {
         .requires(SEND),
     ];
     tools.extend(crate::tools_inbox::all(service));
+    tools.extend(crate::tools_me::all(service));
+    tools.extend(crate::tools_admin::all(service));
     tools
 }
