@@ -139,3 +139,44 @@ async fn duyet_song_song_doi_mat_khau_khong_de_grant_song() {
     .await
     .unwrap();
 }
+
+/// Tài khoản tự đăng ký chưa xác minh email không duyệt được client (grant bền có refresh token, như API key): 403
+/// `auth.email_verification_required`, không grant nào, yêu cầu duyệt còn nguyên; xác minh xong thì duyệt được.
+#[tokio::test]
+async fn chua_xac_minh_email_thi_chua_duyet_duoc_client() {
+    TestDatabase::run(async |test| {
+        let (app, _, tenant) = oauth_setup(test).await;
+        let (session, _) = sign_in(&app).await;
+        let (_, token) = pending_request(&app, &format!("{PUBLIC}/mcp")).await;
+        let boss = tenant
+            .db()
+            .read_latest()
+            .find::<crate::user::entity::UserRow>()
+            .filter(crate::user::entity::UserRow::EMAIL.eq("boss@example.com".to_owned()))
+            .one()
+            .await
+            .unwrap()
+            .unwrap()
+            .id;
+        let transaction = tenant.db().begin_write().await.unwrap();
+        crate::pending_registration::mark_pending_in(&transaction, &tenant, boss).await.unwrap();
+        transaction.commit().await.unwrap();
+
+        let (status, answer) = approve(&app, &session, &token).await;
+        assert_eq!(
+            (status, answer["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("auth.email_verification_required")),
+            "{answer}"
+        );
+        assert_eq!(grants(&tenant).await, 0);
+
+        let transaction = tenant.db().begin_write().await.unwrap();
+        crate::pending_registration::clear_pending_in(&transaction, boss).await.unwrap();
+        transaction.commit().await.unwrap();
+        let (status, answer) = approve(&app, &session, &token).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        assert_eq!(grants(&tenant).await, 1);
+    })
+    .await
+    .unwrap();
+}

@@ -273,3 +273,29 @@ async fn tool_role_va_api_key_dung_service_cua_rest() {
     .await
     .unwrap();
 }
+
+/// Tool `create_api_key` chặn tài khoản tự đăng ký chưa xác minh email như REST (cùng service).
+#[tokio::test]
+async fn tool_tao_api_key_chan_tai_khoan_chua_xac_minh() {
+    TestDatabase::run(async |test| {
+        let services = crate::testing::services(test).await;
+        let tenant = services.tenant.clone();
+        let password = "correct horse battery staple".to_owned();
+        let ada = NewUser {
+            email: "ada@example.com".into(),
+            name: "Ada".into(),
+            password: Some(password.clone()),
+        };
+        let ada = services.users.create(&tenant, Actor::system(), ada).await.unwrap();
+        let transaction = tenant.db().begin_write().await.unwrap();
+        crate::pending_registration::mark_pending_in(&transaction, &tenant, ada.id).await.unwrap();
+        transaction.commit().await.unwrap();
+        let tools = all(&state(&services));
+        let admin = Principal::with_all_permissions(ada.id);
+        let input = json!({"name": "agent", "permissions": ["auth.users.read"], "current_password": password});
+        let refused = call(&tools, &tenant, "create_api_key", admin, input).await.unwrap_err();
+        assert_eq!(refused.code(), "auth.email_verification_required");
+    })
+    .await
+    .unwrap();
+}

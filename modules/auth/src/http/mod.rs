@@ -100,7 +100,14 @@ impl HttpState {
 /// quả, gửi lại nhận đúng câu trả lời cũ. Thêm file route mới: không chắc thì cho vào nhóm `no_store`.
 pub(crate) fn endpoints(state: HttpState) -> autoxide_kernel::http::Routes {
     let state = Arc::new(state);
-    let secret = session::routes()
+    let secret = secret_routes().with_state(state.clone()).no_store();
+    let plain = plain_routes().with_state(state);
+    secret.merge(plain)
+}
+
+/// Nhóm trả (hay có thể trả) secret: mọi response mang `no-store` (xem [`endpoints`]).
+fn secret_routes() -> autoxide_kernel::http::Routes<Arc<HttpState>> {
+    session::routes()
         .merge(account::routes())
         .merge(service_accounts::routes())
         .merge(api_keys::routes())
@@ -118,9 +125,12 @@ pub(crate) fn endpoints(state: HttpState) -> autoxide_kernel::http::Routes {
         .merge(view_as::routes())
         .merge(scim_admin::routes())
         .merge(oauth::routes())
-        .with_state(state.clone())
-        .no_store();
-    let plain = roles::routes()
+}
+
+/// Nhóm không trả secret: lớp idempotency lưu response (xem [`endpoints`]). Test `plain_routes_return_no_secret` duyệt
+/// OpenAPI của nhóm này: thêm trường tên kiểu bí mật vào response 2xx của nó thì test đỏ.
+fn plain_routes() -> autoxide_kernel::http::Routes<Arc<HttpState>> {
+    roles::routes()
         .merge(memberships::routes())
         .merge(users::routes())
         .merge(guardrails::routes())
@@ -131,8 +141,6 @@ pub(crate) fn endpoints(state: HttpState) -> autoxide_kernel::http::Routes {
         .merge(support_requests::routes())
         .merge(scim::routes())
         .merge(scim_groups::routes())
-        .with_state(state);
-    secret.merge(plain)
 }
 
 /// Việc chỉ làm được trong phiên đăng nhập bằng mật khẩu, không bằng API key (vd đổi
@@ -183,6 +191,8 @@ async fn record_country(
 
 #[cfg(test)]
 mod idempotency_tests;
+#[cfg(test)]
+mod plain_routes_tests;
 
 #[cfg(test)]
 mod tests {

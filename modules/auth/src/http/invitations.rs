@@ -107,16 +107,19 @@ pub(crate) struct InvitationQuery {
 pub(crate) struct AcceptInvitationRequest {
     /// The token from the invitation mail.
     #[validate(length(min = 1, max = 512))]
+    #[schema(write_only)]
     token: String,
     /// For a new account: display name (default: the one in the invitation).
     name: Option<String>,
     /// For a new account: a password (15 to 128 characters, not a common or breached one).
     /// Omit to sign in later with a link or add a passkey with the tokens returned here.
+    #[schema(write_only)]
     password: Option<String>,
     /// Form token from `GET /api/v1/antispam/token?scope=auth:invitation`, when the server asks for one
     /// (`antispam` in `GET /api/v1/kernel/client-config`) and you are not signed in. Ask for it on the
     /// tenant's domain or with its `Autoxide-Tenant` header. Works once.
     #[validate(length(max = 1024))]
+    #[schema(write_only)]
     form_token: Option<String>,
     /// The solution of the challenge that came with the form token (the ALTCHA widget's
     /// payload), when there was one.
@@ -282,7 +285,7 @@ async fn resend_invitation(
         (status = 403, description = "You are signed in with another account than the invited email (code `auth.invitation_email_mismatch`), the tenant is read-only (code `tenant_read_only`), or you accept an invitation you sent yourself and a role it gives is beyond your lasting permissions (code `auth.role_beyond_you`).", body = Problem),
         (status = 409, description = "The email already has an account: sign in, then accept; code `auth.invitation_sign_in_required`.", body = Problem),
         (status = 422, description = "The password breaks the rules: it must be 15 to 128 characters (more when the tenant raises `auth.password_min_length`) and not on the list of common or breached passwords (field code `common_password`); see `errors`.", body = Problem),
-        (status = 429, description = "With AUTOXIDE_AUTH_ANTISPAM on and without signing in: too many requests from this network in the last hour; code `auth.form_rate_limited`. Wait the number of seconds in the `Retry-After` header.", body = Problem),
+        (status = 429, description = "Without signing in: too many requests from this network in the last hour (AUTOXIDE_AUTH_ANTISPAM_PER_ADDRESS_PER_HOUR); code `auth.form_rate_limited`. Wait the number of seconds in the `Retry-After` header.", body = Problem),
     )
 )]
 async fn accept_invitation(

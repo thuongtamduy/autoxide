@@ -246,7 +246,7 @@ async fn describe_request(
     responses(
         (status = 200, description = "Approved; open `redirect_to` in the browser.", body = Data<DecisionResult>),
         (status = 401, description = "Not signed in, or the session ended meanwhile (see `GET /api/v1/auth/me` for the codes); or the last sign-in is too old, code `step_up_required` — confirm with `POST /api/v1/auth/me/reauth` and retry.", body = Problem),
-        (status = 403, description = "Not a password session (code `auth.session_required`) or not a staff account (code `auth.oauth_staff_only`).", body = Problem),
+        (status = 403, description = "Not a password session (code `auth.session_required`), not a staff account (code `auth.oauth_staff_only`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`).", body = Problem),
         (status = 404, description = "No such request, it expired or was already decided (code `auth.oauth_request_not_found`).", body = Problem),
         (status = 422, description = "A permission is not one you can grant, `days` is out of range, or `reauth_token` is missing; see `errors`.", body = Problem),
     )

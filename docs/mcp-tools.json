@@ -2103,7 +2103,8 @@
           },
           "current_password": {
             "description": "Your current password: a stolen access token alone must not create a key that\noutlives it. Or confirm with `totp_code` or a passkey (`passkey_ceremony_id` and\n`passkey_credential`) or a `reauth_token` instead — exactly one of them.",
-            "type": "string"
+            "type": "string",
+            "writeOnly": true
           },
           "expires_at": {
             "description": "When the key stops working (RFC 3339, in the future, at most\n`AUTOXIDE_AUTH_API_KEY_MAX_DAYS` days ahead — 365 by default). Omit for that longest\nlifetime: every key expires.",
@@ -2164,7 +2165,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "writeOnly": true
           },
           "records": {
             "description": "Limit the key to these records, at most 100 (like a fine-grained token that picks\nrepositories): for every kind of record that can be shared (`GET /api/v1/kernel/shares/kinds`),\nthe key then reaches only the records listed here, with the relation given — and never more\nthan you reach yourself. You must be able to share each record with that relation. Omit for a key\nnot limited to records. The records stay with the key when it is rotated.",

@@ -388,7 +388,9 @@ async fn my_tenants(
     // Gộp từ nhiều nguồn và nhiều database (khách nhà, uỷ quyền ở database của khách nhà, lần cấp hỗ trợ ở
     // khách nền tảng; tên mỗi khách tra sổ khách): phân trang trong bộ nhớ (như
     // độ trễ `reporting`). Khoá giữ thứ tự: hạng đường vào (0 nhà, 1 uỷ quyền, 2 hỗ trợ) rồi id khách — mỗi
-    // khách chỉ một dòng.
+    // khách chỉ một dòng. Không có trần cứng; trần mềm là tập của MỘT người: 1 khách nhà + uỷ quyền còn hiệu lực cho
+    // các role người đó giữ ở nút gốc (đọc qua `auth_delegation_role_live_idx`) + lần cấp hỗ trợ còn hạn của người đó
+    // — vài chục dòng trong thực tế. Keyset trong database không làm được vì ba nguồn nằm ở database khác nhau.
     page_of(
         data,
         |tenant| {

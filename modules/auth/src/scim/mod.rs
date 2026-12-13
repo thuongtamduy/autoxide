@@ -39,6 +39,8 @@ mod sync_limit_tests;
 #[cfg(test)]
 pub(crate) mod tests;
 mod token;
+#[cfg(test)]
+mod token_tests;
 mod users;
 
 use std::sync::Arc;

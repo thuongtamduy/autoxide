@@ -411,8 +411,10 @@ impl Invitations {
                 INVITE_CODE.mail(&invitation.email, &self.translations, language, &params)
             }
         };
-        // Thư tài khoản: ngân sách gửi riêng, thư thường không làm nó chờ quá hạn của link.
-        self.mailer.send(tenant, mail.account()).await
+        // Ngân sách thư thường (trong hạn mức gói của khách), KHÔNG phải ngân sách thư tài khoản: thư mời do quản trị viên
+        // khách gửi tới địa chỉ người khác, không phải thư bảo mật của chính chủ — đi ngân sách tài khoản thì một khách
+        // gửi thêm được hàng trăm thư mỗi giờ ngoài gói.
+        self.mailer.send(tenant, mail).await
     }
 
     /// Chấp nhận lời mời bằng `token`. `accepter`: ai gửi lệnh (đã đăng nhập hay chưa, token form chống spam).

@@ -42,12 +42,15 @@ pub(crate) struct TokenForm {
     /// `authorization_code`, `refresh_token` or `urn:ietf:params:oauth:grant-type:token-exchange` (RFC 8693).
     pub grant_type: Option<String>,
     /// The code from the redirect (`authorization_code`).
+    #[schema(write_only)]
     pub code: Option<String>,
     /// The PKCE verifier of the request (`authorization_code`).
+    #[schema(write_only)]
     pub code_verifier: Option<String>,
     /// The same `redirect_uri` as in the authorization request (`authorization_code`).
     pub redirect_uri: Option<String>,
     /// The refresh token (`refresh_token`).
+    #[schema(write_only)]
     pub refresh_token: Option<String>,
     /// The client's `client_id`.
     pub client_id: Option<String>,
@@ -57,6 +60,7 @@ pub(crate) struct TokenForm {
     /// for a token exchange: the permissions the new token carries, a subset of the `subject_token`'s.
     pub scope: Option<String>,
     /// The access token to exchange for a narrower one (token exchange).
+    #[schema(write_only)]
     pub subject_token: Option<String>,
     /// Always `urn:ietf:params:oauth:token-type:access_token` (token exchange).
     pub subject_token_type: Option<String>,
@@ -65,6 +69,7 @@ pub(crate) struct TokenForm {
     /// Optional (token exchange): when sent, it must be the original token's resource, like `resource`.
     pub audience: Option<String>,
     /// Not supported (token exchange); name the agent with `actor_name`.
+    #[schema(write_only)]
     pub actor_token: Option<String>,
     /// Name of the agent that receives the exchanged token, 1 to 100 characters, shown in the person's list of
     /// approvals and in logs; defaults to `agent` (token exchange; an Autoxide extension parameter).
@@ -77,6 +82,7 @@ pub(crate) struct TokenForm {
 #[schema(as = OAuthRevokeRequest)]
 pub(crate) struct RevokeForm {
     /// The access token or refresh token to revoke.
+    #[schema(write_only)]
     pub token: Option<String>,
     /// The client's `client_id`.
     pub client_id: Option<String>,

@@ -4919,7 +4919,7 @@ type Mutation {
 	"""
 	Create a SCIM token for the tenant's identity provider.
 	
-	Requires `auth.scim.manage`, the plan feature `auth.scim` and a signed-in session (not an API key). The identity provider (Entra ID,
+	Requires `auth.scim.manage`, the plan feature `auth.scim` and a recent sign-in (a session, not an API key; `POST /api/v1/auth/me/reauth` after a while). The identity provider (Entra ID,
 	Okta, Google Workspace) calls the SCIM endpoint (`scim_base_path`) with it to create, change
 	and disable staff accounts and groups. The secret is in the response only. Rotate by creating a
 	new token, switching the provider to it, then revoking the old one; a tenant has at most 5.

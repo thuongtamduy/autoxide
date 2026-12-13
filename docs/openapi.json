@@ -79,6 +79,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "name": {
@@ -95,11 +96,13 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "token": {
             "description": "The token from the invitation mail.",
             "type": "string",
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           }
         },
@@ -2687,6 +2690,7 @@
           "current_password": {
             "description": "Your current password: a stolen access token alone must not create a key that\noutlives it. Or confirm with `totp_code` or a passkey (`passkey_ceremony_id` and\n`passkey_credential`) or a `reauth_token` instead — exactly one of them.",
             "type": "string",
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "expires_at": {
@@ -2752,6 +2756,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "records": {
@@ -2945,6 +2950,7 @@
           "current_password": {
             "description": "YOUR current password (the person creating the key): a stolen access token alone must not create a key. Or\nconfirm with `totp_code`, a passkey (`passkey_ceremony_id` and `passkey_credential`) or a `reauth_token`\ninstead — exactly one of them.",
             "type": "string",
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "expires_at": {
@@ -3001,6 +3007,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "totp_code": {
@@ -11991,6 +11998,7 @@
           "current_password": {
             "description": "Your current password.",
             "type": "string",
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "reauth_token": {
@@ -11999,6 +12007,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           }
         },
@@ -17607,6 +17616,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           }
         },
@@ -17886,6 +17896,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           }
         },
@@ -17908,6 +17919,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "audience": {
@@ -17932,6 +17944,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "code_verifier": {
@@ -17940,6 +17953,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "grant_type": {
@@ -17964,6 +17978,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "requested_token_type": {
@@ -17996,6 +18011,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "subject_token_type": {
@@ -26599,6 +26615,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "totp_code": {
@@ -27853,6 +27870,7 @@
           "current_password": {
             "description": "Your current password, as when creating a key. Or `totp_code`, a passkey\n(`passkey_ceremony_id` and `passkey_credential`) or a `reauth_token` instead — exactly one.",
             "type": "string",
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "expires_at": {
@@ -27894,6 +27912,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "totp_code": {
@@ -34447,7 +34466,7 @@
                 }
               }
             },
-            "description": "The request used an API key; code `auth.api_key_cannot_create_keys`."
+            "description": "The request used an API key (code `auth.api_key_cannot_create_keys`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`)."
           },
           "409": {
             "content": {
@@ -34691,7 +34710,7 @@
                 }
               }
             },
-            "description": "The request used an API key; code `auth.api_key_cannot_create_keys`."
+            "description": "The request used an API key (code `auth.api_key_cannot_create_keys`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`)."
           },
           "404": {
             "content": {
@@ -36835,7 +36854,7 @@
                 }
               }
             },
-            "description": "With AUTOXIDE_AUTH_ANTISPAM on and without signing in: too many requests from this network in the last hour; code `auth.form_rate_limited`. Wait the number of seconds in the `Retry-After` header.",
+            "description": "Without signing in: too many requests from this network in the last hour (AUTOXIDE_AUTH_ANTISPAM_PER_ADDRESS_PER_HOUR); code `auth.form_rate_limited`. Wait the number of seconds in the `Retry-After` header.",
             "headers": {
               "RateLimit": {
                 "$ref": "#/components/headers/RateLimit"
@@ -38702,7 +38721,7 @@
                 }
               }
             },
-            "description": "Called with an API key (code `auth.session_required`), or the email domain is not allowed (code `auth.oidc_email_domain_not_allowed`)."
+            "description": "Called with an API key (code `auth.session_required`), the email domain is not allowed (code `auth.oidc_email_domain_not_allowed`), the account is disabled (code `auth.user_disabled`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`)."
           },
           "404": {
             "content": {
@@ -38852,7 +38871,7 @@
                 }
               }
             },
-            "description": "Called with an API key (code `auth.session_required`), or the `reauth_token` is not valid (code `auth.reauth_token_invalid`)."
+            "description": "Called with an API key (code `auth.session_required`), the `reauth_token` is not valid (code `auth.reauth_token_invalid`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`)."
           },
           "404": {
             "content": {
@@ -39308,7 +39327,7 @@
                 }
               }
             },
-            "description": "The request used an API key; code `auth.session_required`. Sign in with `POST /api/v1/auth/login` and use that access token."
+            "description": "The request used an API key (code `auth.session_required`: sign in with `POST /api/v1/auth/login` and use that access token), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`)."
           },
           "409": {
             "content": {
@@ -39409,7 +39428,7 @@
                 }
               }
             },
-            "description": "The request used an API key; code `auth.session_required`. Sign in with `POST /api/v1/auth/login` and use that access token."
+            "description": "The request used an API key (code `auth.session_required`: sign in with `POST /api/v1/auth/login` and use that access token), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`)."
           },
           "409": {
             "content": {
@@ -40017,7 +40036,7 @@
                 }
               }
             },
-            "description": "Called with an API key (`auth.session_required`), or passkeys are off (`auth.passkeys_disabled`)."
+            "description": "Called with an API key (`auth.session_required`), passkeys are off (`auth.passkeys_disabled`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`)."
           },
           "409": {
             "content": {
@@ -40138,7 +40157,7 @@
                 }
               }
             },
-            "description": "Called with an API key (`auth.session_required`), or passkeys are off (`auth.passkeys_disabled`)."
+            "description": "Called with an API key (`auth.session_required`), passkeys are off (`auth.passkeys_disabled`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`)."
           },
           "409": {
             "content": {
@@ -42497,7 +42516,7 @@
                 }
               }
             },
-            "description": "Not a password session (code `auth.session_required`) or not a staff account (code `auth.oauth_staff_only`)."
+            "description": "Not a password session (code `auth.session_required`), not a staff account (code `auth.oauth_staff_only`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`)."
           },
           "404": {
             "content": {
@@ -46352,7 +46371,7 @@
         ]
       },
       "post": {
-        "description": "Requires `auth.scim.manage`, the plan feature `auth.scim` and a signed-in session (not an API key). The identity provider (Entra ID,\nOkta, Google Workspace) calls the SCIM endpoint (`scim_base_path`) with it to create, change\nand disable staff accounts and groups. The secret is in the response only. Rotate by creating a\nnew token, switching the provider to it, then revoking the old one; a tenant has at most 5.",
+        "description": "Requires `auth.scim.manage`, the plan feature `auth.scim` and a recent sign-in (a session, not an API key; `POST /api/v1/auth/me/reauth` after a while). The identity provider (Entra ID,\nOkta, Google Workspace) calls the SCIM endpoint (`scim_base_path`) with it to create, change\nand disable staff accounts and groups. The secret is in the response only. Rotate by creating a\nnew token, switching the provider to it, then revoking the old one; a tenant has at most 5.",
         "operationId": "auth_create_scim_token",
         "parameters": [
           {
@@ -46418,7 +46437,7 @@
                 }
               }
             },
-            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+            "description": "Not signed in (see `GET /api/v1/auth/me` for the codes), the session ended (code `auth.session_ended`), or the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
           },
           "403": {
             "content": {
@@ -46428,7 +46447,7 @@
                 }
               }
             },
-            "description": "Missing permission `auth.scim.manage` (code `permission_denied`), the plan does not include `auth.scim` (code `feature_not_enabled`), or the request used an API key (code `auth.session_required`)."
+            "description": "Missing permission `auth.scim.manage` (code `permission_denied`), the plan does not include `auth.scim` (code `feature_not_enabled`), the request used an API key (code `auth.session_required`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`)."
           },
           "409": {
             "content": {
@@ -49098,7 +49117,7 @@
                 }
               }
             },
-            "description": "Missing permission `auth.service_accounts.manage` (code `permission_denied`), the service account has permissions you lack (code `auth.target_has_more_permissions`), it is disabled (code `auth.user_disabled`), the request used an API key (code `auth.api_key_cannot_create_keys`), or the plan does not include `auth.api_keys` (code `feature_not_enabled`)."
+            "description": "Missing permission `auth.service_accounts.manage` (code `permission_denied`), the service account has permissions you lack (code `auth.target_has_more_permissions`), it is disabled (code `auth.user_disabled`), the request used an API key (code `auth.api_key_cannot_create_keys`), the plan does not include `auth.api_keys` (code `feature_not_enabled`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`)."
           },
           "404": {
             "content": {

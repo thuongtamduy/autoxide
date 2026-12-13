@@ -617,3 +617,24 @@ async fn nhan_loi_moi_dong_thoi_voi_doi_membership_nguoi_nhan() {
     .await
     .unwrap();
 }
+
+/// Thư mời đi ngân sách thư thường (trong hạn mức gói của khách), không phải ngân sách thư tài khoản dành cho thư bảo
+/// mật của chính chủ.
+#[tokio::test]
+async fn thu_moi_di_ngan_sach_thu_thuong() {
+    TestDatabase::run(async |test| {
+        let services = services(test).await;
+        let tenant = &services.tenant;
+        let role = role(&services, &["auth.users.read"]).await;
+        let invitations = invitations(&services);
+        let boss = admin(&services).await;
+        let input = invite("guest@example.com", role);
+        invitations.create(tenant, Some(&boss), input, Language::En).await.unwrap();
+        deliver(&services, &invitations).await;
+        let sent = services.mails.sent();
+        let mail = sent.last().unwrap();
+        assert_eq!(mail.priority, autoxide_kernel::unstable::mail::MailPriority::Normal);
+    })
+    .await
+    .unwrap();
+}
