@@ -765,7 +765,7 @@
     column updated_at timestamp_with_timezone_text NOT NULL
     UNIQUE index (auto) (id)
     UNIQUE index auth_tenant_guardrails_pair_idx (tenant_id, set_by_tenant_id)
-    index auth_tenant_guardrails_setter_idx (set_by_tenant_id, id)
+    index auth_tenant_guardrails_setter_sweep_idx (set_by_tenant_id, id)
 ~ table auth_user
     column tenant_id uuid_text NOT NULL
     column id uuid_text NOT NULL

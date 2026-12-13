@@ -91,7 +91,7 @@ async fn danh_sach_auth_di_theo_index_khong_sap_lai() {
             (
                 "/guardrails?limit=20".to_owned(),
                 "auth_tenant_guardrails",
-                "auth_tenant_guardrails_setter_idx",
+                "auth_tenant_guardrails_setter_sweep_idx",
             ),
         ];
         for (path, table, index) in cases {

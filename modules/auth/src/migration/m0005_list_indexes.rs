@@ -55,8 +55,12 @@ const ADDED: &[(&str, &str, &[&str])] = &[
     ("auth_user_role", "auth_user_role_user_list_idx", &["tenant_id", "user_id", "id"]),
     // `GET /invitations` của người quản lý một nhánh: lời mời của các nút trong nhánh.
     ("auth_invitation", "auth_invitation_org_idx", &["tenant_id", "org_id", "id"]),
-    // `GET /guardrails`: quét mọi khách theo khách đặt rào.
-    ("auth_tenant_guardrails", "auth_tenant_guardrails_setter_idx", &["set_by_tenant_id", "id"]),
+    // `GET /guardrails`: quét mọi khách theo khách đặt rào (nên tên `…_sweep_idx`, luật index không bắt đầu bằng `tenant_id`).
+    (
+        "auth_tenant_guardrails",
+        "auth_tenant_guardrails_setter_sweep_idx",
+        &["set_by_tenant_id", "id"],
+    ),
     // `GET /me/role-activations`, `GET /role-activations?user_id=`: mọi trạng thái, trang theo `id`.
     (
         "auth_role_activations",
