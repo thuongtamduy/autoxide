@@ -616,7 +616,14 @@ pub(crate) async fn unrailed_of<H: Handle<Access = InTenant>>(
     }
     // Quyền lâu dài coi điều kiện membership (IP, giờ) như thoả: người có membership có điều kiện không được dùng nó
     // để bao thứ có hiệu lực mọi nơi, mọi lúc khi rào nới.
-    if crate::role::conditions::holds_conditions(connection, actor.user_id()).await? {
+    // (Role đủ điều kiện không cần lọc ở đây: quyền lâu dài vốn đã bỏ chúng.)
+    let conditioned = connection
+        .find::<UserRoleRow>()
+        .filter(UserRoleRow::USER_ID.eq(actor.user_id()))
+        .filter(UserRoleRow::CONDITIONS.is_not_null())
+        .exists()
+        .await?;
+    if conditioned {
         return Ok(None);
     }
     Ok(Some(lasting_principal_on(connection, tenant, catalog, actor.user_id()).await?))
