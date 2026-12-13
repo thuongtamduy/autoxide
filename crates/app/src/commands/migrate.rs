@@ -46,7 +46,8 @@ pub enum Action {
     Down {
         /// Name of the module whose migrations to revert.
         module: String,
-        /// How many migrations to revert, newest first.
+        /// How many steps to revert, newest first. Every step of the module counts as one: its migrations, its
+        /// data upgrades and the kernel's upgrades of its helper tables (`h…`, listed by `status`).
         #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..))]
         steps: u32,
     },

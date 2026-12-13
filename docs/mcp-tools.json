@@ -15903,7 +15903,8 @@
         "type": "object"
       },
       "permissions": [
-        "kernel.data.export"
+        "kernel.data.export",
+        "kernel.tenants.operate"
       ],
       "stability": "official",
       "title": "Cancel tenant export"
@@ -17076,7 +17077,8 @@
         "type": "object"
       },
       "permissions": [
-        "kernel.data.export"
+        "kernel.data.export",
+        "kernel.tenants.operate"
       ],
       "stability": "official",
       "title": "Export tenant"
@@ -19254,7 +19256,8 @@
         "type": "object"
       },
       "permissions": [
-        "kernel.data.export"
+        "kernel.data.export",
+        "kernel.tenants.operate"
       ],
       "stability": "official",
       "title": "Get tenant export"
@@ -23921,7 +23924,7 @@
         },
         "properties": {
           "data": {
-            "description": "Result of the `kernel.migrate_placements` tool: a dry run or the run just queued.",
+            "description": "What a request to migrate gives: a dry run or the run just queued (also the result of the tool\n`kernel.migrate_placements`).",
             "oneOf": [
               {
                 "$ref": "#/$defs/MigrationDryRun"

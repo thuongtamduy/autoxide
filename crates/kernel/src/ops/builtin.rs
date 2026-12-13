@@ -112,6 +112,10 @@ pub(crate) struct KernelModule {
     shares: Option<crate::access::Shares>,
     /// Feature flags service; available after `start`.
     feature_flags: Option<Arc<crate::ops::flags::FlagService>>,
+    /// Work inbox and cross-module search, built once on first use after `start`: REST and MCP share one instance
+    /// (one cache of work counts).
+    // `OnceLock`: dựng một lần dù `routes` và `tools` đều hỏi; lần đầu chỉ xảy ra sau khi mọi module đã start.
+    work: std::sync::OnceLock<(crate::ops::work::WorkState, crate::ops::find::FindState)>,
 }
 
 impl KernelModule {
@@ -175,6 +179,7 @@ impl KernelModule {
             data_keys: None,
             shares: None,
             feature_flags: None,
+            work: std::sync::OnceLock::new(),
         }
     }
 

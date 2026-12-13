@@ -43,6 +43,8 @@ use crate::response::{Data, Problem};
 use crate::tenancy::TenantContext;
 use sea_orm::sea_query::*;
 
+mod command;
+mod decide;
 mod details;
 mod labels;
 mod personal;
@@ -54,6 +56,7 @@ mod store;
 mod who;
 mod work;
 
+use decide::{approve, reject};
 use details::ApprovalDetails;
 pub(crate) use personal::{CLEAN_APPROVALS, CleanApprovals, WithApprovals, retention_policy};
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
@@ -339,7 +342,7 @@ async fn checked(
     let api_key = principal.credential_id();
     if parts.headers.contains_key(&APPROVAL_HEADER) {
         let used = match named_in(&parts.headers) {
-            Some(id) => consume(&tenant, id, principal.user_id(), api_key, &hash).await?,
+            Some(id) => command::consume(&tenant, id, principal.user_id(), api_key, &hash).await?,
             None => None,
         };
         let Some(requester) = used else {
@@ -358,159 +361,20 @@ async fn checked(
         return Ok(next.run(Request::from_parts(parts, Body::from(bytes))).await);
     }
     // Cùng credential gửi lại đúng lệnh này khi yêu cầu cũ còn chờ: trả lại chính yêu cầu đó (không tạo thêm).
-    expire_stale(&tenant, principal.user_id(), api_key, &hash).await?;
-    let id = match pending_of(&tenant, principal.user_id(), api_key, &hash).await? {
-        Some(id) => id,
-        None => {
-            let id = Uuid::now_v7();
-            let now = now();
-            let (path, query) =
-                target.split_once('?').map_or((target, None), |(path, query)| (path, Some(query)));
-            // Cột `summary` dài 600 ký tự: đường dẫn dài hơn bị cắt (theo ký tự, không cắt giữa ký tự nhiều byte), đánh
-            // dấu `…`; đường dẫn đầy đủ nằm trong `details` (`@path`).
-            let line = format!("{} {}", parts.method, path);
-            let cut = line.chars().count() > 600;
-            let summary: String =
-                if cut { line.chars().take(599).chain(['…']).collect() } else { line };
-            // Dựng từ CHÍNH byte vừa băm: lệnh chỉ chạy lại được với đúng các byte này, nên người duyệt thấy đúng lệnh sẽ chạy.
-            let details = details::build(&schema, cut.then_some(path), query, &bytes)?;
-            let details = serde_json::to_string(&details).map_err(Error::internal)?;
-            let insert = SqlQuery::insert()
-                .into_table(Alias::new(TABLE))
-                .columns([
-                    "id",
-                    "tenant_id",
-                    "requested_by",
-                    "api_key_id",
-                    "summary",
-                    "details",
-                    "body_hash",
-                    "permissions",
-                    "requester",
-                    "status",
-                    "expires_at",
-                    "created_at",
-                ])
-                .values_panic([
-                    id.into(),
-                    tenant.id().as_uuid().into(),
-                    principal.user_id().into(),
-                    api_key.into(),
-                    summary.into(),
-                    details.into(),
-                    hash.clone().into(),
-                    serde_json::to_string(&permissions).map_err(Error::internal)?.into(),
-                    requester_snapshot(&principal, &permissions)?.into(),
-                    "pending".into(),
-                    (now + SignedDuration::from_hours(LIFETIME_HOURS)).into(),
-                    now.into(),
-                ])
-                .to_owned();
-            let id = match tenant.database().write().execute(&insert).await {
-                Ok(_) => {
-                    tracing::info!(approval_id = %id, "command of an agent waits for approval");
-                    id
-                }
-                // Hai request song song cùng lệnh: chỉ mục duy nhất (một dòng `pending` cho mỗi lệnh và credential,
-                // kể cả khi không có credential: chỉ mục riêng cho nhánh NULL, xem migration m0003)
-                // để một bên thắng; bên thua nhận lại yêu cầu của bên thắng. Bên thắng quá hạn đúng giữa chừng
-                // (không đọc lại được): đánh `expired` rồi thử thêm một lần.
-                Err(error)
-                    if matches!(
-                        error.sql_err(),
-                        Some(sea_orm::SqlErr::UniqueConstraintViolation(_))
-                    ) =>
-                {
-                    match pending_of(&tenant, principal.user_id(), api_key, &hash).await? {
-                        Some(found) => found,
-                        None => {
-                            expire_stale(&tenant, principal.user_id(), api_key, &hash).await?;
-                            match tenant.database().write().execute(&insert).await {
-                                Ok(_) => id,
-                                Err(_) => pending_of(&tenant, principal.user_id(), api_key, &hash)
-                                    .await?
-                                    .ok_or_else(|| {
-                                        Error::unavailable(
-                                            "kernel.approval_busy",
-                                            "The approval request for this command is changing; send it again.",
-                                        )
-                                    })?,
-                            }
-                        }
-                    }
-                }
-                Err(error) => return Err(error.into()),
-            };
-            // Hạn lưu của `details`: job dọn của khách (một job chờ mỗi khách).
-            personal::queue_cleanup(&tenant).await?;
-            id
-        }
+    let asked = command::Asked {
+        method: &parts.method,
+        target,
+        schema: &schema,
+        body: &bytes,
+        permissions: &permissions,
+        hash: &hash,
     };
+    let id = command::ask(&tenant, &principal, asked).await?;
     // Vừa ghi: đọc qua kết nối ghi, bản sao đọc có thể chưa có dòng này.
     let view = find_view_latest(&tenant, id).await?;
     let mut response = (StatusCode::ACCEPTED, axum::Json(Data { data: view })).into_response();
     response.extensions_mut().insert(Pending(id));
     Ok(response)
-}
-
-/// The command's own rows (not a module's request) of this credential, in the shape the lookups below share.
-fn same_command(
-    user_id: Uuid,
-    credential: Option<Uuid>,
-    hash: &str,
-) -> sea_orm::sea_query::Condition {
-    let same_credential = match credential {
-        Some(id) => Expr::col(Alias::new("api_key_id")).eq(id),
-        None => Expr::col(Alias::new("api_key_id")).is_null(),
-    };
-    sea_orm::sea_query::Condition::all()
-        .add(Expr::col(Alias::new("requested_by")).eq(user_id))
-        .add(same_credential)
-        .add(Expr::col(Alias::new("body_hash")).eq(hash))
-        .add(Expr::col(Alias::new("kind")).is_null())
-}
-
-/// Marks as `expired` the old waiting request for this command that ran out of time, so that a new one may be
-/// recorded (the unique index covers `pending` rows only).
-async fn expire_stale(
-    tenant: &TenantContext,
-    user_id: Uuid,
-    credential: Option<Uuid>,
-    hash: &str,
-) -> Result<(), Error> {
-    let update = SqlQuery::update()
-        .table(Alias::new(TABLE))
-        .value(Alias::new("status"), "expired")
-        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
-        .cond_where(same_command(user_id, credential, hash))
-        .and_where(Expr::col(Alias::new("status")).eq("pending"))
-        .and_where(Expr::col(Alias::new("expires_at")).lte(now()))
-        .to_owned();
-    tenant.database().write().execute(&update).await?;
-    Ok(())
-}
-
-/// The request of this command that still waits for a person, if any (read through the write connection: it may
-/// have been recorded a moment ago).
-async fn pending_of(
-    tenant: &TenantContext,
-    user_id: Uuid,
-    credential: Option<Uuid>,
-    hash: &str,
-) -> Result<Option<Uuid>, Error> {
-    let select = SqlQuery::select()
-        .column(Alias::new("id"))
-        .from(Alias::new(TABLE))
-        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
-        .cond_where(same_command(user_id, credential, hash))
-        .and_where(Expr::col(Alias::new("status")).eq("pending"))
-        .and_where(Expr::col(Alias::new("expires_at")).gt(now()))
-        .to_owned();
-    let row = tenant.database().write().query_one(&select).await?;
-    Ok(match row {
-        Some(row) => Some(row.try_get("", "id")?),
-        None => None,
-    })
 }
 
 /// `principal` (the agent resending an approved command) narrowed, for the command's `permissions`, to the reach it
@@ -572,49 +436,6 @@ async fn within_requested(
     }
     let limit = Principal::with_grants(principal.user_id(), limit).in_tenant(principal.tenant_id());
     principal.bounded_by(tenant, &limit, catalog).await
-}
-
-/// Uses approval `id` for the command with hash `hash` of `user_id` through `credential`: once, within the
-/// deadline. The agent's reach kept when it asked (`requester`, empty for an older request) when it could be used
-/// (a conditional update: of two simultaneous sends only one gets through).
-async fn consume(
-    tenant: &TenantContext,
-    id: Uuid,
-    user_id: Uuid,
-    credential: Option<Uuid>,
-    hash: &str,
-) -> Result<Option<String>, Error> {
-    // Chỉ đúng credential đã xin (API key / grant OAuth): key agent khác của cùng người không dùng được bản đã duyệt.
-    let same_credential = match credential {
-        Some(id) => Expr::col(Alias::new("api_key_id")).eq(id),
-        None => Expr::col(Alias::new("api_key_id")).is_null(),
-    };
-    let update = SqlQuery::update()
-        .table(Alias::new(TABLE))
-        .value(Alias::new("status"), "used")
-        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
-        .and_where(Expr::col(Alias::new("id")).eq(id))
-        .and_where(Expr::col(Alias::new("requested_by")).eq(user_id))
-        .and_where(same_credential)
-        .and_where(Expr::col(Alias::new("body_hash")).eq(hash))
-        .and_where(Expr::col(Alias::new("status")).eq("approved"))
-        .and_where(Expr::col(Alias::new("expires_at")).gt(now()))
-        .to_owned();
-    if tenant.database().write().execute(&update).await?.rows_affected() != 1 {
-        return Ok(None);
-    }
-    let select = SqlQuery::select()
-        .column(Alias::new("requester"))
-        .from(Alias::new(TABLE))
-        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
-        .and_where(Expr::col(Alias::new("id")).eq(id))
-        .to_owned();
-    let row = tenant.database().write().query_one(&select).await?;
-    let requester = match row {
-        Some(row) => row.try_get::<Option<String>>("", "requester")?,
-        None => None,
-    };
-    Ok(Some(requester.unwrap_or_default()))
 }
 
 fn now() -> Timestamp {

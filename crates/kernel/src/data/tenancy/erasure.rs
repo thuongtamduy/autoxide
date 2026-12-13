@@ -175,21 +175,13 @@ impl TenantAdmin {
         reason: &str,
     ) -> Result<TenantErasure, Error> {
         let reason = reason.trim();
-        if reason.is_empty() || reason.chars().count() > 500 {
-            return Err(Error::validation(vec![FieldError::new(
-                "reason",
-                "length",
-                "must be 1 to 500 characters long",
-            )]));
+        if let Some(problem) = reason_problem(reason) {
+            return Err(Error::validation(vec![problem]));
         }
         let row = self.row(id_or_slug).await?;
         let tenant_id = TenantId::from_uuid(row.id);
         if tenant_id == DEFAULT_TENANT {
-            return Err(Error::validation(vec![FieldError::new(
-                "id",
-                "invalid",
-                "the platform tenant cannot be deleted",
-            )]));
+            return Err(Error::validation(vec![platform_problem()]));
         }
         if row.status == TenantStatus::Deleted.as_str() {
             return Err(errors::tenant_not_found(id_or_slug));
@@ -413,6 +405,32 @@ impl TenantAdmin {
         })
     }
 
+    /// `POST /tenants/{id}/erase`: [`erase`](Self::erase) by platform staff with `kernel.tenants.delete`, who typed
+    /// the tenant's slug again (`confirm`). Every problem of `confirm`, `reason` and the tenant is reported at once.
+    async fn erase_confirmed(
+        &self,
+        principal: &Principal,
+        id_or_slug: &str,
+        confirm: &str,
+        reason: &str,
+    ) -> Result<TenantErasure, Error> {
+        principal.require(&TENANTS_DELETE)?;
+        require_platform(principal)?;
+        let row = self.row(id_or_slug).await?;
+        let mut problems = Vec::new();
+        if confirm.trim() != row.slug {
+            problems.push(FieldError::new("confirm", "mismatch", "must be the slug of the tenant"));
+        }
+        problems.extend(reason_problem(reason.trim()));
+        if TenantId::from_uuid(row.id) == DEFAULT_TENANT {
+            problems.push(platform_problem());
+        }
+        if !problems.is_empty() {
+            return Err(Error::validation(problems));
+        }
+        self.erase(Actor::from(principal), &row.id.to_string(), reason).await
+    }
+
     pub(super) async fn row(&self, id_or_slug: &str) -> Result<TenantRow, Error> {
         // Bản vừa commit (trước đây đọc trên kết nối ghi): trạng thái quyết định có được xoá không.
         let plane = plane(self.registry().control());
@@ -424,6 +442,16 @@ impl TenantAdmin {
         };
         found.one().await?.ok_or_else(|| errors::tenant_not_found(id_or_slug))
     }
+}
+
+/// The problem of an erasure `reason` (already trimmed), if any: 1 to 500 characters.
+fn reason_problem(reason: &str) -> Option<FieldError> {
+    (reason.is_empty() || reason.chars().count() > 500)
+        .then(|| FieldError::new("reason", "length", "must be 1 to 500 characters long"))
+}
+
+fn platform_problem() -> FieldError {
+    FieldError::new("id", "invalid", "the platform tenant cannot be deleted")
 }
 
 /// Delete a tenant for good.
@@ -476,16 +504,6 @@ async fn erase_tenant(
     axum::extract::Path(id): axum::extract::Path<String>,
     crate::http::ValidJson(input): crate::http::ValidJson<EraseRequest>,
 ) -> Result<Data<TenantErasure>, Error> {
-    principal.require(&TENANTS_DELETE)?;
-    require_platform(&principal)?;
-    let row = admin.row(&id).await?;
-    if input.confirm.trim() != row.slug {
-        return Err(Error::validation(vec![FieldError::new(
-            "confirm",
-            "mismatch",
-            "must be the slug of the tenant",
-        )]));
-    }
-    let erased = admin.erase(Actor::from(&principal), &row.id.to_string(), &input.reason).await?;
+    let erased = admin.erase_confirmed(&principal, &id, &input.confirm, &input.reason).await?;
     Ok(Data { data: erased })
 }

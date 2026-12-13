@@ -333,6 +333,8 @@ pub(crate) struct ExportRef {
     export_id: Uuid,
 }
 
+/// Same permissions as the REST routes: `kernel.data.export`, or `kernel.tenants.operate` for platform staff;
+/// [`allowed`] then decides on the tenant, exactly as for REST.
 pub(crate) fn tools(exports: Arc<TenantExports>) -> Vec<crate::mcp::Tool> {
     use crate::mcp::Tool;
     // Hạn lưu file tính từ lúc lượt xuất xong, nên task (tính từ lúc tạo) sống ít nhất chừng này.
@@ -357,6 +359,7 @@ pub(crate) fn tools(exports: Arc<TenantExports>) -> Vec<crate::mcp::Tool> {
             },
         )
         .requires(DATA_EXPORT)
+        .or_requires(crate::builtin::TENANTS_OPERATE)
         .runs_in_background(
             crate::mcp::Background::new("get_tenant_export", "status", |export| {
                 Some(serde_json::json!({
@@ -385,6 +388,7 @@ pub(crate) fn tools(exports: Arc<TenantExports>) -> Vec<crate::mcp::Tool> {
             },
         )
         .requires(DATA_EXPORT)
+        .or_requires(crate::builtin::TENANTS_OPERATE)
         .read_only(),
         Tool::new(
             "cancel_tenant_export",
@@ -402,6 +406,7 @@ pub(crate) fn tools(exports: Arc<TenantExports>) -> Vec<crate::mcp::Tool> {
             },
         )
         .requires(DATA_EXPORT)
+        .or_requires(crate::builtin::TENANTS_OPERATE)
         .idempotent(),
     ]
 }

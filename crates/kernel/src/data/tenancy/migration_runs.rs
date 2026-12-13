@@ -273,7 +273,27 @@ impl MigrationRuns {
         Ok(row.into())
     }
 
-    async fn get(&self, id: Uuid) -> Result<MigrationRun, Error> {
+    /// What `POST /placements/migrations` and the tool `kernel.migrate_placements` do, for platform staff with
+    /// `kernel.tenants.operate`: the dry run, or a run queued.
+    async fn request(
+        &self,
+        principal: &Principal,
+        input: MigrationRunRequest,
+    ) -> Result<RunRequested, Error> {
+        operator(principal)?;
+        let placement =
+            input.placement.map(|name| name.trim().to_owned()).filter(|n| !n.is_empty());
+        if input.dry_run {
+            let pending = self.pending(placement.as_deref()).await?;
+            return Ok(RunRequested::DryRun(MigrationDryRun { dry_run: true, pending }));
+        }
+        let run = self.start(Actor::from(principal), placement).await?;
+        Ok(RunRequested::Run(Box::new(run)))
+    }
+
+    /// The run `id`, for platform staff with `kernel.tenants.operate`.
+    async fn get(&self, principal: &Principal, id: Uuid) -> Result<MigrationRun, Error> {
+        operator(principal)?;
         let control = crate::db::ControlPlane::new(self.control().clone(), "kernel");
         let found = control.read().find::<RunRow>().filter(RunRow::ID.eq(id)).one().await?;
         found.map(Into::into).ok_or_else(|| {
@@ -282,11 +302,15 @@ impl MigrationRuns {
         })
     }
 
-    /// One page of the runs, newest first unless `order=asc`, keyset on the primary key.
+    /// One page of the runs, newest first unless `order=asc`, keyset on the primary key; for platform staff with
+    /// `kernel.tenants.operate`.
     async fn page(
         &self,
-        page: &crate::pagination::PageRequest,
+        principal: &Principal,
+        page: Result<crate::pagination::PageRequest, Error>,
     ) -> Result<crate::pagination::Page<MigrationRun>, Error> {
+        operator(principal)?;
+        let page = &page?;
         let control = crate::db::ControlPlane::new(self.control().clone(), "kernel");
         let rows = control.read().find::<RunRow>().page(RunRow::ID, page).await?;
         Ok(rows.map(Into::into))
@@ -465,15 +489,12 @@ async fn start_migration_run(
     ValidJson(input): ValidJson<MigrationRunRequest>,
 ) -> Result<axum::response::Response, Error> {
     use axum::response::IntoResponse;
-    operator(&principal)?;
-    let placement = input.placement.map(|name| name.trim().to_owned()).filter(|n| !n.is_empty());
-    if input.dry_run {
-        let pending = runs.pending(placement.as_deref()).await?;
-        let data = MigrationDryRun { dry_run: true, pending };
-        return Ok(Data { data }.into_response());
-    }
-    let run = runs.start(Actor::from(&principal), placement).await?;
-    Ok(Created::new(format!("/kernel/placements/migrations/{}", run.id), run).into_response())
+    Ok(match runs.request(&principal, input).await? {
+        RunRequested::DryRun(data) => Data { data }.into_response(),
+        RunRequested::Run(run) => {
+            Created::new(format!("/kernel/placements/migrations/{}", run.id), *run).into_response()
+        }
+    })
 }
 
 /// List the recent migration runs.
@@ -494,14 +515,13 @@ async fn start_migration_run(
         (status = 422, description = "A paging parameter is invalid; see `errors`.", body = Problem),
     )
 )]
+// permission-first: trang chuyển nguyên dạng `Result` vào service; service kiểm quyền trước rồi mới đọc nó.
 async fn list_migration_runs(
     State(runs): State<Arc<MigrationRuns>>,
     principal: Principal,
     Query(page): Query<crate::pagination::PageQuery>,
 ) -> Result<crate::pagination::Page<MigrationRun>, Error> {
-    operator(&principal)?;
-    let page = crate::pagination::PageRequest::try_from(page)?;
-    runs.page(&page).await
+    runs.page(&principal, crate::pagination::PageRequest::try_from(page)).await
 }
 
 /// Get a migration run.
@@ -526,8 +546,7 @@ async fn get_migration_run(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<MigrationRun>, Error> {
-    operator(&principal)?;
-    Ok(Data { data: runs.get(id).await? })
+    Ok(Data { data: runs.get(&principal, id).await? })
 }
 
 // ---- MCP -----------------------------------------------------------------------------------------
@@ -540,10 +559,11 @@ pub(crate) struct MigrationRunRef {
     id: Uuid,
 }
 
-/// Result of the `kernel.migrate_placements` tool: a dry run or the run just queued.
+/// What a request to migrate gives: a dry run or the run just queued (also the result of the tool
+/// `kernel.migrate_placements`).
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 #[serde(untagged)]
-enum ToolAnswer {
+enum RunRequested {
     DryRun(MigrationDryRun),
     // `Box`: lượt lớn hơn nhiều so với kết quả chạy thử; serde in như không có `Box`.
     Run(Box<MigrationRun>),
@@ -562,23 +582,8 @@ pub(crate) fn tools(runs: Arc<MigrationRuns>) -> Vec<crate::mcp::Tool> {
                   principal: Principal,
                   input: MigrationRunRequest| {
                 let runs = start.clone();
-                async move {
-                    operator(&principal)?;
-                    let placement = input
-                        .placement
-                        .map(|name| name.trim().to_owned())
-                        .filter(|n| !n.is_empty());
-                    if input.dry_run {
-                        let pending = runs.pending(placement.as_deref()).await?;
-                        return Ok::<_, Error>(ToolAnswer::DryRun(MigrationDryRun {
-                            dry_run: true,
-                            pending,
-                        }));
-                    }
-                    Ok(ToolAnswer::Run(Box::new(
-                        runs.start(Actor::from(&principal), placement).await?,
-                    )))
-                }
+                // Cùng hàm với REST `POST /placements/migrations`.
+                async move { runs.request(&principal, input).await }
             },
         )
         .requires(crate::builtin::TENANTS_OPERATE)
@@ -596,10 +601,7 @@ pub(crate) fn tools(runs: Arc<MigrationRuns>) -> Vec<crate::mcp::Tool> {
              the migrations applied per placement and the error.",
             move |_tenant: super::TenantContext, principal: Principal, input: MigrationRunRef| {
                 let runs = get.clone();
-                async move {
-                    operator(&principal)?;
-                    runs.get(input.id).await
-                }
+                async move { runs.get(&principal, input.id).await }
             },
         )
         .requires(crate::builtin::TENANTS_OPERATE)

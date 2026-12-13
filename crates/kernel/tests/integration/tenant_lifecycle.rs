@@ -71,6 +71,24 @@ async fn xoa_han_khach_xoa_ca_ban_giu_lai_o_placement_cu() {
 
         let (code, body) = patch(&world, a.id(), json!({"status": "suspended"})).await;
         assert_eq!(code, 200, "{body}");
+        // Sai `confirm` và thiếu `reason`: một 422 nêu cả hai, không xoá gì.
+        let wrong = world
+            .app
+            .post(&format!("/api/v1/kernel/tenants/{}/erase", a.id().as_uuid()))
+            .token("platform")
+            .json(json!({"confirm": "b", "reason": " "}))
+            .send()
+            .await
+            .unwrap();
+        let problem = wrong.json();
+        assert_eq!(wrong.status_code().as_u16(), 422, "{problem}");
+        let fields: Vec<&str> = problem["errors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|error| error["field"].as_str().unwrap())
+            .collect();
+        assert_eq!(fields, ["confirm", "reason"], "{problem}");
         let (code, body) = erase(&world, a.id(), "a").await;
         assert_eq!(code, 200, "{body}");
         let copies = body["data"]["copies"].as_array().unwrap();
