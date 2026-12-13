@@ -1,2 +1,0 @@
-- Webhooks MCP now covers every endpoint operation: `list_event_types`, `get_endpoint`, `create_endpoint`, `update_endpoint`, `delete_endpoint` and `rotate_secret` (same permission, step-up and results as REST; the ones that return a secret are never replayed by idempotency). List tools take `order`.
-- `GET /api/v1/webhooks/deliveries` (and `list_deliveries`) filter by `event_name` and by creation time (`from` inclusive, `to` exclusive); new indexes keep the list ordered and fast.

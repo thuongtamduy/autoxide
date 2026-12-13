@@ -1,1 +1,0 @@
-- The MCP guide now says approval is declared per endpoint (`x-approval`), not for every `DELETE`, and shows curl calls for `initialize`, `tools/list` and `tools/call` with an `Idempotency-Key`.

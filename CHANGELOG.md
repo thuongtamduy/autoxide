@@ -8,6 +8,233 @@ release may contain breaking changes, which are always listed under **Changed** 
 
 ## [Unreleased]
 
+## [0.0.5] - 2026-12-13
+
+### Added
+
+- Module `address`: MCP tool `get_unit` (same service as `GET /api/v1/address/units/{code}`).
+- Each field of an approval request's `details` may carry `labels`: readable names of the record IDs it holds
+  (e.g. the unit behind `org_id` / `org_ids`), only for records the reader may see, read when shown and never stored.
+  Modules provide them with `StartContext::record_labels` (unstable tier); the `organizations` module names units.
+- Module `auth`: an approval request shows the name of the account next to `user_id` / `user_ids` (with its email for
+  readers with `auth.read_personal`) and the role name next to `role_id` / `role_ids`, to readers allowed to see them.
+  The password and confirmation-token fields of passkey and two-step setup requests are `writeOnly` in the OpenAPI
+  document.
+- Module `auth`: the MCP tool `list_users` takes `status` (`active` / `disabled`) and `include: "roles"`, like
+  `GET /api/v1/auth/users`.
+- Module `auth`: MCP tools `activate_role`, `list_my_role_activations`, `get_my_role_activation`,
+  `end_my_role_activation`, `list_role_activations`, `mark_emergency_account`, `unmark_emergency_account`,
+  `list_oauth_grants`, `revoke_oauth_grant`, `list_child_tenants`, `resend_email_verification`,
+  `resend_user_email_verification`, `list_user_passkeys`, `list_guardrails`, `list_scim_groups`,
+  `list_scim_group_mappings` and `list_scim_tokens`. Each runs the same service with the same permission as its REST
+  endpoint; tools that need a password session are not offered to API keys and OAuth clients.
+- Module `auth`: read-only permissions `auth.passkeys.read`, `auth.guardrails.read`, `auth.scim.read` and
+  `auth.oauth_grants.read`. `GET /api/v1/auth/users/{id}/passkeys`, `GET /api/v1/auth/guardrails`,
+  `GET /api/v1/auth/scim/tokens`, `GET /api/v1/auth/scim/groups`, `GET /api/v1/auth/scim/group-mappings` and
+  `GET /api/v1/auth/oauth-grants` accept the read permission or the matching `.manage` one;
+  `GET /api/v1/auth/delegations/tenants` accepts `auth.delegations.read` or `auth.delegations.manage`.
+- Self-registered accounts whose email was never confirmed and that nobody ever signed in to are deleted after
+  AUTOXIDE_AUTH_UNVERIFIED_SIGNUP_DAYS days (default 7; `0` keeps them).
+- `files.upload_file` MCP tool: add a file of up to 512 KiB in one call with its content as base64, checked, scanned and
+  counted against the quota like an upload started with `files.start_upload`. MCP-only clients can now add files.
+- Module contract: a module can use another module's trait "if present" — `Manifest::optional::<dyn Trait>()` with
+  `StartContext::optional`, and `Manifest::provides::<dyn Trait>()` on the provider, which then starts first whatever
+  the registration order.
+- Module `files`: virus scanners plug in as modules through `autoxide_files::api::Scanner` (e.g. a ClamAV or cloud
+  scanner connector in its own repository). Without one, the built-in clamd connector
+  (`AUTOXIDE_FILES_SCAN_CLAMD_ADDRESS`) works as before; setting both is a startup error.
+- Module `audit`: a checkpoint store module (`dyn AuditAnchor`) and `AUTOXIDE_AUDIT_ANCHOR_DIR` together are now a
+  startup error instead of the module silently winning.
+- Module start: a module that asked for a trait with `StartContext::require` and found nothing makes the start fail if
+  another module publishes that trait later, instead of running without it.
+- Kernel: the dead-letter queue over REST and MCP, within the caller's tenant. `GET /api/v1/kernel/dead-letter/jobs`
+  and `POST /api/v1/kernel/dead-letter/jobs/{module}/{id}/retry` list and queue again a module's jobs that failed for
+  good; `GET /api/v1/kernel/dead-letter/events` and `POST /api/v1/kernel/dead-letter/events/{id}/retry` do the same
+  for event deliveries to one subscriber (event `kernel.event_delivery_retried`). Reading needs `kernel.jobs.read`,
+  retrying `kernel.jobs.manage`; MCP tools `kernel.list_dead_jobs`, `kernel.retry_dead_job`,
+  `kernel.list_dead_event_deliveries`, `kernel.retry_dead_event_delivery`.
+- Kernel MCP tools for REST endpoints that had none: `kernel.list_jobs`, `kernel.get_job`, `kernel.retry_job`,
+  `kernel.list_work`, `kernel.count_work`, `kernel.find_records`, `kernel.get_record_activity`,
+  `kernel.list_record_types`, `kernel.list_ops_alerts`. Each calls the same service as REST, with the same permission
+  and paging parameters.
+- Kernel upgrades of helper tables: when the kernel changes a helper table (`<module>_jobs`, `<module>_events`), it
+  adds a step `h0001_<what>` to every module whose migration creates that table, right after that migration,
+  recorded in the module's own `<module>_migrations` (modules of other repositories included, with no new migration
+  of theirs). `migrate status` lists it; `migrate down` and backups treat it like any other step. `rollback --to` follows the
+  kernel's release for these steps (also for modules the release file does not track), and reverting the migration
+  that creates the table reverts them too.
+  Migration names starting with `h` and a digit are reserved for these steps.
+- `h0001_jobs_dead_letter_idx`: a partial index on `<module>_jobs` for the dead-letter list of a tenant
+  (`GET /api/v1/kernel/dead-letter/jobs`), so it no longer sorts every failed job of the tenant.
+- Setting `AUTOXIDE_HTTP_HTTP2` (default `true`): `false` serves HTTP/1.1 only on the API port, for a reverse proxy
+  that talks HTTP/1.1 to Autoxide.
+- Account mails (email verification, password reset, sign-in link, email-change notice) have their own
+  sending budget per tenant (AUTOXIDE_MAIL_ACCOUNT_PER_MINUTE, default 30; AUTOXIDE_MAIL_ACCOUNT_PER_HOUR, default 300):
+  a burst of other mail no longer delays them past the expiry of their link. Modules mark such a mail with
+  `Mail::account()` (`MailPriority::Account`, unstable tier). Verification mails of self-registered accounts not yet
+  confirmed keep using the ordinary budget.
+- Module `mail`: deleting a user account (`auth.user_deleted`) deletes the mail log entries and bounce records linked
+  to it, also while the module is turned off; a spam complaint or manual suppression stays, unlinked from the account.
+  A sender links a mail to the recipient's account with `Mail::to_user`; the personal data export lists linked mail
+  and bounces even after the person changed their email, and shows every linked bounce record under `bounces`
+  (was the single `bounce`).
+- Module `notifications`: MCP tools for every remaining endpoint, with the same permission, input and paging as REST:
+  `get_notification_message`, `send_platform_notice`, `count_my_unread_notifications`,
+  `list_my_notification_preferences`, `set_my_notification_preferences`, `get_web_push_key`,
+  `add_my_push_subscription`, `remove_my_push_subscription`, `add_my_device_token`, `remove_my_device_token`,
+  `get_notification_template_draft`, `delete_notification_template_draft` (refuses an AI agent, like REST),
+  `list_notification_template_versions`, `test_send_notification_template`, `get_notification_branding` (needs `notifications.templates.read` or `notifications.branding.manage`) and
+  `set_notification_branding`. Publishing, unpublishing and rolling back a template stay REST only.
+- Module `notifications`: the send log has an index for each of its filters (`status`, `kind`, `channel`, `user_id`)
+  that matches its order (new migration `m0004_message_list_indexes`).
+- Module `privacy`: a request to restrict (`restrict`) or object to (`object`) processing now takes effect when it is
+  recorded: `Consents::has_consent` answers `false` and the new `Consents::is_restricted` answers `true` for its purpose
+  (no purpose: every purpose) until the request is rejected or the person consents to that purpose again; completing
+  the request keeps it in force; a type implementing `Consents` must implement `is_restricted` (no default). Event
+  `privacy.processing_restricted` (`autoxide_privacy::api::restriction` reads it); `effective` in the consent lists
+  follows the same rule. **After upgrading**, `restrict` / `object` requests that were
+  already completed take effect too: they block their purpose until the person consents to it again.
+- Module `privacy`: a request to delete closes with proof, in its `privacy.request_updated` event and the subject's data
+  export: the account deletion event that closed it, or — when staff close it as `completed` — who confirmed it and
+  which modules still held data in the person's export then.
+- Module `audit`: the personal data export (`GET /api/v1/auth/me/export`) includes the person's audit entries — what
+  they did (without before / after values) and the changes to their own account.
+- Module `audit`: every export of the audit log is recorded as event `audit.log_exported` (who, filters, format, number
+  of entries), and so lands in the audit log itself; MCP tool `list_activity`, the same answer as
+  `GET /api/v1/audit/activity`.
+- Module `mail`: the personal data export includes the person's current address, its bounce / suppression record and
+  the log of mail sent to it (masked recipient, template, status — never subject or body).
+- Module `privacy`: rejecting a `restrict` / `object` request, or its cancellation when the account is deleted, records
+  event `privacy.processing_resumed` (`autoxide_privacy::api::PROCESSING_RESUMED`; `restriction` reads it too).
+- Module `privacy`: `POST /api/v1/privacy/requests/{id}/lift` and MCP tool `privacy.lift_privacy_restriction` lift a
+  completed `restrict` / `object` request with a reason (`privacy.requests.manage`); the request becomes `lifted` and
+  `privacy.processing_resumed` is emitted. Request events carry `lifted_at` / `lifted_by`. After an account deletion,
+  every request of that person has `subject_deleted_at` set (and `resolution` "The account and its data were
+  deleted.") and can no longer be lifted (`409 privacy.request_subject_deleted`).
+- **privacy**: 19 more MCP tools for `privacy` (purposes and notices, consent history, recording consent for a person, requests, breaches, dossiers, legal deadlines), same permissions, scope and agent approval as REST. `export_privacy_request_data` stays approval-gated for agents.
+- Module `privacy`: when an account is locked out because someone else may have held it (`auth.access_revoked`,
+  reason `locked_out`), the consents recorded before are voided: a withdrawal with `channel: "voided"` is added to the
+  history and `privacy.consent_recorded` is emitted.
+- Webhooks MCP now covers every endpoint operation: `list_event_types`, `get_endpoint`, `create_endpoint`, `update_endpoint`, `delete_endpoint` and `rotate_secret` (same permission, step-up and results as REST; the ones that return a secret are never replayed by idempotency). List tools take `order`.
+- `GET /api/v1/webhooks/deliveries` (and `list_deliveries`) filter by `event_name` and by creation time (`from` inclusive, `to` exclusive); new indexes keep the list ordered and fast.
+- Module `webhooks`: events an endpoint would have received while turned off (by a person or by the server) are kept
+  as deliveries with status `skipped`, not sent, during the first `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days it is
+  off. `POST /api/v1/webhooks/{id}/replay-skipped` (MCP tool
+  `replay_skipped`) queues them again once the endpoint is on: 100 per call, each one once even when called again or
+  at the same time, needs a recent sign-in, an AI agent needs a person's approval, and it shares the hourly limit of
+  `recover`. The delivery list filters on `status=skipped`.
+
+### Changed
+
+- Module `address`: importing a correction list with the same effective date as the list in use now rewrites that
+  list's units in place instead of failing on the `(country, code, valid_from)` key; a list older than the one in use
+  is refused (`address.import_older`). The list in use is the one with the latest effective date.
+- Module `address`: `GET /api/v1/address/units` is paged in code order like the province and commune lists (`order`
+  `asc` / `desc`, new index). "Today" is the date in Vietnam (+07:00), not in UTC.
+- Module `address`: `GET /api/v1/address/units`, `GET /api/v1/address/units/{code}` and `POST /api/v1/address/validate`
+  accept `as_of`; so do the MCP tools `search_units` and `validate_address`, and `AdministrativeUnits::validate`
+  (new `as_of` argument).
+- auth: secret fields of request bodies (invitation, API key, service-account key, account deletion, re-authentication,
+  OAuth token, revoke and consent bodies) are marked `writeOnly` in the OpenAPI document.
+- auth: new migration `m0005_list_indexes` adds indexes so every paginated list (users, end users, API keys,
+  memberships, sessions, invitations, passkeys, role activations, emergency accounts, support requests, guardrails)
+  reads its pages straight from an index on SQLite and Postgres.
+- auth: new migration `m0006_delegation_role_index` indexes the live delegations of a role, read on every request
+  that enters a child tenant by delegation and by `GET /api/v1/auth/me/tenants`.
+- Module `auth`: the MCP tools `create_invitation` and `resend_invitation` take an optional `language` (`en`, `vi`,
+  or an `Accept-Language` value) for the mail; without it the mail uses the caller's account language, else
+  English (REST without `Accept-Language` always sends English). `create_invitation` always sent English before.
+- Module `auth`: deleting another user's account (`DELETE /api/v1/auth/users/{id}`, MCP `delete_user`) and enabling a
+  disabled end-user account (`PATCH /api/v1/auth/end-users/{id}`, MCP `update_end_user`) need a recent sign-in
+  (step-up), like enabling a staff account. Checks before acting on another account read the latest committed data.
+- Module `auth`: the platform tenant no longer grants delegations (422, field code `auth.delegation_from_platform`);
+  platform staff enter tenants with support access, and older platform delegations neither open a tenant nor appear in
+  `GET /api/v1/auth/me/tenants`. A child tenant can revoke a delegation it received with
+  `DELETE /api/v1/auth/delegations/{id}` (MCP `revoke_delegation`). Entering a child tenant
+  applies a role's latest rules, such as a newly required second factor, at once.
+- `AUTOXIDE_HTTP_METRICS=true` without `AUTOXIDE_HTTP_METRICS_ADDRESS` now stops the server at start with an error: `/metrics` has no authentication and is no longer served on the public port.
+- `/health/ready` follows the main database only; a dead read replica no longer fails readiness (gauge `database_read_replica_up`).
+- Secret settings (`DATABASE_URL`, `AUTOXIDE_SECRET_KEY`, SMTP URL, `AWS_SECRET_ACCESS_KEY`, …) can be read from a file with `<NAME>_FILE`.
+- OpenTelemetry: `OTEL_TRACES_SAMPLER`, `OTEL_TRACES_SAMPLER_ARG` and `OTEL_EXPORTER_OTLP_HEADERS` are supported.
+- `compose.yml` loads the address reference data on start; the Kubernetes example creates the first administrator, loads the reference data and restricts who can reach the pods.
+- Reads that decide a write now see the latest commit when the read connection is a lagging replica: attaching a
+  domain to an organization unit, and the file storage usage reported to plans. The tenant-wide trash list of `files`
+  has a matching index (new migration), and organization reads no longer run an extra query to check the root unit.
+- The MCP guide now says approval is declared per endpoint (`x-approval`), not for every `DELETE`, and shows curl calls for `initialize`, `tools/list` and `tools/call` with an `Idempotency-Key`.
+- Tenant data exports: creating a download link for a suspended tenant answers `tenant_suspended` (links work only
+  while the tenant is active); platform staff download a suspended tenant's export with the signed-in `content`
+  endpoint.
+- MCP: a tool error `precondition_failed` (stale `version`) carries `current`, the record as it is now, and its
+  `version`, as the REST `412` carries `current` and `ETag`.
+- `GET /api/v1/kernel/devtools/requests` and the MCP tool `kernel.request_log` report every problem of the filters
+  and the paging parameters in one `422`.
+- `POST /api/v1/kernel/tenants/{id}/erase` reports every problem of `confirm`, `reason` and the tenant in one `422`.
+- Kernel: a page ordered by a sort column (`Find::page_by`, `Find::page_by_keyed`) for a caller who sees their own
+  records plus records shared with them runs as two index-driven queries, as the default page already did. Module
+  `notes`: a list sorted by `title` or `updated` for such a user no longer reads every note of the tenant.
+- Module `notes`: the list of notes takes `sort` (`created`, `updated`, `title`) and `q` (search in the title), on
+  REST and in the tool `list_notes`; every sort has a matching index (migration `m0002`), so the first page of a
+  large tenant no longer reads and sorts every note (100 000 notes: 18 ms → 2 ms on SQLite). The trash list has a
+  matching index too.
+- Module `notes`: a note carries `version` (the `ETag` of REST); the tool `update_note` takes it and answers
+  `precondition_failed` for a stale one, like `If-Match`. New tool `get_note_stats` (behind the flag `notes.stats`).
+  `notes_note.org_id` is NOT NULL (rows without a unit move to the root unit). Declares its personal-data retention.
+- Module `notifications`: `PUT /api/v1/notifications/me/preferences` returns how many choices were saved
+  (`{"data": {"saved": n}}`) instead of an unpaged list; read the choices with `GET /me/preferences`.
+- Module `notifications`: a kind can be server-only (`NotificationKind::server_only()`; every `security` kind and
+  every kind of `notifications`, including `notifications.platform_notice`). `POST /messages`,
+  `POST /messages/email` and the MCP send tools refuse it (422, `automatic` on `kind`), and
+  `POST /messages/{id}/retry` refuses a message of it sent by hand. `GET /kinds` shows `server_only`.
+- Module `notifications`: tenants cannot replace the template of `notifications.platform_notice`
+  (`notifications.template_locked`).
+- `scripts/loadtest.sh` seeds the inbox with `POST /platform-notices`.
+- **privacy**: `POST /api/v1/privacy/requests/{id}/export` and the `export_privacy_request_data` tool answer with `Cache-Control: no-store`: the idempotency store no longer keeps a data subject's data (a repeat with the same `Idempotency-Key` gets `409 idempotency_result_not_kept`). The `record_user_consent` and `set_my_consent` tools are no longer marked idempotent: each call appends a consent record.
+- Module `webhooks`: after an endpoint changes (owner, events, URL, turned on), a delivery recorded before the change
+  is checked again against the endpoint's current events and owner before it is sent; one that no longer qualifies
+  ends `failed` without a request.
+- Module `webhooks`: filtering deliveries by `from` / `to` reads only that time range of the index instead of every
+  delivery in scope.
+- Webhook deliveries are retried for about a day and a half (50 attempts, waits doubling from 2 seconds up to one hour, with jitter) instead of about two hours.
+
+### Fixed
+
+- Module `auth`: sending a request again with the same `Idempotency-Key` returns the first answer for endpoints that do
+  not return a secret (roles, memberships, users, guardrails, sessions, end users, delegations, support, SCIM
+  provisioning) instead of 409 `idempotency_result_not_kept`. Endpoints that return a token, key or code shown once
+  keep `Cache-Control: no-store` and the 409.
+- The documentation of `POST /api/v1/auth/logout` now says that the session's access tokens stop working at once.
+- MCP tools `kernel.export_tenant`, `kernel.get_tenant_export` and `kernel.cancel_tenant_export` take the same
+  permissions as their REST endpoints (`kernel.data.export`, or `kernel.tenants.operate` for platform staff), so
+  platform staff can use them on the platform tenant as over REST.
+- Kernel job queue on PostgreSQL: a worker's claim picks its jobs once, in a `MATERIALIZED` CTE, so one claim never
+  takes more jobs than its limit.
+- MCP tools `kernel.list_work`, `kernel.get_record_activity`, `kernel.navigation` and `kernel.move_tenant` answer in
+  the language of the MCP request's `Accept-Language`, as their REST endpoints do (they always answered in English).
+- `GET /api/v1/kernel/work/counts` and the MCP tool `kernel.count_work` share one cache of counts.
+- Kernel: the directories created for the SQLite file are readable only by the user running Autoxide (`0700`, on
+  Unix); existing directories keep their permissions. A `DATABASE_URL` path with `%xx` escapes now creates the
+  directory at the decoded path, where the file is opened.
+- The cache of `GET /api/v1/kernel/work/counts` and `kernel.count_work` is kept per set of access rights, so two
+  credentials of the same person with different permissions (a session and an API key or agent) each get their own
+  counts.
+- `POST /api/v1/kernel/approvals/{id}/reject` checks that the caller may decide before checking `reason`.
+- Module `notifications`: the personal data export no longer stops at the newest 1000 inbox items and 1000 sent
+  messages; it holds every one.
+- Module `mail`: `GET /api/v1/mail/bounces?suppressed=` reads through an index of its own instead of every bounce of the
+  tenant.
+
+### Security
+
+- Added checks on sign-up, email confirmation, sign-in, API keys, SCIM tokens and OAuth / MCP client approval for accounts whose email is not yet confirmed; some of these actions now need a recent sign-in (`auth.email_verification_required`, `auth.verification_sign_in_required`, `step_up_required`).
+- Sign-in attempts are rate limited more consistently (`auth.login_busy`), and the public account forms are limited per network and per email.
+- Approval requests mask more secret values in `details` (marked `writeOnly` in the API description).
+- Added limits on the HTTP server (idle connections, header size, HTTP/2 buffers and streams).
+- Files kept on local disk and the SQLite database file are created readable only by the user running the server; the systemd example sets `UMask=0077`.
+- Tenant data exports now follow the tenant's state (`tenant_suspended`, `tenant_maintenance`).
+- Module `notifications`: sending to raw email addresses or phone numbers needs the new permission `notifications.send_external`; sending decisions and content read the latest commit; preferences and registered devices are reset when an account is locked out.
+- Module `webhooks`: delivery bodies are removed `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days (default 7, 1 to 30) after the delivery ended; such a delivery shows `payload: null` and cannot be sent again (`409 webhooks.delivery_body_removed`).
+- Web push subscriptions and mobile device tokens are removed when an account is locked out (`auth.access_revoked`).
+
 ## [0.0.4] - 2026-12-12
 
 ### Added
@@ -656,7 +883,8 @@ Not published: the release workflow failed at signing during an outage of the pu
 - Module `files`: `HEAD` on a file's content and on a download address answers with the headers only, without
   reading the content from storage.
 
-[Unreleased]: https://github.com/thuongtamduy/autoxide/compare/v0.0.4...HEAD
+[Unreleased]: https://github.com/thuongtamduy/autoxide/compare/v0.0.5...HEAD
+[0.0.5]: https://github.com/thuongtamduy/autoxide/compare/v0.0.4...v0.0.5
 [0.0.4]: https://github.com/thuongtamduy/autoxide/compare/v0.0.3...v0.0.4
 [0.0.3]: https://github.com/thuongtamduy/autoxide/compare/v0.0.2...v0.0.3
 [0.0.2]: https://github.com/thuongtamduy/autoxide/compare/v0.0.1...v0.0.2

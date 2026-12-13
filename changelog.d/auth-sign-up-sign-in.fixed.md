@@ -1,1 +1,0 @@
-- The documentation of `POST /api/v1/auth/logout` now says that the session's access tokens stop working at once.
