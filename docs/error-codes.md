@@ -561,6 +561,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="privacy.request_not_found"></a>`privacy.request_not_found` | [404](#status-404) | There is no request `{id}`. |
 | <a id="privacy.request_not_restricting"></a>`privacy.request_not_restricting` | [409](#status-409) | Request `{id}` is not a request to restrict or object to processing; only those can be lifted. |
 | <a id="privacy.request_overdue"></a>`privacy.request_overdue` | [409](#status-409) | Request `{id}` is past its deadline; its deadline can no longer be moved later. |
+| <a id="privacy.request_subject_deleted"></a>`privacy.request_subject_deleted` | [409](#status-409) | The account of the subject of request `{id}` was deleted; there is no processing to resume. |
 
 ## Module `webhooks`
 

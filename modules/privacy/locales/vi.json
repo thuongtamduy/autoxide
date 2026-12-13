@@ -50,6 +50,7 @@
   "privacy.request_not_found": "Không có yêu cầu `{id}`.",
   "privacy.request_not_restricting": "Yêu cầu `{id}` không phải yêu cầu hạn chế hay phản đối xử lý; chỉ những yêu cầu đó gỡ được.",
   "privacy.request_overdue": "Yêu cầu `{id}` đã quá hạn; không thể lùi hạn của nó ra sau nữa.",
+  "privacy.request_subject_deleted": "Tài khoản của chủ thể trong yêu cầu `{id}` đã bị xoá; không còn việc xử lý nào để tiếp tục.",
   "text:A data subject request changed: answered, assigned, extended or closed.": "Một yêu cầu của chủ thể dữ liệu thay đổi: đã phản hồi, giao người xử lý, gia hạn hay đóng.",
   "text:A data subject request is close to its legal deadline, or past it (`overdue`).": "Một yêu cầu của chủ thể dữ liệu sắp tới hạn luật định, hay đã quá hạn (`overdue`).",
   "text:A data subject request was received.": "Nhận một yêu cầu của chủ thể dữ liệu.",

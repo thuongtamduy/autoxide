@@ -30,6 +30,29 @@ async fn lift(app: &TestApp, who: &str, id: &str, reason: &str) -> (StatusCode, 
     rest(app, "POST", &format!("/requests/{id}/lift"), who, Some(json!({"reason": reason}))).await
 }
 
+/// Service dựng tay cạnh app (gọi thẳng như bên nghe event).
+fn service(app: &TestApp) -> crate::service::PrivacyService {
+    crate::service::PrivacyService::new(
+        Outbox::standalone("privacy", crate::events::all()),
+        crate::rules::Rules::vietnam().unwrap(),
+        crate::service::KernelParts {
+            export: app.modules().personal_data(),
+            processors: Default::default(),
+            retention: Default::default(),
+        },
+    )
+}
+
+/// Hạn chế / phản đối của `ada` đã hoàn tất; trả id.
+async fn completed(app: &TestApp, body: Value) -> String {
+    let id = submit(app, body).await;
+    let close = json!({"outcome": "completed", "resolution": "Done."});
+    let (status, closed) =
+        rest(app, "POST", &format!("/requests/{id}/close"), "dpo", Some(close)).await;
+    assert_eq!(status, StatusCode::OK, "{closed}");
+    id
+}
+
 fn resumed(names: &[String]) -> usize {
     names.iter().filter(|name| *name == "privacy.processing_resumed").count()
 }
@@ -136,16 +159,7 @@ async fn khoa_tai_khoan_vo_hieu_dong_y_ghi_truoc() {
         grant(&app, &sms).await;
         let consents = app.api::<dyn Consents>().unwrap();
         let (tenant, ada) = (app.default_tenant(), Uuid::from_u128(ADA));
-        let service = Arc::new(crate::service::PrivacyService::new(
-            Outbox::standalone("privacy", crate::events::all()),
-            crate::rules::Rules::vietnam().unwrap(),
-            crate::service::KernelParts {
-                export: app.modules().personal_data(),
-                processors: Default::default(),
-                retention: Default::default(),
-            },
-        ));
-        let listener = crate::takeover::AccessRevokedListener(service);
+        let listener = crate::takeover::AccessRevokedListener(Arc::new(service(&app)));
         let revoked = |reason: &str, at: Timestamp| {
             let mut event = Delivered::new(
                 tenant.clone(),
@@ -185,6 +199,101 @@ async fn khoa_tai_khoan_vo_hieu_dong_y_ghi_truoc() {
             .unwrap();
         assert!(consents.has_consent(&tenant, ada, "newsletter").await.unwrap());
         assert_eq!(history().await.len(), 5);
+    })
+    .await
+    .unwrap();
+}
+
+/// Hai lệnh gỡ cùng lúc: cả hai thành công, đúng một event `privacy.processing_resumed`, lý do của một bên.
+#[tokio::test]
+async fn go_han_che_dong_thoi_mot_event() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let id = completed(&app, json!({"kind": "restrict"})).await;
+        let (a, b, c) = tokio::join!(
+            lift(&app, "dpo", &id, "First."),
+            lift(&app, "dpo", &id, "Second."),
+            lift(&app, "dpo", &id, "Third.")
+        );
+        let answers = [a, b, c];
+        for (status, body) in &answers {
+            assert_eq!(*status, StatusCode::OK, "{body}");
+        }
+        let reasons: Vec<&Value> =
+            answers.iter().map(|(_, body)| &body["data"]["lift_reason"]).collect();
+        assert!(reasons.iter().all(|reason| *reason == reasons[0]), "{reasons:?}");
+        assert_eq!(resumed(&events(app.database()).await), 1);
+    })
+    .await
+    .unwrap();
+}
+
+/// Tài khoản của chủ thể đã bị xoá (dữ liệu tự do đã dọn): không gỡ được, không ghi lại lý do.
+#[tokio::test]
+async fn khong_go_han_che_cua_nguoi_da_xoa_tai_khoan() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let id =
+            completed(&app, json!({"kind": "object", "details": "Stop the newsletter."})).await;
+        let before = events(app.database()).await.len();
+        service(&app)
+            .forget_user(&app.default_tenant(), Uuid::from_u128(ADA), Uuid::now_v7())
+            .await
+            .unwrap();
+        let (status, refused) = lift(&app, "dpo", &id, "Asked by the subject.").await;
+        assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+        assert_eq!(refused["code"], "privacy.request_subject_deleted");
+        let (_, got) = rest(&app, "GET", &format!("/requests/{id}"), "dpo", None).await;
+        assert_eq!(got["data"]["status"], "completed", "{got}");
+        assert_eq!(got["data"]["lift_reason"], Value::Null);
+        assert_eq!(got["data"]["details"], "");
+        assert_eq!(events(app.database()).await.len(), before);
+    })
+    .await
+    .unwrap();
+}
+
+/// Vô hiệu đồng ý chỉ chạm người bị khoá ở đúng khách đó: người khác cùng khách và cùng người ở khách khác giữ nguyên.
+#[tokio::test]
+async fn vo_hieu_dong_y_chi_cham_dung_nguoi_dung_khach() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .tenant("one")
+            .tenant("two")
+            .user_in("one", "dpo-one", 0xd1, &super::ALL)
+            .user_in("two", "dpo-two", 0xd2, &super::ALL)
+            .user_in("one", "ada-one", ADA, &[])
+            .user_in("one", "bob-one", super::BOB, &[])
+            .user_in("two", "ada-two", ADA, &[])
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let notice = "We send offers to your email. Controller: Example Co. You may withdraw at any time.";
+        for (dpo, people) in [("dpo-one", ["ada-one", "bob-one"].as_slice()), ("dpo-two", &["ada-two"])] {
+            let body = json!({"key": "newsletter", "name": "Offers", "notice": notice, "data_kinds": ["email"]});
+            let (status, created) = rest(&app, "POST", "/purposes", dpo, Some(body)).await;
+            assert_eq!(status, StatusCode::CREATED, "{created}");
+            let purpose_id = created["data"]["id"].as_str().unwrap().to_owned();
+            for who in people {
+                let grant = json!({"granted": true, "notice_version": 1});
+                let (status, answer) =
+                    rest(&app, "PUT", &format!("/me/consents/{purpose_id}"), who, Some(grant)).await;
+                assert_eq!(status, StatusCode::OK, "{answer}");
+            }
+        }
+        let (one, two) = (app.tenant("one").await.unwrap(), app.tenant("two").await.unwrap());
+        let (ada, bob) = (Uuid::from_u128(ADA), Uuid::from_u128(super::BOB));
+        service(&app).void_consents_before(&one, ada, Timestamp::now()).await.unwrap();
+
+        let consents = app.api::<dyn Consents>().unwrap();
+        assert!(!consents.has_consent(&one, ada, "newsletter").await.unwrap());
+        assert!(consents.has_consent(&one, bob, "newsletter").await.unwrap());
+        assert!(consents.has_consent(&two, ada, "newsletter").await.unwrap());
+        let (_, history) = rest(&app, "GET", "/me/consents/history", "ada-two", None).await;
+        assert_eq!(history["data"].as_array().unwrap().len(), 1, "{history}");
+        let (_, history) = rest(&app, "GET", "/me/consents/history", "bob-one", None).await;
+        assert_eq!(history["data"].as_array().unwrap().len(), 1, "{history}");
     })
     .await
     .unwrap();

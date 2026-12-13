@@ -26,7 +26,9 @@ use uuid::Uuid;
 use crate::entity::{Purpose, Request};
 use crate::events::{self, RestrictionSnapshot};
 use crate::permissions::REQUESTS_MANAGE;
-use crate::requests::{COMPLETED, IN_PROGRESS, LIFTED, RECEIVED, request_not_found};
+use crate::requests::{
+    ACCOUNT_DELETED, COMPLETED, IN_PROGRESS, LIFTED, RECEIVED, request_not_found,
+};
 use crate::service::{PrivacyService, invalid, now, staff, text};
 
 /// Loại yêu cầu làm dừng xử lý cho một mục đích (hay mọi mục đích).
@@ -171,6 +173,15 @@ impl PrivacyService {
         }
         if before.status == LIFTED {
             return Ok(before);
+        }
+        // Tài khoản của chủ thể đã bị xoá (dữ liệu tự do của họ đã dọn): không còn gì để tiếp tục xử lý, và không ghi
+        // lại lý do tự do sau khi đã dọn.
+        if before.resolution.as_deref() == Some(ACCOUNT_DELETED) {
+            return Err(Error::conflict(
+                "privacy.request_subject_deleted",
+                "The account of the subject of request `{id}` was deleted; there is no processing to resume.",
+            )
+            .with_param("id", id));
         }
         if before.status != COMPLETED {
             return Err(Error::conflict(

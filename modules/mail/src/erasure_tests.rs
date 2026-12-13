@@ -1,12 +1,18 @@
 //! Xoá dữ liệu mail khi tài khoản bị xoá (`auth.user_deleted`): thư và dòng sổ dội gắn tài khoản (`Mail::to_user`) bị
 //! xoá, lời từ chối nhận thư (khiếu nại) giữ lại nhưng bỏ liên kết, dữ liệu người khác và thư không gắn tài khoản giữ
-//! nguyên; nhận lại event không đổi gì; module tắt vẫn nghe event. Cả SQLite và Postgres.
+//! nguyên; khách khác cùng mã tài khoản không bị đụng; nhận lại event không đổi gì; module tắt (chế độ nghỉ) vẫn xoá
+//! qua dispatcher thật. Cả SQLite và Postgres.
 
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 
-use autoxide_kernel::db::Queries as _;
-use autoxide_kernel::event::{Delivered, EventHandler as _};
+use autoxide_kernel::db::{Queries as _, TenantKey};
+use autoxide_kernel::error::Error;
+use autoxide_kernel::event::{Actor, Delivered, EventHandler as _, EventInfo};
+use autoxide_kernel::module::{Manifest, Module, StartContext};
+use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::mail::{Mail, Mailer};
+use autoxide_kernel::unstable::module::Modules;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -43,6 +49,7 @@ async fn xoa_tai_khoan_xoa_thu_va_so_doi_gan_tai_khoan() {
             Outbox(std::env::temp_dir().join(format!("autoxide-mail-erase-{}", Uuid::now_v7())));
         let app = TestApp::builder(test)
             .setting("AUTOXIDE_MAIL_FILE_DIR", outbox.0.to_str().unwrap())
+            .tenant("two")
             .module(crate::module())
             .build()
             .await
@@ -63,6 +70,9 @@ async fn xoa_tai_khoan_xoa_thu_va_so_doi_gan_tai_khoan() {
             .await
             .unwrap();
         mailer.send(&tenant, Mail::new("bob@example.com", "Hi", "Bob").to_user(BOB)).await.unwrap();
+        // Khách khác, cùng mã tài khoản (mã người dùng chỉ duy nhất trong một khách).
+        let two = app.tenant("two").await.unwrap();
+        mailer.send(&two, Mail::new("ada@example.com", "Hi", "Two").to_user(ADA)).await.unwrap();
         drain(&app).await;
         // Bản cc tới người khác không gắn tài khoản của `to`.
         let carol = tenant
@@ -85,7 +95,11 @@ async fn xoa_tai_khoan_xoa_thu_va_so_doi_gan_tai_khoan() {
         ] {
             feedback.record(&tenant, Feedback::new(email, kind)).await.unwrap();
         }
-        let linked = |user: Uuid| {
+        feedback
+            .record(&two, Feedback::new("ada@example.com", FeedbackKind::HardBounce))
+            .await
+            .unwrap();
+        let linked = |tenant: &autoxide_kernel::tenancy::TenantContext, user: Uuid| {
             let tenant = tenant.clone();
             async move {
                 let read = tenant.db().read();
@@ -104,8 +118,9 @@ async fn xoa_tai_khoan_xoa_thu_va_so_doi_gan_tai_khoan() {
                 (messages, bounces)
             }
         };
-        assert_eq!(linked(ADA).await, (2, 2));
-        assert_eq!(linked(BOB).await, (1, 1));
+        assert_eq!(linked(&tenant, ADA).await, (2, 2));
+        assert_eq!(linked(&tenant, BOB).await, (1, 1));
+        assert_eq!(linked(&two, ADA).await, (1, 1));
 
         // Bản xuất (chương trình không có module tài khoản): thư và sổ dội gắn tài khoản, kể cả địa chỉ cũ.
         let data = app.modules().personal_data().export(&tenant, ADA).await.unwrap();
@@ -128,8 +143,10 @@ async fn xoa_tai_khoan_xoa_thu_va_so_doi_gan_tai_khoan() {
         crate::erasure::ForgetUser.handle(&deleted).await.unwrap();
         crate::erasure::ForgetUser.handle(&deleted).await.unwrap();
 
-        assert_eq!(linked(ADA).await, (0, 0));
-        assert_eq!(linked(BOB).await, (1, 1));
+        assert_eq!(linked(&tenant, ADA).await, (0, 0));
+        assert_eq!(linked(&tenant, BOB).await, (1, 1));
+        // Khách khác giữ nguyên dữ liệu của tài khoản trùng mã.
+        assert_eq!(linked(&two, ADA).await, (1, 1));
         let read = tenant.db().read();
         let bounces = read.find::<MailBounce>().order_asc(MailBounce::ADDRESS).all().await.unwrap();
         let left: Vec<(&str, Option<&str>)> = bounces
@@ -147,13 +164,115 @@ async fn xoa_tai_khoan_xoa_thu_va_so_doi_gan_tai_khoan() {
     .unwrap();
 }
 
+/// Module quản lý tài khoản giả: phát `auth.user_deleted` qua outbox thật để dispatcher giao.
+struct Accounts(Arc<Mutex<Option<autoxide_kernel::event::Outbox>>>);
+
+#[derive(serde::Serialize)]
+struct UserDeleted {
+    before: Value,
+}
+
+impl autoxide_kernel::event::Event for UserDeleted {
+    const NAME: &'static str = autoxide_kernel::privacy::USER_DELETED;
+}
+
+impl Module for Accounts {
+    fn manifest(&self) -> Manifest {
+        use autoxide_kernel::migration::{HelperTable, drop_helper_tables, helper_tables};
+        Manifest::new("auth", "")
+            .migrations(|| {
+                vec![autoxide_testkit::migration(
+                    "m0001_events",
+                    |plan| helper_tables(plan, "auth", &[HelperTable::Events]),
+                    |plan| drop_helper_tables(plan, "auth", &[HelperTable::Events]),
+                )]
+            })
+            .events([EventInfo::new(
+                autoxide_kernel::privacy::USER_DELETED,
+                "An account was deleted.",
+            )])
+    }
+
+    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
+        *self.0.lock().unwrap() = Some(context.kernel::<autoxide_kernel::event::Outbox>()?);
+        Ok(())
+    }
+}
+
+/// Module tắt (không cấu hình gì của mail) vẫn xoá dữ liệu khi tài khoản bị xoá: event đi qua dispatcher thật, dòng
+/// của người đó bị xoá, của người khác giữ nguyên.
 #[tokio::test]
-async fn module_tat_van_nghe_xoa_tai_khoan() {
+async fn module_tat_van_xoa_du_lieu_khi_xoa_tai_khoan() {
     TestDatabase::run(async |test| {
-        let off = TestApp::builder(test).module_turned_off(crate::module()).build().await.unwrap();
-        assert!(off.modules().user_deleted_receivers().contains(&"mail"));
-        let on = TestApp::builder(test).module(crate::module()).build().await.unwrap();
-        assert!(on.modules().user_deleted_receivers().contains(&"mail"));
+        let accounts = Arc::new(Mutex::new(None));
+        let app = TestApp::builder(test)
+            .module(Accounts(accounts.clone()))
+            .module_turned_off(crate::module())
+            .build()
+            .await
+            .unwrap();
+        assert!(app.modules().user_deleted_receivers().contains(&"mail"));
+        // Bảng của mail còn từ hồi module chạy.
+        let migrator = Modules::new(vec![Box::new(crate::module())]).unwrap().migrator().unwrap();
+        migrator.up(app.database()).await.unwrap();
+        let tenant = app.default_tenant();
+        let at = Timestamp::now();
+        let transaction = tenant.db().begin_write().await.unwrap();
+        for (user, address) in [(ADA, "ada@example.com"), (BOB, "bob@example.com")] {
+            let message = MailMessage {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                recipient: crate::messages::mask(address),
+                recipient_hash: address.to_owned(),
+                template: None,
+                status: "sent".to_owned(),
+                provider_code: None,
+                copy: "to".to_owned(),
+                failure: None,
+                created_at: at,
+                updated_at: at,
+                sent_at: Some(at),
+                user_id: Some(user),
+            };
+            transaction.insert(message).exec().await.unwrap();
+            let bounce = MailBounce {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                address: address.to_owned(),
+                hard_count: 1,
+                strikes: 1,
+                last_strike_at: Some(at),
+                last_code: "550 5.1.1".to_owned(),
+                first_at: at,
+                last_at: at,
+                suppressed_at: None,
+                suppressed_reason: None,
+                complaint_count: 0,
+                last_complaint_at: None,
+                skipped_count: 0,
+                last_skipped_at: None,
+                last_skipped_source: None,
+                released_at: None,
+                released_by: None,
+                updated_at: at,
+                user_id: Some(user),
+            };
+            transaction.insert(bounce).exec().await.unwrap();
+        }
+        transaction.commit().await.unwrap();
+
+        let outbox = accounts.lock().unwrap().clone().unwrap();
+        let event = UserDeleted { before: json!({"id": ADA}) };
+        let transaction = tenant.db().begin_write().await.unwrap();
+        outbox.record(&transaction, &tenant, Actor::system(), None, &event).await.unwrap();
+        transaction.commit().await.unwrap();
+        app.modules().dispatcher().unwrap().run_once().await.unwrap();
+
+        let read = tenant.db().read();
+        let messages = read.find::<MailMessage>().all().await.unwrap();
+        assert_eq!(messages.iter().map(|row| row.user_id).collect::<Vec<_>>(), [Some(BOB)]);
+        let bounces = read.find::<MailBounce>().all().await.unwrap();
+        assert_eq!(bounces.iter().map(|row| row.user_id).collect::<Vec<_>>(), [Some(BOB)]);
     })
     .await
     .unwrap();
