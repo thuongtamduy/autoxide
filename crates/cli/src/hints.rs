@@ -34,7 +34,7 @@ const FIXES: &[(&str, &str)] = &[
     ),
     (
         "api-unpaged-list",
-        "Return `Page<T>` (`data` + `pagination`) from list endpoints, built with `Find::page`; never `Data<Vec<T>>`.",
+        "Return `Page<T>` (`data` + `pagination`) from any endpoint that returns a list (GET, or a write that returns one), built with `Find::page`; never `Data<Vec<T>>`.",
     ),
     (
         "arazzo",
@@ -154,6 +154,10 @@ const FIXES: &[(&str, &str)] = &[
     (
         "mcp-principal",
         "Pass the `principal` into the service call from the MCP tool, so it cannot do more than REST with the same permission.",
+    ),
+    (
+        "mcp-parity",
+        "Add the MCP tool for the REST operation with the same permissions (name `<module>.<name>`, or a line in xtask/mcp-parity-pairs.txt when the names differ), or make the permissions equal; a deliberate gap goes in xtask/mcp-parity-allow.txt with a reason, and the file only shrinks.",
     ),
     (
         "mcp-tool-contract",
