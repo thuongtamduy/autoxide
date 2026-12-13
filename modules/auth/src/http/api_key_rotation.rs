@@ -89,7 +89,7 @@ impl From<RotateApiKeyRequest> for Rotation {
         (status = 201, description = "The new key; `key` holds its secret.", body = Data<CreatedApiKeyResponse>),
         (status = 400, description = "The current password is wrong; code `auth.wrong_password`.", body = Problem),
         (status = 401, description = "Not signed in, or the passkey answer is not valid; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "The request used an API key; code `auth.api_key_cannot_create_keys`.", body = Problem),
+        (status = 403, description = "The request used an API key (code `auth.api_key_cannot_create_keys`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`).", body = Problem),
         (status = 404, description = "You have no key with this id; code `auth.api_key_not_found`.", body = Problem),
         (status = 422, description = "A value is invalid, e.g. `overlap_hours` above 72, an `expires_at` too far ahead, or a permission of the old key you no longer have (`not_granted`); see `errors`.", body = Problem),
         (status = 429, description = "Too many wrong passwords (code `auth.login_throttled`), or too many wrong codes for this account in a row (code `auth.mfa_locked`).", body = Problem),

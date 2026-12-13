@@ -657,3 +657,41 @@ async fn role_vua_doi_mfa_co_hieu_luc_ngay_khi_vao_khach_con() {
     .await
     .unwrap();
 }
+
+/// Uỷ quyền còn hiệu lực cho các role người dùng giữ ở nút gốc (`DelegationService::usable`, chạy khi vào khách con
+/// và ở `GET /me/tenants`): đọc qua `auth_delegation_role_live_idx` (`m0006`), không quét bảng. Không có `LIMIT` (mọi
+/// uỷ quyền chưa thu hồi của vài role): sắp theo `id` trên tập nhỏ đó là chấp nhận được.
+#[tokio::test]
+async fn tra_uy_quyen_theo_role_di_theo_index() {
+    TestDatabase::run(async |test| {
+        use crate::list_plan_tests::{Values, plan, seed};
+        let (chain, _) = chain(test).await;
+        let role: uuid::Uuid = chain.role_id.parse().unwrap();
+        let body = json!({"child_tenant_id": chain.child.id().as_uuid(), "role_id": role, "reason": "Run the shop's customer care"});
+        let (status, granted) = call(&chain, "POST", "/delegations", &chain.admin, None, Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{granted}");
+        let database = autoxide_testkit::all_tenants(chain.app.database());
+        let values = Values { tenant: chain.parent.id().as_uuid(), role, orgs: Vec::new() };
+        if test.backend() == autoxide_kernel::config::DatabaseBackend::Postgres {
+            seed(&database, &values).await;
+        }
+        let request = chain.app.request(autoxide_testkit::http::Method::GET, "/api/v1/auth/me/tenants").token(&chain.agent);
+        let (response, statements) = chain.app.statements(request.send()).await;
+        let response = response.unwrap();
+        assert_eq!(response.status_code(), StatusCode::OK, "{}", response.json());
+        assert_eq!(response.json()["data"].as_array().unwrap().len(), 2, "{}", response.json());
+        let lookup = statements
+            .iter()
+            .find(|sql| sql.contains("FROM \"auth_delegation\"") && sql.contains("\"role_id\" IN"))
+            .unwrap_or_else(|| panic!("{statements:#?}"));
+        let plan = plan(&database, test.backend(), &values, lookup).await;
+        let message = format!("{:?}: {lookup}\n{plan:#?}", test.backend());
+        assert!(
+            plan.iter().all(|line| !line.contains("Seq Scan") && line.trim() != "SCAN auth_delegation"),
+            "{message}"
+        );
+        assert!(plan.iter().any(|line| line.contains("auth_delegation_role_live_idx")), "{message}");
+    })
+    .await
+    .unwrap();
+}

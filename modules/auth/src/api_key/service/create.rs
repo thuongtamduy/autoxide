@@ -131,6 +131,11 @@ impl ApiKeyService {
             KeyOwner::Creator => user_id,
             KeyOwner::ServiceAccount(account) => account,
         };
+        // Đọc sớm "chưa xác minh email" trước bước xác nhận lại: không tiêu reauth token / nghi thức passkey cho một
+        // lần tạo chắc chắn bị từ chối. Lần kiểm quyết định vẫn ở dưới khoá dòng (sau `lock_grant`).
+        if crate::pending_registration::is_pending_in(&tenant.db().read_latest(), user_id).await? {
+            return Err(crate::pending_registration::verify_email_first());
+        }
         let verified_hash = match &input.second_factor {
             None => {
                 let current = &input.current_password;

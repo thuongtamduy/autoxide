@@ -34345,7 +34345,7 @@
                 }
               }
             },
-            "description": "The request used an API key; code `auth.api_key_cannot_create_keys`."
+            "description": "The request used an API key (code `auth.api_key_cannot_create_keys`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`)."
           },
           "409": {
             "content": {
@@ -34589,7 +34589,7 @@
                 }
               }
             },
-            "description": "The request used an API key; code `auth.api_key_cannot_create_keys`."
+            "description": "The request used an API key (code `auth.api_key_cannot_create_keys`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`)."
           },
           "404": {
             "content": {
@@ -39206,7 +39206,7 @@
                 }
               }
             },
-            "description": "The request used an API key; code `auth.session_required`. Sign in with `POST /api/v1/auth/login` and use that access token."
+            "description": "The request used an API key (code `auth.session_required`: sign in with `POST /api/v1/auth/login` and use that access token), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`)."
           },
           "409": {
             "content": {
@@ -39307,7 +39307,7 @@
                 }
               }
             },
-            "description": "The request used an API key; code `auth.session_required`. Sign in with `POST /api/v1/auth/login` and use that access token."
+            "description": "The request used an API key (code `auth.session_required`: sign in with `POST /api/v1/auth/login` and use that access token), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`)."
           },
           "409": {
             "content": {
@@ -39915,7 +39915,7 @@
                 }
               }
             },
-            "description": "Called with an API key (`auth.session_required`), or passkeys are off (`auth.passkeys_disabled`)."
+            "description": "Called with an API key (`auth.session_required`), passkeys are off (`auth.passkeys_disabled`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`)."
           },
           "409": {
             "content": {
@@ -42395,7 +42395,7 @@
                 }
               }
             },
-            "description": "Not a password session (code `auth.session_required`) or not a staff account (code `auth.oauth_staff_only`)."
+            "description": "Not a password session (code `auth.session_required`), not a staff account (code `auth.oauth_staff_only`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`)."
           },
           "404": {
             "content": {
@@ -48996,7 +48996,7 @@
                 }
               }
             },
-            "description": "Missing permission `auth.service_accounts.manage` (code `permission_denied`), the service account has permissions you lack (code `auth.target_has_more_permissions`), it is disabled (code `auth.user_disabled`), the request used an API key (code `auth.api_key_cannot_create_keys`), or the plan does not include `auth.api_keys` (code `feature_not_enabled`)."
+            "description": "Missing permission `auth.service_accounts.manage` (code `permission_denied`), the service account has permissions you lack (code `auth.target_has_more_permissions`), it is disabled (code `auth.user_disabled`), the request used an API key (code `auth.api_key_cannot_create_keys`), the plan does not include `auth.api_keys` (code `feature_not_enabled`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`)."
           },
           "404": {
             "content": {

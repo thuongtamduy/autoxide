@@ -1,6 +1,6 @@
-//! Kế hoạch truy vấn của các danh sách `auth` có index thêm ở `m0005_list_indexes`: trang đầu phải đi thẳng theo
+//! Kế hoạch truy vấn của các danh sách `auth` có index thêm ở `m0005_list_indexes` (và tra uỷ quyền, `m0006`, ở `delegation_tests`): trang đầu phải đi thẳng theo
 //! index khớp lọc + sắp + id, không đọc cả phạm vi rồi sắp (SQLite: `USE TEMP B-TREE FOR ORDER BY`; Postgres: nút
-//! `Sort`); trên SQLite còn phải dùng đúng index dành cho nó. Postgres chọn kế hoạch theo thống kê, nên trên Postgres
+//! `Sort`, kể cả `Incremental Sort`); trên SQLite còn phải dùng đúng index dành cho nó. Postgres chọn kế hoạch theo thống kê, nên trên Postgres
 //! mỗi bảng được dựng sẵn vài nghìn dòng rồi `ANALYZE` (như `modules/notes/src/list_plan_tests.rs`). Chạy trên SQLite
 //! và Postgres.
 
@@ -30,7 +30,7 @@ async fn danh_sach_auth_di_theo_index_khong_sap_lai() {
         let user = boss.id;
         let role = services.roles.list(&tenant, &Default::default()).await.unwrap().data[0].id;
         let database = autoxide_testkit::all_tenants(app.database());
-        let values = Values { tenant: tenant.id().as_uuid(), role };
+        let values = Values { tenant: tenant.id().as_uuid(), role, orgs: Vec::new() };
         if test.backend() == DatabaseBackend::Postgres {
             seed(&database, &values).await;
         }
@@ -79,6 +79,11 @@ async fn danh_sach_auth_di_theo_index_khong_sap_lai() {
                 "auth_role_activations_user_list_idx",
             ),
             (
+                format!("/role-activations?limit=20&user_id={user}"),
+                "auth_role_activations",
+                "auth_role_activations_user_list_idx",
+            ),
+            (
                 "/emergency-accounts?limit=20".to_owned(),
                 "auth_emergency_accounts",
                 "auth_emergency_accounts_list_idx",
@@ -107,11 +112,7 @@ async fn danh_sach_auth_di_theo_index_khong_sap_lai() {
             let message = format!("{:?} {path}: {list}\n{plan:#?}", test.backend());
             assert!(
                 plan.iter().all(|line| !line.contains("TEMP B-TREE")
-                    && !line
-                        .trim_start()
-                        .trim_start_matches("->")
-                        .trim_start()
-                        .starts_with("Sort")
+                    && !line.contains("Sort")
                     && !line.contains("Seq Scan")
                     && line.trim() != format!("SCAN {table}")),
                 "{message}"
@@ -131,9 +132,11 @@ async fn danh_sach_auth_di_theo_index_khong_sap_lai() {
 }
 
 /// Giá trị điền vào tham số của câu khi lập kế hoạch trên Postgres.
-struct Values {
-    tenant: Uuid,
-    role: Uuid,
+pub(crate) struct Values {
+    pub(crate) tenant: Uuid,
+    pub(crate) role: Uuid,
+    /// Nút điền lần lượt vào các tham số của cột `org_id` (hết thì dùng người dùng dựng sẵn thứ nhất như cột khác).
+    pub(crate) orgs: Vec<Uuid>,
 }
 
 /// Số dòng dựng sẵn mỗi bảng trên Postgres: đủ lớn để Postgres thích index hơn quét cả bảng rồi sắp.
@@ -146,7 +149,7 @@ fn seeded_user(n: &str) -> String {
 
 /// Dựng `ROWS` dòng cho mỗi bảng có danh sách cần kiểm (Postgres), rồi `ANALYZE`. Người dùng 1..50 sở hữu các dòng
 /// khác (dòng của người dùng 1 đều thuộc khách thật); khoảng 1/10 key và lời mời ở trạng thái `pending`.
-async fn seed(database: &autoxide_kernel::db::AllTenants<'_>, values: &Values) {
+pub(crate) async fn seed(database: &autoxide_kernel::db::AllTenants<'_>, values: &Values) {
     // Nửa số dòng thuộc khách khác: lọc theo khách có chọn lọc như trên máy chủ nhiều khách, mà phạm vi của khách vẫn
     // đủ lớn để sắp lại tốn hơn đi theo index.
     let tenant =
@@ -207,6 +210,13 @@ async fn seed(database: &autoxide_kernel::db::AllTenants<'_>, values: &Values) {
              'pending', now() + interval '1 day', now(), '[]' FROM generate_series(1, {ROWS}) AS n"
         ),
         format!(
+            "INSERT INTO auth_delegation (tenant_id, id, child_tenant_id, role_id, org_id, reason, expires_at, \
+             revoked_at, created_at) \
+             SELECT {tenant}, gen_random_uuid(), gen_random_uuid(), \
+             CASE WHEN n % 50 = 0 THEN {role} ELSE gen_random_uuid() END, gen_random_uuid(), 'seed', NULL, \
+             CASE WHEN n % 3 = 0 THEN now() ELSE NULL END, now() FROM generate_series(1, {ROWS}) AS n"
+        ),
+        format!(
             "INSERT INTO auth_tenant_guardrails (id, tenant_id, set_by_tenant_id, max_permissions, updated_by, \
              updated_at) \
              SELECT gen_random_uuid(), gen_random_uuid(), \
@@ -233,6 +243,7 @@ async fn seed(database: &autoxide_kernel::db::AllTenants<'_>, values: &Values) {
         "auth_emergency_accounts",
         "auth_support_requests",
         "auth_tenant_guardrails",
+        "auth_delegation",
     ] {
         transaction.sql(&format!("ANALYZE {table}")).execute().await.unwrap();
     }
@@ -241,7 +252,7 @@ async fn seed(database: &autoxide_kernel::db::AllTenants<'_>, values: &Values) {
 
 /// Kế hoạch của câu `sql` (như kernel gửi, tham số là `?` / `$n`). SQLite: `EXPLAIN QUERY PLAN`, tham số để trống.
 /// Postgres: `EXPLAIN` sau khi điền tham số (`values`).
-async fn plan(
+pub(crate) async fn plan(
     database: &autoxide_kernel::db::AllTenants<'_>,
     backend: DatabaseBackend,
     values: &Values,
@@ -274,6 +285,7 @@ async fn plan(
 fn inline(sql: &str, values: &Values) -> String {
     let mut inlined = String::new();
     let mut rest = sql;
+    let mut orgs = values.orgs.iter();
     while let Some(at) = rest.find('$') {
         let digits = rest[at + 1..].chars().take_while(char::is_ascii_digit).count();
         inlined.push_str(&rest[..at]);
@@ -283,6 +295,10 @@ fn inline(sql: &str, values: &Values) -> String {
             "21".to_owned()
         } else if column.ends_with("tenant_id") {
             format!("'{}'::uuid", values.tenant)
+        } else if let Some(org) =
+            (column == "org_id" || column == "ancestor_id").then(|| orgs.next()).flatten()
+        {
+            format!("'{org}'::uuid")
         } else if column == "role_id" {
             format!("'{}'::uuid", values.role)
         } else if column == "id" || column.ends_with("_id") {
@@ -303,4 +319,157 @@ fn inline(sql: &str, values: &Values) -> String {
     }
     inlined.push_str(rest);
     inlined
+}
+
+/// Membership theo nút kể cả nút trên (`GET /memberships?org_id=…&inherited=true`): `org_id IN (nút, các nút trên)`,
+/// trang theo `id`. Không index nào vừa lọc nhiều giá trị vừa giữ thứ tự `id`; cả hai database đi ngược
+/// `auth_user_role_list_idx` (khách, id) và lọc nút — không sắp, dừng sau `limit` dòng khớp. Membership của một nhánh
+/// thưa thì Postgres chọn `auth_user_role_org_idx` rồi sắp tập khớp (nhỏ, theo ước lượng). Dữ liệu dựng: ~15% membership
+/// của khách nằm ở ba nút của nhánh.
+#[tokio::test]
+async fn membership_theo_nhanh_khong_sap_lai() {
+    use autoxide_kernel::tenancy::{OrgId, OrgTree};
+    TestDatabase::run(async |test| {
+        let (app, services) = app(test).await;
+        let tenant = services.tenant.clone();
+        let boss = NewUser {
+            email: "boss@example.com".to_owned(),
+            name: "Boss".to_owned(),
+            password: Some(PASSWORD.to_owned()),
+        };
+        services.users.create_with_roles(&tenant, Actor::system(), boss, true).await.unwrap();
+        let session = bearer(&app, "boss@example.com", PASSWORD).await;
+        let role = services.roles.list(&tenant, &Default::default()).await.unwrap().data[0].id;
+        let database = autoxide_testkit::all_tenants(app.database());
+        let write = database.begin_write().await.unwrap();
+        let root = OrgTree::insert_root(&write, tenant.id()).await.unwrap();
+        let (a, a1) = (OrgId::from_uuid(Uuid::now_v7()), OrgId::from_uuid(Uuid::now_v7()));
+        OrgTree::insert(&write, tenant.id(), a, root, 8).await.unwrap();
+        OrgTree::insert(&write, tenant.id(), a1, a, 8).await.unwrap();
+        write.commit().await.unwrap();
+        let values = Values { tenant: tenant.id().as_uuid(), role, orgs: vec![a1.as_uuid(), a.as_uuid(), root.as_uuid()] };
+        if test.backend() == DatabaseBackend::Postgres {
+            seed(&database, &values).await;
+            let write = database.begin_write().await.unwrap();
+            let tenant_expr = format!("CASE WHEN n % 2 = 0 THEN '{}'::uuid ELSE gen_random_uuid() END", values.tenant);
+            let owner = seeded_user("(n / 20) % 5000 + 1");
+            let org = format!(
+                "CASE WHEN n % 20 = 0 THEN '{}'::uuid WHEN n % 20 = 1 THEN '{}'::uuid WHEN n % 20 = 2 THEN '{}'::uuid \
+                 ELSE gen_random_uuid() END",
+                root.as_uuid(),
+                a.as_uuid(),
+                a1.as_uuid()
+            );
+            write
+                .sql(&format!(
+                    "INSERT INTO auth_user_role (tenant_id, id, user_id, role_id, org_id, created_at) \
+                     SELECT {tenant_expr}, gen_random_uuid(), {owner}, '{role}'::uuid, {org}, now() \
+                     FROM generate_series(1, 50000) AS n"
+                ))
+                .execute()
+                .await
+                .unwrap();
+            write.sql("ANALYZE auth_user_role").execute().await.unwrap();
+            write.commit().await.unwrap();
+        }
+        let path = format!("/memberships?limit=20&org_id={}&inherited=true", a1.as_uuid());
+        let ((status, _, body), statements) =
+            app.statements(call(&app, "GET", &path, Some(&session), None)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let list = statements
+            .iter()
+            .find(|sql| sql.contains("FROM \"auth_user_role\"") && sql.contains("LIMIT"))
+            .unwrap();
+        let plan = plan(&database, test.backend(), &values, list).await;
+        let message = format!("{:?}: {list}\n{plan:#?}", test.backend());
+        assert!(
+            plan.iter().all(|line| !line.contains("TEMP B-TREE")
+                && !line.contains("Sort")
+                && !line.contains("Seq Scan")
+                && line.trim() != "SCAN auth_user_role"),
+            "{message}"
+        );
+        assert!(plan.iter().any(|line| line.contains("auth_user_role_list_idx")), "{message}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Lời mời mà người quản lý một nhánh thấy (`GET /invitations` với quyền `auth.invitations.manage` theo cây con): lọc
+/// `org_id IN (nút của nhánh, câu con trên cây của kernel)`, trang theo `id`. SQLite đi ngược khoá chính (khách, id),
+/// lọc nút — không sắp. Postgres với nhánh thưa (dữ liệu dựng: lời mời ở nút khác) đi cây rồi
+/// `auth_invitation_org_idx` và sắp tập khớp nhỏ; không bao giờ quét cả bảng. Nhánh dày cần tách nhánh trong kernel
+/// (`col IN (…)` mỗi giá trị một nhánh) — chưa làm.
+#[tokio::test]
+async fn loi_moi_theo_nhanh_di_theo_index() {
+    use autoxide_kernel::access::Scope;
+    use autoxide_kernel::tenancy::{OrgId, OrgTree};
+    TestDatabase::run(async |test| {
+        let (app, services) = app(test).await;
+        let tenant = services.tenant.clone();
+        let boss = NewUser {
+            email: "boss@example.com".to_owned(),
+            name: "Boss".to_owned(),
+            password: Some(PASSWORD.to_owned()),
+        };
+        let boss =
+            services.users.create_with_roles(&tenant, Actor::system(), boss, true).await.unwrap();
+        let boss = services.roles.principal(&tenant, boss.id).await.unwrap();
+        let database = autoxide_testkit::all_tenants(app.database());
+        let write = database.begin_write().await.unwrap();
+        let root = OrgTree::insert_root(&write, tenant.id()).await.unwrap();
+        let branch = OrgId::from_uuid(Uuid::now_v7());
+        OrgTree::insert(&write, tenant.id(), branch, root, 8).await.unwrap();
+        write.commit().await.unwrap();
+        let lead_role = crate::role::RoleInput {
+            denies: Vec::new(),
+            requires_mfa: false,
+            name: "branch-lead".to_owned(),
+            description: String::new(),
+            permissions: Vec::new(),
+            grants: vec![("auth.invitations.manage".to_owned(), Scope::Subtree)],
+        };
+        let lead_role = services.roles.create(&tenant, Actor::system(), lead_role).await.unwrap();
+        let lead = NewUser {
+            email: "lead@example.com".to_owned(),
+            name: "Lead".to_owned(),
+            password: Some(PASSWORD.to_owned()),
+        };
+        let lead = services.users.create(&tenant, Actor::system(), lead).await.unwrap();
+        services
+            .roles
+            .set_memberships(&tenant, &boss, lead.id, vec![(branch.as_uuid(), vec![lead_role.id])])
+            .await
+            .unwrap();
+        let session = bearer(&app, "lead@example.com", PASSWORD).await;
+        let values = Values {
+            tenant: tenant.id().as_uuid(),
+            role: lead_role.id,
+            orgs: vec![branch.as_uuid()],
+        };
+        if test.backend() == DatabaseBackend::Postgres {
+            seed(&database, &values).await;
+        }
+        let ((status, _, body), statements) =
+            app.statements(call(&app, "GET", "/invitations?limit=20", Some(&session), None)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let list = statements
+            .iter()
+            .find(|sql| sql.contains("FROM \"auth_invitation\"") && sql.contains("LIMIT"))
+            .unwrap();
+        let plan = plan(&database, test.backend(), &values, list).await;
+        let message = format!("{:?}: {list}\n{plan:#?}", test.backend());
+        assert!(
+            plan.iter()
+                .all(|line| !line.contains("Seq Scan") && line.trim() != "SCAN auth_invitation"),
+            "{message}"
+        );
+        if test.backend() == DatabaseBackend::Sqlite {
+            assert!(plan.iter().all(|line| !line.contains("TEMP B-TREE")), "{message}");
+        } else {
+            assert!(plan.iter().any(|line| line.contains("auth_invitation_org_idx")), "{message}");
+        }
+    })
+    .await
+    .unwrap();
 }

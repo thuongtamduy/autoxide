@@ -2,7 +2,7 @@
 //! lúc đăng ký, bỏ khi email được xác minh; tới lúc đó tài khoản không thêm được cửa vào bền, và người chứng minh giữ
 //! hộp thư (xác minh không kèm phiên, link đăng nhập, đặt lại mật khẩu) nhận tài khoản.
 
-use autoxide_kernel::db::{Queries as _, TenantTx};
+use autoxide_kernel::db::{Handle, InTenant, Queries as _, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::tenancy::TenantContext;
@@ -41,10 +41,14 @@ pub(crate) async fn mark_pending_in(
     Ok(())
 }
 
-/// `user_id` là tài khoản tự đăng ký mà email CHƯA được xác minh (đọc trong `transaction`).
-pub(crate) async fn is_pending_in(transaction: &TenantTx, user_id: Uuid) -> Result<bool, Error> {
+/// `user_id` là tài khoản tự đăng ký mà email CHƯA được xác minh. Đọc qua `handle`: trong transaction ghi (dưới khoá
+/// dòng — lần kiểm quyết định) hay `read_latest()` (lần kiểm sớm, trước khi tiêu reauth token / nghi thức passkey).
+pub(crate) async fn is_pending_in<H: Handle<Access = InTenant>>(
+    handle: &H,
+    user_id: Uuid,
+) -> Result<bool, Error> {
     use crate::user::entity::UserRow;
-    let marked = transaction
+    let marked = handle
         .find::<PendingRegistrationRow>()
         .filter(PendingRegistrationRow::USER_ID.eq(user_id))
         .exists()
@@ -52,7 +56,7 @@ pub(crate) async fn is_pending_in(transaction: &TenantTx, user_id: Uuid) -> Resu
     if !marked {
         return Ok(false);
     }
-    let unverified = transaction
+    let unverified = handle
         .find::<UserRow>()
         .filter(UserRow::ID.eq(user_id))
         .filter(UserRow::EMAIL_VERIFIED_AT.is_null())

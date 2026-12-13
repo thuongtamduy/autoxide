@@ -399,6 +399,16 @@ impl OAuthService {
         // Duyệt một client là trao cho bên khác quyền bền làm thay mình (như duyệt API key): đòi lần xác thực gần đây
         // (đăng nhập hay `POST /api/v1/auth/me/reauth`), kể cả với client tự đăng ký (dynamic registration).
         principal.require_fresh_named(APPROVAL)?;
+        // Tài khoản tự đăng ký chưa xác minh email không trao quyền bền (grant có refresh token) cho client — như API
+        // key. Đọc sớm để không tiêu reauth token / yêu cầu duyệt vô ích; lần kiểm quyết định ở dưới khoá dòng.
+        if crate::pending_registration::is_pending_in(
+            &tenant.db().read_latest(),
+            principal.user_id(),
+        )
+        .await?
+        {
+            return Err(crate::pending_registration::verify_email_first());
+        }
         let (pending, _) = self.pending(token).await?;
         let offered = self.offered(principal, &pending);
         let mut problems = Vec::new();
@@ -470,6 +480,11 @@ impl OAuthService {
         {
             transaction.rollback().await?;
             return Err(crate::token::session_ended());
+        }
+        // Kiểm lại dưới khoá dòng người dùng: xác minh / nhận lại tài khoản xen giữa lần đọc sớm và lúc ghi.
+        if crate::pending_registration::is_pending_in(&transaction, principal.user_id()).await? {
+            transaction.rollback().await?;
+            return Err(crate::pending_registration::verify_email_first());
         }
         let tenant_key = TenantKey::new(tenant.id());
         transaction

@@ -20,6 +20,9 @@ const SECRET_PARTS: &[&str] = &[
     "hash",
     "salt",
     "private",
+    // Link mang token trong URL (link đăng nhập, link mời, link xác minh) cũng là secret.
+    "link",
+    "url",
 ];
 
 /// `Schema.field` được miễn, kèm lý do.
@@ -38,35 +41,41 @@ fn is_boolean(schema: &Value) -> bool {
     }
 }
 
+/// Kết quả duyệt: trường tên kiểu bí mật, và `$ref` không trỏ tới schema nào (lưới không nhìn được phía sau nó).
+#[derive(Default)]
+struct Walked {
+    seen: BTreeSet<String>,
+    found: BTreeSet<String>,
+    unresolved: BTreeSet<String>,
+}
+
 // Đi qua schema `schema` (nhãn `label`): mọi thuộc tính, qua `$ref` (mỗi schema một lần), `allOf` / `oneOf` / `anyOf`,
 // `items`, `additionalProperties`, object lồng inline.
-fn walk(
-    document: &Value,
-    schema: &Value,
-    label: &str,
-    seen: &mut BTreeSet<String>,
-    found: &mut BTreeSet<String>,
-) {
-    if let Some(name) = schema
-        .get("$ref")
-        .and_then(Value::as_str)
-        .and_then(|path| path.strip_prefix("#/components/schemas/"))
-    {
-        if seen.insert(name.to_owned())
-            && let Some(target) = document.pointer(&format!("/components/schemas/{name}"))
-        {
-            walk(document, target, name, seen, found);
+fn walk(document: &Value, schema: &Value, label: &str, walked: &mut Walked) {
+    if let Some(reference) = schema.get("$ref").and_then(Value::as_str) {
+        let target = reference.strip_prefix("#/components/schemas/").and_then(|name| {
+            document.pointer(&format!("/components/schemas/{name}")).map(|target| (name, target))
+        });
+        match target {
+            Some((name, target)) => {
+                if walked.seen.insert(name.to_owned()) {
+                    walk(document, target, name, walked);
+                }
+            }
+            None => {
+                walked.unresolved.insert(format!("{label}: {reference}"));
+            }
         }
         return;
     }
     for key in ["allOf", "oneOf", "anyOf"] {
         for part in schema.get(key).and_then(Value::as_array).into_iter().flatten() {
-            walk(document, part, label, seen, found);
+            walk(document, part, label, walked);
         }
     }
     for key in ["items", "additionalProperties"] {
         if let Some(inner) = schema.get(key).filter(|inner| inner.is_object()) {
-            walk(document, inner, label, seen, found);
+            walk(document, inner, label, walked);
         }
     }
     for (field, property) in
@@ -74,15 +83,15 @@ fn walk(
     {
         // Cờ có / không (`has_password`) không phải secret.
         if secret_name(field) && !is_boolean(property) {
-            found.insert(format!("{label}.{field}"));
+            walked.found.insert(format!("{label}.{field}"));
         }
-        walk(document, property, &format!("{label}.{field}"), seen, found);
+        walk(document, property, &format!("{label}.{field}"), walked);
     }
 }
 
-// `Schema.field` tên kiểu bí mật trong thân response 2xx của mọi route trong `document`.
-fn secret_fields(document: &Value) -> BTreeSet<String> {
-    let (mut seen, mut found) = (BTreeSet::new(), BTreeSet::new());
+// `Schema.field` tên kiểu bí mật trong thân response 2xx của mọi route trong `document` (và `$ref` không phân giải).
+fn secret_fields(document: &Value) -> Walked {
+    let mut walked = Walked::default();
     for item in document.get("paths").and_then(Value::as_object).into_iter().flatten() {
         for operation in item.1.as_object().into_iter().flatten().map(|(_, operation)| operation) {
             let responses = operation.get("responses").and_then(Value::as_object);
@@ -93,13 +102,13 @@ fn secret_fields(document: &Value) -> BTreeSet<String> {
                 let content = response.get("content").and_then(Value::as_object);
                 for media in content.into_iter().flatten().map(|(_, media)| media) {
                     if let Some(schema) = media.get("schema") {
-                        walk(document, schema, "body", &mut seen, &mut found);
+                        walk(document, schema, "body", &mut walked);
                     }
                 }
             }
         }
     }
-    found
+    walked
 }
 
 #[test]
@@ -109,7 +118,11 @@ fn plain_routes_return_no_secret() {
         document.get("paths").and_then(Value::as_object).is_some_and(|paths| paths.len() > 10),
         "OpenAPI của nhóm không no-store phải có route"
     );
-    let found = secret_fields(&document);
+    let Walked { found, unresolved, .. } = secret_fields(&document);
+    assert!(
+        unresolved.is_empty(),
+        "`$ref` không trỏ tới schema nào, lưới không kiểm được: {unresolved:?}"
+    );
     let leaking: Vec<&String> = found
         .iter()
         .filter(|found| !ALLOWED.iter().any(|(allowed, _)| allowed == &found.as_str()))
@@ -136,11 +149,16 @@ fn bat_truong_bi_mat_trong_response_2xx() {
             "400": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Problem"}}}}
         }}}},
         "components": {"schemas": {
-            "Made": {"properties": {"id": {}, "inner": {"type": "array", "items": {"$ref": "#/components/schemas/Inner"}}}},
-            "Inner": {"properties": {"refresh_token": {}, "name": {}, "has_password": {"type": "boolean"}}},
+            "Made": {"properties": {"id": {}, "inner": {"type": "array", "items": {"$ref": "#/components/schemas/Inner"}},
+                "gone": {"$ref": "#/components/schemas/Missing"}}},
+            "Inner": {"properties": {"refresh_token": {}, "name": {}, "has_password": {"type": "boolean"},
+                "sign_in_link": {}}},
             "Problem": {"properties": {"secret": {}}}
         }}
     });
-    let found: Vec<String> = secret_fields(&document).into_iter().collect();
-    assert_eq!(found, vec!["Inner.refresh_token".to_owned()]);
+    let walked = secret_fields(&document);
+    let found: Vec<String> = walked.found.into_iter().collect();
+    assert_eq!(found, vec!["Inner.refresh_token".to_owned(), "Inner.sign_in_link".to_owned()]);
+    let unresolved: Vec<String> = walked.unresolved.into_iter().collect();
+    assert_eq!(unresolved, vec!["Made.gone: #/components/schemas/Missing".to_owned()]);
 }

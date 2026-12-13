@@ -186,7 +186,7 @@ async fn start_registration(
         (status = 201, description = "The passkey was added.", body = Data<PasskeyResponse>),
         (status = 400, description = "The ceremony is unknown, expired or used (`auth.invalid_passkey_ceremony`), or the credential was not accepted (`auth.passkey_rejected`; the message says why).", body = Problem),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Called with an API key (`auth.session_required`), or passkeys are off (`auth.passkeys_disabled`).", body = Problem),
+        (status = 403, description = "Called with an API key (`auth.session_required`), passkeys are off (`auth.passkeys_disabled`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`).", body = Problem),
         (status = 409, description = "This passkey is already registered; code `auth.passkey_already_registered`.", body = Problem),
         (status = 422, description = "The body is missing a field or a value is invalid; see `errors`.", body = Problem),
     )

@@ -450,7 +450,7 @@ async fn list_api_keys(
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 400, description = "The current password is wrong; code `auth.wrong_password`.", body = Problem),
         (status = 401, description = "The passkey is not one of yours or its answer is not valid; code `auth.passkey_sign_in_failed`.", body = Problem),
-        (status = 403, description = "The request used an API key; code `auth.api_key_cannot_create_keys`.", body = Problem),
+        (status = 403, description = "The request used an API key (code `auth.api_key_cannot_create_keys`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`).", body = Problem),
         (status = 409, description = "You have too many keys (code `auth.api_key_limit`), or sent `totp_code` without two-step sign-in on (code `auth.mfa_not_enabled`).", body = Problem),
         (status = 422, description = "A value is invalid, e.g. a permission you do not have (`not_granted`), a wrong `totp_code`, or both a password and a second factor (code `validation_failed`); or `kind` is `service`, which is only for service accounts (code `auth.api_key_kind_reserved`); see `errors`.", body = Problem),
         (status = 429, description = "Too many wrong passwords (code `auth.login_throttled`), or too many wrong codes for this account in a row (code `auth.mfa_locked`). Wait the number of seconds in the `Retry-After` header.", body = Problem),
@@ -697,6 +697,62 @@ mod tests {
             transaction.commit().await.unwrap();
             let (status, _, created) = call(&app, "POST", "/api-keys", Some(&session), Some(body)).await;
             assert_eq!(status, StatusCode::CREATED, "{created}");
+        })
+        .await
+        .unwrap();
+    }
+
+    /// Chủ hộp thư nhận lại tài khoản (link đăng nhập / đặt lại mật khẩu) đồng thời với lúc người đăng ký tạo API key:
+    /// không bao giờ còn key nào — trước khi nhận thì bị chặn vì chưa xác minh, sau khi nhận thì mật khẩu và phiên của
+    /// người đăng ký đã bị gỡ.
+    #[tokio::test]
+    async fn nhan_lai_tai_khoan_dong_thoi_voi_tao_key_khong_de_lai_key() {
+        TestDatabase::run(async |test| {
+            let (app, services) = app(test).await;
+            for round in 0..4 {
+                let email = format!("root{round}@example.com");
+                let root = NewAccount {
+                    email: email.clone(),
+                    name: "Root".to_owned(),
+                    password: Some(PASSWORD.to_owned()),
+                    admin: true,
+                };
+                let root = Accounts::create(services.users.as_ref(), &services.tenant, root).await.unwrap();
+                let transaction = services.tenant.db().begin_write().await.unwrap();
+                crate::pending_registration::mark_pending_in(&transaction, &services.tenant, root.id).await.unwrap();
+                transaction.commit().await.unwrap();
+                let session = bearer(&app, &email, PASSWORD).await;
+
+                let body = json!({"name": "agent", "permissions": ["auth.users.read"], "current_password": PASSWORD});
+                let create = call(&app, "POST", "/api-keys", Some(&session), Some(body));
+                let claim = async {
+                    let transaction = services.tenant.db().begin_write().await.unwrap();
+                    crate::user::lock_row_in(&transaction, root.id).await.unwrap();
+                    let claimed = crate::pending_registration::claim_pending_in(
+                        &services.users,
+                        &services.tenant,
+                        &transaction,
+                        root.id,
+                    )
+                    .await
+                    .unwrap();
+                    transaction.commit().await.unwrap();
+                    claimed
+                };
+                let ((status, _, answer), claimed) = tokio::join!(create, claim);
+                assert!(claimed, "lần {round}: chủ hộp thư phải nhận được tài khoản");
+                assert!(
+                    matches!(
+                        (status, answer["code"].as_str()),
+                        (StatusCode::FORBIDDEN, Some("auth.email_verification_required"))
+                            | (StatusCode::UNAUTHORIZED, Some("auth.session_ended"))
+                            // Nhận tài khoản gỡ mật khẩu người đăng ký đặt: commit trước bước kiểm mật khẩu.
+                            | (StatusCode::BAD_REQUEST, Some("auth.wrong_password"))
+                    ),
+                    "lần {round}: {status} {answer}"
+                );
+            }
+            assert_eq!(crate::testing::count_rows(&services.database, "auth_api_key").await, 0);
         })
         .await
         .unwrap();
