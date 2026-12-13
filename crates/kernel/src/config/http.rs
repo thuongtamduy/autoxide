@@ -495,8 +495,8 @@ impl HttpConfig {
         let drain = reader.get_with(&DRAIN_SECONDS, |raw| parse_in_range(raw, 0u64, 600));
         let max_connections =
             reader.get_with(&MAX_CONNECTIONS, |raw| parse_in_range(raw, 0usize, 1_000_000));
-        let max_connections_per_ip = reader
-            .get_with(&MAX_CONNECTIONS_PER_IP, |raw| parse_in_range(raw, 0usize, 1_000_000));
+        let max_connections_per_ip =
+            reader.get_with(&MAX_CONNECTIONS_PER_IP, |raw| parse_in_range(raw, 0usize, 1_000_000));
         let first_byte_seconds =
             reader.get_with(&FIRST_BYTE_SECONDS, |raw| parse_in_range(raw, 1u64, 30));
         let api_docs = reader.get_with(&API_DOCS, parse_bool);

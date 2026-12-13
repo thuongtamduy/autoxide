@@ -587,7 +587,6 @@ async fn check(response: reqwest::Response, operation: &str) -> Result<reqwest::
     Err(storage_error(format!("S3 {operation} answered {status}: {}", s3_error(&body))))
 }
 
-
 fn content_length(response: &reqwest::Response) -> Result<u64, Error> {
     response
         .headers()

@@ -676,7 +676,8 @@ mod peer_check {
         let error = client.post(format!("http://{address}/in")).body("x").send().await.unwrap_err();
         assert!(refused_private(&error), "{error:?}");
         // Kết nối mở rồi đóng ngay, không nhận byte nào của request.
-        let received = tokio::time::timeout(Duration::from_secs(5), received).await.unwrap().unwrap();
+        let received =
+            tokio::time::timeout(Duration::from_secs(5), received).await.unwrap().unwrap();
         assert!(received.is_empty());
 
         // Cho phép mạng riêng thì vẫn gọi được như trước.

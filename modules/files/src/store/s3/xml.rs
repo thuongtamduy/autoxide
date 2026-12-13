@@ -73,10 +73,10 @@ fn unescape(text: &str) -> String {
     while let Some(start) = rest.find('&') {
         out.push_str(&rest[..start]);
         let after = &rest[start + 1..];
-        // Thực thể dài nhất hợp lệ là `#x10FFFF` (8 ký tự); tìm `;` trong khoảng ngắn để `&` lẻ không quét cả chuỗi.
+        // Tìm `;` trong khoảng ngắn (đủ cho `#x10FFFF` kèm số 0 đứng đầu) để `&` lẻ không quét cả chuỗi.
         let decoded = after
             .char_indices()
-            .take(10)
+            .take(32)
             .find(|(_, c)| *c == ';')
             .and_then(|(end, _)| entity(&after[..end]).map(|c| (c, end)));
         match decoded {
@@ -132,10 +132,7 @@ mod tests {
     fn doc_list_parts_cua_s3() {
         let body = r#"<?xml version="1.0" encoding="utf-8"?>
 <ListPartsResponse xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Bucket>b</Bucket><Key>k</Key><UploadId>u</UploadId><PartNumberMarker>0</PartNumberMarker><NextPartNumberMarker>2</NextPartNumberMarker><MaxParts>2</MaxParts><IsTruncated>true</IsTruncated><Part><PartNumber>1</PartNumber><LastModified>2026-12-10T05:12:52.000Z</LastModified><ETag>"aa"</ETag><Size>10</Size></Part><Part><PartNumber>2</PartNumber><LastModified>2026-12-10T05:12:52.000Z</LastModified><ETag>&quot;bb&quot;</ETag><ChecksumCRC32>x</ChecksumCRC32><Size>3</Size></Part><Initiator><ID>i</ID><DisplayName>d</DisplayName></Initiator><Owner><DisplayName>d</DisplayName><ID>i</ID></Owner><StorageClass>STANDARD</StorageClass></ListPartsResponse>"#;
-        assert_eq!(
-            etags(body),
-            [(1, 10, "\"aa\"".to_owned()), (2, 3, "\"bb\"".to_owned())]
-        );
+        assert_eq!(etags(body), [(1, 10, "\"aa\"".to_owned()), (2, 3, "\"bb\"".to_owned())]);
         assert_eq!(parse_list_parts(body).unwrap().1, Some(2));
         let last =
             body.replace("<IsTruncated>true</IsTruncated>", "<IsTruncated>false</IsTruncated>");
@@ -162,10 +159,14 @@ mod tests {
     fn giai_ma_thuc_the_xml() {
         assert_eq!(unescape("&quot;a&apos;&lt;b&gt;&amp;"), "\"a'<b>&");
         assert_eq!(unescape("&#34;x&#x22;&#X41;&#233;"), "\"x\"Aé");
+        assert_eq!(unescape("&#x0000000022;"), "\"");
         // Một lượt: `&amp;` ra `&`, không giải tiếp.
         assert_eq!(unescape("&amp;quot;&amp;#34;"), "&quot;&#34;");
         // Mã không hợp lệ giữ nguyên văn.
-        assert_eq!(unescape("a & b &foo; &#; &#x; &#xZZ; &#1114112; &#55296; &quot"), "a & b &foo; &#; &#x; &#xZZ; &#1114112; &#55296; &quot");
+        assert_eq!(
+            unescape("a & b &foo; &#; &#x; &#xZZ; &#1114112; &#55296; &quot"),
+            "a & b &foo; &#; &#x; &#xZZ; &#1114112; &#55296; &quot"
+        );
         assert_eq!(unescape("không có gì"), "không có gì");
         assert_eq!(unescape("&&quot;"), "&\"");
     }
@@ -175,7 +176,8 @@ mod tests {
         let body = "<?xml version=\"1.0\"?><Error><Code>NoSuchBucket</Code><Message>The bucket does not \
                     exist</Message></Error>";
         assert_eq!(s3_error(body), "NoSuchBucket: The bucket does not exist");
-        let quoted = "<Error><Code>InvalidPart</Code><Message>Part &#34;1&#34; &amp; more</Message></Error>";
+        let quoted =
+            "<Error><Code>InvalidPart</Code><Message>Part &#34;1&#34; &amp; more</Message></Error>";
         assert_eq!(s3_error(quoted), "InvalidPart: Part \"1\" & more");
         assert_eq!(s3_error(""), "");
     }

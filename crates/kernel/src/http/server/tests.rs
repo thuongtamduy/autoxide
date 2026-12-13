@@ -4,7 +4,12 @@ use super::*;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 // Giới hạn cho test: byte đầu chờ bằng timeout đọc header, không giới hạn theo mạng nguồn.
-fn limits(grace: Duration, header_timeout: Duration, max_connections: usize, http2: bool) -> Limits {
+fn limits(
+    grace: Duration,
+    header_timeout: Duration,
+    max_connections: usize,
+    http2: bool,
+) -> Limits {
     Limits {
         grace,
         header_timeout,
@@ -441,8 +446,8 @@ async fn mot_ip_qua_tran_bi_tu_choi_ip_khac_van_vao() {
 
 #[cfg(target_os = "linux")]
 async fn mot_ip_qua_tran_bi_tu_choi_ip_khac_van_vao_khi(http2: bool) {
-    let listener = TcpListener::bind("0.0.0.0:0").await.unwrap();
-    let address = std::net::SocketAddr::from(([127, 0, 0, 1], listener.local_addr().unwrap().port()));
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
     let router = Router::new().route("/", axum::routing::get(|| async { "ok" }));
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
     let mut limits = limits(Duration::from_secs(5), Duration::from_secs(30), 100, http2);
@@ -480,13 +485,12 @@ async fn mot_ip_qua_tran_bi_tu_choi_ip_khac_van_vao_khi(http2: bool) {
     for _ in 0..50 {
         tokio::time::sleep(Duration::from_millis(50)).await;
         let mut again = connect_from("127.0.0.1", address).await;
-        if let Ok(Ok(answer)) =
-            tokio::time::timeout(Duration::from_secs(5), async {
-                again.write_all(b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").await?;
-                let mut answer = String::new();
-                again.read_to_string(&mut answer).await.map(|_| answer)
-            })
-            .await
+        if let Ok(Ok(answer)) = tokio::time::timeout(Duration::from_secs(5), async {
+            again.write_all(b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").await?;
+            let mut answer = String::new();
+            again.read_to_string(&mut answer).await.map(|_| answer)
+        })
+        .await
             && !answer.is_empty()
         {
             served = Some(answer);
@@ -531,7 +535,10 @@ async fn ket_noi_im_lang_bi_dong_sau_timeout_byte_dau_khi(http2: bool) {
     let mut buffer = Vec::new();
     let closed =
         tokio::time::timeout(Duration::from_secs(5), silent.read_to_end(&mut buffer)).await;
-    assert!(closed.is_ok(), "a connection that sends nothing is closed after the first-byte timeout");
+    assert!(
+        closed.is_ok(),
+        "a connection that sends nothing is closed after the first-byte timeout"
+    );
 
     // Kết nối đã bắt đầu gửi header vẫn mở (timeout đọc header 30 s): gửi nốt thì được trả lời.
     started.write_all(b"Host: x\r\nConnection: close\r\n\r\n").await.unwrap();

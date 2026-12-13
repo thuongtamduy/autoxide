@@ -50,6 +50,10 @@ data:
   # can send its own X-Forwarded-For.
   AUTOXIDE_HTTP_CLIENT_IP_HEADER: X-Forwarded-For
   AUTOXIDE_HTTP_TRUSTED_PROXY_COUNT: "1"
+  # Every connection to a pod comes from an ingress controller pod, so a per-address connection cap would count all
+  # users as one client: off here. Limit connections per client at the ingress instead (ingress-nginx:
+  # `nginx.ingress.kubernetes.io/limit-connections`).
+  AUTOXIDE_HTTP_MAX_CONNECTIONS_PER_IP: "0"
   # Optional, instead of the count: AUTOXIDE_HTTP_TRUSTED_PROXIES: "<ingress controller pod CIDR>". Be careful: a
   # trusted range also makes Autoxide trust `Forwarded` / `X-Forwarded-Host` from those addresses, and ingress-nginx
   # does not remove a client's `Forwarded` header by default, so a client could pick another tenant's host. Use it
