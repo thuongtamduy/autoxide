@@ -152,12 +152,12 @@ const FIXES: &[(&str, &str)] = &[
         "Make the MCP list tool take the same `limit`/`cursor` as the REST endpoint and return `pagination`.",
     ),
     (
-        "mcp-principal",
-        "Pass the `principal` into the service call from the MCP tool, so it cannot do more than REST with the same permission.",
-    ),
-    (
         "mcp-parity",
         "Add the MCP tool for the REST operation with the same permissions (name `<module>.<name>`, or a line in xtask/mcp-parity-pairs.txt when the names differ), or make the permissions equal; a deliberate gap goes in xtask/mcp-parity-allow.txt with a reason, and the file only shrinks.",
+    ),
+    (
+        "mcp-principal",
+        "Pass the `principal` into the service call from the MCP tool, so it cannot do more than REST with the same permission.",
     ),
     (
         "mcp-tool-contract",
