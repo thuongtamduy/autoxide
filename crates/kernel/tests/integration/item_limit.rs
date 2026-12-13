@@ -51,7 +51,8 @@ struct Rows {
 /// Count the tags.
 #[endpoint(post, path = "/tags", public, request_body = Tagged, responses((status = 200, description = "Counted.", body = String)))]
 async fn count_tags(ValidJson(input): ValidJson<Tagged>) -> String {
-    input.tags.len().to_string()
+    let items: usize = input.groups.iter().map(|group| group.items.len()).sum();
+    (input.tags.len() + items).to_string()
 }
 
 /// Import rows.
@@ -74,7 +75,9 @@ impl Module for Bulk {
             Tool::new(
                 "tags",
                 "Count tags.",
-                |_: TenantContext, _: Principal, input: Plain| async move { Ok(input.tags.len()) },
+                |_: TenantContext, _: Principal, input: Plain| async move {
+                    Ok(input.tags.len() + input.matrix.len())
+                },
             )
             .for_any_signed_in(),
             Tool::new(
