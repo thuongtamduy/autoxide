@@ -9,3 +9,9 @@ api-closed-body POST /api/v1/auth/oauth/register # RFC 7591 §3.1: máy chủ ph
 api-problem POST /api/v1/auth/oauth/register # RFC 6749 §5.2 / RFC 7591 §3.2.2: client OAuth chỉ đọc lỗi dạng {error, error_description}
 api-problem POST /api/v1/auth/oauth/revoke # RFC 6749 §5.2 / RFC 7591 §3.2.2: client OAuth chỉ đọc lỗi dạng {error, error_description}
 api-problem POST /api/v1/auth/oauth/token # RFC 6749 §5.2 / RFC 7591 §3.2.2: client OAuth chỉ đọc lỗi dạng {error, error_description}
+
+# Kết quả của một lệnh ghi, có giới hạn theo đầu vào hay theo danh mục cố định (không phải danh sách lớn dần).
+api-unpaged-list PUT /api/v1/auth/users/{id}/memberships # trả toàn bộ đơn vị và role của một người sau khi thay thế: số lượng có giới hạn theo người
+api-unpaged-list PUT /api/v1/auth/users/{id}/roles # trả toàn bộ role của một người sau khi thay thế: số lượng có giới hạn theo người
+api-unpaged-list POST /api/v1/kernel/sync/batch # một kết quả cho mỗi thao tác trong lô, theo thứ tự gửi: kích thước bị chặn bởi thân request
+api-unpaged-list POST /api/v1/me/can # một câu trả lời cho mỗi permission được hỏi: kích thước bị chặn bởi thân request
