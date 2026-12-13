@@ -212,6 +212,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `Tx::lock_key`. Ngoài module, SQL viết tay chỉ cho lệnh bộ dựng không biểu diễn được, vd Postgres `CREATE` /
   `DROP DATABASE` trong helper test của testkit.
   Vì: chữ trong câu SQL không được trình biên dịch kiểm như bộ dựng truy vấn, nên không hứa SemVer.
+  Chỗ dùng đã đo: `webhooks` — lần gửi mới nhất của mỗi endpoint trên trang (`last_deliveries`): một `UNION ALL`,
+  mỗi nhánh `ORDER BY created_at DESC LIMIT 1` (bộ dựng không có "dòng mới nhất mỗi nhóm" chạy được trên cả hai
+  database); thay `MAX … GROUP BY` đọc cả lịch sử lần gửi. Test kế hoạch (SQLite) + test cách ly khách ở
+  `modules/webhooks/src/tests/latest_plan.rs`; số đo ở `docs/BENCHMARKS.md`.
   Giới hạn: chốt từ chối câu đổi trạng thái phiên (`db/sql/session.rs`) chỉ bắt sớm lỗi người viết module, không phải
   ranh giới bảo mật.
 - **Xoá mềm / thùng rác dùng chung** (record khai `soft_delete`; áp cho `notes`, `files`): đọc mặc định bỏ dòng đã xoá;

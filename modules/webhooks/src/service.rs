@@ -6,12 +6,13 @@ use std::collections::{BTreeMap, HashMap};
 
 use autoxide_kernel::access::Decision;
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::db::{Col, Executor, Queries as _, TenantKey, max};
+use autoxide_kernel::db::{Col, Executor, Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use autoxide_kernel::time::Duration;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_kernel::unstable::event::EventCatalog;
 use serde_json::Value;
 use uuid::Uuid;
@@ -298,8 +299,10 @@ impl WebhookService {
         Ok(CreatedEndpoint { endpoint, secret })
     }
 
-    /// Lần gửi mới nhất của từng endpoint trong `ids` — hai câu truy vấn cho cả trang (đề bài
-    /// giao diện B3): thời điểm tạo mới nhất theo endpoint, rồi các dòng đúng thời điểm đó.
+    /// Lần gửi mới nhất của từng endpoint trong `ids` — hai câu truy vấn cho cả trang: id của lần mới nhất mỗi
+    /// endpoint (một `UNION ALL`, mỗi nhánh tra index `(tenant_id, endpoint_id, created_at)` đọc đúng một dòng), rồi
+    /// các dòng đó theo khoá chính. Chi phí theo cỡ trang, không theo số lần gửi đã tích tụ của các endpoint (câu
+    /// `MAX … GROUP BY` cũ đọc cả index của chúng: 7 600 dòng → ~1,6 ms / request, tăng tuyến tính).
     pub(crate) async fn last_deliveries(
         &self,
         tenant: &TenantContext,
@@ -309,31 +312,31 @@ impl WebhookService {
             return Ok(HashMap::new());
         }
         let read = tenant.db().read();
-        let latest: Vec<(Uuid, Option<Timestamp>)> = read
-            .find::<DeliveryRow>()
-            .filter(DeliveryRow::ENDPOINT_ID.is_in(ids.iter().copied()))
-            .select((DeliveryRow::ENDPOINT_ID, max(DeliveryRow::CREATED_AT)))
-            .group_by(DeliveryRow::ENDPOINT_ID)
-            .all()
-            .await?;
-        let wanted: HashMap<Uuid, Timestamp> =
-            latest.into_iter().filter_map(|(id, at)| at.map(|at| (id, at))).collect();
-        if wanted.is_empty() {
+        // Hai nhánh dùng cú pháp chung của SQLite và Postgres: nhánh bọc trong truy vấn con (SQLite không nhận
+        // `ORDER BY … LIMIT` trực tiếp trước `UNION`).
+        let text = (0..ids.len())
+            .map(|index| {
+                format!(
+                    "SELECT id FROM (SELECT id FROM webhooks_delivery WHERE tenant_id = :tenant \
+                     AND endpoint_id = :e{index} ORDER BY created_at DESC LIMIT 1) AS latest{index}"
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(" UNION ALL ");
+        let mut query = read.sql(&text);
+        for (index, id) in ids.iter().enumerate() {
+            query = query.bind(&format!("e{index}"), *id);
+        }
+        let latest: Vec<(Uuid,)> = query.all().await?;
+        if latest.is_empty() {
             return Ok(HashMap::new());
         }
         let rows = read
             .find::<DeliveryRow>()
-            .filter(DeliveryRow::ENDPOINT_ID.is_in(wanted.keys().copied()))
-            .filter(DeliveryRow::CREATED_AT.is_in(wanted.values().copied()))
+            .filter(DeliveryRow::ID.is_in(latest.into_iter().map(|(id,)| id)))
             .all()
             .await?;
-        let mut found = HashMap::new();
-        for row in rows {
-            if wanted.get(&row.endpoint_id) == Some(&row.created_at) {
-                found.entry(row.endpoint_id).or_insert(row);
-            }
-        }
-        Ok(found)
+        Ok(rows.into_iter().map(|row| (row.endpoint_id, row)).collect())
     }
 
     /// Một trang endpoint trong phạm vi `webhooks.manage` của người gọi, mới tạo trước (mặc định); `status`: chỉ

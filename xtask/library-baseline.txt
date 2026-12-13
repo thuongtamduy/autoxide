@@ -7,3 +7,7 @@
 # - `raw-sql`: số chỗ gọi `.sql(` trong mã không phải test của file.
 # - `raw-database`: số chỗ gọi `.database()` (database thô, không lọc khách) trong mã không phải test của file.
 
+# Ngoại lệ đã đo, không phải nợ chờ chuyển: `last_deliveries` — lần gửi mới nhất mỗi endpoint cần `UNION ALL` các nhánh
+# `ORDER BY created_at DESC LIMIT 1` (bộ dựng không biểu diễn được); lý do ở `docs/DECISIONS.md`, test cách ly khách ở
+# `modules/webhooks/src/tests/latest_plan.rs`.
+raw-sql 1 modules/webhooks/src/service.rs

@@ -86,6 +86,9 @@ export AUTOXIDE_HTTP_RATE_LIMIT_PER_MINUTE=0
 export AUTOXIDE_NOTIFICATIONS_PER_RECIPIENT_PER_HOUR=10000
 # Cả giới hạn theo API key: không thì bài đo API key chỉ đo câu trả lời 429.
 export AUTOXIDE_HTTP_RATE_LIMIT_API_KEY_PER_MINUTE=0
+# Một máy tạo tải = một địa chỉ: giới hạn 256 kết nối mỗi địa chỉ làm bậc 1024 kết nối của bài tăng dần chỉ đo
+# việc từ chối kết nối. Tắt để đo máy chủ.
+export AUTOXIDE_HTTP_MAX_CONNECTIONS_PER_IP=0
 if [ -n "${LOADTEST_RATE_LIMIT_STORE:-}" ]; then
   export AUTOXIDE_HTTP_RATE_LIMIT_API_KEY_PER_MINUTE=1000000
   export AUTOXIDE_HTTP_RATE_LIMIT_API_KEY_BURST="${LOADTEST_RATE_LIMIT_BURST:-30}"
