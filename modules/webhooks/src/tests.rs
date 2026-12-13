@@ -472,6 +472,16 @@ async fn khong_gui_vao_mang_rieng() {
         let row = row.unwrap().unwrap();
         assert_eq!(row.status, "failed");
         assert!(row.last_error.unwrap().contains("private"));
+        // Hỏng hẳn được báo `health` (đếm cho luật tạm dừng endpoint).
+        let stored = all_tenants(&setup.database)
+            .read()
+            .find::<EndpointRow>()
+            .filter(EndpointRow::ID.eq(endpoint.id))
+            .one()
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(stored.failing_since.is_some());
     })
     .await
     .unwrap();

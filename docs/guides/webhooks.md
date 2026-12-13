@@ -32,9 +32,10 @@ Read when: pushing events to another system's `https://` endpoint, building the 
   times stay. A delivery without its body cannot be sent again (`409 webhooks.delivery_body_removed`).
 - **Retries:** up to 50 attempts over about a day and a half (waits double from 2 s up to 1 h, with jitter), then `failed`. If nothing succeeded for 5 days (tenant setting
   `webhooks.pause_after_days`, 1–90) after a final failure, the next final failure pauses the endpoint
-  (`paused_reason: delivery_failing`, event `webhooks.endpoint_paused`). A URL whose host resolves only to private or
-  loopback addresses (checked at every connection, since DNS can change after creation) fails at once without retries,
-  with that reason in `last_error`; it counts as a final failure for the pause rule above.
+  (`paused_reason: delivery_failing`, event `webhooks.endpoint_paused`). A URL that points to a private or loopback
+  address, or whose host resolves only to such addresses (checked at every connection, since DNS can change after
+  creation), fails at once without retries, with that reason in `last_error`; it counts as a final failure for the
+  pause rule above. Once the URL or its DNS is fixed, resend with `redeliver` or `recover` (below).
 - **Per-endpoint load:** at most `AUTOXIDE_WEBHOOKS_ENDPOINT_CONCURRENCY` (default 2) deliveries to one endpoint are in
   flight at once; the others wait in the queue without using an attempt. After 3 failed attempts in a row (any
   deliveries), the endpoint backs off (5 s, doubling, at most 5 min): its other deliveries wait, and those sent after

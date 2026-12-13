@@ -85,7 +85,7 @@ fn oauth_service(state: &HttpState) -> Result<&Arc<OAuthService>, OAuthError> {
     params(AuthorizeQuery),
     responses(
         (status = 302, description = "The request is valid: redirect to the consent page with the request token."),
-        (status = 400, description = "The request is not valid; nothing is redirected. Codes: `auth.oauth_client_invalid` (client unknown or invalid), `auth.oauth_redirect_invalid` (`redirect_uri` not one the client registered), `auth.oauth_request_invalid` (the `error` param names the RFC 6749 error: `unsupported_response_type` when `response_type` is not `code`, `invalid_request` when PKCE `S256` is missing, `invalid_target` for a wrong `resource`, `invalid_scope` for an unknown `scope`).", body = Problem),
+        (status = 400, description = "The request is not valid; nothing is redirected. Codes: `auth.oauth_client_invalid` (client unknown or invalid), `auth.oauth_redirect_invalid` (`redirect_uri` not one the client registered), `auth.oauth_request_invalid` (`detail` names the RFC 6749 error: `unsupported_response_type` when `response_type` is not `code`, `invalid_request` when PKCE `S256` is missing or `code_challenge` is not a 43-character base64url value, `invalid_target` for a wrong `resource`, `invalid_scope` for an unknown `scope`).", body = Problem),
         (status = 404, description = "OAuth sign-in is off on this server; code `auth.oauth_disabled`.", body = Problem),
         (status = 429, description = "Too many requests from this address; code `auth.oauth_rate_limited`.", body = Problem),
     )
