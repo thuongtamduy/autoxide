@@ -118,9 +118,12 @@ async fn tree_setup(test: &TestDatabase) -> (Setup, Tree, Arc<Directory>) {
     ])
     .unwrap();
     let authenticator: Arc<dyn Authenticator> = directory.clone();
+    let owners = Arc::new(Owners::new(Some(authenticator), permissions, &catalog));
+    setup.sender.owners = owners.clone();
     setup.fanout = Fanout {
-        owners: Owners::new(Some(authenticator), permissions, &catalog),
+        owners,
         outbox: Outbox::standalone("webhooks", crate::events::all()),
+        keep_bodies_days: crate::config::DEFAULT_KEEP_BODIES_DAYS,
     };
     (setup, tree, directory)
 }
@@ -631,6 +634,120 @@ async fn key_rao_mot_nhanh_tao_endpoint_o_nut_rao() {
         let error =
             service.create(&setup.tenant, &key, new(None, &[DEMO_EVENT])).await.unwrap_err();
         assert_eq!(error.code(), "org_frozen");
+    })
+    .await
+    .unwrap();
+}
+
+/// Lần gửi `id` thành `failed` (đã xong, giữ thân), như sau khi hết lần thử.
+async fn mark_failed(setup: &Setup, id: Uuid) {
+    let write = setup.tenant.db().begin_write().await.unwrap();
+    write
+        .update::<crate::entity::DeliveryRow>()
+        .set(crate::entity::DeliveryRow::STATUS, "failed".to_owned())
+        .set(
+            crate::entity::DeliveryRow::BODY_KEPT_SINCE,
+            Some(autoxide_kernel::time::Timestamp::now()),
+        )
+        .filter(crate::entity::DeliveryRow::ID.eq(id))
+        .exec()
+        .await
+        .unwrap();
+    write.commit().await.unwrap();
+}
+
+/// Chạy job gửi của mọi lần gửi đang chờ của endpoint `endpoint`; trả các lần gửi sau đó.
+async fn run_pending(setup: &Setup, endpoint: Uuid) -> Vec<crate::entity::DeliveryRow> {
+    let rows = deliveries(&setup.database).await;
+    for row in rows.iter().filter(|row| row.endpoint_id == endpoint && row.status == "pending") {
+        autoxide_kernel::job::JobHandler::run(
+            &setup.sender,
+            &super::job(&setup.database, row.id, 1),
+        )
+        .await
+        .unwrap();
+    }
+    deliveries(&setup.database)
+        .await
+        .into_iter()
+        .filter(|row| row.endpoint_id == endpoint)
+        .collect()
+}
+
+/// Người nhận lại endpoint (đổi địa chỉ về máy mình, thu hẹp event, bật lại) không nhận được event ghi lúc chủ cũ còn
+/// đứng sau nó mà chính họ không được thấy: gửi lại một cái, gửi lại cả loạt và gửi lại lần bị bỏ qua đều được xếp,
+/// nhưng bộ gửi xét lại với chủ / event hiện tại và không gửi. Endpoint nhánh: chủ mới hẹp hơn (chỉ nút a) không nhận
+/// event của nút con.
+#[tokio::test]
+async fn nguoi_nhan_lai_endpoint_khong_nhan_event_cu_ngoai_quyen() {
+    TestDatabase::run(async |test| {
+        let (setup, tree, directory) = tree_setup(test).await;
+        let (service, tenant) = (&setup.service, &setup.tenant);
+        let boss = staff(0x40, tree.root, Scope::Tenant, &[MANAGE, "demo.read"]);
+        let clerk = staff(0x41, tree.root, Scope::Tenant, &[MANAGE]);
+        directory.set(&boss);
+        directory.set(&clerk);
+        let whole = service.create(tenant, &boss, new(None, &["*"])).await.unwrap().endpoint;
+        // Hai lần gửi PRIVATE_EVENT (chỉ người có `demo.read` thấy) đã hỏng hẳn.
+        setup.fanout.handle(&event_at(&setup, PRIVATE_EVENT, None)).await.unwrap();
+        setup.fanout.handle(&event_at(&setup, PRIVATE_EVENT, None)).await.unwrap();
+        let old: Vec<Uuid> = deliveries(&setup.database).await.iter().map(|row| row.id).collect();
+        assert_eq!(old.len(), 2);
+        for id in &old {
+            mark_failed(&setup, *id).await;
+        }
+        // Người chỉ quản lý webhook tắt endpoint (không cần quyền đọc event); event lúc tắt: `skipped`.
+        let off = EndpointChanges { disabled: Some(true), ..Default::default() };
+        service.update(tenant, &clerk, whole.id, off, None).await.unwrap();
+        setup.fanout.handle(&event_at(&setup, PRIVATE_EVENT, None)).await.unwrap();
+        assert_eq!(sent_to(&setup, whole.id).await, 3);
+        // Rồi nhận lại: địa chỉ của mình, chỉ event mình thấy, bật lại.
+        let take = EndpointChanges {
+            url: Some("https://example.org/mine".to_owned()),
+            events: Some(vec![DEMO_EVENT.to_owned()]),
+            disabled: Some(false),
+            ..Default::default()
+        };
+        let taken = service.update(tenant, &clerk, whole.id, take, None).await.unwrap();
+        assert_eq!(taken.owner_id, Some(clerk.user_id()));
+        service.redeliver(tenant, &clerk, old[0]).await.unwrap();
+        let since = autoxide_kernel::time::Timestamp::now()
+            - autoxide_kernel::time::Duration::from_hours(1);
+        assert_eq!(service.recover(tenant, &clerk, whole.id, since).await.unwrap().queued, 1);
+        assert_eq!(service.replay_skipped(tenant, &clerk, whole.id).await.unwrap().queued, 1);
+        let after = run_pending(&setup, whole.id).await;
+        assert_eq!(after.len(), 3);
+        for row in &after {
+            assert_eq!(row.status, "failed", "{row:?}");
+            assert_eq!(row.last_error.as_deref(), Some(crate::delivery::NOT_WANTED));
+            assert_eq!(row.response_status, None, "không gửi request nào");
+        }
+
+        // Endpoint nhánh: chủ cũ thấy cả cây a; người nhận lại chỉ quản lý nút a.
+        let north = staff(0x10, tree.a, Scope::Subtree, &[MANAGE, "demo.read"]);
+        let unit = staff(0x11, tree.a, Scope::Unit, &[MANAGE, "demo.read"]);
+        directory.set(&north);
+        directory.set(&unit);
+        let branch =
+            service.create(tenant, &north, new(None, &[DEMO_EVENT])).await.unwrap().endpoint;
+        let off = EndpointChanges { disabled: Some(true), ..Default::default() };
+        service.update(tenant, &unit, branch.id, off, None).await.unwrap();
+        setup.fanout.handle(&event_at(&setup, DEMO_EVENT, Some(tree.a1))).await.unwrap();
+        let skipped = deliveries(&setup.database).await;
+        let skipped: Vec<_> = skipped.iter().filter(|row| row.endpoint_id == branch.id).collect();
+        assert_eq!(skipped.len(), 1);
+        assert_eq!(skipped[0].status, "skipped");
+        assert_eq!(skipped[0].event_org_id, Some(tree.a1.as_uuid()));
+        let take = EndpointChanges {
+            url: Some("https://example.org/mine".to_owned()),
+            disabled: Some(false),
+            ..Default::default()
+        };
+        service.update(tenant, &unit, branch.id, take, None).await.unwrap();
+        assert_eq!(service.replay_skipped(tenant, &unit, branch.id).await.unwrap().queued, 1);
+        let after = run_pending(&setup, branch.id).await;
+        assert_eq!(after[0].status, "failed");
+        assert_eq!(after[0].last_error.as_deref(), Some(crate::delivery::NOT_WANTED));
     })
     .await
     .unwrap();

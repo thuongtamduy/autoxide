@@ -9,7 +9,7 @@ use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Duration;
 use uuid::Uuid;
 
-use super::deliveries::{RECOVER_BATCH, RECOVERS_PER_HOUR, throttle};
+use super::deliveries::{ID_CLOCK_SLACK, RECOVER_BATCH, RECOVERS_PER_HOUR, first_id_at, throttle};
 use super::{Recovered, WebhookService, endpoint_disabled, endpoint_not_found, now, visible};
 use crate::delivery::{STATUS_PENDING, STATUS_SKIPPED};
 use crate::entity::{DeliveryRow, EndpointRow};
@@ -63,6 +63,9 @@ impl WebhookService {
             .filter(DeliveryRow::ENDPOINT_ID.eq(id))
             .filter(DeliveryRow::STATUS.eq(STATUS_SKIPPED.to_owned()))
             .filter(DeliveryRow::BODY_KEPT_SINCE.gte(Some(since)))
+            // Lần gửi bị bỏ qua giữ thân từ lúc tạo: cận `id` (UUIDv7) để index `(…, status, id)` chỉ đọc từ mốc đó,
+            // không quét lần gửi cũ trong transaction ghi.
+            .filter(DeliveryRow::ID.gte(first_id_at(since - ID_CLOCK_SLACK)))
             .order_asc(DeliveryRow::ID)
             .select((DeliveryRow::ID,))
             .limit(limit)

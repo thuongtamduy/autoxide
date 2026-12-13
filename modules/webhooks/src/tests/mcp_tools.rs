@@ -37,6 +37,8 @@ async fn insert_delivery(
         delivered_at: None,
         retry_from: None,
         body_kept_since: None,
+        event_org_id: None,
+        endpoint_version: None,
     };
     let id = row.id;
     transaction.insert(row).exec().await.unwrap();

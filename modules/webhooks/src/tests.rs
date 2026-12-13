@@ -166,7 +166,12 @@ async fn setup(test: &TestDatabase, allow_http: bool) -> Setup {
         .unwrap(),
         &catalog,
     );
-    let fanout = Fanout { owners, outbox: Outbox::standalone("webhooks", crate::events::all()) };
+    let owners = Arc::new(owners);
+    let fanout = Fanout {
+        owners: owners.clone(),
+        outbox: Outbox::standalone("webhooks", crate::events::all()),
+        keep_bodies_days: crate::config::DEFAULT_KEEP_BODIES_DAYS,
+    };
     let client = Sender::client(std::time::Duration::from_secs(5), allow_http).unwrap();
     let settings = Arc::new(autoxide_testkit::FakeTenantSettings::default());
     let sender = Sender {
@@ -177,6 +182,7 @@ async fn setup(test: &TestDatabase, allow_http: bool) -> Setup {
         outbox: Outbox::standalone("webhooks", crate::events::all()),
         keep_answers: true,
         limits: crate::load::Limits::new(2, std::time::Duration::from_secs(5)),
+        owners,
     };
     let tenant = autoxide_kernel::tenancy::TenantContext::default_on(database.clone());
     Setup { database, tenant, service, fanout, sender, settings }

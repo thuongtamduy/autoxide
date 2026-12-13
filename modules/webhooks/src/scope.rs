@@ -17,7 +17,6 @@ use autoxide_kernel::access::Decision;
 use autoxide_kernel::access::{AccessPath, OrgTarget, Permission, Principal, PrincipalSnapshot};
 use autoxide_kernel::db::Executor;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::Delivered;
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_of};
 use autoxide_kernel::unstable::access::{Authenticator, PermissionCatalog};
 use autoxide_kernel::unstable::event::EventCatalog;
@@ -165,17 +164,36 @@ impl Owners {
         Owners { authenticator, permissions, stream, personal }
     }
 
-    /// Endpoint nhánh `endpoint` có được nhận `event` không. Chỉ gọi cho endpoint nhánh ([`is_branch`]).
-    pub(crate) async fn verdict(
+    /// Endpoint `endpoint` có được nhận event `name` xảy ra ở nút `event_org` không, theo chủ HIỆN TẠI của nó (nhánh:
+    /// [`Owners::verdict`]; cả khách: [`Owners::tenant_verdict`]). Bộ nhận event gọi lúc ghi lần gửi; bộ gửi gọi lại
+    /// trước khi gửi một lần gửi mà endpoint đã đổi (chủ, event) từ lúc ghi.
+    pub(crate) async fn decide(
         &self,
         tenant: &TenantContext,
         endpoint: &Endpoint,
-        event: &Delivered,
+        name: &str,
+        event_org: Option<OrgId>,
+    ) -> Result<Verdict, Error> {
+        if is_branch(tenant, endpoint.org_id) {
+            self.verdict(tenant, endpoint, name, event_org).await
+        } else {
+            self.tenant_verdict(tenant, endpoint, name).await
+        }
+    }
+
+    /// Endpoint nhánh `endpoint` có được nhận event `name` ở nút `event_org` không. Chỉ gọi cho endpoint nhánh
+    /// ([`is_branch`]).
+    async fn verdict(
+        &self,
+        tenant: &TenantContext,
+        endpoint: &Endpoint,
+        name: &str,
+        event_org: Option<OrgId>,
     ) -> Result<Verdict, Error> {
         let org = node(tenant, endpoint.org_id);
         // Cây tổ chức và chia sẻ đọc qua handle đọc (quyền của chủ thì bộ xác thực tự đọc bản mới nhất).
         let read = tenant.db().read();
-        let Some(event_org) = event.org_id() else { return Ok(Verdict::Skip) };
+        let Some(event_org) = event_org else { return Ok(Verdict::Skip) };
         if event_org != org && !OrgTree::is_within(&read, tenant.id(), event_org, &[org]).await? {
             return Ok(Verdict::Skip);
         }
@@ -190,7 +208,7 @@ impl Owners {
         // Và được thấy event ở nút nơi nó xảy ra: `webhooks.manage` ở đó (nút con có thể ngoài độ sâu của họ), cộng
         // `stream_permission` của event nếu có. Thiếu hẳn permission (mọi nút): tạm dừng; chỉ ngoài phạm vi: bỏ qua.
         let mut needed = vec![WEBHOOKS_MANAGE.permission()];
-        needed.extend(self.stream.get(event.name.as_str()).copied());
+        needed.extend(self.stream.get(name).copied());
         for permission in &needed {
             match owner.check(&read, permission, OrgTarget::unowned(event_org)).await? {
                 Decision::Allow => {}
@@ -200,7 +218,7 @@ impl Owners {
         }
         // Payload mang dữ liệu cá nhân: chủ thiếu quyền đọc không che (ở nút của event) thì chỉ bỏ qua event đó — mọi
         // event khác vẫn giao, endpoint không dừng.
-        if let Some(personal) = self.personal.get(event.name.as_str())
+        if let Some(personal) = self.personal.get(name)
             && owner.check(&read, personal, OrgTarget::unowned(event_org)).await? != Decision::Allow
         {
             return Ok(Verdict::Skip);
@@ -212,11 +230,11 @@ impl Owners {
     /// không thì giao như trước. Event mang dữ liệu cá nhân chỉ giao khi người nhận trách nhiệm endpoint (`owner_id`)
     /// HIỆN còn quyền đọc không che cho cả khách; không có ai (endpoint cũ, người vào từ khách khác) hay họ mất quyền:
     /// bỏ qua riêng event đó.
-    pub(crate) async fn tenant_verdict(
+    async fn tenant_verdict(
         &self,
         tenant: &TenantContext,
         endpoint: &Endpoint,
-        event: &Delivered,
+        name: &str,
     ) -> Result<Verdict, Error> {
         if let (Some(authenticator), Some(credential)) =
             (&self.authenticator, endpoint.owner_credential)
@@ -224,7 +242,7 @@ impl Owners {
         {
             return Ok(Verdict::Pause(CREDENTIAL_REVOKED));
         }
-        if let Some(personal) = self.personal.get(event.name.as_str()) {
+        if let Some(personal) = self.personal.get(name) {
             let Ok(owner) = self.owner(tenant, endpoint).await? else {
                 return Ok(Verdict::Skip);
             };

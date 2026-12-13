@@ -51,6 +51,8 @@ fn row(
         delivered_at: None,
         retry_from: None,
         body_kept_since: kept,
+        event_org_id: None,
+        endpoint_version: None,
     }
 }
 
@@ -202,8 +204,43 @@ async fn xoa_than_qua_han_va_gui_lai_qua_rest() {
         let fresh = row(&tenant, id, STATUS_SUCCEEDED, "{\"a\":2}", Some(now));
         let waiting = row(&tenant, id, "pending", "{\"a\":3}", None);
         let skipped = row(&tenant, id, STATUS_SKIPPED, "{\"a\":4}", Some(now));
-        let ids = [expired.id, fresh.id, waiting.id, skipped.id];
-        insert(&tenant, vec![expired, fresh, waiting, skipped]).await;
+        // Lần gửi đã xong mà không có mốc giữ thân (ghi trước khi có cột, hay máy chủ bản cũ): mốc là lần thử cuối,
+        // không có thì lúc tạo.
+        let unmarked = |status: &str, body: &str, created: Timestamp, last: Option<Timestamp>| {
+            let mut one = row(&tenant, id, status, body, None);
+            (one.id, one.created_at, one.last_attempt_at) = (id_at(created), created, last);
+            one
+        };
+        let nine = now - Duration::from_days(9);
+        let tried_long_ago = unmarked("failed", "{\"a\":5}", nine, Some(old));
+        let tried_lately = unmarked(STATUS_SUCCEEDED, "{\"a\":6}", nine, Some(now));
+        let never_tried = unmarked("sandboxed", "{\"a\":7}", old, None);
+        // Lần gửi bị bỏ qua đã mất thân: gửi lại từng cái báo thân đã xoá.
+        let skipped_gone = row(&tenant, id, STATUS_SKIPPED, "", None);
+        let ids = [
+            expired.id,
+            fresh.id,
+            waiting.id,
+            skipped.id,
+            tried_long_ago.id,
+            tried_lately.id,
+            never_tried.id,
+            skipped_gone.id,
+        ];
+        insert(
+            &tenant,
+            vec![
+                expired,
+                fresh,
+                waiting,
+                skipped,
+                tried_long_ago,
+                tried_lately,
+                never_tried,
+                skipped_gone,
+            ],
+        )
+        .await;
 
         let manifest = crate::module().manifest();
         let cleanup = JobContext::for_database(
@@ -229,6 +266,13 @@ async fn xoa_than_qua_han_va_gui_lai_qua_rest() {
         assert_eq!((gone.status.as_str(), gone.response_status), (STATUS_SUCCEEDED, None));
         assert_eq!(after(ids[1]).await.body, "{\"a\":2}");
         assert_eq!(after(ids[2]).await.body, "{\"a\":3}");
+        let gone = after(ids[4]).await;
+        assert_eq!(
+            (gone.body.as_str(), gone.response_body, gone.status.as_str()),
+            ("", None, "failed")
+        );
+        assert_eq!(after(ids[5]).await.body, "{\"a\":6}");
+        assert_eq!(after(ids[6]).await.body, "");
 
         let detail =
             app.get(&format!("/api/v1/webhooks/deliveries/{}", ids[0])).token("admin").send();
@@ -238,6 +282,9 @@ async fn xoa_than_qua_han_va_gui_lai_qua_rest() {
         let path = format!("/api/v1/webhooks/deliveries/{}/redeliver", ids[0]);
         let answer = app.post(&path).token("admin").send().await.unwrap();
         assert_eq!(answer.status_code(), StatusCode::CONFLICT);
+        assert_eq!(answer.json()["code"], "webhooks.delivery_body_removed");
+        let path = format!("/api/v1/webhooks/deliveries/{}/redeliver", ids[7]);
+        let answer = app.post(&path).token("admin").send().await.unwrap();
         assert_eq!(answer.json()["code"], "webhooks.delivery_body_removed");
 
         // Gửi lại lần bị bỏ qua: phiên cũ → 401; AI agent qua MCP → cần người duyệt; quản trị viên → 202.
@@ -257,6 +304,40 @@ async fn xoa_than_qua_han_va_gui_lai_qua_rest() {
         let again = mcp.call_tool(tool("webhooks.replay_skipped", json!({"id": id}))).await;
         let again = again.unwrap().structured_content.unwrap();
         assert_eq!(again["data"], json!({"queued": 0, "more": false}), "{again}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Endpoint tắt lâu hơn hạn giữ thân thì event không còn ghi `skipped` (không gửi lại được nữa); dòng endpoint tắt
+/// hỏng không làm bộ nhận event lỗi (giao lại mãi), chỉ bị bỏ qua.
+#[tokio::test]
+async fn endpoint_tat_lau_hay_dong_hong_khong_ghi_skipped() {
+    TestDatabase::run(async |test| {
+        let setup = setup(test, true).await;
+        let long_off = endpoint(&setup, "https://example.com/a".to_owned()).await;
+        let broken = endpoint(&setup, "https://example.com/b".to_owned()).await;
+        turn(&setup, long_off, true).await;
+        turn(&setup, broken, true).await;
+        let write = setup.tenant.db().begin_write().await.unwrap();
+        let long_ago = Timestamp::now() - Duration::from_days(8);
+        write
+            .update::<EndpointRow>()
+            .set(EndpointRow::DISABLED_AT, Some(long_ago))
+            .filter(EndpointRow::ID.eq(long_off))
+            .exec()
+            .await
+            .unwrap();
+        write
+            .update::<EndpointRow>()
+            .set(EndpointRow::EVENTS, "not a list".to_owned())
+            .filter(EndpointRow::ID.eq(broken))
+            .exec()
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+        setup.fanout.handle(&event(&setup.database, DEMO_EVENT)).await.unwrap();
+        assert!(deliveries(&setup.database).await.is_empty());
     })
     .await
     .unwrap();

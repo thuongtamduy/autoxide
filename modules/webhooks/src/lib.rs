@@ -147,6 +147,12 @@ impl Module for WebhooksModule {
             &endpoint_limit::ENDPOINTS_LIMIT,
             Arc::new(endpoint_limit::EndpointCounter),
         )?;
+        // Chung cho bộ nhận event (lúc ghi lần gửi) và bộ gửi (xét lại khi endpoint đã đổi).
+        let owners = Arc::new(scope::Owners::new(
+            context.require::<dyn autoxide_kernel::unstable::access::Authenticator>().ok(),
+            context.permissions().clone(),
+            context.events(),
+        ));
         let sender = Arc::new(Sender {
             secrets: secrets.as_ref().clone(),
             client: Sender::client(config.timeout, config.allow_private_networks)?,
@@ -157,13 +163,9 @@ impl Module for WebhooksModule {
             // câu trả lời của dịch vụ đó.
             keep_answers: !config.allow_private_networks,
             limits: load::Limits::new(config.endpoint_concurrency, config.timeout),
+            owners: owners.clone(),
         });
-        let owners = scope::Owners::new(
-            context.require::<dyn autoxide_kernel::unstable::access::Authenticator>().ok(),
-            context.permissions().clone(),
-            context.events(),
-        );
-        let fanout = delivery::fanout(owners, context.kernel()?);
+        let fanout = delivery::fanout(owners, context.kernel()?, config.keep_bodies_days);
         context.subscribe(Subscription::new(Subscription::ALL, fanout))?;
         context.job(JobRegistration::new(SEND_KIND, sender))?;
         context.job(JobRegistration::new(

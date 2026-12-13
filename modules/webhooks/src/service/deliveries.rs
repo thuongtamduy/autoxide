@@ -71,8 +71,10 @@ pub(super) async fn throttle(
 
 /// Độ lệch tối đa chấp nhận giữa mốc thời gian trong `id` (UUIDv7, sinh ngay trước `created_at`, cùng đồng hồ) và
 /// `created_at` của một lần gửi. Rộng hơn nhiều so với thực tế (vài micro giây) — chỉ làm cận của index rộng thêm
-/// chừng ấy.
-const ID_CLOCK_SLACK: autoxide_kernel::time::Duration =
+/// chừng ấy. Giả định: đồng hồ máy chủ không lùi quá ngần này giữa lúc sinh `id` và lúc ghi `created_at` (cùng một
+/// lần đọc đồng hồ, liền nhau). Đồng hồ lùi hơn một phút đúng giữa hai lần đọc đó (chỉnh giờ tay, NTP nhảy) thì lần
+/// gửi ấy có thể lọt khỏi kết quả lọc theo thời gian ở mép khoảng — không mất dữ liệu, chỉ không hiện trong lần lọc đó.
+pub(super) const ID_CLOCK_SLACK: autoxide_kernel::time::Duration =
     autoxide_kernel::time::Duration::from_mins(1);
 
 /// UUIDv7 nhỏ nhất mang mốc `at` (mili giây; phần ngẫu nhiên toàn 0): mọi id sinh từ lúc `at` trở đi lớn hơn hay bằng
@@ -334,7 +336,18 @@ impl WebhookService {
             .exec()
             .await?;
         if reopened == 0 {
+            // Lịch dọn vừa xoá thân giữa câu đọc và câu ghi (Postgres: câu ghi thấy bản vừa commit): nói đúng lý do.
+            let body_gone = transaction
+                .find::<DeliveryRow>()
+                .filter(DeliveryRow::ID.eq(id))
+                .filter(DeliveryRow::BODY.eq(String::new()))
+                .select((DeliveryRow::ID,))
+                .all()
+                .await?;
             transaction.rollback().await?;
+            if !body_gone.is_empty() {
+                return Err(body_removed(id));
+            }
             return Err(Error::conflict(
                 "webhooks.delivery_in_progress",
                 "Delivery `{id}` is still being sent or retried; wait until it succeeds or fails.",
@@ -505,8 +518,13 @@ impl WebhookService {
         let event = Delivered::new(tenant.clone(), "webhooks", TEST_EVENT, payload)
             .subject(events::endpoint_subject(id));
         let body = crate::delivery::body(&event)?;
+        let decided = crate::delivery::Decided {
+            event_org_id: None,
+            endpoint_version: Some(endpoint.updated_at),
+        };
         let row =
-            crate::delivery::queue(&transaction, tenant, id, event.id, TEST_EVENT, &body).await?;
+            crate::delivery::queue(&transaction, tenant, id, event.id, TEST_EVENT, &body, decided)
+                .await?;
         let sent = events::TestSent(Change::created(TestDelivery {
             endpoint_id: id,
             delivery_id: row.id,
@@ -530,6 +548,10 @@ impl WebhookService {
 /// Lần gửi `row` không gửi lại từng cái được: bị bỏ qua (gửi lại cả loạt qua `replay_skipped`, đòi xác nhận lại), hay
 /// thân đã bị xoá.
 fn not_resendable(row: &DeliveryRow) -> Option<Error> {
+    // Thân đã xoá trước: lần gửi nào mất thân (kể cả bị bỏ qua) cũng không gửi lại được bằng đường nào.
+    if row.body.is_empty() {
+        return Some(body_removed(row.id));
+    }
     if row.status == STATUS_SKIPPED {
         return Some(
             Error::conflict(
@@ -540,9 +562,6 @@ fn not_resendable(row: &DeliveryRow) -> Option<Error> {
             .with_param("id", row.id)
             .with_param("endpoint_id", row.endpoint_id),
         );
-    }
-    if row.body.is_empty() {
-        return Some(body_removed(row.id));
     }
     None
 }

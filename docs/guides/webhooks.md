@@ -42,8 +42,14 @@ Read when: pushing events to another system's `https://` endpoint, building the 
 - **Resend:** after fixing the receiver, `PATCH` `"disabled": false`, then `POST /api/v1/webhooks/{id}/recover` with
   `since` (100 per call, `more: true` = call again; 60 calls/hour per address). One delivery:
   `POST …/deliveries/{id}/redeliver` (60/minute per address). Both keep the body and `webhook-id`.
+- **Changed endpoint:** a delivery is sent only if the endpoint, as it is when sending, still takes it. After the
+  endpoint changed (new owner, events, URL, turned on), every delivery recorded before the change (pending retries,
+  resent, recovered or replayed ones) is checked again against its current `events` and its current owner's access to
+  the event (a unit's endpoint: the event's unit). One that no longer qualifies ends `failed` without a request
+  (`last_error` says so).
 - **Turned off / paused:** events an endpoint would have received while turned off (by a person or by the server) are
-  kept as `skipped` deliveries, not sent. After turning it on, `POST /api/v1/webhooks/{id}/replay-skipped` queues those
+  kept as `skipped` deliveries, not sent, during the first `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days it is off;
+  after that nothing is recorded. After turning it on, `POST /api/v1/webhooks/{id}/replay-skipped` queues those
   whose body is still kept, oldest first (100 per call, `more: true` = call again; shares the 60 calls/hour of
   `recover`). Each is queued once, even when called again or at the same time; it needs a recent sign-in, and an AI
   agent needs a person's approval. Audited as `webhooks.deliveries_recovered` with `status: skipped`.

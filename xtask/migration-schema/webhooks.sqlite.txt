@@ -215,6 +215,8 @@
     column delivered_at timestamp_with_timezone_text NULL
     column retry_from timestamp_with_timezone_text NULL
     column body_kept_since timestamp_with_timezone_text NULL
+    column event_org_id uuid_text NULL
+    column endpoint_version timestamp_with_timezone_text NULL
     UNIQUE index (auto) (id)
     UNIQUE index webhooks_delivery_endpoint_event_unique (tenant_id, endpoint_id, event_id)
     index webhooks_delivery_body_sweep_idx (body_kept_since)

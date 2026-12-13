@@ -311,6 +311,8 @@ async fn gui_thu_va_gui_lai_hang_loat() {
                 delivered_at: None,
                 retry_from: None,
                 body_kept_since: None,
+                event_org_id: None,
+                endpoint_version: None,
             };
             transaction.insert(row).exec().await.unwrap();
         }
@@ -487,6 +489,8 @@ async fn gui_lai_hang_loat_dong_thoi_khong_trung() {
                 delivered_at: None,
                 retry_from: None,
                 body_kept_since: None,
+                event_org_id: None,
+                endpoint_version: None,
             };
             transaction.insert(row).exec().await.unwrap();
         }

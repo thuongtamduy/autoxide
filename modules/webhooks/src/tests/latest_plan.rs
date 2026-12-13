@@ -50,6 +50,8 @@ async fn lan_gui_moi_nhat_doc_qua_index() {
                 delivered_at: None,
                 retry_from: None,
                 body_kept_since: None,
+                event_org_id: None,
+                endpoint_version: None,
             };
             transaction.insert(row).exec().await.unwrap();
         }

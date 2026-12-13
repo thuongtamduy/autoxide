@@ -2,7 +2,7 @@
 //! giữ (`AUTOXIDE_WEBHOOKS_KEEP_ATTEMPTS_DAYS`), thân lần gửi quá hạn giữ (`AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS`) và
 //! secret cũ đã hết thời gian chồng.
 
-use autoxide_kernel::db::{AllTenants, Queries as _};
+use autoxide_kernel::db::{AllTenants, Cond, Queries as _};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::time::Duration;
@@ -10,6 +10,7 @@ use uuid::Uuid;
 
 use crate::delivery::{KEEP_DELIVERIES_DAYS, STATUS_PENDING};
 use crate::entity::{AttemptRow, DeliveryRow, EndpointRow};
+use crate::service::first_id_at;
 use crate::service::now;
 
 /// Số dòng xoá mỗi transaction của lịch dọn.
@@ -53,7 +54,7 @@ impl JobHandler for Cleanup {
         }
         tracing::info!(deleted = attempts, "old webhook delivery attempts removed");
 
-        let bodies = self.remove_bodies(&all).await?;
+        let bodies = self.remove_bodies(&all).await? + self.remove_unmarked_bodies(&all).await?;
         tracing::info!(removed = bodies, "webhook delivery bodies past retention removed");
 
         let before = now() - Duration::from_hours(24 * KEEP_DELIVERIES_DAYS);
@@ -126,6 +127,61 @@ impl Cleanup {
                 .filter(DeliveryRow::ID.is_in(ids.into_iter().map(|(id,)| id)))
                 // Lần gửi vừa được mở lại (gửi lại) giữa câu đọc và câu ghi thì cột đã về `NULL`: không đụng.
                 .filter(DeliveryRow::BODY_KEPT_SINCE.lt(Some(before)))
+                .exec()
+                .await?;
+            transaction.commit().await?;
+        }
+    }
+
+    /// Như [`remove_bodies`](Self::remove_bodies), cho lần gửi đã xong mà không có mốc `body_kept_since`: ghi trước khi
+    /// có cột, hay do máy chủ bản cũ ghi xong trong lúc nâng cấp dần. Mốc là lần thử cuối (không có thì lúc tạo). Đi
+    /// một lượt theo khoá chính trong khoảng `id` (UUIDv7) của lần gửi còn giữ mà đã đủ cũ — mỗi lô đi tiếp từ `id`
+    /// cuối của lô trước, không quét lại.
+    async fn remove_unmarked_bodies(&self, all: &AllTenants<'_>) -> Result<u64, Error> {
+        let before = now() - Duration::from_days(self.keep_bodies_days);
+        // Lần thử cuối (hay lúc tạo) trước `before` thì lúc tạo cũng trước đó: cận trên của `id`. Cận dưới: lần gửi
+        // cũ hơn hạn giữ lần gửi đã bị xoá (độ lệch một ngày cho đồng hồ, như cận `id` của bộ lọc).
+        let slack = Duration::from_days(1);
+        let mut after = first_id_at(now() - Duration::from_days(KEEP_DELIVERIES_DAYS) - slack);
+        let upper = first_id_at(before + slack);
+        let unmarked = || {
+            Cond::all()
+                .with(DeliveryRow::BODY_KEPT_SINCE.is_null())
+                .with(DeliveryRow::STATUS.ne(STATUS_PENDING.to_owned()))
+                .with(DeliveryRow::BODY.ne(String::new()))
+                .with(
+                    Cond::any().with(DeliveryRow::LAST_ATTEMPT_AT.lt(Some(before))).with(
+                        Cond::all()
+                            .with(DeliveryRow::LAST_ATTEMPT_AT.is_null())
+                            .with(DeliveryRow::CREATED_AT.lt(before)),
+                    ),
+                )
+        };
+        let mut removed = 0;
+        loop {
+            let ids: Vec<(Uuid,)> = all
+                .read_latest()
+                .find::<DeliveryRow>()
+                .filter(DeliveryRow::ID.gt(after))
+                .filter(DeliveryRow::ID.lt(upper))
+                .filter(unmarked())
+                .order_asc(DeliveryRow::ID)
+                .select((DeliveryRow::ID,))
+                .limit(CLEANUP_BATCH)
+                .all()
+                .await?;
+            let Some(&(last,)) = ids.last() else {
+                return Ok(removed);
+            };
+            after = last;
+            let transaction = all.begin_write().await?;
+            removed += transaction
+                .update::<DeliveryRow>()
+                .set(DeliveryRow::BODY, String::new())
+                .set(DeliveryRow::RESPONSE_BODY, None)
+                .filter(DeliveryRow::ID.is_in(ids.into_iter().map(|(id,)| id)))
+                // Lần gửi vừa được gửi lại giữa câu đọc và câu ghi thì không còn khớp: không đụng.
+                .filter(unmarked())
                 .exec()
                 .await?;
             transaction.commit().await?;
