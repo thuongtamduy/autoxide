@@ -1,7 +1,7 @@
 //! Gửi event tới các endpoint.
 //!
-//! 1. [`Fanout`](fanout::Fanout) nhận mọi event (đăng ký `*`). Với mỗi endpoint đang bật muốn event đó — endpoint của một nhánh
-//!    thì thêm điều kiện của `scope` (event trong nhánh, chủ còn quyền; không thì endpoint tạm dừng):
+//! 1. [`Fanout`](fanout::Fanout) nhận mọi event (đăng ký `*`). Với mỗi endpoint đang bật muốn event đó — endpoint của
+//!    một nhánh thì thêm điều kiện của `scope` (event trong nhánh, chủ còn quyền; không thì endpoint tạm dừng):
 //!    ghi một dòng `webhooks_delivery` và đưa một job vào hàng đợi, cùng transaction. Endpoint đang tắt (người tắt
 //!    hay máy chủ tạm dừng, chưa quá hạn giữ thân kể từ lúc tắt) mà lẽ ra nhận event: ghi lần gửi `skipped`, không
 //!    xếp job — bật lại rồi gửi lại được (`replay_skipped`) trong hạn giữ thân. Mỗi lần gửi ghi kèm nút của event và
