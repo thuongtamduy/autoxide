@@ -99,17 +99,7 @@ impl Database {
     pub async fn connect(config: &DatabaseConfig) -> Result<Self, DatabaseError> {
         let backend = config.url.backend();
 
-        if let Some(directory) = config.url.sqlite_path().as_deref().and_then(|path| path.parent())
-        {
-            // Gọi hệ thống file kiểu đồng bộ trong hàm async: chấp nhận được vì chỉ
-            // chạy một lần lúc khởi động, trước khi phục vụ request nào.
-            std::fs::create_dir_all(directory).map_err(|error| {
-                DatabaseError(format!(
-                    "cannot create directory `{}` for the SQLite file: {error}",
-                    directory.display()
-                ))
-            })?;
-        }
+        connect::create_sqlite_directory(&config.url)?;
 
         // Mở phía ghi TRƯỚC: trên SQLite chính nó tạo file và chuyển file sang WAL;
         // phía đọc (read-only) không làm được hai việc đó.

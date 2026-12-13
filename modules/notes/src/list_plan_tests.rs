@@ -98,10 +98,18 @@ async fn danh_sach_di_theo_index_khong_sap_lai() {
                         && !line.trim_start().starts_with("Sort")),
                     "{message}"
                 );
-            } else if query == "limit=20" {
-                // Nhánh "của mình" của trang mặc định: index `(tenant_id, owner_id, id)`.
+            } else {
+                // Nhánh "của mình" đi theo index có `owner_id` khớp cách sắp; không bước nào đi index sắp của cả
+                // khách kèm lọc (chậm dần theo cỡ khách).
+                let own = match query {
+                    "limit=20" => "notes_note_owner_idx",
+                    "limit=20&sort=title" => "notes_note_owner_title_unique",
+                    _ => "notes_note_owner_updated_idx",
+                };
+                assert!(note_steps.iter().any(|line| line.contains(own)), "{message}");
                 assert!(
-                    note_steps.iter().any(|line| line.contains("notes_note_owner_idx")),
+                    note_steps.iter().all(|line| !line.contains("notes_note_title_idx")
+                        && !line.contains("notes_note_updated_idx")),
                     "{message}"
                 );
             }

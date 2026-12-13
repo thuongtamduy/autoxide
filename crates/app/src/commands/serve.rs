@@ -379,14 +379,8 @@ where
         }
         let _ = closing_tx.send(tokio::time::Instant::now());
     };
-    let outcome = autoxide_host::http::serve_with_limit(
-        listener,
-        router,
-        shutdown,
-        config.http.shutdown_grace,
-        config.http.max_connections,
-    )
-    .await;
+    let outcome =
+        autoxide_host::http::serve_with_config(listener, router, shutdown, &config.http).await;
     match outcome {
         Ok(Shutdown::Graceful) => tracing::info!("stopped"),
         Ok(Shutdown::TimedOut) => tracing::warn!(
