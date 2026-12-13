@@ -1,5 +1,5 @@
-//! Lần gửi mới nhất của mỗi endpoint trên trang `GET /webhooks` (một `UNION ALL`, mỗi nhánh `ORDER BY created_at DESC
-//! LIMIT 1`, rồi dòng theo khoá chính) đi theo index `webhooks_delivery_endpoint_created_idx` `(tenant_id, endpoint_id,
+//! Lần gửi mới nhất của mỗi endpoint trên trang `GET /webhooks` (`Find::newest_per`: một `UNION ALL`, mỗi nhánh
+//! `ORDER BY created_at DESC LIMIT 1`) đi theo index `webhooks_delivery_endpoint_created_idx` `(tenant_id, endpoint_id,
 //! created_at)`: mỗi nhánh tra index đọc một dòng, không quét theo số lần gửi đã tích tụ. Trang giữ ba câu (endpoint,
 //! id mới nhất, dòng) dù endpoint có nhiều lần gửi. Kế hoạch chỉ đọc trên SQLite (Postgres: `EXPLAIN` khác, đo ở `docs/BENCHMARKS.md`); kết
 //! quả kiểm trên cả hai database.
@@ -65,14 +65,14 @@ async fn lan_gui_moi_nhat_doc_qua_index() {
         assert_eq!(rows[0]["last_delivery"]["response_status"], 200, "{page}");
         assert_eq!(rows[1]["last_delivery"]["response_status"], 201, "{page}");
         assert!(rows[2]["last_delivery"].is_null(), "{page}");
-        assert_eq!(statements.len(), 3, "{statements:#?}");
+        assert_eq!(statements.len(), 2, "{statements:#?}");
 
         if test.backend() == autoxide_kernel::config::DatabaseBackend::Sqlite {
             let reads: Vec<&String> = statements
                 .iter()
                 .filter(|sql| sql.starts_with("SELECT") && sql.contains("webhooks_delivery"))
                 .collect();
-            assert_eq!(reads.len(), 2, "{statements:#?}");
+            assert_eq!(reads.len(), 1, "{statements:#?}");
             for sql in reads {
                 let plan = all_tenants(app.database())
                     .read()
@@ -98,7 +98,7 @@ async fn lan_gui_moi_nhat_doc_qua_index() {
     .unwrap();
 }
 
-/// Câu `UNION ALL` viết tay lọc `tenant_id` ở từng nhánh: khách khác truyền đúng id endpoint của khách này vẫn không
+/// Câu `UNION ALL` của `newest_per` lọc `tenant_id` ở từng nhánh: khách khác truyền đúng id endpoint của khách này vẫn không
 /// thấy lần gửi nào (và khách này thấy lần mới nhất, không phải lần cũ hơn).
 #[tokio::test]
 async fn lan_gui_moi_nhat_khong_lo_sang_khach_khac() {

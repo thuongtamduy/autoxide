@@ -134,6 +134,7 @@ mod check;
 mod grouped;
 mod guard;
 mod handle;
+mod newest;
 mod page;
 mod query;
 mod record;

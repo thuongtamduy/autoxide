@@ -31,6 +31,7 @@ mod db_grouped;
 mod db_insert_many;
 mod db_join;
 mod db_layer;
+mod db_newest;
 mod db_text_search;
 mod db_trash;
 mod db_within;
