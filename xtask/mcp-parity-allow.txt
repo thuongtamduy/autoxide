@@ -2,10 +2,8 @@
 # chưa có tool MCP) hay `permission <tool> # lý do` (tool và REST cùng việc nhưng đòi permission khác nhau). Lý do bắt buộc.
 # Chỉ giảm: có tool / khớp permission rồi thì gate nhắc xoá dòng.
 
-# Permission của tool và REST đang được thống nhất (phiên kernel); xoá các dòng dưới khi gate báo đã khớp.
-permission kernel.cancel_tenant_export # đang thống nhất với REST
-permission kernel.export_tenant # đang thống nhất với REST
-permission kernel.get_tenant_export # đang thống nhất với REST
+# Tool và REST cùng việc nhưng tập permission chưa giống nhau: thống nhất rồi xoá dòng (gate nhắc khi đã khớp).
+permission notifications.get_notification_branding # đang thống nhất với REST (REST nhận thêm notifications.templates.manage)
 
 # Operation REST chưa có tool MCP.
 rest-only DELETE /api/v1/auth/me # tự quản tài khoản / bí mật của chính người dùng (mật khẩu, MFA, passkey, phiên): cố ý chỉ REST trong phiên đăng nhập, agent không có việc ở đây
@@ -25,10 +23,7 @@ rest-only DELETE /api/v1/kernel/sandboxes/{id} # vận hành nền tảng (khác
 rest-only DELETE /api/v1/kernel/shares/{id} # chưa có tool MCP (luồng sự kiện / nhập / đồng bộ / chia sẻ / tên miền); thêm khi chủ dự án giao
 rest-only DELETE /api/v1/kernel/tenants/{id}/settings/{name} # vận hành nền tảng (khách, di dời, xuất / xoá dữ liệu): chưa có tool MCP; thêm khi chủ dự án giao
 rest-only DELETE /api/v1/me/flags/{key} # cờ giao diện và tra quyền của chính người gọi: việc của giao diện, agent đã có `auth.whoami`
-rest-only DELETE /api/v1/notifications/me/device-tokens/{id} # chưa có tool; phiên notifications đang thêm tool MCP — rút dòng khi gộp
-rest-only DELETE /api/v1/notifications/me/push-subscriptions/{id} # chưa có tool; phiên notifications đang thêm tool MCP — rút dòng khi gộp
-rest-only DELETE /api/v1/notifications/templates/{kind}/{channel}/{locale}/draft # chưa có tool; phiên notifications đang thêm tool MCP — rút dòng khi gộp
-rest-only DELETE /api/v1/notifications/templates/{kind}/{channel}/{locale}/published # cố ý chỉ REST: xuất bản / gỡ / quay lại / gửi thử mẫu thông báo là bước của người soạn mẫu, agent chỉ soạn nháp và xem thử
+rest-only DELETE /api/v1/notifications/templates/{kind}/{channel}/{locale}/published # cố ý chỉ REST: xuất bản / gỡ / quay lại mẫu thông báo là bước của người soạn mẫu, agent chỉ soạn nháp, xem thử và gửi thử
 rest-only GET /api/v1/audit/export # chưa có tool MCP; thêm khi chủ dự án giao
 rest-only GET /api/v1/auth/me/export # tự quản tài khoản / bí mật của chính người dùng (mật khẩu, MFA, passkey, phiên): cố ý chỉ REST trong phiên đăng nhập, agent không có việc ở đây
 rest-only GET /api/v1/auth/me/memberships # tự quản tài khoản / bí mật của chính người dùng (mật khẩu, MFA, passkey, phiên): cố ý chỉ REST trong phiên đăng nhập, agent không có việc ở đây
@@ -61,12 +56,6 @@ rest-only GET /api/v1/kernel/tenants/{id}/exports/{export_id}/content # vận h�
 rest-only GET /api/v1/kernel/tenants/{id}/settings # vận hành nền tảng (khách, di dời, xuất / xoá dữ liệu): chưa có tool MCP; thêm khi chủ dự án giao
 rest-only GET /api/v1/me/flags # cờ giao diện và tra quyền của chính người gọi: việc của giao diện, agent đã có `auth.whoami`
 rest-only GET /api/v1/me/permissions # cờ giao diện và tra quyền của chính người gọi: việc của giao diện, agent đã có `auth.whoami`
-rest-only GET /api/v1/notifications/branding # chưa có tool; phiên notifications đang thêm tool MCP — rút dòng khi gộp
-rest-only GET /api/v1/notifications/me/inbox/unread-count # chưa có tool; phiên notifications đang thêm tool MCP — rút dòng khi gộp
-rest-only GET /api/v1/notifications/me/preferences # chưa có tool; phiên notifications đang thêm tool MCP — rút dòng khi gộp
-rest-only GET /api/v1/notifications/messages/{id} # chưa có tool; phiên notifications đang thêm tool MCP — rút dòng khi gộp
-rest-only GET /api/v1/notifications/templates/{kind}/{channel}/{locale}/draft # chưa có tool; phiên notifications đang thêm tool MCP — rút dòng khi gộp
-rest-only GET /api/v1/notifications/templates/{kind}/{channel}/{locale}/versions # chưa có tool; phiên notifications đang thêm tool MCP — rút dòng khi gộp
 rest-only GET /api/v1/webhooks/deliveries # chưa có tool MCP; thêm khi chủ dự án giao
 rest-only PATCH /api/v1/auth/me # tự quản tài khoản / bí mật của chính người dùng (mật khẩu, MFA, passkey, phiên): cố ý chỉ REST trong phiên đăng nhập, agent không có việc ở đây
 rest-only PATCH /api/v1/kernel/tenants/{id} # vận hành nền tảng (khách, di dời, xuất / xoá dữ liệu): chưa có tool MCP; thêm khi chủ dự án giao
@@ -103,16 +92,10 @@ rest-only POST /api/v1/kernel/tenants/{id}/erase # vận hành nền tảng (kh�
 rest-only POST /api/v1/kernel/tenants/{id}/exports/{export_id}/link # vận hành nền tảng (khách, di dời, xuất / xoá dữ liệu): chưa có tool MCP; thêm khi chủ dự án giao
 rest-only POST /api/v1/mail/feedback # chưa có tool MCP; thêm khi chủ dự án giao
 rest-only POST /api/v1/me/can # cờ giao diện và tra quyền của chính người gọi: việc của giao diện, agent đã có `auth.whoami`
-rest-only POST /api/v1/notifications/me/device-tokens # chưa có tool; phiên notifications đang thêm tool MCP — rút dòng khi gộp
-rest-only POST /api/v1/notifications/me/push-subscriptions # chưa có tool; phiên notifications đang thêm tool MCP — rút dòng khi gộp
-rest-only POST /api/v1/notifications/platform-notices # chưa có tool; phiên notifications đang thêm tool MCP — rút dòng khi gộp
-rest-only POST /api/v1/notifications/templates/{kind}/{channel}/{locale}/publish # cố ý chỉ REST: xuất bản / gỡ / quay lại / gửi thử mẫu thông báo là bước của người soạn mẫu, agent chỉ soạn nháp và xem thử
-rest-only POST /api/v1/notifications/templates/{kind}/{channel}/{locale}/rollback # cố ý chỉ REST: xuất bản / gỡ / quay lại / gửi thử mẫu thông báo là bước của người soạn mẫu, agent chỉ soạn nháp và xem thử
-rest-only POST /api/v1/notifications/templates/{kind}/{channel}/{locale}/test-send # cố ý chỉ REST: xuất bản / gỡ / quay lại / gửi thử mẫu thông báo là bước của người soạn mẫu, agent chỉ soạn nháp và xem thử
+rest-only POST /api/v1/notifications/templates/{kind}/{channel}/{locale}/publish # cố ý chỉ REST: xuất bản / gỡ / quay lại mẫu thông báo là bước của người soạn mẫu, agent chỉ soạn nháp, xem thử và gửi thử
+rest-only POST /api/v1/notifications/templates/{kind}/{channel}/{locale}/rollback # cố ý chỉ REST: xuất bản / gỡ / quay lại mẫu thông báo là bước của người soạn mẫu, agent chỉ soạn nháp, xem thử và gửi thử
 rest-only PUT /api/v1/auth/roles/{id}/activation # cấp quyền, duyệt hay mạo danh: cố ý chỉ REST cho người trong phiên đăng nhập (agent không tự cấp / duyệt quyền)
 rest-only PUT /api/v1/auth/support-access/mode # cấp quyền, duyệt hay mạo danh: cố ý chỉ REST cho người trong phiên đăng nhập (agent không tự cấp / duyệt quyền)
 rest-only PUT /api/v1/auth/users/{id}/password # cấp quyền, duyệt hay mạo danh: cố ý chỉ REST cho người trong phiên đăng nhập (agent không tự cấp / duyệt quyền)
 rest-only PUT /api/v1/kernel/tenants/{id}/settings/{name} # vận hành nền tảng (khách, di dời, xuất / xoá dữ liệu): chưa có tool MCP; thêm khi chủ dự án giao
 rest-only PUT /api/v1/me/flags/{key} # cờ giao diện và tra quyền của chính người gọi: việc của giao diện, agent đã có `auth.whoami`
-rest-only PUT /api/v1/notifications/branding # chưa có tool; phiên notifications đang thêm tool MCP — rút dòng khi gộp
-rest-only PUT /api/v1/notifications/me/preferences # chưa có tool; phiên notifications đang thêm tool MCP — rút dòng khi gộp

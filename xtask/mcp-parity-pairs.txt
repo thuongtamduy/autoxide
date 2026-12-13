@@ -74,3 +74,5 @@ kernel.decide_approval POST /api/v1/kernel/approvals/{id}/approve
 kernel.decide_approval POST /api/v1/kernel/approvals/{id}/reject
 notifications.mark_inbox_read POST /api/v1/notifications/me/inbox/{id}/read
 notifications.mark_inbox_read POST /api/v1/notifications/me/inbox/read-all
+privacy.lift_privacy_restriction POST /api/v1/privacy/requests/{id}/lift
+webhooks.replay_skipped POST /api/v1/webhooks/{id}/replay-skipped

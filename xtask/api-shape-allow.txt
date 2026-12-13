@@ -15,4 +15,3 @@ api-unpaged-list PUT /api/v1/auth/users/{id}/memberships # trả toàn bộ đơ
 api-unpaged-list PUT /api/v1/auth/users/{id}/roles # trả toàn bộ role của một người sau khi thay thế: số lượng có giới hạn theo người
 api-unpaged-list POST /api/v1/kernel/sync/batch # một kết quả cho mỗi thao tác trong lô, theo thứ tự gửi: kích thước bị chặn bởi thân request
 api-unpaged-list POST /api/v1/me/can # một câu trả lời cho mỗi permission được hỏi: kích thước bị chặn bởi thân request
-api-unpaged-list PUT /api/v1/notifications/me/preferences # trả toàn bộ tuỳ chọn sau khi thay thế: một dòng cho mỗi kind × kênh, tập cố định của danh mục
