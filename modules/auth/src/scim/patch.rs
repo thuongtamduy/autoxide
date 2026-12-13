@@ -100,7 +100,7 @@ impl PatchBody {
 const MAX_SCANNED: usize = 2_000_000;
 
 /// Số byte chuỗi tính bằng một đơn vị của [`MAX_SCANNED`].
-const BYTES_PER_UNIT: usize = 32;
+const BYTES_PER_UNIT: usize = 16;
 
 /// Ngân sách byte chép vào phần tử của danh sách: lệnh ghi thuộc tính con (`members.display`, `emails.value`) hay theo
 /// bộ lọc chép `value` vào mọi phần tử khớp, nên bộ nhớ tăng theo (kích thước `value` × số phần tử), không theo thân

@@ -74,7 +74,8 @@ administrator, and nobody gives a permission they do not hold to have it wake up
 with an API key, an OAuth client, a view-as session, conditional memberships (IP ranges, hours), or who entered
 through a delegation or support access, get no such allowance. Single-tenant installs have none. Granting a delegation
 needs the right to give its role (403 `auth.role_beyond_you`); delegating `admin` needs all permissions (it also
-covers permissions added later). The platform tenant never delegates (422, field code `auth.delegation_from_platform`): its staff enter through §3. A child tenant may revoke a delegation it received with
+covers permissions added later). The platform tenant never delegates (422, field code
+`auth.delegation_from_platform`): its staff enter through §3. A child tenant may revoke a delegation it received with
 the same `DELETE /api/v1/auth/delegations/{id}` (`auth.delegations.manage` in the child); events go to both tenants.
 
 ### API keys and scope
