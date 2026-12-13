@@ -313,6 +313,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="auth.form_token_used"></a>`auth.form_token_used` | [400](#status-400) | This form token was already used. Get a new one from `GET /api/v1/antispam/token?scope={scope}` and send the form again. |
 | <a id="auth.guardrail_not_a_child"></a>`auth.guardrail_not_a_child` | [403](#status-403) | Only a tenant above `{tenant}` in the tenant tree can set its guardrail, from its own account (not while working in another tenant). |
 | <a id="auth.guardrail_not_found"></a>`auth.guardrail_not_found` | [404](#status-404) | This tenant has set no guardrail for the tenant `{tenant}`. |
+| <a id="auth.home_account_required"></a>`auth.home_account_required` | [403](#status-403) | Only a staff account of this tenant can do this; you entered it through a delegation or support access. Sign in with an account of this tenant. |
 | <a id="auth.identity_last_method"></a>`auth.identity_last_method` | [409](#status-409) | This is your last way to sign in, so it cannot be removed. Set a password or add a passkey first. |
 | <a id="auth.identity_not_found"></a>`auth.identity_not_found` | [404](#status-404) | You have no sign-in link with id `{id}`. |
 | <a id="auth.identity_taken"></a>`auth.identity_taken` | [409](#status-409) | This sign-in is already linked to another account. Remove it there first. |
@@ -393,7 +394,6 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="auth.scim_mapping_taken"></a>`auth.scim_mapping_taken` | [409](#status-409) | This group already gives this role at this unit. |
 | <a id="auth.scim_member_email_changed"></a>`auth.scim_member_email_changed` | [409](#status-409) | The email of user `{user_id}` is not the one you approved: it changed. Look at the account again and approve with its current email if you vouch for it. |
 | <a id="auth.scim_member_not_found"></a>`auth.scim_member_not_found` | [404](#status-404) | User `{user_id}` is not a member of SCIM group `{group_id}`. |
-| <a id="auth.scim_token_home_only"></a>`auth.scim_token_home_only` | [403](#status-403) | Only a staff account of this tenant can create a SCIM token; you entered it through a delegation or support access. Sign in with an account of this tenant. |
 | <a id="auth.scim_token_limit"></a>`auth.scim_token_limit` | [409](#status-409) | This tenant already has {limit} SCIM tokens. Revoke one you no longer use first. |
 | <a id="auth.scim_token_not_found"></a>`auth.scim_token_not_found` | [404](#status-404) | There is no SCIM token with id `{id}`. |
 | <a id="auth.service_account_key_conditions"></a>`auth.service_account_key_conditions` | [403](#status-403) | Some of your memberships only apply from some IP ranges or at some hours, so you cannot give a service account a key that works everywhere at any time. Ask someone without such limits. |

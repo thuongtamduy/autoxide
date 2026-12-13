@@ -36733,7 +36733,7 @@
                 }
               }
             },
-            "description": "Missing permission (`permission_denied`), the unit is outside your scope (`org_out_of_scope`), the unit or a unit above it is not active (`org_frozen`), or a role you would give has permissions you do not have as widely as it would cover (code `auth.role_beyond_you`; `errors` names the role)."
+            "description": "Missing permission (`permission_denied`), the unit is outside your scope (`org_out_of_scope`), the unit or a unit above it is not active (`org_frozen`), you entered this tenant through a delegation or support access (`auth.home_account_required`), or a role you would give has permissions you do not have as widely as it would cover (code `auth.role_beyond_you`; `errors` names the role)."
           },
           "409": {
             "content": {
@@ -36860,7 +36860,7 @@
                 }
               }
             },
-            "description": "You are signed in with another account than the invited email (code `auth.invitation_email_mismatch`), the tenant is read-only (code `tenant_read_only`), or you accept an invitation you sent yourself and a role it gives is beyond your lasting permissions (code `auth.role_beyond_you`)."
+            "description": "You are signed in with another account than the invited email (code `auth.invitation_email_mismatch`), the tenant is read-only (code `tenant_read_only`), the invitation's unit is no longer active (code `org_frozen`), or you accept an invitation you sent yourself and a role it gives is beyond your lasting permissions (code `auth.role_beyond_you`)."
           },
           "409": {
             "content": {
@@ -43607,7 +43607,7 @@
                 }
               }
             },
-            "description": "The provider's answer is not valid (signature, issuer, audience, expiry, nonce, a `sub` longer than 255 or an email longer than 254 characters); code `auth.oidc_token_invalid`, `reason` says which."
+            "description": "The provider's answer is not valid (signature, issuer, audience, expiry, nonce, a `sub` longer than 255 or an email longer than 254 bytes); code `auth.oidc_token_invalid`, `reason` says which."
           },
           "403": {
             "content": {
@@ -46210,7 +46210,7 @@
                 }
               }
             },
-            "description": "Missing permission `auth.scim.manage` or `auth.read_personal` (code `permission_denied`), the plan does not include `auth.scim` (code `feature_not_enabled`), or a rule of the group gives a role you cannot give (code `auth.role_beyond_you`), or you approve yourself while your memberships have conditions (code `auth.own_conditions`)."
+            "description": "Missing permission `auth.scim.manage` or `auth.read_personal` (code `permission_denied`), the plan does not include `auth.scim` (code `feature_not_enabled`), or a rule of the group gives a role you cannot give (code `auth.role_beyond_you`), or you approve yourself while your memberships have conditions (code `auth.own_conditions`), or you entered this tenant through a delegation or support access (code `auth.home_account_required`)."
           },
           "404": {
             "content": {
@@ -46483,7 +46483,7 @@
                 }
               }
             },
-            "description": "Missing permission `auth.scim.manage` (code `permission_denied`), the plan does not include `auth.scim` (code `feature_not_enabled`), the request used an API key (code `auth.session_required`), you entered this tenant through a delegation or support access (code `auth.scim_token_home_only`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`)."
+            "description": "Missing permission `auth.scim.manage` (code `permission_denied`), the plan does not include `auth.scim` (code `feature_not_enabled`), the request used an API key (code `auth.session_required`), you entered this tenant through a delegation or support access (code `auth.home_account_required`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`)."
           },
           "409": {
             "content": {
