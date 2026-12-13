@@ -75,6 +75,7 @@ mod event_payload;
 mod exhaustive;
 mod lengths;
 mod mcp_contract;
+mod mcp_parity;
 mod metric_labels;
 mod migration_legacy;
 mod migration_releases;
@@ -494,6 +495,12 @@ fn check() -> ExitCode {
             eprintln!("{warning}");
         }
         violations.extend(contract.violations);
+        // Mỗi operation REST có tool MCP cùng việc, cùng permission.
+        let parity = mcp_parity::check(&workspace.root)?;
+        for warning in &parity.warnings {
+            eprintln!("{warning}");
+        }
+        violations.extend(parity.violations);
         // Quy trình nhiều bước cho agent khớp OpenAPI.
         violations.extend(arazzo::check(&workspace.root)?);
         let lengths = lengths::check(&workspace.root)?;

@@ -1,0 +1,119 @@
+# Ngoại lệ của luật `mcp-parity` (xtask/src/mcp_parity.rs). Dòng: `rest-only <METHOD> <đường dẫn> # lý do` (operation REST
+# chưa có tool MCP) hay `permission <tool> # lý do` (tool và REST cùng việc nhưng đòi permission khác nhau). Lý do bắt buộc.
+# Chỉ giảm: có tool / khớp permission rồi thì gate nhắc xoá dòng.
+
+# Tool hẹp hơn REST: người chỉ có `kernel.data.export` (không có `kernel.tenants.operate`) làm được qua MCP điều REST không cho. Cần chỉnh tool
+# (phiên kernel) hay chỉnh REST; ghi tạm để gate chạy, rút khi sửa.
+permission kernel.cancel_tenant_export # tool chỉ đòi kernel.data.export, REST đòi thêm kernel.tenants.operate
+permission kernel.export_tenant # tool chỉ đòi kernel.data.export, REST đòi thêm kernel.tenants.operate
+permission kernel.get_tenant_export # tool chỉ đòi kernel.data.export, REST đòi thêm kernel.tenants.operate
+
+# Operation REST chưa có tool MCP.
+rest-only DELETE /api/v1/auth/me # tự quản tài khoản / bí mật của chính người dùng (mật khẩu, MFA, passkey, phiên): cố ý chỉ REST trong phiên đăng nhập, agent không có việc ở đây
+rest-only DELETE /api/v1/auth/me/email # tự quản tài khoản / bí mật của chính người dùng (mật khẩu, MFA, passkey, phiên): cố ý chỉ REST trong phiên đăng nhập, agent không có việc ở đây
+rest-only DELETE /api/v1/auth/me/identities/{id} # tự quản tài khoản / bí mật của chính người dùng (mật khẩu, MFA, passkey, phiên): cố ý chỉ REST trong phiên đăng nhập, agent không có việc ở đây
+rest-only DELETE /api/v1/auth/me/oauth-grants/{id} # tự quản tài khoản / bí mật của chính người dùng (mật khẩu, MFA, passkey, phiên): cố ý chỉ REST trong phiên đăng nhập, agent không có việc ở đây
+rest-only DELETE /api/v1/auth/me/passkeys/{id} # tự quản tài khoản / bí mật của chính người dùng (mật khẩu, MFA, passkey, phiên): cố ý chỉ REST trong phiên đăng nhập, agent không có việc ở đây
+rest-only DELETE /api/v1/auth/me/sessions # tự quản tài khoản / bí mật của chính người dùng (mật khẩu, MFA, passkey, phiên): cố ý chỉ REST trong phiên đăng nhập, agent không có việc ở đây
+rest-only DELETE /api/v1/auth/me/sessions/{id} # tự quản tài khoản / bí mật của chính người dùng (mật khẩu, MFA, passkey, phiên): cố ý chỉ REST trong phiên đăng nhập, agent không có việc ở đây
+rest-only DELETE /api/v1/auth/me/view-as-consent # tự quản tài khoản / bí mật của chính người dùng (mật khẩu, MFA, passkey, phiên): cố ý chỉ REST trong phiên đăng nhập, agent không có việc ở đây
+rest-only DELETE /api/v1/auth/roles/{id}/activation # cấp quyền, duyệt hay mạo danh: cố ý chỉ REST cho người trong phiên đăng nhập (agent không tự cấp / duyệt quyền)
+rest-only DELETE /api/v1/auth/support-access/{id} # cấp quyền, duyệt hay mạo danh: cố ý chỉ REST cho người trong phiên đăng nhập (agent không tự cấp / duyệt quyền)
+rest-only DELETE /api/v1/auth/support-grants/{id} # cấp quyền, duyệt hay mạo danh: cố ý chỉ REST cho người trong phiên đăng nhập (agent không tự cấp / duyệt quyền)
+rest-only DELETE /api/v1/auth/users/{id}/mfa # cấp quyền, duyệt hay mạo danh: cố ý chỉ REST cho người trong phiên đăng nhập (agent không tự cấp / duyệt quyền)
+rest-only DELETE /api/v1/kernel/domains/{id} # chưa có tool MCP (luồng sự kiện / nhập / đồng bộ / chia sẻ / tên miền); thêm khi chủ dự án giao
+rest-only DELETE /api/v1/kernel/sandboxes/{id} # vận hành nền tảng (khách, di dời, xuất / xoá dữ liệu): chưa có tool MCP; thêm khi chủ dự án giao
+rest-only DELETE /api/v1/kernel/shares/{id} # chưa có tool MCP (luồng sự kiện / nhập / đồng bộ / chia sẻ / tên miền); thêm khi chủ dự án giao
+rest-only DELETE /api/v1/kernel/tenants/{id}/settings/{name} # vận hành nền tảng (khách, di dời, xuất / xoá dữ liệu): chưa có tool MCP; thêm khi chủ dự án giao
+rest-only DELETE /api/v1/me/flags/{key} # cờ giao diện và tra quyền của chính người gọi: việc của giao diện, agent đã có `auth.whoami`
+rest-only DELETE /api/v1/notifications/me/device-tokens/{id} # chưa có tool; phiên notifications đang thêm tool MCP — rút dòng khi gộp
+rest-only DELETE /api/v1/notifications/me/push-subscriptions/{id} # chưa có tool; phiên notifications đang thêm tool MCP — rút dòng khi gộp
+rest-only DELETE /api/v1/notifications/templates/{kind}/{channel}/{locale}/draft # chưa có tool; phiên notifications đang thêm tool MCP — rút dòng khi gộp
+rest-only DELETE /api/v1/notifications/templates/{kind}/{channel}/{locale}/published # cố ý chỉ REST: xuất bản / gỡ / quay lại / gửi thử mẫu thông báo là bước của người soạn mẫu, agent chỉ soạn nháp và xem thử
+rest-only GET /api/v1/audit/export # chưa có tool MCP; thêm khi chủ dự án giao
+rest-only GET /api/v1/auth/me/export # tự quản tài khoản / bí mật của chính người dùng (mật khẩu, MFA, passkey, phiên): cố ý chỉ REST trong phiên đăng nhập, agent không có việc ở đây
+rest-only GET /api/v1/auth/me/memberships # tự quản tài khoản / bí mật của chính người dùng (mật khẩu, MFA, passkey, phiên): cố ý chỉ REST trong phiên đăng nhập, agent không có việc ở đây
+rest-only GET /api/v1/auth/me/mfa # tự quản tài khoản / bí mật của chính người dùng (mật khẩu, MFA, passkey, phiên): cố ý chỉ REST trong phiên đăng nhập, agent không có việc ở đây
+rest-only GET /api/v1/auth/me/oauth-grants # tự quản tài khoản / bí mật của chính người dùng (mật khẩu, MFA, passkey, phiên): cố ý chỉ REST trong phiên đăng nhập, agent không có việc ở đây
+rest-only GET /api/v1/auth/me/passkeys # tự quản tài khoản / bí mật của chính người dùng (mật khẩu, MFA, passkey, phiên): cố ý chỉ REST trong phiên đăng nhập, agent không có việc ở đây
+rest-only GET /api/v1/auth/me/sessions # tự quản tài khoản / bí mật của chính người dùng (mật khẩu, MFA, passkey, phiên): cố ý chỉ REST trong phiên đăng nhập, agent không có việc ở đây
+rest-only GET /api/v1/auth/me/tenants # tự quản tài khoản / bí mật của chính người dùng (mật khẩu, MFA, passkey, phiên): cố ý chỉ REST trong phiên đăng nhập, agent không có việc ở đây
+rest-only GET /api/v1/auth/oauth/requests/{token} # cấp quyền, duyệt hay mạo danh: cố ý chỉ REST cho người trong phiên đăng nhập (agent không tự cấp / duyệt quyền)
+rest-only GET /api/v1/auth/roles/{id}/activation # cấp quyền, duyệt hay mạo danh: cố ý chỉ REST cho người trong phiên đăng nhập (agent không tự cấp / duyệt quyền)
+rest-only GET /api/v1/auth/support-access # cấp quyền, duyệt hay mạo danh: cố ý chỉ REST cho người trong phiên đăng nhập (agent không tự cấp / duyệt quyền)
+rest-only GET /api/v1/auth/support-access/mode # cấp quyền, duyệt hay mạo danh: cố ý chỉ REST cho người trong phiên đăng nhập (agent không tự cấp / duyệt quyền)
+rest-only GET /api/v1/auth/support-grants # cấp quyền, duyệt hay mạo danh: cố ý chỉ REST cho người trong phiên đăng nhập (agent không tự cấp / duyệt quyền)
+rest-only GET /api/v1/auth/support-grants/allowed # cấp quyền, duyệt hay mạo danh: cố ý chỉ REST cho người trong phiên đăng nhập (agent không tự cấp / duyệt quyền)
+rest-only GET /api/v1/auth/support-requests # cấp quyền, duyệt hay mạo danh: cố ý chỉ REST cho người trong phiên đăng nhập (agent không tự cấp / duyệt quyền)
+rest-only GET /api/v1/auth/support-requests/{id} # cấp quyền, duyệt hay mạo danh: cố ý chỉ REST cho người trong phiên đăng nhập (agent không tự cấp / duyệt quyền)
+rest-only GET /api/v1/auth/users/{id}/memberships # chưa có tool MCP; thêm khi chủ dự án giao
+rest-only GET /api/v1/kernel/events/stream # chưa có tool MCP (luồng sự kiện / nhập / đồng bộ / chia sẻ / tên miền); thêm khi chủ dự án giao
+rest-only GET /api/v1/kernel/imports/importers/{key}/template # chưa có tool MCP (luồng sự kiện / nhập / đồng bộ / chia sẻ / tên miền); thêm khi chủ dự án giao
+rest-only GET /api/v1/kernel/imports/{id}/errors/download # chưa có tool MCP (luồng sự kiện / nhập / đồng bộ / chia sẻ / tên miền); thêm khi chủ dự án giao
+rest-only GET /api/v1/kernel/placements # vận hành nền tảng (khách, di dời, xuất / xoá dữ liệu): chưa có tool MCP; thêm khi chủ dự án giao
+rest-only GET /api/v1/kernel/placements/migrations # vận hành nền tảng (khách, di dời, xuất / xoá dữ liệu): chưa có tool MCP; thêm khi chủ dự án giao
+rest-only GET /api/v1/kernel/relocations/{id} # vận hành nền tảng (khách, di dời, xuất / xoá dữ liệu): chưa có tool MCP; thêm khi chủ dự án giao
+rest-only GET /api/v1/kernel/shares # chưa có tool MCP (luồng sự kiện / nhập / đồng bộ / chia sẻ / tên miền); thêm khi chủ dự án giao
+rest-only GET /api/v1/kernel/shares/kinds # chưa có tool MCP (luồng sự kiện / nhập / đồng bộ / chia sẻ / tên miền); thêm khi chủ dự án giao
+rest-only GET /api/v1/kernel/sync/resources # chưa có tool MCP (luồng sự kiện / nhập / đồng bộ / chia sẻ / tên miền); thêm khi chủ dự án giao
+rest-only GET /api/v1/kernel/tenant/relocation-requests/{id} # vận hành nền tảng (khách, di dời, xuất / xoá dữ liệu): chưa có tool MCP; thêm khi chủ dự án giao
+rest-only GET /api/v1/kernel/tenants/{id}/exports # vận hành nền tảng (khách, di dời, xuất / xoá dữ liệu): chưa có tool MCP; thêm khi chủ dự án giao
+rest-only GET /api/v1/kernel/tenants/{id}/exports/{export_id}/content # vận hành nền tảng (khách, di dời, xuất / xoá dữ liệu): chưa có tool MCP; thêm khi chủ dự án giao
+rest-only GET /api/v1/kernel/tenants/{id}/settings # vận hành nền tảng (khách, di dời, xuất / xoá dữ liệu): chưa có tool MCP; thêm khi chủ dự án giao
+rest-only GET /api/v1/me/flags # cờ giao diện và tra quyền của chính người gọi: việc của giao diện, agent đã có `auth.whoami`
+rest-only GET /api/v1/me/permissions # cờ giao diện và tra quyền của chính người gọi: việc của giao diện, agent đã có `auth.whoami`
+rest-only GET /api/v1/notifications/branding # chưa có tool; phiên notifications đang thêm tool MCP — rút dòng khi gộp
+rest-only GET /api/v1/notifications/me/inbox/unread-count # chưa có tool; phiên notifications đang thêm tool MCP — rút dòng khi gộp
+rest-only GET /api/v1/notifications/me/preferences # chưa có tool; phiên notifications đang thêm tool MCP — rút dòng khi gộp
+rest-only GET /api/v1/notifications/messages/{id} # chưa có tool; phiên notifications đang thêm tool MCP — rút dòng khi gộp
+rest-only GET /api/v1/notifications/templates/{kind}/{channel}/{locale}/draft # chưa có tool; phiên notifications đang thêm tool MCP — rút dòng khi gộp
+rest-only GET /api/v1/notifications/templates/{kind}/{channel}/{locale}/versions # chưa có tool; phiên notifications đang thêm tool MCP — rút dòng khi gộp
+rest-only GET /api/v1/webhooks/deliveries # chưa có tool MCP; thêm khi chủ dự án giao
+rest-only PATCH /api/v1/auth/me # tự quản tài khoản / bí mật của chính người dùng (mật khẩu, MFA, passkey, phiên): cố ý chỉ REST trong phiên đăng nhập, agent không có việc ở đây
+rest-only PATCH /api/v1/kernel/tenants/{id} # vận hành nền tảng (khách, di dời, xuất / xoá dữ liệu): chưa có tool MCP; thêm khi chủ dự án giao
+rest-only POST /api/v1/auth/all-api-keys/{id}/approve # cấp quyền, duyệt hay mạo danh: cố ý chỉ REST cho người trong phiên đăng nhập (agent không tự cấp / duyệt quyền)
+rest-only POST /api/v1/auth/delegations # cấp quyền, duyệt hay mạo danh: cố ý chỉ REST cho người trong phiên đăng nhập (agent không tự cấp / duyệt quyền)
+rest-only POST /api/v1/auth/me/email # tự quản tài khoản / bí mật của chính người dùng (mật khẩu, MFA, passkey, phiên): cố ý chỉ REST trong phiên đăng nhập, agent không có việc ở đây
+rest-only POST /api/v1/auth/me/identities/{slug}/callback # tự quản tài khoản / bí mật của chính người dùng (mật khẩu, MFA, passkey, phiên): cố ý chỉ REST trong phiên đăng nhập, agent không có việc ở đây
+rest-only POST /api/v1/auth/me/identities/{slug}/start # tự quản tài khoản / bí mật của chính người dùng (mật khẩu, MFA, passkey, phiên): cố ý chỉ REST trong phiên đăng nhập, agent không có việc ở đây
+rest-only POST /api/v1/auth/me/mfa/recovery-codes # tự quản tài khoản / bí mật của chính người dùng (mật khẩu, MFA, passkey, phiên): cố ý chỉ REST trong phiên đăng nhập, agent không có việc ở đây
+rest-only POST /api/v1/auth/me/mfa/totp # tự quản tài khoản / bí mật của chính người dùng (mật khẩu, MFA, passkey, phiên): cố ý chỉ REST trong phiên đăng nhập, agent không có việc ở đây
+rest-only POST /api/v1/auth/me/mfa/totp/confirm # tự quản tài khoản / bí mật của chính người dùng (mật khẩu, MFA, passkey, phiên): cố ý chỉ REST trong phiên đăng nhập, agent không có việc ở đây
+rest-only POST /api/v1/auth/me/mfa/totp/disable # tự quản tài khoản / bí mật của chính người dùng (mật khẩu, MFA, passkey, phiên): cố ý chỉ REST trong phiên đăng nhập, agent không có việc ở đây
+rest-only POST /api/v1/auth/me/passkeys # tự quản tài khoản / bí mật của chính người dùng (mật khẩu, MFA, passkey, phiên): cố ý chỉ REST trong phiên đăng nhập, agent không có việc ở đây
+rest-only POST /api/v1/auth/me/passkeys/registration # tự quản tài khoản / bí mật của chính người dùng (mật khẩu, MFA, passkey, phiên): cố ý chỉ REST trong phiên đăng nhập, agent không có việc ở đây
+rest-only POST /api/v1/auth/me/password # tự quản tài khoản / bí mật của chính người dùng (mật khẩu, MFA, passkey, phiên): cố ý chỉ REST trong phiên đăng nhập, agent không có việc ở đây
+rest-only POST /api/v1/auth/me/reauth # tự quản tài khoản / bí mật của chính người dùng (mật khẩu, MFA, passkey, phiên): cố ý chỉ REST trong phiên đăng nhập, agent không có việc ở đây
+rest-only POST /api/v1/auth/me/view-as-consent # tự quản tài khoản / bí mật của chính người dùng (mật khẩu, MFA, passkey, phiên): cố ý chỉ REST trong phiên đăng nhập, agent không có việc ở đây
+rest-only POST /api/v1/auth/oauth/requests/{token}/approve # cấp quyền, duyệt hay mạo danh: cố ý chỉ REST cho người trong phiên đăng nhập (agent không tự cấp / duyệt quyền)
+rest-only POST /api/v1/auth/oauth/requests/{token}/deny # cấp quyền, duyệt hay mạo danh: cố ý chỉ REST cho người trong phiên đăng nhập (agent không tự cấp / duyệt quyền)
+rest-only POST /api/v1/auth/scim/tokens # cấp quyền, duyệt hay mạo danh: cố ý chỉ REST cho người trong phiên đăng nhập (agent không tự cấp / duyệt quyền)
+rest-only POST /api/v1/auth/service-accounts/{id}/api-keys # cấp quyền, duyệt hay mạo danh: cố ý chỉ REST cho người trong phiên đăng nhập (agent không tự cấp / duyệt quyền)
+rest-only POST /api/v1/auth/support-grants # cấp quyền, duyệt hay mạo danh: cố ý chỉ REST cho người trong phiên đăng nhập (agent không tự cấp / duyệt quyền)
+rest-only POST /api/v1/auth/support-grants/{id}/disclose # cấp quyền, duyệt hay mạo danh: cố ý chỉ REST cho người trong phiên đăng nhập (agent không tự cấp / duyệt quyền)
+rest-only POST /api/v1/auth/support-requests # cấp quyền, duyệt hay mạo danh: cố ý chỉ REST cho người trong phiên đăng nhập (agent không tự cấp / duyệt quyền)
+rest-only POST /api/v1/auth/support-requests/{id}/cancel # cấp quyền, duyệt hay mạo danh: cố ý chỉ REST cho người trong phiên đăng nhập (agent không tự cấp / duyệt quyền)
+rest-only POST /api/v1/auth/users # cấp quyền, duyệt hay mạo danh: cố ý chỉ REST cho người trong phiên đăng nhập (agent không tự cấp / duyệt quyền)
+rest-only POST /api/v1/auth/view-as # cấp quyền, duyệt hay mạo danh: cố ý chỉ REST cho người trong phiên đăng nhập (agent không tự cấp / duyệt quyền)
+rest-only POST /api/v1/kernel/relocations # vận hành nền tảng (khách, di dời, xuất / xoá dữ liệu): chưa có tool MCP; thêm khi chủ dự án giao
+rest-only POST /api/v1/kernel/shares # chưa có tool MCP (luồng sự kiện / nhập / đồng bộ / chia sẻ / tên miền); thêm khi chủ dự án giao
+rest-only POST /api/v1/kernel/sync/batch # chưa có tool MCP (luồng sự kiện / nhập / đồng bộ / chia sẻ / tên miền); thêm khi chủ dự án giao
+rest-only POST /api/v1/kernel/tenant/relocation-requests # vận hành nền tảng (khách, di dời, xuất / xoá dữ liệu): chưa có tool MCP; thêm khi chủ dự án giao
+rest-only POST /api/v1/kernel/tenants # vận hành nền tảng (khách, di dời, xuất / xoá dữ liệu): chưa có tool MCP; thêm khi chủ dự án giao
+rest-only POST /api/v1/kernel/tenants/{id}/erase # vận hành nền tảng (khách, di dời, xuất / xoá dữ liệu): chưa có tool MCP; thêm khi chủ dự án giao
+rest-only POST /api/v1/kernel/tenants/{id}/exports/{export_id}/link # vận hành nền tảng (khách, di dời, xuất / xoá dữ liệu): chưa có tool MCP; thêm khi chủ dự án giao
+rest-only POST /api/v1/mail/feedback # chưa có tool MCP; thêm khi chủ dự án giao
+rest-only POST /api/v1/me/can # cờ giao diện và tra quyền của chính người gọi: việc của giao diện, agent đã có `auth.whoami`
+rest-only POST /api/v1/notifications/me/device-tokens # chưa có tool; phiên notifications đang thêm tool MCP — rút dòng khi gộp
+rest-only POST /api/v1/notifications/me/push-subscriptions # chưa có tool; phiên notifications đang thêm tool MCP — rút dòng khi gộp
+rest-only POST /api/v1/notifications/platform-notices # chưa có tool; phiên notifications đang thêm tool MCP — rút dòng khi gộp
+rest-only POST /api/v1/notifications/templates/{kind}/{channel}/{locale}/publish # cố ý chỉ REST: xuất bản / gỡ / quay lại / gửi thử mẫu thông báo là bước của người soạn mẫu, agent chỉ soạn nháp và xem thử
+rest-only POST /api/v1/notifications/templates/{kind}/{channel}/{locale}/rollback # cố ý chỉ REST: xuất bản / gỡ / quay lại / gửi thử mẫu thông báo là bước của người soạn mẫu, agent chỉ soạn nháp và xem thử
+rest-only POST /api/v1/notifications/templates/{kind}/{channel}/{locale}/test-send # cố ý chỉ REST: xuất bản / gỡ / quay lại / gửi thử mẫu thông báo là bước của người soạn mẫu, agent chỉ soạn nháp và xem thử
+rest-only PUT /api/v1/auth/roles/{id}/activation # cấp quyền, duyệt hay mạo danh: cố ý chỉ REST cho người trong phiên đăng nhập (agent không tự cấp / duyệt quyền)
+rest-only PUT /api/v1/auth/support-access/mode # cấp quyền, duyệt hay mạo danh: cố ý chỉ REST cho người trong phiên đăng nhập (agent không tự cấp / duyệt quyền)
+rest-only PUT /api/v1/auth/users/{id}/password # cấp quyền, duyệt hay mạo danh: cố ý chỉ REST cho người trong phiên đăng nhập (agent không tự cấp / duyệt quyền)
+rest-only PUT /api/v1/kernel/tenants/{id}/settings/{name} # vận hành nền tảng (khách, di dời, xuất / xoá dữ liệu): chưa có tool MCP; thêm khi chủ dự án giao
+rest-only PUT /api/v1/me/flags/{key} # cờ giao diện và tra quyền của chính người gọi: việc của giao diện, agent đã có `auth.whoami`
+rest-only PUT /api/v1/notifications/branding # chưa có tool; phiên notifications đang thêm tool MCP — rút dòng khi gộp
+rest-only PUT /api/v1/notifications/me/preferences # chưa có tool; phiên notifications đang thêm tool MCP — rút dòng khi gộp
