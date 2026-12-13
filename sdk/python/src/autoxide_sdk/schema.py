@@ -2273,7 +2273,7 @@ class Data_ReceivedPartResponse(TypedDict):
 class Data_RecoverResponse(TypedDict):
     """Envelope of a single result."""
 
-    #: What `recover` queued.
+    #: What `recover` or `replay-skipped` queued.
     data: RecoverResponse
 
 
@@ -2745,16 +2745,19 @@ class DeliveryDetailResponse(TypedDict):
     #: HTTP status of the last answer; `null` when there was none.
     response_status: NotRequired[int | None]
 
-    #: `pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up) or `sandboxed`
+    #: `pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up), `sandboxed`
     #: (in a sandbox, to a URL not listed in `kernel.sandbox.webhook_urls`: kept in the sandbox
-    #: message box, not sent).
+    #: message box, not sent) or `skipped` (the endpoint was turned off when the event happened: not sent; see
+    #: `POST /api/v1/webhooks/{id}/replay-skipped`).
     status: str
 
-    #: The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`).
-    payload: dict[str, Any]
+    #: The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`); `null` once removed,
+    #: `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days (7 by default) after the delivery succeeded, failed for good or was
+    #: skipped.
+    payload: NotRequired[dict[str, Any] | None]
 
     #: The first 2048 bytes of the body the endpoint answered with on the last attempt (as text); `null` when it
-    #: answered nothing or could not be reached.
+    #: answered nothing, could not be reached, or once removed with `payload`.
     response_body: NotRequired[str | None]
 
 
@@ -2783,9 +2786,10 @@ class DeliveryResponse(TypedDict):
     #: HTTP status of the last answer; `null` when there was none.
     response_status: NotRequired[int | None]
 
-    #: `pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up) or `sandboxed`
+    #: `pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up), `sandboxed`
     #: (in a sandbox, to a URL not listed in `kernel.sandbox.webhook_urls`: kept in the sandbox
-    #: message box, not sent).
+    #: message box, not sent) or `skipped` (the endpoint was turned off when the event happened: not sent; see
+    #: `POST /api/v1/webhooks/{id}/replay-skipped`).
     status: str
 
 
@@ -6396,13 +6400,13 @@ class RecoverRequest(TypedDict):
 
 
 class RecoverResponse(TypedDict):
-    """What `recover` queued."""
+    """What `recover` or `replay-skipped` queued."""
 
-    #: `true` when more failed deliveries are left (at most 100 are queued per call): call again with the same
-    #: `since`.
+    #: `true` when more deliveries are left (at most 100 are queued per call): call again (with the same `since` for
+    #: `recover`).
     more: bool
 
-    #: How many failed deliveries are `pending` again.
+    #: How many deliveries are `pending` again.
     queued: int
 
 

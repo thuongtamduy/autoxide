@@ -41223,7 +41223,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Get one webhook delivery with the exact body sent (`payload`) and the start of the endpoint's last answer (`response_body`), to see why it failed.",
+      "description": "Get one webhook delivery with the exact body sent (`payload`) and the start of the endpoint's last answer (`response_body`), to see why it failed; both are `null` once removed (kept 7 days by default after the delivery ended).",
       "input_schema": {
         "additionalProperties": false,
         "description": "One delivery.",
@@ -41298,7 +41298,7 @@
                 ]
               },
               "status": {
-                "description": "`pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up) or `sandboxed`\n(in a sandbox, to a URL not listed in `kernel.sandbox.webhook_urls`: kept in the sandbox\nmessage box, not sent).",
+                "description": "`pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up), `sandboxed`\n(in a sandbox, to a URL not listed in `kernel.sandbox.webhook_urls`: kept in the sandbox\nmessage box, not sent) or `skipped` (the endpoint was turned off when the event happened: not sent; see\n`POST /api/v1/webhooks/{id}/replay-skipped`).",
                 "example": "succeeded",
                 "type": "string"
               }
@@ -41323,11 +41323,14 @@
               {
                 "properties": {
                   "payload": {
-                    "description": "The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`).",
-                    "type": "object"
+                    "description": "The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`); `null` once removed,\n`AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days (7 by default) after the delivery succeeded, failed for good or was\nskipped.",
+                    "type": [
+                      "object",
+                      "null"
+                    ]
                   },
                   "response_body": {
-                    "description": "The first 2048 bytes of the body the endpoint answered with on the last attempt (as text); `null` when it\nanswered nothing or could not be reached.",
+                    "description": "The first 2048 bytes of the body the endpoint answered with on the last attempt (as text); `null` when it\nanswered nothing, could not be reached, or once removed with `payload`.",
                     "example": "{\"error\":\"unknown customer\"}",
                     "type": [
                       "string",
@@ -41335,9 +41338,6 @@
                     ]
                   }
                 },
-                "required": [
-                  "payload"
-                ],
                 "type": "object"
               }
             ],
@@ -41774,7 +41774,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "List webhook deliveries of every endpoint you manage, newest first (`order`: `asc` for oldest first); filter by `status` (`pending`, `succeeded`, `failed`, `sandboxed`), `endpoint_id`, `event_name` and the creation time (`from` inclusive, `to` exclusive).",
+      "description": "List webhook deliveries of every endpoint you manage, newest first (`order`: `asc` for oldest first); filter by `status` (`pending`, `succeeded`, `failed`, `sandboxed`, `skipped`), `endpoint_id`, `event_name` and the creation time (`from` inclusive, `to` exclusive).",
       "input_schema": {
         "additionalProperties": false,
         "description": "Which deliveries to list.",
@@ -41833,7 +41833,7 @@
             ]
           },
           "status": {
-            "description": "`pending`, `succeeded`, `failed` or `sandboxed`.",
+            "description": "`pending`, `succeeded`, `failed`, `sandboxed` or `skipped`.",
             "type": [
               "string",
               "null"
@@ -41909,7 +41909,7 @@
                 ]
               },
               "status": {
-                "description": "`pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up) or `sandboxed`\n(in a sandbox, to a URL not listed in `kernel.sandbox.webhook_urls`: kept in the sandbox\nmessage box, not sent).",
+                "description": "`pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up), `sandboxed`\n(in a sandbox, to a URL not listed in `kernel.sandbox.webhook_urls`: kept in the sandbox\nmessage box, not sent) or `skipped` (the endpoint was turned off when the event happened: not sent; see\n`POST /api/v1/webhooks/{id}/replay-skipped`).",
                 "example": "succeeded",
                 "type": "string"
               }
@@ -42444,14 +42444,14 @@
       "output_schema": {
         "properties": {
           "data": {
-            "description": "What `recover` queued.",
+            "description": "What `recover` or `replay-skipped` queued.",
             "properties": {
               "more": {
-                "description": "`true` when more failed deliveries are left (at most 100 are queued per call): call again with the same\n`since`.",
+                "description": "`true` when more deliveries are left (at most 100 are queued per call): call again (with the same `since` for\n`recover`).",
                 "type": "boolean"
               },
               "queued": {
-                "description": "How many failed deliveries are `pending` again.",
+                "description": "How many deliveries are `pending` again.",
                 "format": "int32",
                 "minimum": 0,
                 "type": "integer"
@@ -42486,7 +42486,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Send a webhook delivery that succeeded or failed again, with the same body and `webhook-id`. Refused while it is still being sent.",
+      "description": "Send a webhook delivery that succeeded or failed again, with the same body and `webhook-id`. Refused while it is still being sent, for a `skipped` one (use `replay_skipped`) and once its body was removed.",
       "input_schema": {
         "additionalProperties": false,
         "description": "One delivery.",
@@ -42561,7 +42561,7 @@
                 ]
               },
               "status": {
-                "description": "`pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up) or `sandboxed`\n(in a sandbox, to a URL not listed in `kernel.sandbox.webhook_urls`: kept in the sandbox\nmessage box, not sent).",
+                "description": "`pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up), `sandboxed`\n(in a sandbox, to a URL not listed in `kernel.sandbox.webhook_urls`: kept in the sandbox\nmessage box, not sent) or `skipped` (the endpoint was turned off when the event happened: not sent; see\n`POST /api/v1/webhooks/{id}/replay-skipped`).",
                 "example": "succeeded",
                 "type": "string"
               }
@@ -42587,6 +42587,68 @@
       ],
       "stability": "official",
       "title": "Redeliver"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": true,
+        "read_only": false,
+        "requires_approval_for_agent": true,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Queue again the deliveries one webhook endpoint skipped while it was turned off (status `skipped`, body still kept), oldest first, at most 100 per call (`more`: call again); never sends one twice. The endpoint must be on. Needs a recent sign-in (error `step_up_required`). An AI agent needs a person's approval first (error `approval_required`: ask for it with `POST /api/v1/webhooks/{id}/replay-skipped`).",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "One endpoint.",
+        "properties": {
+          "id": {
+            "description": "Id of the endpoint.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "webhooks.replay_skipped",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "What `recover` or `replay-skipped` queued.",
+            "properties": {
+              "more": {
+                "description": "`true` when more deliveries are left (at most 100 are queued per call): call again (with the same `since` for\n`recover`).",
+                "type": "boolean"
+              },
+              "queued": {
+                "description": "How many deliveries are `pending` again.",
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "queued",
+              "more"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "webhooks.manage"
+      ],
+      "stability": "official",
+      "title": "Replay skipped"
     },
     {
       "annotations": {
@@ -42736,7 +42798,7 @@
                 ]
               },
               "status": {
-                "description": "`pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up) or `sandboxed`\n(in a sandbox, to a URL not listed in `kernel.sandbox.webhook_urls`: kept in the sandbox\nmessage box, not sent).",
+                "description": "`pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up), `sandboxed`\n(in a sandbox, to a URL not listed in `kernel.sandbox.webhook_urls`: kept in the sandbox\nmessage box, not sent) or `skipped` (the endpoint was turned off when the event happened: not sent; see\n`POST /api/v1/webhooks/{id}/replay-skipped`).",
                 "example": "succeeded",
                 "type": "string"
               }

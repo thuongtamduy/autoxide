@@ -22,7 +22,7 @@ async fn insert_delivery(
     let transaction = tenant.db().begin_write().await.unwrap();
     let row = DeliveryRow {
         tenant_id: autoxide_kernel::db::TenantKey::new(tenant.id()),
-        id: Uuid::now_v7(),
+        id: id_at(created_at),
         endpoint_id: endpoint,
         event_id: Uuid::now_v7(),
         event_name: event_name.to_owned(),
@@ -36,6 +36,9 @@ async fn insert_delivery(
         last_attempt_at: None,
         delivered_at: None,
         retry_from: None,
+        body_kept_since: None,
+        event_org_id: None,
+        endpoint_version: None,
     };
     let id = row.id;
     transaction.insert(row).exec().await.unwrap();
@@ -297,7 +300,7 @@ async fn danh_sach_lan_gui_loc_va_sap_xep() {
         // quá nhỏ để kế hoạch có ý nghĩa).
         if test.backend() == autoxide_kernel::config::DatabaseBackend::Sqlite {
             for (query, index) in [
-                ("?status=failed", "webhooks_delivery_status_idx"),
+                ("?status=failed", "status_idx"),
                 // Một endpoint trong phạm vi: `(tenant_id, endpoint_id, id)` cũng đọc đúng thứ tự, planner có thể chọn nó.
                 ("?event_name=webhooks.test", "webhooks_delivery_e"),
             ] {

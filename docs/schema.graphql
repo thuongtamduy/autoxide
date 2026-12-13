@@ -2297,9 +2297,10 @@ type DeliveryResponse {
 	"""
 	response_status: Int
 	"""
-	`pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up) or `sandboxed`
+	`pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up), `sandboxed`
 	(in a sandbox, to a URL not listed in `kernel.sandbox.webhook_urls`: kept in the sandbox
-	message box, not sent).
+	message box, not sent) or `skipped` (the endpoint was turned off when the event happened: not sent; see
+	`POST /api/v1/webhooks/{id}/replay-skipped`).
 	"""
 	status: String
 }
@@ -8775,8 +8776,9 @@ type Mutation {
 	Send the failed deliveries of an endpoint again, e.g. after it was down.
 	
 	Requires `webhooks.manage` at the endpoint's unit. Queues again the deliveries that failed for good since
-	`since`, oldest first, at most 100 per call (`more`: call again), with their original body and `webhook-id`.
-	Turn the endpoint on first. Recorded in the audit log (`webhooks.deliveries_recovered`). At most 60 calls per hour
+	`since`, oldest first, at most 100 per call (`more`: call again), with their original body and `webhook-id`;
+	deliveries whose body was removed (`AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS`) stay as they are. Turn the endpoint on
+	first. Recorded in the audit log (`webhooks.deliveries_recovered`). At most 60 calls per hour
 	for the endpoints sending to one address (`scheme://host:port`).
 	
 	REST: `POST /api/v1/webhooks/{id}/recover`. Permission: `webhooks.manage`.
@@ -8796,8 +8798,9 @@ type Mutation {
 	
 	Requires `webhooks.manage`. Reopens a delivery that succeeded or failed for good and sends it
 	again with the same body and `webhook-id` (receivers can drop it if they already handled it),
-	retrying as usual. Recorded in the audit log. At most 60 calls per minute for the endpoints sending to one
-	address (`scheme://host:port`).
+	retrying as usual. Not for a `skipped` delivery (use `POST /api/v1/webhooks/{id}/replay-skipped`), nor once its body
+	was removed (`AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS`). Recorded in the audit log. At most 60 calls per minute for the
+	endpoints sending to one address (`scheme://host:port`).
 	
 	REST: `POST /api/v1/webhooks/deliveries/{id}/redeliver`. Permission: `webhooks.manage`.
 	"""
@@ -8811,6 +8814,34 @@ type Mutation {
 		"""
 		idempotency_key: String!
 	): DeliveryResponse
+	"""
+	Send again the deliveries an endpoint skipped while it was turned off.
+	
+	Requires `webhooks.manage` at the endpoint's unit and a recent sign-in (step-up); when an AI agent calls it, a
+	person must approve first. Events that happened while the endpoint was turned off (by a person or by the server)
+	are kept as `skipped` deliveries, not sent. Turn the endpoint on, then call this: it queues the skipped deliveries
+	whose body is still kept (`AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days, 7 by default), oldest first, at most 100 per
+	call (`more`: call again), with their original body and `webhook-id`. Each delivery is queued once: calling again,
+	even at the same time, never sends one twice. Recorded in the audit log (`webhooks.deliveries_recovered`,
+	`status: skipped`). Shares the limit of `recover`: at most 60 calls per hour for the endpoints sending to one address
+	(`scheme://host:port`).
+	
+	REST: `POST /api/v1/webhooks/{id}/replay-skipped`. Permission: `webhooks.manage`.
+	"""
+	webhooks_replay_skipped_webhook_deliveries(
+		"""
+		Id of the endpoint.
+		"""
+		id: ID!,
+		"""
+		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
+		"""
+		idempotency_key: String!,
+		"""
+		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
+		"""
+		approval: ID
+	): JSON
 	"""
 	Replace the signing secret of an endpoint.
 	
@@ -15068,7 +15099,7 @@ type Query {
 		"""
 		count: Boolean,
 		"""
-		`pending`, `succeeded`, `failed` or `sandboxed`.
+		`pending`, `succeeded`, `failed`, `sandboxed` or `skipped`.
 		"""
 		status: String,
 		"""
@@ -15350,16 +15381,16 @@ input RecoverRequestInput {
 }
 
 """
-What `recover` queued.
+What `recover` or `replay-skipped` queued.
 """
 type RecoverResponse {
 	"""
-	`true` when more failed deliveries are left (at most 100 are queued per call): call again with the same
-	`since`.
+	`true` when more deliveries are left (at most 100 are queued per call): call again (with the same `since` for
+	`recover`).
 	"""
 	more: Boolean
 	"""
-	How many failed deliveries are `pending` again.
+	How many deliveries are `pending` again.
 	"""
 	queued: Int
 }

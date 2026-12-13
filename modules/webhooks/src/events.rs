@@ -25,7 +25,8 @@ pub(crate) const ENDPOINT_PAUSED: EventInfo = EventInfo::of::<EndpointPaused>(
 pub(crate) const DELIVERY_REDELIVERED: EventInfo =
     EventInfo::of::<DeliveryRedelivered>("A webhook delivery was sent again by hand.").about_unit();
 pub(crate) const DELIVERIES_RECOVERED: EventInfo = EventInfo::of::<DeliveriesRecovered>(
-    "Failed webhook deliveries of one endpoint were queued again by hand (after an outage).",
+    "Failed webhook deliveries of one endpoint were queued again by hand (after an outage), or deliveries \
+     skipped while it was turned off were replayed (`after.status`).",
 )
 .about_unit();
 
@@ -93,10 +94,12 @@ pub(crate) struct DeliverySnapshot {
     pub org_id: Option<Uuid>,
 }
 
-/// Failed deliveries of one endpoint queued again, as `webhooks.deliveries_recovered` tells it.
+/// Failed or skipped deliveries of one endpoint queued again, as `webhooks.deliveries_recovered` tells it.
 #[derive(Debug, Serialize, Schema)]
 pub(crate) struct Recovery {
     pub endpoint_id: Uuid,
+    /// Which deliveries were queued again: `failed` (`recover`) or `skipped` (`replay-skipped`).
+    pub status: String,
     /// Deliveries created from this moment on were queued again (UTC).
     pub since: autoxide_kernel::time::Timestamp,
     /// How many deliveries were queued again by this call.

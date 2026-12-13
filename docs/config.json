@@ -1549,6 +1549,15 @@
       "tier": "advanced"
     },
     {
+      "default": "7",
+      "description": "How many days the body of a webhook delivery (the event payload, which may hold personal data) and the start of the receiver's answer are kept once the delivery no longer needs them, 1 to 30: after it succeeded, failed for good or was skipped while its endpoint was turned off. The delivery itself (status, HTTP status, times) is kept 30 days. A delivery whose body was removed can no longer be sent again, and skipped deliveries can be replayed only within this many days.",
+      "name": "AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
       "default": "10",
       "description": "How long to wait for a webhook receiver to answer, in seconds (1 to 60). A slower answer counts as a failure and is retried.",
       "name": "AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS",
