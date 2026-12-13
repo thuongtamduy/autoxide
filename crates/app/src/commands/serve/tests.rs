@@ -189,7 +189,10 @@ async fn con_migration_chua_ap_dung_thi_tu_choi_chay() {
         };
         let error = serve(settings(database), std::future::ready(())).await.unwrap_err();
 
-        assert!(error.contains(&format!("{} migration(s) have not been applied", pending.len())), "{error}");
+        assert!(
+            error.contains(&format!("{} migration(s) have not been applied", pending.len())),
+            "{error}"
+        );
         assert!(error.contains("first: kernel/m0001_create_kernel"), "{error}");
         // Chỉ ba tên đầu được liệt kê; phần còn lại (gồm `notes/m0001_create_note`) nằm trong "and N more".
         assert!(error.contains(&format!("and {} more", pending.len() - 3)), "{error}");
