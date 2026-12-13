@@ -277,7 +277,12 @@ impl IntoResponse for StreamedDownload {
                 etag,
                 cache_control,
             } => {
+                // `nosniff` và CSP `sandbox` gắn tại đây, không dựa vào lớp header bảo mật chung (người vận hành tắt
+                // được bằng `AUTOXIDE_HTTP_SECURITY_HEADERS=false`): file người dùng tải lên mở trong trình duyệt
+                // không bị đoán thành HTML / script và không chạy script nào.
                 let mut headers = vec![
+                    (header::X_CONTENT_TYPE_OPTIONS, Ok(HeaderValue::from_static("nosniff"))),
+                    (header::CONTENT_SECURITY_POLICY, Ok(HeaderValue::from_static(super::API_CSP))),
                     (header::CONTENT_TYPE, value(&content_type)),
                     (
                         header::CONTENT_DISPOSITION,
@@ -344,6 +349,9 @@ mod tests {
         assert_eq!(headers[header::CONTENT_LENGTH], "3");
         assert_eq!(headers[header::ETAG], "\"v1\"");
         assert_eq!(headers[header::CACHE_CONTROL], "private, no-cache");
+        // Tự gắn, không cần lớp header bảo mật chung.
+        assert_eq!(headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+        assert_eq!(headers[header::CONTENT_SECURITY_POLICY], super::super::API_CSP);
         assert!(
             headers[header::CONTENT_DISPOSITION]
                 .to_str()

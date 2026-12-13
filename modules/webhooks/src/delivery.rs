@@ -228,8 +228,7 @@ impl JobHandler for Sender {
             reqwest::Url::parse(&target.url).is_ok_and(|url| crate::network::is_public_host(&url));
         if !self.allow_private_networks && !public {
             let problem = format!("the address {}", crate::network::PRIVATE_ADDRESS);
-            self.finish(tenant, &row, STATUS_FAILED, Answer::default(), Some(&problem)).await?;
-            return Ok(());
+            return self.refused(tenant, &row, &Endpoint::from_row(target)?, &problem).await;
         }
 
         // Sandbox: chỉ gửi tới URL có tiền tố khách cho phép; còn lại vào hộp thư giả.
@@ -363,6 +362,21 @@ impl Sender {
         crate::health::failed(&self.outbox, self.settings.as_ref(), tenant, &endpoint).await
     }
 
+    /// Địa chỉ của endpoint nằm trong mạng riêng (IP hay tên miền phân giải ra đó): lần gửi `row` hỏng hẳn ngay với lý
+    /// do `problem`, không thử lại, không tính vào chuỗi lỗi của bên nhận (`load`: request không rời máy). Vẫn báo
+    /// `health` như mọi lần hỏng hẳn: endpoint cứ trỏ vào mạng riêng thì bị tạm dừng theo `PAUSE_AFTER`, kèm event
+    /// `webhooks.endpoint_paused` — không dựng cơ chế báo riêng.
+    async fn refused(
+        &self,
+        tenant: &TenantContext,
+        row: &DeliveryRow,
+        endpoint: &Endpoint,
+        problem: &str,
+    ) -> Result<(), Error> {
+        self.finish(tenant, row, STATUS_FAILED, Answer::default(), Some(problem)).await?;
+        crate::health::failed(&self.outbox, self.settings.as_ref(), tenant, endpoint).await
+    }
+
     /// Gửi lần gửi `row` tới `target` (đã giữ chỗ) và ghi kết quả.
     async fn send(
         &self,
@@ -447,6 +461,13 @@ impl Sender {
                 }
                 Err(failed(&problem, last))
             }
+            Err(error) if refused_private(&error) => {
+                // Tên miền chỉ phân giải ra địa chỉ trong mạng riêng: bộ lọc chặn trước khi kết nối, request không rời
+                // máy. Thử lại không giúp gì (chỉ đổi URL hay DNS mới sửa được) nên hỏng hẳn ngay, không chờ hết
+                // ~50 lần thử. DNS đổi được về sau: lần gửi sau vẫn kiểm lại lúc kết nối.
+                tracing::warn!(delivery_id = %row.id, "webhook host resolves only to private addresses; not retried");
+                self.refused(tenant, row, &endpoint, crate::network::RESOLVES_PRIVATE).await
+            }
             Err(error) => {
                 // Lý do chi tiết (chuỗi lỗi của reqwest) chỉ vào log của máy chủ, không vào
                 // lịch sử gửi mà API trả ra: nó giúp dò cổng và máy trong mạng. Không
@@ -456,9 +477,7 @@ impl Sender {
                 let problem = describe(&error);
                 let outcome = if last { STATUS_FAILED } else { STATUS_PENDING };
                 let duration_ms = self.keep_answers.then(|| millis(started));
-                // Địa chỉ riêng bị bộ phân giải chặn: request không rời máy, không tính vào chuỗi lỗi của endpoint.
-                let sent = !refused_private(&error);
-                let answer = Answer { duration_ms, sent, ..Answer::default() };
+                let answer = Answer { duration_ms, sent: true, ..Answer::default() };
                 self.finish(tenant, row, outcome, answer, Some(&problem)).await?;
                 if last {
                     crate::health::failed(&self.outbox, self.settings.as_ref(), tenant, &endpoint)
@@ -600,9 +619,6 @@ fn failed(problem: &str, last: bool) -> Error {
 
 /// Lỗi gửi, chỉ là một trong vài loại cố định: không kèm URL, không kèm chi tiết của lỗi.
 fn describe(error: &reqwest::Error) -> String {
-    if refused_private(error) {
-        return format!("the address {}", crate::network::PRIVATE_ADDRESS);
-    }
     if error.is_timeout() {
         "the endpoint did not answer in time".to_owned()
     } else if error.is_connect() {

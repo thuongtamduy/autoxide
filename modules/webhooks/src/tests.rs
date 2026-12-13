@@ -36,6 +36,7 @@ mod extras;
 mod latest_plan;
 mod load;
 mod mcp_tools;
+mod private_dns;
 mod scope;
 mod skipped;
 

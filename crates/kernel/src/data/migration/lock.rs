@@ -224,8 +224,13 @@ async fn acquire_file(path: PathBuf, wait: Duration) -> Result<Held, MigrationEr
         std::fs::create_dir_all(directory).map_err(cannot)?;
     }
     // `truncate(false)`: file chỉ để khoá, nội dung không dùng; không xoá gì của ai.
-    let file =
-        File::options().create(true).truncate(false).write(true).open(&path).map_err(cannot)?;
+    let mut options = File::options();
+    options.create(true).truncate(false).write(true);
+    // Unix: `0600` như file database cạnh nó (`Database::connect`), không theo umask (thường thành `0644`).
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let file = options.open(&path).map_err(cannot)?;
+    owner_only(&file, &path);
     let started = Instant::now();
     let mut logged = started;
     loop {
@@ -235,6 +240,29 @@ async fn acquire_file(path: PathBuf, wait: Duration) -> Result<Held, MigrationEr
             Err(TryLockError::Error(error)) => return Err(cannot(error)),
         }
     }
+}
+
+// File khoá do bản cũ tạo (`0644`): bỏ quyền của nhóm và người khác. Không đổi được thì chỉ ghi log — file rỗng,
+// khoá vẫn chạy.
+fn owner_only(file: &File, path: &std::path::Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let Ok(metadata) = file.metadata() else { return };
+        let mode = metadata.permissions().mode();
+        if mode & 0o077 == 0 {
+            return;
+        }
+        if let Err(error) = file.set_permissions(std::fs::Permissions::from_mode(mode & 0o700)) {
+            tracing::warn!(
+                path = %path.display(),
+                error = %error,
+                "the migration lock file is readable by other users and its permissions cannot be changed"
+            );
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = (file, path);
 }
 
 /// Sleeps before the next attempt; past `wait` it is an error. Every [`LOG_EVERY`] it logs a line so the
@@ -268,6 +296,28 @@ mod tests {
             lock_path(PathBuf::from("data/app.sqlite"), LOCK_FILE_SUFFIX),
             PathBuf::from("data/app.sqlite.migrate-lock")
         );
+    }
+
+    // Quyền file khoá chỉ có nghĩa với SQLite (Postgres dùng advisory lock, không có file).
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn file_khoa_chi_chu_so_huu_doc_duoc() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mode =
+            |path: &std::path::Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        let dir = std::env::temp_dir().join(format!("autoxide-lockmode-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let fresh = dir.join("fresh.sqlite.migrate-lock");
+        let held = acquire_file(fresh.clone(), Duration::from_secs(1)).await.unwrap();
+        drop(held);
+        assert_eq!(mode(&fresh), 0o600);
+        // File khoá của bản cũ (`0644`): bị siết lại.
+        let old = dir.join("old.sqlite.migrate-lock");
+        std::fs::write(&old, b"").unwrap();
+        std::fs::set_permissions(&old, std::fs::Permissions::from_mode(0o644)).unwrap();
+        drop(acquire_file(old.clone(), Duration::from_secs(1)).await.unwrap());
+        assert_eq!(mode(&old), 0o600);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
