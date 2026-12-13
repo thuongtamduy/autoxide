@@ -375,9 +375,14 @@ pub(crate) async fn require_grantable<
     give: &[(Uuid, Uuid)],
     take: &[(Uuid, Uuid)],
 ) -> Result<(), Error> {
+    if give.is_empty() && take.is_empty() {
+        return Ok(());
+    }
+    let unrailed = unrailed_of(connection, tenant, catalog, authority).await?;
+    let covering = Covering { actor: authority, unrailed: unrailed.as_ref() };
     for (pairs, giving) in [(give, true), (take, false)] {
         for (org_id, role_id) in pairs {
-            if !grantable(connection, tenant, catalog, authority, (*org_id, *role_id), giving)
+            if !grantable_in(connection, tenant, catalog, covering, (*org_id, *role_id), giving)
                 .await?
             {
                 tracing::warn!(%role_id, %org_id, giving, "role change beyond the authority refused");
@@ -401,9 +406,21 @@ pub(crate) async fn grantable<H: Handle<Access = InTenant> + autoxide_kernel::db
     (org_id, role_id): (Uuid, Uuid),
     giving: bool,
 ) -> Result<bool, Error> {
-    let roles = BTreeSet::from([role_id]);
     let unrailed = unrailed_of(connection, tenant, catalog, authority).await?;
     let covering = Covering { actor: authority, unrailed: unrailed.as_ref() };
+    grantable_in(connection, tenant, catalog, covering, (org_id, role_id), giving).await
+}
+
+/// Thân của [`grantable`] với người làm đã nạp (`covering`): vòng lặp nạp quyền lâu dài một lần.
+async fn grantable_in<H: Handle<Access = InTenant> + autoxide_kernel::db::Executor>(
+    connection: &H,
+    tenant: &TenantContext,
+    catalog: &PermissionCatalog,
+    covering: Covering<'_>,
+    (org_id, role_id): (Uuid, Uuid),
+    giving: bool,
+) -> Result<bool, Error> {
+    let roles = BTreeSet::from([role_id]);
     let problems =
         grant_problems_in(connection, tenant, catalog, covering, "", org_id, &roles).await?;
     if problems.iter().any(|problem| giving || problem.code != "unknown") {
@@ -575,9 +592,9 @@ impl<'a> Covering<'a> {
     }
 }
 
-/// Quyền lâu dài chưa qua rào của `actor` khi rào của khách đã cắt bớt quyền của họ; `None` khi không bị cắt gì, hay
-/// khi họ không làm bằng chính tài khoản của khách này (API key giữ đúng danh sách của nó; vào bằng uỷ quyền / hỗ trợ
-/// thì không có tài khoản ở đây).
+/// Quyền lâu dài chưa qua rào của `actor` (bỏ role đủ điều kiện) khi rào của khách đã cắt bớt quyền của họ; `None`
+/// khi không bị cắt gì, khi họ không làm bằng chính phiên của tài khoản ở khách này, hay khi tài khoản có membership
+/// có điều kiện.
 pub(crate) async fn unrailed_of<H: Handle<Access = InTenant>>(
     connection: &H,
     tenant: &TenantContext,
@@ -585,12 +602,21 @@ pub(crate) async fn unrailed_of<H: Handle<Access = InTenant>>(
     actor: &Principal,
 ) -> Result<Option<Principal>, Error> {
     let railed = catalog.iter().any(|permission| actor.outside_guardrail(permission.name()));
+    // Không áp cho thứ bị giới hạn hơn tài khoản: API key, rào nút, client OAuth (scope), phiên "xem như", người vào
+    // bằng uỷ quyền / hỗ trợ — quyền lâu dài của tài khoản rộng hơn thứ họ được dùng.
     if !railed
         || actor.api_key_id().is_some()
         || actor.fence().is_some()
+        || actor.oauth().is_some()
+        || actor.viewer().is_some()
         || actor.access() != autoxide_kernel::access::AccessPath::Direct
         || actor.operator_from().is_some()
     {
+        return Ok(None);
+    }
+    // Quyền lâu dài coi điều kiện membership (IP, giờ) như thoả: người có membership có điều kiện không được dùng nó
+    // để bao thứ có hiệu lực mọi nơi, mọi lúc khi rào nới.
+    if crate::role::conditions::holds_conditions(connection, actor.user_id()).await? {
         return Ok(None);
     }
     Ok(Some(lasting_principal_on(connection, tenant, catalog, actor.user_id()).await?))
