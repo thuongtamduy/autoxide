@@ -874,15 +874,26 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `requires_mfa`.
 - **"Chỉ cấp cái mình có"** (chủ dự án): một chỗ quyết (`grant_problems`) cho mọi đường gán role, kể cả cho chính mình —
   so cả tên permission lẫn độ sâu; vượt quyền → 403 `auth.role_beyond_you`.
-- **Gỡ / xoá role là bỏ lệnh cấm** nên cần mọi permission role cấm, ở độ sâu `tenant`, không rào (`lifts_ban`).
+- **Gỡ / xoá role là bỏ lệnh cấm** nên cần mọi permission role cấm, ở độ sâu `tenant`, không rào nút (`lifts_ban`).
 - **Tạo role mới không kiểm vượt quyền, không đòi step-up:** role chưa trao cho ai; mọi đường trao (gán, lời mời, luật
   SCIM / OIDC) qua `grant_problems` và step-up.
 - **Không tác động lên người quyền cao hơn** (`require_covers`, `auth.target_has_more_permissions`).
+- **Role có permission độ sâu `tenant` gán ở nhánh: cảnh báo, không chặn** — `MembershipResponse.tenant_wide_permissions`
+  liệt kê permission có hiệu lực cho cả khách. Vì: role trộn permission theo nút và không theo nút là cách dùng hợp lệ;
+  chặn (422) phá luồng gán đang có.
 - **Giải thích quyền** (`POST /me/can`) không nêu gói nào mở được việc: mã / tên gói là nội bộ của nền tảng.
 - **Guardrail cho khách con:** quyền thật = quyền theo role ∩ mọi rào từ gốc, áp mọi role kể cả `admin` và người vào từ
   khách khác; chỉ tài khoản của chính khách đặt (không qua uỷ quyền / hỗ trợ). Tách khách: khách mới nhận bản sao rào
-  TRƯỚC khi mở.
+  TRƯỚC khi mở. Áp cả cho thứ làm việc bằng quyền LÚC NÀY của một người (token SCIM, nhận lời mời, nhà cung cấp OIDC
+  tự liên kết, duyệt kích hoạt role), đọc rào trước transaction ghi.
   Giới hạn: cache 30 s — máy khác thấy rào mới trễ tới 30 s.
+- **Permission bị rào cắt khi xét "bao được"** (cấp, sửa, uỷ quyền role, bỏ cấm, tác động lên tài khoản khác —
+  `role::Covering`): chỉ tính là có khi quyền LÂU DÀI (bỏ role đủ điều kiện) của chính người làm giữ nó đủ rộng. Không
+  áp cho API key, rào nút, client OAuth, "xem như", người có membership điều kiện IP/giờ, người vào bằng uỷ quyền /
+  hỗ trợ. Snapshot người gọi giữ lý do "ngoài rào" (`PrincipalSnapshot::outside_guardrail`). Cấp / uỷ quyền role
+  `admin` đòi toàn quyền (quyền lâu dài khi bị rào cắt), không chỉ từng permission của danh mục hôm nay.
+  Vì: không thì rào làm cả khách không ai khoá được admin; tính mọi permission ngoài rào là có thì role hẹp thành
+  "ngang admin" và cấp được thứ mình không giữ, có hiệu lực khi rào nới.
 - **Điều kiện ngữ cảnh trên membership** (IP, khung giờ): kiểm mỗi request, áp mọi credential của người đó; không thoả thì
   bỏ grant, cấm vẫn áp; cột hỏng → không thoả. Người có membership có điều kiện không tự cấp role, không tự đổi điều kiện.
   Giới hạn: là rào thao tác, không thay tách nhiệm vụ — tạo tài khoản thứ hai vẫn mở rộng được quyền (có audit); người
@@ -1066,6 +1077,17 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   role bằng quyền LÂU DÀI (quyền tạm, lần cấp hỗ trợ không đặt được). Chi tiết: doc `modules/auth/src/scim/`.
 - **Uỷ quyền bền không sống lâu hơn quyền người tạo:** token SCIM, vai `configured_by` của OIDC thu hồi cùng
   transaction ở mọi đường khoá / lấy lại / xoá tài khoản (`user::revoke_durable_grants_in`); mở khoá không làm sống lại.
+  Kết thúc mọi phiên (`DELETE /users/{id}/sessions`) giữ chúng, như API key: nó không khoá cửa vào (mật khẩu còn dùng
+  được); cắt hết thì khoá tài khoản.
+- **Chỉ tài khoản của chính khách tạo thứ sống bằng quyền của mình ở đó** (token SCIM, lời mời, bảo lãnh thành viên
+  SCIM, nhà cung cấp OIDC): người vào bằng uỷ quyền / hỗ trợ nhận 403 `auth.home_account_required`. Vì: họ không có tài
+  khoản ở khách đó, thứ họ tạo không bao giờ dùng được.
+- **Trần SCIM PATCH** (`scim/patch.rs`): ≤ 1000 lệnh; mỗi request ≤ 1000 `members`, ≤ 100 `emails` và phần tử danh sách
+  khác; kết quả ≤ 10 000 thành viên, ≤ 100 email; ngân sách duyệt 2 000 000 đơn vị (phần tử × mệnh đề bộ lọc, có trọng
+  số theo byte chuỗi của phần tử và chuỗi hằng: đổi chữ thường Unicode tốn theo độ dài) và byte chép vào phần tử
+  2 000 000; kiểm thân trước khi đọc database, áp ngoài transaction ghi (lần thử thứ ba dưới khoá). Vượt:
+  `400 invalidValue`. Vì: thân 1 MiB đủ để một request giữ khoá / CPU hàng chục giây; Entra / Okta gửi vài trăm phần tử
+  mỗi lệnh.
 
 ### OAuth cho MCP
 

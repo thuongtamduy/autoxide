@@ -38,6 +38,22 @@ pub(crate) fn require_session(principal: &Principal) -> Result<(), Error> {
     Ok(())
 }
 
+/// Việc tạo ra thứ sống bằng quyền LÚC NÀY của chính người làm ở khách này (token SCIM, lời mời, bảo lãnh thành viên
+/// SCIM): người vào khách bằng uỷ quyền của khách cha hay lần cấp hỗ trợ không có tài khoản ở đây, nên thứ họ tạo không
+/// bao giờ dùng được — từ chối ngay với lý do rõ. Kiểm ở service layer để REST và MCP cùng chặn.
+pub(crate) fn require_home_account(principal: &Principal) -> Result<(), Error> {
+    if principal.access() != autoxide_kernel::access::AccessPath::Direct
+        || principal.operator_from().is_some()
+    {
+        return Err(Error::forbidden(
+            "auth.home_account_required",
+            "Only a staff account of this tenant can do this; you entered it through a delegation or support \
+             access. Sign in with an account of this tenant.",
+        ));
+    }
+    Ok(())
+}
+
 pub(crate) struct RequestAuthenticator {
     pub sessions: Arc<SessionService>,
     /// Máy chủ uỷ quyền OAuth (`None`: tắt): access token `axo1_…` của client MCP.

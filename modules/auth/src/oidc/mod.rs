@@ -22,6 +22,7 @@ mod exchange;
 pub(crate) mod identity;
 mod jwt;
 pub(crate) mod provider;
+mod provider_defaults;
 #[cfg(test)]
 mod registration_tests;
 #[cfg(test)]
@@ -107,6 +108,8 @@ pub(crate) struct OidcService {
     pub users: Arc<UserService>,
     /// Quyền của người cấu hình nhà cung cấp, so với tài khoản trước khi tự liên kết theo email.
     pub roles: Arc<crate::role::RoleService>,
+    /// Rào quyền khách cấp trên đặt: áp cho quyền của người cấu hình ở mỗi lần dùng.
+    pub guardrails: Arc<crate::guardrail::GuardrailService>,
     pub sessions: Arc<SessionService>,
     pub outbox: Outbox,
     pub secrets: SecretKey,

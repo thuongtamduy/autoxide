@@ -11395,12 +11395,24 @@
                     "$ref": "#/components/schemas/RoleResponse"
                   },
                   "type": "array"
+                },
+                "tenant_wide_permissions": {
+                  "description": "A warning, sorted by name: permissions these roles grant at scope `tenant` (every permission that is not\nunit-scoped, see `scoped` in `GET /api/v1/auth/permissions`). Given at a unit other than the root, they still\napply across the whole tenant. Always empty at the root.",
+                  "example": [
+                    "auth.users.read"
+                  ],
+                  "items": {
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "type": "array"
                 }
               },
               "required": [
                 "org_id",
                 "roles",
-                "eligible_role_ids"
+                "eligible_role_ids",
+                "tenant_wide_permissions"
               ],
               "type": "object"
             },
@@ -14815,12 +14827,24 @@
               "$ref": "#/components/schemas/RoleResponse"
             },
             "type": "array"
+          },
+          "tenant_wide_permissions": {
+            "description": "A warning, sorted by name: permissions these roles grant at scope `tenant` (every permission that is not\nunit-scoped, see `scoped` in `GET /api/v1/auth/permissions`). Given at a unit other than the root, they still\napply across the whole tenant. Always empty at the root.",
+            "example": [
+              "auth.users.read"
+            ],
+            "items": {
+              "type": "string",
+              "x-autoxide-untrusted": true
+            },
+            "type": "array"
           }
         },
         "required": [
           "org_id",
           "roles",
-          "eligible_role_ids"
+          "eligible_role_ids",
+          "tenant_wide_permissions"
         ],
         "type": "object"
       },
@@ -21373,12 +21397,24 @@
                     "$ref": "#/components/schemas/RoleResponse"
                   },
                   "type": "array"
+                },
+                "tenant_wide_permissions": {
+                  "description": "A warning, sorted by name: permissions these roles grant at scope `tenant` (every permission that is not\nunit-scoped, see `scoped` in `GET /api/v1/auth/permissions`). Given at a unit other than the root, they still\napply across the whole tenant. Always empty at the root.",
+                  "example": [
+                    "auth.users.read"
+                  ],
+                  "items": {
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "type": "array"
                 }
               },
               "required": [
                 "org_id",
                 "roles",
-                "eligible_role_ids"
+                "eligible_role_ids",
+                "tenant_wide_permissions"
               ],
               "type": "object"
             },
@@ -36697,7 +36733,7 @@
                 }
               }
             },
-            "description": "Missing permission (`permission_denied`), the unit is outside your scope (`org_out_of_scope`), or a role you would give has permissions you do not have as widely as it would cover (code `auth.role_beyond_you`; `errors` names the role)."
+            "description": "Missing permission (`permission_denied`), the unit is outside your scope (`org_out_of_scope`), the unit or a unit above it is not active (`org_frozen`), you entered this tenant through a delegation or support access (`auth.home_account_required`), or a role you would give has permissions you do not have as widely as it would cover (code `auth.role_beyond_you`; `errors` names the role)."
           },
           "409": {
             "content": {
@@ -36824,7 +36860,7 @@
                 }
               }
             },
-            "description": "You are signed in with another account than the invited email (code `auth.invitation_email_mismatch`), the tenant is read-only (code `tenant_read_only`), or you accept an invitation you sent yourself and a role it gives is beyond your lasting permissions (code `auth.role_beyond_you`)."
+            "description": "You are signed in with another account than the invited email (code `auth.invitation_email_mismatch`), the tenant is read-only (code `tenant_read_only`), the invitation's unit is no longer active (code `org_frozen`), or you accept an invitation you sent yourself and a role it gives is beyond your lasting permissions (code `auth.role_beyond_you`)."
           },
           "409": {
             "content": {
@@ -42991,7 +43027,7 @@
                 }
               }
             },
-            "description": "Missing permission `auth.oidc.manage` (code `permission_denied`), the request used an API key (code `auth.session_required`), or the default role has permissions you do not have as widely as it would cover (code `auth.role_beyond_you`; `errors` names `default_role_id`)."
+            "description": "Missing permission `auth.oidc.manage` (code `permission_denied`), the request used an API key (code `auth.session_required`), you entered this tenant through a delegation or support access (code `auth.home_account_required`), or the default role has permissions you do not have as widely as it would cover (code `auth.role_beyond_you`; `errors` names `default_role_id`)."
           },
           "409": {
             "content": {
@@ -43343,7 +43379,7 @@
                 }
               }
             },
-            "description": "Missing permission `auth.oidc.manage` (code `permission_denied`), the request used an API key (code `auth.session_required`), or the default role has permissions you do not have as widely as it would cover (code `auth.role_beyond_you`; `errors` names `default_role_id`)."
+            "description": "Missing permission `auth.oidc.manage` (code `permission_denied`), the request used an API key (code `auth.session_required`), you entered this tenant through a delegation or support access (code `auth.home_account_required`), or the default role has permissions you do not have as widely as it would cover (code `auth.role_beyond_you`; `errors` names `default_role_id`)."
           },
           "404": {
             "content": {
@@ -43571,7 +43607,7 @@
                 }
               }
             },
-            "description": "The provider's answer is not valid (signature, issuer, audience, expiry, nonce); code `auth.oidc_token_invalid`, `reason` says which."
+            "description": "The provider's answer is not valid (signature, issuer, audience, expiry, nonce, a `sub` longer than 255 or an email longer than 254 bytes); code `auth.oidc_token_invalid`, `reason` says which."
           },
           "403": {
             "content": {
@@ -46174,7 +46210,7 @@
                 }
               }
             },
-            "description": "Missing permission `auth.scim.manage` or `auth.read_personal` (code `permission_denied`), the plan does not include `auth.scim` (code `feature_not_enabled`), or a rule of the group gives a role you cannot give (code `auth.role_beyond_you`), or you approve yourself while your memberships have conditions (code `auth.own_conditions`)."
+            "description": "Missing permission `auth.scim.manage` or `auth.read_personal` (code `permission_denied`), the plan does not include `auth.scim` (code `feature_not_enabled`), or a rule of the group gives a role you cannot give (code `auth.role_beyond_you`), or you approve yourself while your memberships have conditions (code `auth.own_conditions`), or you entered this tenant through a delegation or support access (code `auth.home_account_required`)."
           },
           "404": {
             "content": {
@@ -46447,7 +46483,7 @@
                 }
               }
             },
-            "description": "Missing permission `auth.scim.manage` (code `permission_denied`), the plan does not include `auth.scim` (code `feature_not_enabled`), the request used an API key (code `auth.session_required`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`)."
+            "description": "Missing permission `auth.scim.manage` (code `permission_denied`), the plan does not include `auth.scim` (code `feature_not_enabled`), the request used an API key (code `auth.session_required`), you entered this tenant through a delegation or support access (code `auth.home_account_required`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`)."
           },
           "409": {
             "content": {
@@ -51906,7 +51942,7 @@
         ]
       },
       "put": {
-        "description": "Requires `auth.roles.manage`. You can only give or take away roles whose permissions you have\nyourself (and, to take one away, every permission it bans), in units you work in; the\nbuilt-in `admin` role only at the root unit. Takes effect on the\nuser's next request. The last user with the `admin` role cannot lose it.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
+        "description": "Requires `auth.roles.manage`. You can only give or take away roles whose permissions you have\nyourself (and, to take one away, every permission it bans), in units you work in; the\nbuilt-in `admin` role only at the root unit. Takes effect on the\nuser's next request. The last user with the `admin` role cannot lose it. A role's permissions at scope `tenant`\napply across the whole tenant even at another unit; the answer lists them in `tenant_wide_permissions`.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
         "operationId": "auth_replace_user_memberships",
         "parameters": [
           {
@@ -51994,7 +52030,7 @@
                 }
               }
             },
-            "description": "Missing permission `auth.roles.manage` (code `permission_denied`), or a membership given has a role with permissions you do not have as widely, or a membership taken away has a role you could not give or that bans a permission you do not have (code `auth.role_beyond_you`; for a role given, `errors` names it), or you changed or removed the conditions on your own membership (code `auth.own_conditions`), or you turned a role you are only eligible for into a lasting one for yourself (code `auth.own_eligible_role`)."
+            "description": "Missing permission `auth.roles.manage` (code `permission_denied`), or a membership given has a role with permissions you do not have as widely, or a membership taken away has a role you could not give or that bans a permission you do not have (code `auth.role_beyond_you`; for a role given, `errors` names it), or you changed or removed the conditions on your own membership (code `auth.own_conditions`), or you turned a role you are only eligible for into a lasting one for yourself (code `auth.own_eligible_role`), or a membership you add or change is at a unit that is not active (code `org_frozen`; keeping or removing one there is fine)."
           },
           "404": {
             "content": {
@@ -53095,7 +53131,7 @@
     },
     "/api/v1/auth/users/{id}/sessions": {
       "delete": {
-        "description": "Requires `auth.users.manage`, and every permission the user has. Ends all their\nsessions and their approvals of apps (MCP / OAuth clients); access tokens issued for them\nare refused at once. API keys stay. To keep them out for good, disable the account instead.",
+        "description": "Requires `auth.users.manage`, and every permission the user has. Ends all their\nsessions and their approvals of apps (MCP / OAuth clients); access tokens issued for them\nare refused at once. Their API keys and the SCIM tokens they created stay, like other credentials meant to outlive\na session; to cut those too, disable the account (or revoke them one by one).",
         "operationId": "auth_end_user_sessions",
         "parameters": [
           {

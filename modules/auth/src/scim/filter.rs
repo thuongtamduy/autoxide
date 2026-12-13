@@ -243,6 +243,28 @@ impl Parser {
 }
 
 impl Filter {
+    /// Số mệnh đề (so sánh, `pr`) của bộ lọc: số lần so khi xét một phần tử.
+    pub(crate) fn clauses(&self) -> usize {
+        match self {
+            Filter::And(left, right) | Filter::Or(left, right) => {
+                left.clauses().saturating_add(right.clauses())
+            }
+            Filter::Compare { .. } | Filter::Present { .. } => 1,
+        }
+    }
+
+    /// Tổng byte của các chuỗi hằng trong bộ lọc: mỗi lần so đổi chữ thường chuỗi hằng, nên chi phí xét một phần tử
+    /// tăng theo nó.
+    pub(crate) fn literal_bytes(&self) -> usize {
+        match self {
+            Filter::And(left, right) | Filter::Or(left, right) => {
+                left.literal_bytes().saturating_add(right.literal_bytes())
+            }
+            Filter::Compare { value: Literal::Text(text), .. } => text.len(),
+            Filter::Compare { .. } | Filter::Present { .. } => 0,
+        }
+    }
+
     /// Phần tử JSON `item` (một phần tử của thuộc tính nhiều giá trị, khoá chữ thường) có khớp
     /// không. Chuỗi so không phân biệt hoa thường (`type`, `value` của email đều caseExact=false).
     pub(crate) fn matches(&self, item: &Value) -> bool {

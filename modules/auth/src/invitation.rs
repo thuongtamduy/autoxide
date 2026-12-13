@@ -33,6 +33,10 @@ use crate::permissions::INVITATIONS_MANAGE;
 use crate::session::{SessionService, Tokens};
 use crate::user::{NewUser, PreparedUser, UserService};
 
+// Phần nhận lời mời trong transaction ghi (kiểm lại người mời, gán role): file riêng theo trách nhiệm.
+#[path = "invitation_accept.rs"]
+mod accept;
+
 const PURPOSE: &str = "invitation";
 /// Lời mời hết hạn quá chừng này ngày thì job dọn xoá dòng (event audit giữ).
 pub(crate) const KEEP_DAYS: i64 = 90;
@@ -139,6 +143,8 @@ pub(crate) struct Invitations {
     pub users: Arc<UserService>,
     /// Quyền hiện tại của người mời, kiểm lại lúc chấp nhận.
     pub roles: Arc<crate::role::RoleService>,
+    /// Rào quyền khách cấp trên đặt: áp cho quyền người mời lúc kiểm lại.
+    pub guardrails: Arc<crate::guardrail::GuardrailService>,
     pub sessions: Arc<SessionService>,
     pub jobs: JobQueue,
     pub mailer: Arc<dyn Mailer>,
@@ -189,13 +195,26 @@ impl Invitations {
                     .with_param("max", 200),
             );
         }
-        let read = &tenant.db().read();
+        // Bản vừa commit: kết quả (quyền người mời, role, nút) quyết một lần ghi.
+        let read = &tenant.db().read_latest();
+        let target = OrgTarget::unowned(OrgId::from_uuid(org_id));
         if let Some(actor) = principal {
-            actor
-                .require_at(read, &INVITATIONS_MANAGE, OrgTarget::unowned(OrgId::from_uuid(org_id)))
-                .await?;
+            // Lúc nhận, quyền người mời được đọc lại ở khách này: người vào bằng uỷ quyền / hỗ trợ không mời được.
+            crate::access::require_home_account(actor)?;
+            // Kiểm GHI: lời mời tạo membership ở nút đó, nên nút (và các nút cha) phải còn hoạt động — nút đã lưu trữ
+            // trả `org_frozen`. Kiểm sớm ở đây, kiểm lại dưới khoá trong transaction ghi.
+            actor.require_write_at_unlocked(read, &INVITATIONS_MANAGE, target).await?;
             problems.extend(
-                crate::role::grant_problems(read, tenant, actor, "", org_id, &roles).await?,
+                crate::role::grant_problems(
+                    read,
+                    tenant,
+                    self.roles.catalog(),
+                    actor,
+                    "",
+                    org_id,
+                    &roles,
+                )
+                .await?,
             );
         }
         crate::role::refuse_grants(problems)?;
@@ -222,6 +241,22 @@ impl Invitations {
         };
         let actor = principal.map_or_else(Actor::system, Actor::from);
         let transaction = tenant.db().begin_write().await?;
+        // Lệnh CLI của người vận hành (`principal` rỗng) không kiểm quyền, nhưng nút vẫn phải còn hoạt động.
+        let writable = match principal {
+            Some(actor) => actor.require_write_at(&transaction, &INVITATIONS_MANAGE, target).await,
+            None => {
+                autoxide_kernel::tenancy::OrgTree::ensure_writable(
+                    &transaction,
+                    tenant.id(),
+                    OrgId::from_uuid(org_id),
+                )
+                .await
+            }
+        };
+        if let Err(error) = writable {
+            transaction.rollback().await?;
+            return Err(error);
+        }
         transaction.insert(row.clone()).exec().await?;
         let event = events::InvitationCreated(Change::created(describe(&row)));
         self.outbox.record(&transaction, tenant, actor, subject(row.id), &event).await?;
@@ -527,156 +562,6 @@ impl Invitations {
             Err(_) => {}
         }
         accepted
-    }
-
-    /// Người mời VẪN được cấp các role của lời mời ở nút của nó (kiểm lại lúc chấp nhận, như lúc
-    /// mời): từ lúc mời tới lúc nhận, người mời có thể đã mất quyền, bị khoá, hay role đã được sửa
-    /// rộng hơn. Lời mời do lệnh CLI của người vận hành tạo (`invited_by` rỗng) không kiểm. `accepter`: tài khoản
-    /// đang nhận (đã có). Đọc trong `read` — transaction ghi của lần nhận, sau khi đã khoá role toàn quyền: lần sửa role
-    /// hay gỡ quyền người mời chạy song song nối đuôi, không đổi giữa lúc kiểm và lúc ghi.
-    async fn inviter_still_covers(
-        &self,
-        read: &TenantTx,
-        tenant: &TenantContext,
-        invitation: &Invitation,
-        accepter: Option<Uuid>,
-    ) -> Result<(), Error> {
-        let Some(inviter) = invitation.invited_by else { return Ok(()) };
-        let refused = || invalid().with_reason("inviter_not_allowed");
-        // Tự mời mình mà đang có membership có điều kiện: như tự cấp role — đường vòng qua điều kiện.
-        if accepter == Some(inviter)
-            && crate::role::conditions::holds_conditions(read, inviter).await?
-        {
-            return Err(refused());
-        }
-        let Some((user, actor)) =
-            self.roles.user_principal_on_handle(read, tenant, inviter).await?
-        else {
-            return Err(refused());
-        };
-        if user.disabled_at.is_some() || user.realm != Realm::Staff {
-            return Err(refused());
-        }
-        let target = OrgTarget::unowned(OrgId::from_uuid(invitation.org_id));
-        if actor.check(read, &INVITATIONS_MANAGE, target).await? != Decision::Allow {
-            return Err(refused());
-        }
-        let roles: BTreeSet<Uuid> = invitation.roles().into_iter().collect();
-        let problems =
-            crate::role::grant_problems(read, tenant, &actor, "", invitation.org_id, &roles)
-                .await?;
-        if !problems.is_empty() {
-            tracing::info!(invitation_id = %invitation.id, "invitation refused: inviter lost rights");
-            return Err(refused());
-        }
-        Ok(())
-    }
-
-    /// Tiêu token, tạo tài khoản mới (nếu có) và gán role của lời mời `invitation` — tất cả trong MỘT transaction.
-    async fn accept_roles(
-        &self,
-        tenant: TenantContext,
-        account: Accepting<'_>,
-        invitation: &Invitation,
-        roles: &BTreeSet<Uuid>,
-        principal: Option<&Principal>,
-        user_agent: Option<&str>,
-    ) -> Result<Accepted, Error> {
-        let Accepting { raw, new_account, user_id, pass } = account;
-        let id = invitation.id;
-        let transaction = tenant.db().begin_write().await?;
-        // Token form chống spam dùng một lần, giữ trong CÙNG transaction: lệnh hỏng thì token còn dùng lại được.
-        if !pass.claim_in(&transaction, &tenant).await? {
-            transaction.rollback().await?;
-            return Err(crate::antispam::token_used(Form::Invitation));
-        }
-        // Thứ tự khoá chung của module: dòng người dùng (tài khoản đã có), role toàn quyền, rồi mới tới lời mời, token và
-        // membership. Lần sửa / xoá role hay đổi membership của người này chạy song song nối đuôi lần nhận: luật role,
-        // quyền lâu dài và điều kiện theo nút đọc bên dưới không đổi giữa lúc kiểm và lúc ghi.
-        if new_account.is_none() {
-            crate::user::lock_row_in(&transaction, user_id).await?;
-        }
-        if !roles.is_empty() {
-            crate::role::lock_admin_roles(&transaction).await?;
-        }
-        let accepter = new_account.is_none().then_some(user_id);
-        if let Err(error) =
-            self.inviter_still_covers(&transaction, &tenant, invitation, accepter).await
-        {
-            transaction.rollback().await?;
-            return Err(error);
-        }
-        // Chốt lời mời TRƯỚC, chỉ khi nó còn `pending`: quản trị vừa thu hồi (`revoke` đổi có điều kiện cùng dòng)
-        // trong lúc người được mời đang nhận thì bên nhận thấy lời mời đã đóng và không nhận role — không ghi đè
-        // `revoked` thành `accepted`. Dòng lời mời rồi mới tới token: cùng thứ tự khoá với `revoke` / `resend`, không
-        // deadlock trên Postgres. Request cùng lời mời chạy đồng thời chờ ở đây; chỉ một thắng.
-        let accepted = transaction
-            .update::<InvitationRow>()
-            .set(InvitationRow::STATUS, "accepted".to_owned())
-            .set(InvitationRow::ACCEPTED_USER_ID, Some(user_id))
-            .set(InvitationRow::UPDATED_AT, now())
-            .filter(InvitationRow::ID.eq(id))
-            .filter(InvitationRow::STATUS.eq("pending".to_owned()))
-            .exec()
-            .await?;
-        if accepted == 0 {
-            transaction.rollback().await?;
-            return Err(invalid().with_reason("closed"));
-        }
-        // Token tiêu trong CÙNG transaction với tài khoản mới và role — hỏng bước nào thì không bước nào được ghi.
-        if tokens().consume(&transaction, &tenant, PURPOSE, raw).await?.is_none() {
-            transaction.rollback().await?;
-            let why = tokens().rejection(&tenant.db().read(), &tenant, PURPOSE, raw).await?;
-            return Err(invalid().with_reason(why.as_str()));
-        }
-        if let Some(prepared) = new_account {
-            self.users
-                .insert_new_in(&transaction, &tenant, Actor::system(), prepared, false)
-                .await?;
-            tracing::info!(%user_id, "user created from an invitation");
-        }
-        if principal.is_none() {
-            // Tài khoản mới: email nhận được mail mời là của người này.
-            self.users
-                .apply_verified_email(&transaction, user_id, &invitation.email, now())
-                .await?;
-        }
-        // Tự nhận lời mời chính mình gửi: như tự gán role — role phải nằm trong quyền LÂU DÀI của người đó, đọc lại
-        // trong transaction sau khi khoá dòng người dùng (quyền tạm của role đủ điều kiện đang kích hoạt lúc mời không
-        // được biến thành role thường trực).
-        if let Some(caller) = principal
-            && invitation.invited_by == Some(user_id)
-        {
-            let give: Vec<(Uuid, Uuid)> =
-                roles.iter().map(|role| (invitation.org_id, *role)).collect();
-            if let Err(error) = self
-                .roles
-                .require_own_lasting(&transaction, &tenant, caller, user_id, &give, &[])
-                .await
-            {
-                transaction.rollback().await?;
-                return Err(error);
-            }
-        }
-        crate::role::add_roles(&transaction, &tenant, user_id, invitation.org_id, roles).await?;
-        let event = events::InvitationAccepted {
-            after: events::AcceptedInvitation {
-                invitation_id: id,
-                user_id,
-                org_id: invitation.org_id,
-                role_ids: roles.iter().copied().collect(),
-            },
-        };
-        self.outbox
-            .record(&transaction, &tenant, Actor::user(user_id), subject(id), &event)
-            .await?;
-        transaction.commit().await?;
-        let tokens = if existing_account(principal) {
-            None
-        } else {
-            Some(self.sessions.open_session(&tenant, user_id, "invitation", user_agent).await?)
-        };
-        Ok(Accepted { tenant, user_id, tokens })
     }
 }
 

@@ -22,10 +22,11 @@ use std::sync::Arc;
 use axum::extract::{FromRequestParts, OptionalFromRequestParts};
 use axum::http::header;
 use axum::http::request::Parts;
-use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 mod any_of;
+mod snapshot;
+pub use snapshot::PrincipalSnapshot;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub(crate) mod authenticator;
 mod bound;
@@ -123,137 +124,6 @@ enum Grants {
     All,
     /// Permission → its grants (node, depth). A name being present means having the permission at at least one node.
     Only(Arc<BTreeMap<String, Vec<Grant>>>),
-}
-
-/// Snapshot of a [`Principal`] to write into a job's payload: the job runs later, with no
-/// request, but must check permissions exactly as the person who requested it — the same grants at the same
-/// nodes, the same API key fence. If permissions are revoked after the job is enqueued, the job still runs
-/// with the permissions at request time (like every job queue): jobs are short and audited.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PrincipalSnapshot {
-    user_id: Uuid,
-    /// `None`: all permissions (role `admin`).
-    grants: Option<Vec<(String, Uuid, Scope)>>,
-    api_key: Option<Uuid>,
-    tenant: Uuid,
-    operator_from: Option<Uuid>,
-    realm: Realm,
-    fence: Option<Uuid>,
-    access: AccessPath,
-    #[serde(default)]
-    kind: ActorKind,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    denied: Vec<String>,
-    /// OAuth grant and client when the caller was an OAuth client: the job keeps acting as that client.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    oauth: Option<(Uuid, String)>,
-    /// Roles and the record fence of the caller (record shares).
-    #[serde(default)]
-    sharing: share::Sharing,
-    /// Read-only access: every change is refused (`Principal::read_only`).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    read_only: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    concealed: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    viewer: Option<Uuid>,
-}
-
-impl PrincipalSnapshot {
-    /// Rebuilds the snapshotted caller.
-    pub fn restore(&self) -> Principal {
-        let grants = match &self.grants {
-            None => Grants::All,
-            Some(list) => {
-                let mut map: BTreeMap<String, Vec<Grant>> = BTreeMap::new();
-                for (permission, org, scope) in list {
-                    map.entry(permission.clone())
-                        .or_default()
-                        .push(Grant::new(OrgId::from_uuid(*org), *scope));
-                }
-                Grants::Only(Arc::new(map))
-            }
-        };
-        Principal {
-            user_id: self.user_id,
-            grants,
-            api_key: self.api_key,
-            tenant: TenantId::from_uuid(self.tenant),
-            operator_from: self.operator_from.map(TenantId::from_uuid),
-            realm: self.realm,
-            fence: self.fence.map(OrgId::from_uuid),
-            access: self.access,
-            kind: self.kind,
-            denied: Arc::new(
-                self.denied.iter().map(|name| (name.clone(), DENIED_BY_ROLE)).collect(),
-            ),
-            // Job chạy không có request nên không có địa chỉ để kiểm: địa chỉ đã kiểm lúc yêu cầu.
-            networks: None,
-            // Job không có phiên để xác nhận lại: đã kiểm lúc yêu cầu.
-            step_up: None,
-            known_units: decision::KnownUnits::default(),
-            sharing: self.sharing.clone(),
-            read_only: self.read_only,
-            concealed: self.concealed,
-            viewer: self.viewer,
-            // Job không qua HTTP nên không có resource để kiểm audience: chỉ giữ loại credential.
-            oauth: self.oauth.as_ref().map(|(grant, client)| {
-                Arc::new(OAuthAccess::new(*grant, client.clone(), String::new()))
-            }),
-            restored: true,
-            // Job không có phiên: chỉ request mang phiên.
-            session: None,
-        }
-    }
-
-    /// The person who made the request.
-    pub fn user_id(&self) -> Uuid {
-        self.user_id
-    }
-}
-
-impl Principal {
-    /// Snapshots the caller so a job running later checks permissions as them ([`PrincipalSnapshot::restore`]).
-    pub fn snapshot(&self) -> PrincipalSnapshot {
-        let grants = match &self.grants {
-            Grants::All => None,
-            Grants::Only(map) => Some(
-                map.iter()
-                    .flat_map(|(permission, grants)| {
-                        grants
-                            .iter()
-                            .map(|grant| (permission.clone(), grant.org.as_uuid(), grant.scope))
-                    })
-                    .collect(),
-            ),
-        };
-        PrincipalSnapshot {
-            user_id: self.user_id,
-            grants,
-            api_key: self.api_key,
-            tenant: self.tenant.as_uuid(),
-            operator_from: self.operator_from.map(|tenant| tenant.as_uuid()),
-            realm: self.realm,
-            fence: self.fence.map(|fence| fence.as_uuid()),
-            access: self.access,
-            kind: self.kind,
-            // Quyền chờ MFA không phải lệnh cấm: không mang sang job (khôi phục thì thành `denied_by_role`).
-            denied: self
-                .denied
-                .iter()
-                .filter(|(_, reason)| **reason != AWAITING_MFA)
-                .map(|(name, _)| name.clone())
-                .collect(),
-            oauth: self
-                .oauth
-                .as_ref()
-                .map(|access| (access.grant_id(), access.client_id().to_owned())),
-            sharing: self.sharing.clone(),
-            read_only: self.read_only,
-            concealed: self.concealed,
-            viewer: self.viewer,
-        }
-    }
 }
 
 impl Principal {

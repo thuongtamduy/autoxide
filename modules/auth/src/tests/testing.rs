@@ -46,6 +46,16 @@ pub fn manifest() -> autoxide_kernel::module::Manifest {
     crate::AuthModule::default().manifest()
 }
 
+/// Service rào quyền trên database của test (dựng service bằng tay cần nó).
+pub fn guardrails(services: &Services) -> Arc<crate::guardrail::GuardrailService> {
+    Arc::new(crate::guardrail::GuardrailService::new(
+        autoxide_testkit::tenant_directory(&services.database, &manifest()),
+        autoxide_testkit::control_plane(&services.database, "auth"),
+        services.roles.catalog().clone(),
+        autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
+    ))
+}
+
 /// Khoá ký access token cố định của test (`AUTOXIDE_AUTH_TOKEN_SECRET`).
 pub const TOKEN_SECRET: &str = "test-key-test-key-test-key-test-key";
 /// Passkey của test: tên miền và origin (`AUTOXIDE_AUTH_PASSKEY_RP_ID`, `…_ORIGINS`).
