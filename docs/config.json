@@ -793,6 +793,15 @@
       "tier": "advanced"
     },
     {
+      "default": "10",
+      "description": "How long a new connection may stay silent before its first byte, in seconds (1 to 30). A connection that sends nothing in that time is closed. Separate from the 30 seconds a client has to finish sending a request's headers.",
+      "name": "AUTOXIDE_HTTP_FIRST_BYTE_SECONDS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
       "default": "false",
       "description": "Add `includeSubDomains` to the `Strict-Transport-Security` header (`true` or `false`): every subdomain must then be served over HTTPS too.",
       "name": "AUTOXIDE_HTTP_HSTS_INCLUDE_SUBDOMAINS",
@@ -823,6 +832,15 @@
       "default": "4096",
       "description": "Most connections the API port keeps open at once, WebSockets included. At the limit the server stops accepting until one closes: new connections wait in the operating system's queue instead of being refused, so a flood of idle connections cannot use up the process's file descriptors. Keep it below the open file limit (`ulimit -n`) with room for database connections and files; the server warns at startup when it is not. It also caps the write commands with an `Idempotency-Key` running at once (they keep running after the client disconnects): over it a command answers 503 `request_not_started` and can be sent again with the same key. `0`: no limit (a reverse proxy in front limits connections per client better; this is the last line).",
       "name": "AUTOXIDE_HTTP_MAX_CONNECTIONS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "256",
+      "description": "Most connections one client network keeps open at once on the API port: one IPv4 address or one IPv6 /56 block, taken from the connection itself (never from a forwarding header). A connection over it is closed at once, so one client cannot take every slot of AUTOXIDE_HTTP_MAX_CONNECTIONS. Connections from AUTOXIDE_HTTP_TRUSTED_PROXIES are not counted. Behind a reverse proxy, every connection comes from the proxy: list it in AUTOXIDE_HTTP_TRUSTED_PROXIES, or set this above the number of connections the proxy opens to Autoxide, or `0`. `0`: no limit.",
+      "name": "AUTOXIDE_HTTP_MAX_CONNECTIONS_PER_IP",
       "old_names": [],
       "required": false,
       "secret": false,

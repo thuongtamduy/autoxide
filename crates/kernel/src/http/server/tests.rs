@@ -3,6 +3,24 @@
 use super::*;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
+// Giới hạn cho test: byte đầu chờ bằng timeout đọc header, không giới hạn theo mạng nguồn.
+fn limits(
+    grace: Duration,
+    header_timeout: Duration,
+    max_connections: usize,
+    http2: bool,
+) -> Limits {
+    Limits {
+        grace,
+        header_timeout,
+        first_byte_timeout: header_timeout,
+        max_connections,
+        max_per_ip: 0,
+        trusted_proxies: Vec::new(),
+        http2,
+    }
+}
+
 // Rà soát bảo mật 2026-11: client gửi header nhỏ giọt bị đóng kết nối sau timeout; request
 // bình thường vẫn được trả lời.
 // Cả hai cách phục vụ (tự nhận HTTP/1 hay HTTP/2, và chỉ HTTP/1.1): builder HTTP/1 riêng phải giữ cùng giới hạn.
@@ -24,10 +42,7 @@ async fn client_gui_header_qua_cham_bi_dong_ket_noi_khi(http2: bool) {
         async move {
             let _ = stopped.await;
         },
-        Duration::from_secs(5),
-        Duration::from_millis(300),
-        0,
-        http2,
+        limits(Duration::from_secs(5), Duration::from_millis(300), 0, http2),
     ));
 
     let mut normal = tokio::net::TcpStream::connect(address).await.unwrap();
@@ -68,10 +83,7 @@ async fn ket_noi_im_lang_khong_gui_byte_nao_bi_dong_khi(http2: bool) {
         async move {
             let _ = stopped.await;
         },
-        Duration::from_secs(5),
-        Duration::from_millis(300),
-        0,
-        http2,
+        limits(Duration::from_secs(5), Duration::from_millis(300), 0, http2),
     ));
 
     let mut silent = TcpStream::connect(address).await.unwrap();
@@ -112,10 +124,7 @@ async fn qua_gioi_han_ket_noi_thi_ket_noi_moi_cho_khi(http2: bool) {
         async move {
             let _ = stopped.await;
         },
-        Duration::from_secs(5),
-        Duration::from_secs(30),
-        1,
-        http2,
+        limits(Duration::from_secs(5), Duration::from_secs(30), 1, http2),
     ));
 
     // Kết nối đầu giữ chỗ duy nhất: gửi nửa header rồi im.
@@ -173,10 +182,7 @@ async fn start_with(
         async move {
             let _ = stopped.await;
         },
-        Duration::from_secs(5),
-        header_timeout,
-        0,
-        http2,
+        limits(Duration::from_secs(5), header_timeout, 0, http2),
     ));
     (address, stop, server)
 }
@@ -372,10 +378,7 @@ async fn ket_noi_im_lang_khong_lam_cham_tat_may_chu_khi(http2: bool) {
         async move {
             let _ = stopped.await;
         },
-        Duration::from_secs(10),
-        Duration::from_secs(30),
-        0,
-        http2,
+        limits(Duration::from_secs(10), Duration::from_secs(30), 0, http2),
     ));
     let _silent = TcpStream::connect(address).await.unwrap();
     tokio::time::sleep(Duration::from_millis(100)).await;
@@ -414,6 +417,133 @@ async fn tat_http2_chi_phuc_vu_http1() {
     http1.write_all(b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").await.unwrap();
     let mut answer = String::new();
     tokio::time::timeout(Duration::from_secs(5), http1.read_to_string(&mut answer))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(answer.starts_with("HTTP/1.1 200") && answer.ends_with("ok"), "{answer}");
+
+    stop.send(()).unwrap();
+    assert_eq!(server.await.unwrap().unwrap(), Shutdown::Graceful);
+}
+
+// Nối từ địa chỉ nguồn `source` (loopback) tới `address`.
+async fn connect_from(source: &str, address: std::net::SocketAddr) -> TcpStream {
+    let socket = tokio::net::TcpSocket::new_v4().unwrap();
+    socket.bind(format!("{source}:0").parse().unwrap()).unwrap();
+    socket.connect(address).await.unwrap()
+}
+
+// Test xâm nhập 0.0.5: một IP mở hàng nghìn kết nối im lặng giữ hết chỗ của giới hạn chung. Giờ một mạng nguồn quá
+// `max_per_ip` thì kết nối mới bị đóng ngay, còn IP khác vẫn được phục vụ; đóng bớt thì IP đó nối lại được.
+// Chỉ Linux: cần nối từ 127.0.0.2 (cả dải 127.0.0.0/8 là loopback trên Linux, macOS mặc định chỉ có 127.0.0.1).
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn mot_ip_qua_tran_bi_tu_choi_ip_khac_van_vao() {
+    for http2 in [true, false] {
+        mot_ip_qua_tran_bi_tu_choi_ip_khac_van_vao_khi(http2).await;
+    }
+}
+
+#[cfg(target_os = "linux")]
+async fn mot_ip_qua_tran_bi_tu_choi_ip_khac_van_vao_khi(http2: bool) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let router = Router::new().route("/", axum::routing::get(|| async { "ok" }));
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let mut limits = limits(Duration::from_secs(5), Duration::from_secs(30), 100, http2);
+    limits.max_per_ip = 2;
+    let server = tokio::spawn(serve_with(
+        listener,
+        router,
+        async move {
+            let _ = stopped.await;
+        },
+        limits,
+    ));
+
+    // Hai kết nối im lặng từ 127.0.0.1 giữ đủ phần của IP này.
+    let first = connect_from("127.0.0.1", address).await;
+    let _second = connect_from("127.0.0.1", address).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+
+    // Kết nối thứ ba từ cùng IP bị đóng ngay, không được trả lời.
+    let mut over = connect_from("127.0.0.1", address).await;
+    let _ = over.write_all(b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").await;
+    let mut answer = Vec::new();
+    let read = tokio::time::timeout(Duration::from_secs(5), over.read_to_end(&mut answer)).await;
+    assert!(read.is_ok(), "the server closes a connection over the per-address limit");
+    assert!(answer.is_empty(), "no answer over the per-address limit");
+
+    // IP khác vẫn vào.
+    let mut other = connect_from("127.0.0.2", address).await;
+    let answer = tokio::time::timeout(Duration::from_secs(5), ask(&mut other)).await.unwrap();
+    assert!(answer.starts_with("HTTP/1.1 200") && answer.ends_with("ok"), "{answer}");
+
+    // Đóng một kết nối thì IP đầu nối lại được (chỗ trả khi socket đóng; chờ máy chủ thấy kết nối đóng).
+    drop(first);
+    let mut served = None;
+    for _ in 0..50 {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let mut again = connect_from("127.0.0.1", address).await;
+        if let Ok(Ok(answer)) = tokio::time::timeout(Duration::from_secs(5), async {
+            again.write_all(b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").await?;
+            let mut answer = String::new();
+            again.read_to_string(&mut answer).await.map(|_| answer)
+        })
+        .await
+            && !answer.is_empty()
+        {
+            served = Some(answer);
+            break;
+        }
+    }
+    let served = served.expect("the address is served again once one of its connections closes");
+    assert!(served.starts_with("HTTP/1.1 200"), "{served}");
+
+    stop.send(()).unwrap();
+    assert_eq!(server.await.unwrap().unwrap(), Shutdown::Graceful);
+}
+
+// Timeout chờ byte đầu tách khỏi timeout đọc header: kết nối im lặng bị đóng sau `first_byte_timeout`, còn kết nối đã
+// gửi một phần header vẫn còn được chờ (tới `header_timeout`).
+#[tokio::test]
+async fn ket_noi_im_lang_bi_dong_sau_timeout_byte_dau() {
+    for http2 in [true, false] {
+        ket_noi_im_lang_bi_dong_sau_timeout_byte_dau_khi(http2).await;
+    }
+}
+
+async fn ket_noi_im_lang_bi_dong_sau_timeout_byte_dau_khi(http2: bool) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let router = Router::new().route("/", axum::routing::get(|| async { "ok" }));
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let mut limits = limits(Duration::from_secs(5), Duration::from_secs(30), 0, http2);
+    limits.first_byte_timeout = Duration::from_millis(300);
+    let server = tokio::spawn(serve_with(
+        listener,
+        router,
+        async move {
+            let _ = stopped.await;
+        },
+        limits,
+    ));
+
+    let mut started = TcpStream::connect(address).await.unwrap();
+    started.write_all(b"GET / HTTP/1.1\r\n").await.unwrap();
+    let mut silent = TcpStream::connect(address).await.unwrap();
+    let mut buffer = Vec::new();
+    let closed =
+        tokio::time::timeout(Duration::from_secs(5), silent.read_to_end(&mut buffer)).await;
+    assert!(
+        closed.is_ok(),
+        "a connection that sends nothing is closed after the first-byte timeout"
+    );
+
+    // Kết nối đã bắt đầu gửi header vẫn mở (timeout đọc header 30 s): gửi nốt thì được trả lời.
+    started.write_all(b"Host: x\r\nConnection: close\r\n\r\n").await.unwrap();
+    let mut answer = String::new();
+    tokio::time::timeout(Duration::from_secs(5), started.read_to_string(&mut answer))
         .await
         .unwrap()
         .unwrap();

@@ -149,6 +149,10 @@ impl Sender {
             .user_agent(concat!("Autoxide-Webhooks/", env!("CARGO_PKG_VERSION")));
         if !allow_private_networks {
             builder = builder.dns_resolver(crate::network::PublicOnly);
+            // Lớp thứ hai: kiểm địa chỉ THẬT của kết nối trước khi gửi byte nào. Resolver không chạy khi host là IP viết
+            // thẳng; URL như vậy đã bị chặn lúc lưu, nhưng lớp này không dựa vào lần kiểm đó (endpoint cũ, cấu hình
+            // đổi, cách viết IP lạ) — như client của kernel cho địa chỉ khách chọn.
+            builder = builder.connector_layer(crate::network::PublicPeer);
         }
         builder.build().map_err(|error| Error::internal(format!("webhook HTTP client: {error}")))
     }
@@ -649,5 +653,48 @@ mod retry_window {
         let waits: i64 = (1..super::MAX_ATTEMPTS).map(|attempt| (1i64 << attempt).min(3600)).sum();
         assert!((36 * 3600..48 * 3600).contains(&waits), "{waits} seconds");
         assert!(waits / 2 > 18 * 3600, "{waits} seconds");
+    }
+}
+
+#[cfg(test)]
+mod peer_check {
+    use super::*;
+
+    /// URL là IP viết thẳng (resolver không chạy): lớp kiểm địa chỉ thật của kết nối vẫn chặn trước khi gửi byte nào,
+    /// và lỗi được nhận là "mạng riêng" (hỏng hẳn, không thử lại).
+    #[tokio::test]
+    async fn ip_viet_thang_trong_mang_rieng_bi_chan_luc_ket_noi() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let received = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buffer = Vec::new();
+            tokio::io::AsyncReadExt::read_to_end(&mut stream, &mut buffer).await.unwrap();
+            buffer
+        });
+        let client = Sender::client(Duration::from_secs(5), false).unwrap();
+        let error = client.post(format!("http://{address}/in")).body("x").send().await.unwrap_err();
+        assert!(refused_private(&error), "{error:?}");
+        // Kết nối mở rồi đóng ngay, không nhận byte nào của request.
+        let received =
+            tokio::time::timeout(Duration::from_secs(5), received).await.unwrap().unwrap();
+        assert!(received.is_empty());
+
+        // Cho phép mạng riêng thì vẫn gọi được như trước.
+        let open = Sender::client(Duration::from_secs(5), true).unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buffer = [0u8; 1024];
+            let _ = tokio::io::AsyncReadExt::read(&mut stream, &mut buffer).await;
+            let _ = tokio::io::AsyncWriteExt::write_all(
+                &mut stream,
+                b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n",
+            )
+            .await;
+        });
+        let answer = open.post(format!("http://{address}/in")).body("x").send().await.unwrap();
+        assert_eq!(answer.status(), reqwest::StatusCode::NO_CONTENT);
     }
 }

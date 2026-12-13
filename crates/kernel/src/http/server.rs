@@ -78,15 +78,26 @@ pub async fn serve<F>(
 where
     F: Future<Output = ()> + Send + 'static,
 {
-    serve_with(listener, router.0, shutdown, grace, HEADER_READ_TIMEOUT, 0, true).await
+    let limits = Limits {
+        grace,
+        header_timeout: HEADER_READ_TIMEOUT,
+        first_byte_timeout: HEADER_READ_TIMEOUT,
+        max_connections: 0,
+        max_per_ip: 0,
+        trusted_proxies: Vec::new(),
+        http2: true,
+    };
+    serve_with(listener, router.0, shutdown, limits).await
 }
 
 /// Like [`serve`], configured by `config` (the `AUTOXIDE_HTTP_*` settings): waits at most `shutdown_grace` for
-/// in-flight requests, keeps at most `max_connections` connections open at once (`0`: no limit), and serves HTTP/1.1
-/// only when `http2` is off.
+/// in-flight requests, keeps at most `max_connections` connections open at once (`0`: no limit) and at most
+/// `max_connections_per_ip` from one IPv4 address or IPv6 /56 block (`0`: no limit; `trusted_proxies` not counted),
+/// closes a connection that sends nothing within `first_byte_timeout`, and serves HTTP/1.1 only when `http2` is off.
 ///
 /// At the connection limit the server stops accepting until a connection closes: new connections wait in the
-/// operating system's accept queue rather than being refused, and nothing blocks a thread.
+/// operating system's accept queue rather than being refused, and nothing blocks a thread. A connection over the
+/// per-address limit is closed at once and counted in `http_connections_refused_total`.
 pub async fn serve_with_config<F>(
     listener: TcpListener,
     router: super::AppRouter,
@@ -96,38 +107,61 @@ pub async fn serve_with_config<F>(
 where
     F: Future<Output = ()> + Send + 'static,
 {
-    serve_with(
-        listener,
-        router.0,
-        shutdown,
-        config.shutdown_grace,
-        HEADER_READ_TIMEOUT,
-        config.max_connections,
-        config.http2,
-    )
-    .await
+    let limits = Limits {
+        grace: config.shutdown_grace,
+        header_timeout: HEADER_READ_TIMEOUT,
+        first_byte_timeout: config.first_byte_timeout,
+        max_connections: config.max_connections,
+        max_per_ip: config.max_connections_per_ip,
+        trusted_proxies: config.trusted_proxies.clone(),
+        http2: config.http2,
+    };
+    serve_with(listener, router.0, shutdown, limits).await
 }
 
-// `serve` với timeout đọc header `header_timeout` (test dùng số nhỏ; cũng là thời gian tối đa một kết nối nằm không
-// có request nào), giới hạn số kết nối `max_connections` (0: không giới hạn), và `http2` tắt thì chỉ HTTP/1.1.
+// Giới hạn của `serve_with` (test dùng số nhỏ).
+struct Limits {
+    // Chờ request đang chạy tối đa bao lâu khi tắt.
+    grace: Duration,
+    // Timeout đọc header; cũng là thời gian tối đa một kết nối nằm không có request nào.
+    header_timeout: Duration,
+    // Kết nối mới phải gửi byte đầu trong khoảng này.
+    first_byte_timeout: Duration,
+    // Số kết nối mở tối đa (0: không giới hạn).
+    max_connections: usize,
+    // Số kết nối mở tối đa từ một mạng nguồn (0: không giới hạn), trừ `trusted_proxies`.
+    max_per_ip: usize,
+    trusted_proxies: Vec<crate::config::IpRange>,
+    // Tắt thì chỉ HTTP/1.1.
+    http2: bool,
+}
+
 async fn serve_with<F>(
     listener: TcpListener,
     router: Router,
     shutdown: F,
-    grace: Duration,
-    header_timeout: Duration,
-    max_connections: usize,
-    http2: bool,
+    limits: Limits,
 ) -> std::io::Result<Shutdown>
 where
     F: Future<Output = ()> + Send + 'static,
 {
+    let Limits {
+        grace,
+        header_timeout,
+        first_byte_timeout,
+        max_connections,
+        max_per_ip,
+        trusted_proxies,
+        http2,
+    } = limits;
     // Giới hạn số kết nối mở (rà soát bảo mật 2026-11): mỗi kết nối giữ một "vé" của
     // `Semaphore` tới khi đóng. Hết vé thì vòng lặp CHỜ (async, không chặn thread) trước khi gọi
     // `accept` — kết nối mới nằm trong hàng đợi của hệ điều hành chứ không bị từ chối, và process
     // không bao giờ dùng hết file descriptor vì kết nối rỗi. `None`: không giới hạn.
     let permits =
         (max_connections > 0).then(|| std::sync::Arc::new(Semaphore::new(max_connections)));
+    // Giới hạn theo mạng nguồn (`per_ip.rs`): không có nó, một IP giữ hết vé ở trên bằng kết nối im lặng.
+    let per_ip = per_ip::PerIp::new(max_per_ip, trusted_proxies);
     // Hai kênh `watch` dùng như chuông (cách `axum::serve` làm): `stop` — bên nhận bị bỏ khi bắt đầu
     // tắt, mỗi kết nối thấy `closed()` thì đóng êm; `alive` — mỗi kết nối giữ một bên nhận, bỏ khi
     // xong, nên `closed()` của bên gửi là "mọi kết nối đã xong".
@@ -185,6 +219,20 @@ where
                         continue;
                     }
                 };
+                // Mạng nguồn đã đủ kết nối: đóng ngay (bỏ `stream`), trả vé chung, không đọc byte nào.
+                let slot = match &per_ip {
+                    Some(per_ip) => match per_ip.take(remote.ip()) {
+                        Ok(slot) => slot,
+                        Err(()) => {
+                            metrics::counter!("http_connections_refused_total").increment(1);
+                            tracing::debug!(
+                                "a connection was refused: its address is at AUTOXIDE_HTTP_MAX_CONNECTIONS_PER_IP"
+                            );
+                            continue;
+                        }
+                    },
+                    None => None,
+                };
                 // `TCP_NODELAY`: gửi ngay từng mảnh của câu trả lời. Không bật thì header và thân
                 // (vd file tải xuống) gửi thành hai mảnh vướng thuật toán Nagle + delayed ACK của
                 // TCP, mỗi request chờ thêm ~40 ms dù máy chủ rảnh (đo được khi chạy tải).
@@ -217,19 +265,20 @@ where
                 tokio::spawn(async move {
                     // Kết nối chưa gửi byte nào: hyper-util còn chờ byte đầu để biết HTTP/1 hay HTTP/2, và
                     // timeout đọc header của hyper chưa chạy, nên kết nối im lặng nằm đó mãi. Chờ byte
-                    // đầu tối đa `header_timeout`; không có (hay client đã đóng), hoặc máy chủ bắt đầu tắt, thì
+                    // đầu tối đa `first_byte_timeout` (ngắn hơn timeout đọc header: kết nối im lặng giữ một chỗ của
+                    // giới hạn kết nối mà không tốn gì của client); không có (hay client đã đóng), hoặc máy chủ bắt đầu tắt, thì
                     // bỏ kết nối — không để kết nối im lặng giữ graceful shutdown.
                     let arrived = tokio::select! {
-                        arrived = first_bytes_arrive(&stream, header_timeout) => arrived,
+                        arrived = first_bytes_arrive(&stream, first_byte_timeout) => arrived,
                         () = stop_tx.closed() => false,
                     };
                     if !arrived {
                         drop(alive_rx);
                         return;
                     }
-                    // Vé đi cùng socket (`Counted`), không cùng task này: nâng cấp lên WebSocket thì hyper trao
+                    // Vé và chỗ theo mạng nguồn đi cùng socket (`Counted`), không cùng task này: nâng cấp lên WebSocket thì hyper trao
                     // chính socket cho task của WebSocket, vé vẫn giữ tới khi socket đóng.
-                    let stream = Counted { stream, _permit: permit };
+                    let stream = Counted { stream, _permit: permit, _slot: slot };
                     let io = TokioIo::new(stream);
                     // Hai kiểu kết nối khác nhau của hyper, cùng một vòng phục vụ (`drive`): tự nhận HTTP/1 hay HTTP/2,
                     // hay chỉ HTTP/1.1 (`AUTOXIDE_HTTP_HTTP2=false`) — `http1_only` của hyper-util không áp cho kết nối
@@ -332,6 +381,7 @@ enum Builders {
 struct Counted {
     stream: TcpStream,
     _permit: Option<OwnedSemaphorePermit>,
+    _slot: Option<per_ip::Slot>,
 }
 
 impl AsyncRead for Counted {
@@ -519,6 +569,8 @@ pub async fn shutdown_signal() {
         () = terminate => {},
     }
 }
+
+mod per_ip;
 
 // Test của máy chủ (timeout, giới hạn kết nối, HTTP/2, tắt êm): file riêng cho `server.rs` ngắn.
 #[cfg(test)]

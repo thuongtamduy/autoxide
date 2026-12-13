@@ -97,6 +97,12 @@ Basic setup: [DEPLOY.md A.4](DEPLOY.md#4-put-it-on-the-internet).
 - **Proxies reachable from the internet** (or several paths): set `AUTOXIDE_HTTP_TRUSTED_PROXIES=10.0.0.0/8,
   198.51.100.0/24` instead of a count. The header is read only from those addresses; the last address not in the list
   is the client. Keep the CDN's published ranges current.
+- **Connections per address.** `AUTOXIDE_HTTP_MAX_CONNECTIONS_PER_IP` (default `256`, `0` = off) counts open
+  connections by the address that connected (one IPv4 address or IPv6 /56), never by a header, and closes the ones
+  over it at once (`http_connections_refused_total`). Behind proxies every connection comes from a proxy: addresses in
+  `AUTOXIDE_HTTP_TRUSTED_PROXIES` are not counted; with only a proxy count, raise the limit above what the proxies
+  open or set `0` and limit connections per client at the outermost proxy. A new connection must send its first byte
+  within `AUTOXIDE_HTTP_FIRST_BYTE_SECONDS` (default `10`).
 - **Drop the client's forwarding headers.** From a trusted proxy, `Forwarded: host=…` wins over `X-Forwarded-Host` to
   choose the tenant. The outermost proxy must drop `Forwarded` and overwrite `X-Forwarded-For` / `X-Forwarded-Host`
   (Caddy: `header_up -Forwarded` in `reverse_proxy`).
