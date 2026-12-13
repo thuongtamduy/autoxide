@@ -45,8 +45,15 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
   4. Báo phiên điều phối một tin ngắn: commit trên `develop`, đã đổi gì, kết quả kiểm độc lập (nếu có), điều chưa chắc.
   Không gate đầy đủ trên máy: CI của PR là chỗ kiểm. Không mở PR.
 - **Phiên điều phối:** giao việc (vùng file không chồng nhau), giữ PR lô vào `main`, sửa khi CI đỏ, lưu trữ phiên
-  con đã xong, xoá nhánh con đã gộp (proxy cloud chặn thì liệt kê để chủ dự án chạy
-  `git push origin --delete <nhánh…>`).
+  con đã xong. Nhánh `claude/*` đã gộp hết vào `develop` do workflow `prune-branches.yml` tự xoá; chỉ nhánh lô
+  `claude/batch-*` và nhánh phát hành còn lại thì liệt kê để chủ dự án xoá.
+  - **Nhịp gộp vào `develop`** (chủ dự án, 13/12/2026): nhánh con xanh `./gate.sh --quick` + test vừa viết (chạm
+    database thì chạy thêm trên Postgres local) là gộp; **không** dispatch CI `databases=all` cho nhánh con trước khi
+    gộp — CI đầy đủ chạy ở PR lô / `main`. Kiểm độc lập (bước 1 ở trên) vẫn bắt buộc với việc chạm bảo mật / phân quyền,
+    tiền, thuế, chứng từ, cách ly khách, migration.
+  - **Báo chủ dự án bằng số đã tra:** thời gian CI, tốc độ, số test… lấy từ nguồn thật (`gh api …/actions/runs`,
+    `docs/BENCHMARKS.md`, kết quả lệnh) và ghi nguồn; không tra được thì nói "chưa biết", không ước theo cảm giác. Tách
+    "đã kiểm" (tự xem diff / chạy / đọc CI) với "phiên con báo".
 - Gộp vào `main` **theo lô lớn, bằng nhánh lô cố định** (chủ dự án): nhiều phiên con gộp vào `develop` liên tục, nên PR
   `develop` → `main` bị CI chạy lại từ đầu sau mỗi lần gộp và gần như không lượt nào chạy xong. Vì vậy:
   1. Chốt lô: đẩy commit hiện tại của `develop` thành nhánh `claude/batch-<ngày>`
