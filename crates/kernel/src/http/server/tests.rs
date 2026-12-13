@@ -5,8 +5,15 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 // Rà soát bảo mật 2026-11: client gửi header nhỏ giọt bị đóng kết nối sau timeout; request
 // bình thường vẫn được trả lời.
+// Cả hai cách phục vụ (tự nhận HTTP/1 hay HTTP/2, và chỉ HTTP/1.1): builder HTTP/1 riêng phải giữ cùng giới hạn.
 #[tokio::test]
 async fn client_gui_header_qua_cham_bi_dong_ket_noi() {
+    for http2 in [true, false] {
+        client_gui_header_qua_cham_bi_dong_ket_noi_khi(http2).await;
+    }
+}
+
+async fn client_gui_header_qua_cham_bi_dong_ket_noi_khi(http2: bool) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let router = Router::new().route("/", axum::routing::get(|| async { "ok" }));
@@ -20,7 +27,7 @@ async fn client_gui_header_qua_cham_bi_dong_ket_noi() {
         Duration::from_secs(5),
         Duration::from_millis(300),
         0,
-        true,
+        http2,
     ));
 
     let mut normal = tokio::net::TcpStream::connect(address).await.unwrap();
@@ -42,8 +49,15 @@ async fn client_gui_header_qua_cham_bi_dong_ket_noi() {
 
 // Kết nối mở mà không gửi byte nào cũng bị đóng sau timeout (trước đây nằm mãi, vì
 // hyper-util chờ byte đầu để chọn HTTP/1 hay HTTP/2 mà không có timeout).
+// Cả hai cách phục vụ (tự nhận HTTP/1 hay HTTP/2, và chỉ HTTP/1.1): builder HTTP/1 riêng phải giữ cùng giới hạn.
 #[tokio::test]
 async fn ket_noi_im_lang_khong_gui_byte_nao_bi_dong() {
+    for http2 in [true, false] {
+        ket_noi_im_lang_khong_gui_byte_nao_bi_dong_khi(http2).await;
+    }
+}
+
+async fn ket_noi_im_lang_khong_gui_byte_nao_bi_dong_khi(http2: bool) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let router = Router::new().route("/", axum::routing::get(|| async { "ok" }));
@@ -57,7 +71,7 @@ async fn ket_noi_im_lang_khong_gui_byte_nao_bi_dong() {
         Duration::from_secs(5),
         Duration::from_millis(300),
         0,
-        true,
+        http2,
     ));
 
     let mut silent = TcpStream::connect(address).await.unwrap();
@@ -79,8 +93,15 @@ async fn ask(stream: &mut TcpStream) -> String {
 
 // Quá `max_connections` kết nối thì kết nối mới chờ (không bị từ chối), và được phục vụ
 // ngay khi một kết nối đóng.
+// Cả hai cách phục vụ (tự nhận HTTP/1 hay HTTP/2, và chỉ HTTP/1.1): builder HTTP/1 riêng phải giữ cùng giới hạn.
 #[tokio::test]
 async fn qua_gioi_han_ket_noi_thi_ket_noi_moi_cho() {
+    for http2 in [true, false] {
+        qua_gioi_han_ket_noi_thi_ket_noi_moi_cho_khi(http2).await;
+    }
+}
+
+async fn qua_gioi_han_ket_noi_thi_ket_noi_moi_cho_khi(http2: bool) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let router = Router::new().route("/", axum::routing::get(|| async { "ok" }));
@@ -94,7 +115,7 @@ async fn qua_gioi_han_ket_noi_thi_ket_noi_moi_cho() {
         Duration::from_secs(5),
         Duration::from_secs(30),
         1,
-        true,
+        http2,
     ));
 
     // Kết nối đầu giữ chỗ duy nhất: gửi nửa header rồi im.
@@ -235,12 +256,19 @@ async fn http2_client_khong_nhan_than_response_bi_dong() {
 }
 
 // Client HTTP/1 không đọc response lớn: máy chủ cắt kết nối thay vì giữ mãi.
+// Cả hai cách phục vụ (tự nhận HTTP/1 hay HTTP/2, và chỉ HTTP/1.1): builder HTTP/1 riêng phải giữ cùng giới hạn.
 #[tokio::test]
 async fn http1_client_khong_doc_response_bi_cat() {
+    for http2 in [true, false] {
+        http1_client_khong_doc_response_bi_cat_khi(http2).await;
+    }
+}
+
+async fn http1_client_khong_doc_response_bi_cat_khi(http2: bool) {
     const SIZE: usize = 32 * 1024 * 1024;
     let router = Router::new()
         .route("/", axum::routing::get(|| async { bytes::Bytes::from(vec![b'a'; SIZE]) }));
-    let (address, stop, server) = start(router, Duration::from_millis(300)).await;
+    let (address, stop, server) = start_with(router, Duration::from_millis(300), http2).await;
 
     let mut stream = TcpStream::connect(address).await.unwrap();
     stream.write_all(b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").await.unwrap();
@@ -256,8 +284,15 @@ async fn http1_client_khong_doc_response_bi_cat() {
 }
 
 // Thân response gửi đều (như stream event có comment giữ kết nối) không bị cắt dù tổng thời gian dài hơn timeout.
+// Cả hai cách phục vụ (tự nhận HTTP/1 hay HTTP/2, và chỉ HTTP/1.1): builder HTTP/1 riêng phải giữ cùng giới hạn.
 #[tokio::test]
 async fn than_response_gui_deu_khong_bi_cat() {
+    for http2 in [true, false] {
+        than_response_gui_deu_khong_bi_cat_khi(http2).await;
+    }
+}
+
+async fn than_response_gui_deu_khong_bi_cat_khi(http2: bool) {
     let router = Router::new().route(
         "/",
         axum::routing::get(|| async {
@@ -271,7 +306,7 @@ async fn than_response_gui_deu_khong_bi_cat() {
             Body::from_stream(chunks)
         }),
     );
-    let (address, stop, server) = start(router, Duration::from_millis(300)).await;
+    let (address, stop, server) = start_with(router, Duration::from_millis(300), http2).await;
 
     let mut stream = TcpStream::connect(address).await.unwrap();
     let answer = tokio::time::timeout(Duration::from_secs(5), ask(&mut stream)).await.unwrap();
@@ -284,10 +319,17 @@ async fn than_response_gui_deu_khong_bi_cat() {
 }
 
 // Header HTTP/1 vừa bộ đệm thì được phục vụ; vượt bộ đệm thì bị từ chối (431), không giữ thêm bộ nhớ.
+// Cả hai cách phục vụ (tự nhận HTTP/1 hay HTTP/2, và chỉ HTTP/1.1): builder HTTP/1 riêng phải giữ cùng giới hạn.
 #[tokio::test]
 async fn header_http1_qua_lon_bi_tu_choi() {
+    for http2 in [true, false] {
+        header_http1_qua_lon_bi_tu_choi_khi(http2).await;
+    }
+}
+
+async fn header_http1_qua_lon_bi_tu_choi_khi(http2: bool) {
     let router = Router::new().route("/", axum::routing::get(|| async { "ok" }));
-    let (address, stop, server) = start(router, Duration::from_secs(5)).await;
+    let (address, stop, server) = start_with(router, Duration::from_secs(5), http2).await;
 
     let send = async |size: usize| {
         let mut stream = TcpStream::connect(address).await.unwrap();
@@ -311,8 +353,15 @@ async fn header_http1_qua_lon_bi_tu_choi() {
 }
 
 // Kết nối mới mở mà im lặng không giữ graceful shutdown tới hết timeout đọc header.
+// Cả hai cách phục vụ (tự nhận HTTP/1 hay HTTP/2, và chỉ HTTP/1.1): builder HTTP/1 riêng phải giữ cùng giới hạn.
 #[tokio::test]
 async fn ket_noi_im_lang_khong_lam_cham_tat_may_chu() {
+    for http2 in [true, false] {
+        ket_noi_im_lang_khong_lam_cham_tat_may_chu_khi(http2).await;
+    }
+}
+
+async fn ket_noi_im_lang_khong_lam_cham_tat_may_chu_khi(http2: bool) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let router = Router::new().route("/", axum::routing::get(|| async { "ok" }));
@@ -326,7 +375,7 @@ async fn ket_noi_im_lang_khong_lam_cham_tat_may_chu() {
         Duration::from_secs(10),
         Duration::from_secs(30),
         0,
-        true,
+        http2,
     ));
     let _silent = TcpStream::connect(address).await.unwrap();
     tokio::time::sleep(Duration::from_millis(100)).await;
@@ -337,8 +386,7 @@ async fn ket_noi_im_lang_khong_lam_cham_tat_may_chu() {
     assert!(started.elapsed() < Duration::from_secs(2), "stopped in {:?}", started.elapsed());
 }
 
-// `AUTOXIDE_HTTP_HTTP2=false`: chỉ HTTP/1.1 — client HTTP/2 (prior knowledge) không bắt tay được, HTTP/1.1 và nâng cấp
-// (`Upgrade`) vẫn chạy như thường.
+// `AUTOXIDE_HTTP_HTTP2=false`: chỉ HTTP/1.1 — client HTTP/2 (prior knowledge) không bắt tay được, HTTP/1.1 vẫn chạy.
 #[tokio::test]
 async fn tat_http2_chi_phuc_vu_http1() {
     let router = Router::new().route("/", axum::routing::get(|| async { "ok" }));

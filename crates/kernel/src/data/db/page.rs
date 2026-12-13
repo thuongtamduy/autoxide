@@ -213,17 +213,24 @@ impl<H: Handle, R: Record> Find<'_, H, R> {
             Some((plain, branches)) => {
                 // Hai nhánh như `page_keyed`, nhưng gộp theo (cột sắp, cột phụ) phải theo đúng collation của database
                 // (chữ: SQLite và Postgres sắp khác nhau, Rust cũng khác): database sắp lại hợp hai nhánh (tối đa
-                // 2 × (limit + 1) dòng), ở đây chỉ bỏ dòng khớp cả hai nhánh — hai bản giống hệt nên nằm liền nhau.
+                // 2 × (limit + 1) dòng), ở đây chỉ bỏ dòng khớp cả hai nhánh, giữ bản đầu. Bỏ theo tập (giá trị sắp,
+                // khoá) đã thấy, không theo dòng liền kề: collation coi hai chuỗi khác nhau là bằng (không phân biệt
+                // hoa thường) thì hai bản của một dòng có thể không nằm liền nhau. Vài chục dòng: tìm tuyến tính đủ.
                 let tenant = self.tenant.map(tenant_filter::<R>);
                 let union = super::split::union::<R>(&plain, branches, tenant, &shape);
                 let statement = super::split::ordered(union, &[sort.name(), key.name()], direction);
-                let mut rows = read_rows(self.handle, &statement, self.within, R::read).await?;
-                rows.dedup_by(|later, earlier| {
-                    key_of(later) == key_of(earlier)
-                        && sort_of(later).into_sort_value() == sort_of(earlier).into_sort_value()
-                });
-                rows.truncate(limit + 1);
-                rows
+                let rows = read_rows(self.handle, &statement, self.within, R::read).await?;
+                let mut seen: Vec<(SortValue, Uuid)> = Vec::with_capacity(rows.len());
+                let mut kept = Vec::with_capacity(limit + 1);
+                for row in rows {
+                    let identity = (sort_of(&row).into_sort_value(), key_of(&row));
+                    if !seen.contains(&identity) {
+                        seen.push(identity);
+                        kept.push(row);
+                    }
+                }
+                kept.truncate(limit + 1);
+                kept
             }
             None => {
                 let mut statement = self.statement;

@@ -237,11 +237,25 @@ where
                     match &builders {
                         Builders::Auto(builder) => {
                             let connection = builder.serve_connection_with_upgrades(io, service);
-                            drive(std::pin::pin!(connection), |c| c.graceful_shutdown(), &stop_tx, &watched, header_timeout).await;
+                            drive(
+                                std::pin::pin!(connection),
+                                |c| c.graceful_shutdown(),
+                                &stop_tx,
+                                &watched,
+                                header_timeout,
+                            )
+                            .await;
                         }
                         Builders::Http1(builder) => {
                             let connection = builder.serve_connection(io, service).with_upgrades();
-                            drive(std::pin::pin!(connection), |c| c.graceful_shutdown(), &stop_tx, &watched, header_timeout).await;
+                            drive(
+                                std::pin::pin!(connection),
+                                |c| c.graceful_shutdown(),
+                                &stop_tx,
+                                &watched,
+                                header_timeout,
+                            )
+                            .await;
                         }
                     }
                     drop(alive_rx);
